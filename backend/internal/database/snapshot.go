@@ -79,9 +79,17 @@ func snapshot(ctx context.Context, source, destination string, restore bool) err
 func studySchema(ctx context.Context, db *sql.DB) error {
 	// Resolve the original schema before asking Goose for a version. A foreign
 	// file must never trigger initialization of a migration table.
-	rows, err := db.QueryContext(ctx, `SELECT s.category,p.fingerprint,t.tag,u.original,
-        x.sense,o.next_attempt,e.occurred_at,g.version_id FROM situations s, practices p, tags t,
-        utterances u, usages x, outbox o, events e, goose_db_version g LIMIT 0`)
+	rows, err := db.QueryContext(ctx, `SELECT
+        s.id, s.category, s.description,
+        p.id, p.lang, p.title, p.situation, p.created_at, p.fingerprint,
+        t.practice, t.tag,
+        u.practice, u.line, u.mine, u.original, u.translation, u.reading,
+        x.practice, x.line, x.start_unit, x.end_unit, x.surface, x.lemma, x.sense, x.meaning,
+        o.id, o.payload, o.created_at, o.acked_at, o.attempts, o.next_attempt,
+        e.id, e.payload, e.received_at, e.kind, e.lang, e.occurred_at, e.practice, e.word,
+        g.id, g.version_id, g.is_applied, g.tstamp
+        FROM situations s, practices p, tags t, utterances u, usages x,
+             outbox o, events e, goose_db_version g LIMIT 0`)
 	if err != nil {
 		return err
 	}

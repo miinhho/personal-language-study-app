@@ -110,7 +110,7 @@ func TestSnapshot(t *testing.T) {
 }
 
 func TestSnapshotRejectsInvalidSource(t *testing.T) {
-	for _, kind := range []string{"garbage", "foreign", "future", "orphan", "incomplete", "leases", "previous"} {
+	for _, kind := range []string{"garbage", "foreign", "future", "orphan", "incomplete", "attempts", "leases", "previous"} {
 		t.Run(kind, func(t *testing.T) {
 			dir := t.TempDir()
 			src := filepath.Join(t.TempDir(), "source.sqlite")
@@ -135,6 +135,7 @@ func TestSnapshotRejectsInvalidSource(t *testing.T) {
 					"future":     "UPDATE goose_db_version SET version_id=999 WHERE version_id=2",
 					"orphan":     "PRAGMA foreign_keys=OFF; INSERT INTO tags VALUES ('missing','travel')",
 					"incomplete": "DROP TABLE outbox",
+					"attempts":   "ALTER TABLE outbox DROP COLUMN attempts",
 					"leases":     "DROP TABLE refill_leases",
 					"previous":   "DROP TABLE refill_leases; DELETE FROM goose_db_version WHERE version_id=2",
 				}
