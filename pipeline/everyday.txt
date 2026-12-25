@@ -37,7 +37,7 @@ cash
 office
 meeting
 project
-coworker
+co-worker
 work
 email
 schedule

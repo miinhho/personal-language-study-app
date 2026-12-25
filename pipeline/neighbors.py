@@ -2,7 +2,9 @@
 
 import argparse
 import sqlite3
+from collections import Counter
 from contextlib import closing
+from heapq import nlargest
 from itertools import batched
 from pathlib import Path
 from time import perf_counter
@@ -53,7 +55,11 @@ def candidates(db, lang: str, lemmas: list[str] | None):
     db.execute("CREATE TEMP TABLE IF NOT EXISTS selection(id TEXT PRIMARY KEY)")
     db.execute("DELETE FROM selection")
     db.executemany(
-        "INSERT OR IGNORE INTO selection SELECT id FROM senses WHERE lang=? AND lemma=?",
+        """INSERT OR IGNORE INTO selection
+           SELECT id FROM senses WHERE lang=?1 AND lemma=?2
+           UNION ALL
+           SELECT s.id FROM forms f JOIN senses s ON s.id=f.sense
+           WHERE f.lemma=?2 AND s.lang=?1""",
         [(lang, clean(x)) for x in lemmas],
     )
     # Expand the original set by one hop only. Earlier model output never
@@ -77,9 +83,12 @@ def encode(model, rows):
 def edges(rows, vectors, k):
     index = faiss.IndexFlatIP(vectors.shape[1])
     index.add(vectors)
-    # Exclude alternate meanings of the same spelling from suggestions.
+    # In the worst case the first k spellings (including the source)
+    # occupy every slot before the last distinct suggestion.
+    counts = Counter(lemma for _, lemma, _ in rows)
+    limit = min(len(rows), sum(nlargest(k, counts.values())) + 1)
     for start in range(0, len(rows), 256):
-        scores, indices = index.search(vectors[start : start + 256], min(len(rows), k + 16))
+        scores, indices = index.search(vectors[start : start + 256], limit)
         for i, (hits, weights) in enumerate(zip(indices, scores, strict=True), start):
             source, lemma, _ = rows[i]
             seen = {lemma}

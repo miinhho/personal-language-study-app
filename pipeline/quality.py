@@ -21,6 +21,23 @@ PROBES = [
 ]
 
 
+def check_neighbors(db):
+    # Every source in a language has the same number of other spellings
+    # available, even when k exceeds the vocabulary size.
+    for lang, smallest, largest, most_edges in db.execute("""
+        SELECT lang,min(spellings),max(spellings),max(edges)
+        FROM (
+            SELECT s.lang, count(DISTINCT t.lemma) AS spellings, count(r.target) AS edges
+            FROM embeddings e JOIN senses s ON s.id=e.sense
+            LEFT JOIN relations r ON r.source=s.id AND r.kind='embedding'
+            LEFT JOIN senses t ON t.id=r.target
+            GROUP BY e.sense
+        ) GROUP BY lang
+    """):
+        if smallest != largest or largest != most_edges:
+            raise ValueError(f"Incomplete or duplicate {lang} neighbors")
+
+
 def check(db):
     if (
         db.execute("PRAGMA integrity_check").fetchone() != ("ok",)
@@ -30,6 +47,7 @@ def check(db):
     if db.execute("""SELECT 1 FROM relations r JOIN senses s ON r.source=s.id
         JOIN senses t ON r.target=t.id WHERE s.lang<>t.lang OR (kind='embedding' AND s.lemma=t.lemma) LIMIT 1""").fetchone():
         raise ValueError("Invalid relation")
+    check_neighbors(db)
 
     hits = dense_hits = 0
     for term, positive, negative, context in PROBES:
