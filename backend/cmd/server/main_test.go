@@ -1,6 +1,9 @@
 package main
 
 import (
+	"context"
+	"database/sql"
+	"encoding/json/v2"
 	"errors"
 	"os"
 	"path/filepath"
@@ -8,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
 func TestMissingBackupSource(t *testing.T) {
@@ -45,8 +49,25 @@ func TestSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	data, err := os.ReadFile("../../../contracts/practice-ja.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var practice wire.Practice
+	if err := json.Unmarshal(data, &practice); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Save(ctx, db, practice); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO refill_leases VALUES ('ja','old-worker',9999999999999)"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := db.Exec("INSERT INTO events VALUES ('id','{}',101)"); err != nil {
 		t.Fatal(err)
+	}
+	if info, err := os.Stat(src + "-wal"); err != nil || info.Size() == 0 {
+		t.Fatal("expected committed WAL data")
 	}
 	if err := run(ctx, []string{"-db", src, "-backup", dst}); err != nil {
 		t.Fatal(err)
@@ -54,13 +75,119 @@ func TestSnapshot(t *testing.T) {
 	if err := run(ctx, []string{"-db", src, "-backup", dst}); err == nil {
 		t.Fatal("overwrote existing snapshot")
 	}
+	if _, err := db.Exec("UPDATE events SET received_at=102"); err != nil {
+		t.Fatal(err)
+	}
+	recovered := filepath.Join(dir, "복원 #1.sqlite")
+	if err := run(ctx, []string{"-db", recovered, "-restore", dst}); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(ctx, []string{"-db", src, "-restore", dst}); err == nil {
+		t.Fatal("overwrote live source")
+	}
+	copyDB, err := database.Open(ctx, recovered)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer copyDB.Close()
 	snapshot, err := database.Open(ctx, dst)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer snapshot.Close()
-	var stamp int
-	if err := snapshot.QueryRow("SELECT received_at FROM events WHERE id='id'").Scan(&stamp); err != nil || stamp != 101 {
-		t.Fatalf("committed WAL data missing: %v %d", err, stamp)
+	for _, check := range []struct {
+		db            *sql.DB
+		stamp, leases int
+	}{{db, 102, 1}, {snapshot, 101, 1}, {copyDB, 101, 0}} {
+		var stamp, leases int
+		var id string
+		err := check.db.QueryRow(`SELECT received_at, (SELECT count(*) FROM refill_leases),
+            (SELECT id FROM outbox WHERE acked_at IS NULL) FROM events WHERE id='id'`).Scan(&stamp, &leases, &id)
+		if err != nil || stamp != check.stamp || leases != check.leases || id != practice.ID {
+			t.Fatalf("unexpected event, lease or outbox: %d %d %q %v", stamp, leases, id, err)
+		}
+	}
+}
+
+func TestSnapshotRejectsInvalidSource(t *testing.T) {
+	for _, kind := range []string{"garbage", "foreign", "future", "orphan", "incomplete", "leases", "previous"} {
+		t.Run(kind, func(t *testing.T) {
+			dir := t.TempDir()
+			src := filepath.Join(t.TempDir(), "source.sqlite")
+			dst := filepath.Join(dir, "copy.sqlite")
+			if kind == "garbage" {
+				if err := os.WriteFile(src, []byte("corrupt"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				var db *sql.DB
+				var err error
+				if kind == "foreign" {
+					db, err = sql.Open("sqlite3", src)
+				} else {
+					db, err = database.Open(t.Context(), src)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				query := map[string]string{
+					"foreign":    "CREATE TABLE senses(id TEXT PRIMARY KEY)",
+					"future":     "UPDATE goose_db_version SET version_id=999 WHERE version_id=2",
+					"orphan":     "PRAGMA foreign_keys=OFF; INSERT INTO tags VALUES ('missing','travel')",
+					"incomplete": "DROP TABLE outbox",
+					"leases":     "DROP TABLE refill_leases",
+					"previous":   "DROP TABLE refill_leases; DELETE FROM goose_db_version WHERE version_id=2",
+				}
+				if _, err := db.Exec(query[kind]); err != nil {
+					t.Fatal(err)
+				}
+				if err := db.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if kind == "previous" {
+				if err := run(t.Context(), []string{"-restore", src, "-db", dst}); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			for _, args := range [][]string{{"-restore", src, "-db", dst}, {"-db", src, "-backup", dst}} {
+				if err := run(t.Context(), args); err == nil {
+					t.Fatalf("accepted %s", kind)
+				}
+				if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+					t.Fatalf("unexpected output: %v %v", entries, err)
+				}
+			}
+		})
+	}
+}
+
+func TestRestoreRequiresFreshDestination(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "source.sqlite")
+	dst := filepath.Join(dir, "copy.sqlite")
+	db, err := database.Open(t.Context(), src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := run(t.Context(), []string{"-restore", src}); err == nil || !strings.Contains(err.Error(), "-db") {
+		t.Fatalf("missing destination: %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	args := []string{"-restore", src, "-db", dst}
+	if err := run(ctx, args); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled restore: %v", err)
+	}
+	if err := os.WriteFile(dst+"-wal", []byte("existing"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(t.Context(), args); err == nil {
+		t.Fatal("restored over existing WAL")
+	}
+	if _, err := os.Stat(dst); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unexpected destination: %v", err)
 	}
 }

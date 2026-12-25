@@ -44,6 +44,7 @@ func run(ctx context.Context, args []string) error {
 	lexicon := flags.String("lexicon", "../pipeline/data/lexicon.sqlite", "read-only dictionary")
 	check := flags.Bool("check", false, "verify database initialization and report unread stock")
 	backup := flags.String("backup", "", "write a consistent SQLite snapshot to a new file")
+	restore := flags.String("restore", "", "restore a snapshot into a new, explicitly named -db file")
 	project := flags.String("project", "demo-study", "Firestore project")
 	owner := flags.String("owner", "", "owner UID (defaults to study-owner only for demo projects)")
 	sync := flags.Bool("sync", false, "reconcile Firestore once")
@@ -57,7 +58,7 @@ func run(ctx context.Context, args []string) error {
 		return err
 	}
 	actions := 0
-	for _, selected := range []bool{tools, *check, *backup != "", *serve, *sync, *lemma != "", *related != "", *file != "", *target != 0} {
+	for _, selected := range []bool{tools, *check, *backup != "", *restore != "", *serve, *sync, *lemma != "", *related != "", *file != "", *target != 0} {
 		if selected {
 			actions++
 		}
@@ -73,14 +74,15 @@ func run(ctx context.Context, args []string) error {
 		*owner = "study-owner"
 	}
 	if *backup != "" {
-		// Open initializes new study files. A typo must not yield a successful empty backup.
-		source, err := os.Stat(*path)
-		if err != nil {
-			return fmt.Errorf("backup source: %w", err)
+		return database.Backup(ctx, *path, *backup)
+	}
+	if *restore != "" {
+		var explicit bool
+		flags.Visit(func(f *flag.Flag) { explicit = explicit || f.Name == "db" })
+		if !explicit {
+			return errors.New("specify a new -db file for restore")
 		}
-		if !source.Mode().IsRegular() || source.Size() == 0 {
-			return errors.New("backup requires an existing study database")
-		}
+		return database.Restore(ctx, *restore, *path)
 	}
 	var lex *sql.DB
 	if tools || *lemma != "" || *related != "" || *file != "" || *target != 0 {
@@ -106,16 +108,6 @@ func run(ctx context.Context, args []string) error {
 	}
 	defer db.Close()
 	switch {
-	case *backup != "":
-		destination, err := filepath.Abs(*backup)
-		if err != nil {
-			return err
-		}
-		if _, err := os.Lstat(destination); !errors.Is(err, os.ErrNotExist) {
-			return errors.New("choose a new backup file")
-		}
-		_, err = db.ExecContext(ctx, "VACUUM INTO ?", destination)
-		return err
 	case *serve:
 		return relay.Run(ctx, db, *project, *owner)
 	case *sync:
