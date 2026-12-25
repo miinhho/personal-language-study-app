@@ -1,0 +1,89 @@
+package io.github.miinhho.study
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+
+private fun practiceSample(lang: String): StudyState {
+    val ja = lang == "ja"
+    val keyword = if (ja) "間に合う" else "make it"
+    val phrase = if (ja) "まだ間に合うかな。" else "Will we make it?"
+    val start = phrase.indexOf(keyword)
+    val use = Usage(start, start + keyword.length, keyword, keyword, "in-time", "시간에 맞추다")
+    val train = Practice(
+        "train", lang, "막차를 놓칠 것 같아", "여행·이동", "역으로 서둘러 가는 길", 100,
+        listOf(
+            Line(false, if (ja) "終電は何時？" else "What time is the last train?", "막차는 몇 시야?", emptyList()),
+            Line(true, phrase, "아직 시간에 맞을 수 있을까?", listOf(use)),
+        ),
+    )
+    val home = train.copy(
+        id = "morning", category = "일상", title = "늦잠을 잔 아침",
+        lines = listOf(Line(false, if (ja) "今起きた！" else "I just woke up!", "지금 일어났어!", emptyList())),
+    )
+    val coffee = train.copy(
+        id = "coffee", category = "카페·식당", title = "커피 한 잔의 여유",
+        lines = listOf(Line(false, if (ja) "ご注文は？" else "What can I get you?", "무엇을 드릴까요?", emptyList())),
+    )
+    val airport = train.copy(
+        id = "airport", title = "공항 가는 버스",
+        lines = listOf(Line(false, if (ja) "空港に行きますか？" else "Does this go to the airport?", "공항에 가나요?", emptyList())),
+    )
+    val ticket = train.copy(id = "ticket", title = "기차표를 예매할 때")
+    return StudyState(
+        lang = lang, practices = listOf(train, home, coffee, airport, ticket),
+        progress = mapOf("ticket" to Progress("ticket", firstAt = 999, lastAt = 999, savedAt = 1000)),
+        words = listOf(Word("word", lang, keyword, use.sense, use.meaning, 1, "2026-12-25", emptyList())),
+    )
+}
+
+@Composable
+private fun PracticeSample(state: StudyState) {
+    StudyTheme(state.lang) {
+        HomeFrame(state.lang, false) { PracticeScreen(state, {}, { _, _ -> }) }
+    }
+}
+
+@Preview(name = "추천 실습", widthDp = 380, heightDp = 724)
+@Composable
+private fun JapanesePractice() = PracticeSample(practiceSample("ja"))
+
+@Preview(name = "실습 한 개", widthDp = 380, heightDp = 724)
+@Composable
+private fun EnglishPractice() {
+    val sample = practiceSample("en")
+    PracticeSample(sample.copy(practices = sample.practices.take(1)))
+}
+
+@Preview(name = "첫 동기화 전", widthDp = 380, heightDp = 724)
+@Composable
+private fun WaitingForPractice() = PracticeSample(StudyState())
+
+@Preview(name = "실습 탐색", widthDp = 380, heightDp = 724)
+@Composable
+private fun BrowsePractice() {
+    StudyTheme("ja") { BrowseScreen(practiceSample("ja"), null, 0, {}, {}, {}, {}) }
+}
+
+@Preview(name = "본 실습", widthDp = 380, heightDp = 724)
+@Composable
+private fun SeenPractice() {
+    StudyTheme("en") { BrowseScreen(practiceSample("en"), "여행·이동", 1, {}, {}, {}, {}) }
+}
+
+@Preview(name = "실습 검색 결과", widthDp = 380, heightDp = 724)
+@Composable
+private fun PracticeResults() {
+    StudyTheme("en") {
+        Column {
+            TopBar("검색", {})
+            OutlinedTextField("공항", {}, Modifier.fillMaxWidth().padding(horizontal = 21.dp))
+            PracticeSearch(practiceSample("en"), "공항", {}, {})
+        }
+    }
+}
