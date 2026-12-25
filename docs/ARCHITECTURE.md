@@ -22,13 +22,9 @@
 
 모바일은 Firebase Auth의 개인 Google 계정을 사용하고 Firestore 규칙은 소유자 UID로 제한한다. PC 서비스는 전용 서비스 계정에 필요한 IAM 권한만 준다. 공개 모노레포에서 원본 데이터셋, 가공 결과, 개인 기록, 인증 정보와 서명 키는 제외한다.
 
-## 구현 전 기술 메모
+## 연동 기준
 
-아래 항목은 해당 구현이 생기면 이 문서에서 제거한다. 채택한 기술은 빌드·설정 파일, 세부 동작은 코드와 테스트에서 확인한다.
-
-| 영역 | 시작점 |
-|---|---|
-| Android | Kotlin, Compose, Navigation 3, Hilt. 단일 Gradle 모듈을 기능별로 구성한다. ViewModel과 StateFlow 기반 UDF, 필요할 때만 UseCase를 둔다. 설정은 DataStore와 Kotlin Serialization JSON, 음성은 Android TTS를 사용한다. STT는 제외한다. FSRS 계산은 순수 Kotlin으로 구현한다. |
-| PC | Go, mattn/go-sqlite3, ironpark/acp-go와 Codex ACP 어댑터. Goose, 표준 time·slog와 Windows 작업 스케줄러를 우선 검토한다. |
-| 데이터 | Python과 uv. 영어는 Open English WordNet, 일본어는 JMdict 중심으로 시작한다. multilingual-e5-small과 FAISS Top-50은 후보이며, 실제 구축 중 다의어 구분과 생성된 대화의 자연스러움을 확인한다. |
-| 검증·배포 | Android는 JUnit, Compose UI Test, Turbine과 Fake를 우선 검토한다. GitHub Actions에서 빌드하고 Firebase App Distribution으로 배포한다. |
+[전송 계약](../contracts/README.md)은 발화 원문과 범위, 이벤트별 필드, 버전과 재전송 규칙을 정의한다.
+PC 서비스는 [사전 구축 결과](../pipeline/README.md)를 읽기 전용으로 열고 개인 기록은 별도 파일에 저장한다.
+Android는 Room에서 실습과 학습 상태를 읽고 DataStore에서 언어별 화면 설정을 복원한다.
+[로컬 전달 환경](../firebase/README.md)과 [모바일 연결 설정](../android/SYNC.md)을 분리한다.
