@@ -62,6 +62,8 @@ dependencies {
     debugImplementation(libs.tooling)
     debugImplementation(libs.testmanifest)
     testImplementation(libs.junit)
+    testImplementation(platform(libs.bom))
+    testImplementation(libs.uitest)
     androidTestImplementation(platform(libs.bom))
     androidTestImplementation(libs.runner)
     androidTestImplementation(libs.uitest)

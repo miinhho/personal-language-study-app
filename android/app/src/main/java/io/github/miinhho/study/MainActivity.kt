@@ -1,0 +1,169 @@
+package io.github.miinhho.study
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.animation.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.navigation3.runtime.NavKey
+import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.ui.NavDisplay
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+
+@AndroidEntryPoint
+class MainActivity : ComponentActivity() {
+    private val model: StudyViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        Sync.schedule(this)
+        enableEdgeToEdge()
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    model.tick()
+                    delay(30_000)
+                }
+            }
+        }
+        setContent {
+            val data by model.state.collectAsStateWithLifecycle()
+            val state = data
+            StudyTheme(state?.lang ?: "en") {
+                Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                    if (state == null) {
+                        CircularProgressIndicator(Modifier.align(Alignment.Center))
+                    } else {
+                        StudyApp(state, model) { lifecycleScope.launch { Sync.connect(this@MainActivity) } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Serializable
+private enum class Page { Home, Browse, Chat, Folder, Calendar, Review, Search, Settings }
+
+@Serializable
+private data class Route(
+    val page: Page,
+    val id: String? = null,
+    val index: Int? = null,
+) : NavKey
+
+@Composable
+internal fun StudyApp(state: StudyState, model: StudyViewModel, connect: () -> Unit) {
+    var books by rememberSaveable { mutableStateOf(false) }
+    var word by rememberSaveable { mutableStateOf<String?>(null) }
+    var picker by rememberSaveable { mutableStateOf(false) }
+    val stack = rememberNavBackStack(Route(Page.Home))
+    val browseState = rememberSaveableStateHolder()
+    val messages = remember { SnackbarHostState() }
+    LaunchedEffect(model) { model.messages.collect { messages.showSnackbar(it) } }
+
+    fun go(route: Route) {
+        val previous = stack.indexOf(route)
+        if (previous < 0) stack.add(route)
+        else while (stack.lastIndex > previous) stack.removeAt(stack.lastIndex)
+    }
+    fun back() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
+    fun search() = go(Route(Page.Search))
+    fun settings() = go(Route(Page.Settings))
+    fun openChat(id: String, line: Int? = null) {
+        if (stack.last() == Route(Page.Chat, id, line)) return
+        go(Route(Page.Chat, id, line))
+        model.update { open(id, line) }
+    }
+    fun showWord(id: String) {
+        picker = false
+        word = id
+    }
+    fun review(id: String?) = go(Route(Page.Review, id))
+    fun folder(id: String?) = go(Route(Page.Folder, id))
+    fun create(name: String, id: String?) = model.update { createFolder(state.lang, name, id) }
+    fun membership(id: String, item: String) = model.update { toggle(id, item) }
+    fun mark(id: String) = model.update { bookmark(id) }
+    fun configure(config: Settings) = model.change(state.lang, config)
+
+    val duration = if (state.settings.reduceMotion) 0 else 160
+    NavDisplay(
+        backStack = stack,
+        onBack = ::back,
+        transitionSpec = { fadeIn(androidx.compose.animation.core.tween(duration)) togetherWith ExitTransition.None },
+        popTransitionSpec = { EnterTransition.None togetherWith fadeOut(androidx.compose.animation.core.tween(duration)) },
+        entryProvider = entryProvider {
+            entry<Route> { route ->
+                when (route.page) {
+                    Page.Home -> {
+                        val holder = rememberSaveableStateHolder()
+                        HomeFrame(state.lang, books, model::select, { books = it }, ::search, ::settings) {
+                            holder.SaveableStateProvider(state.lang + books) {
+                                if (books) {
+                                    BooksScreen(state, ::folder, { go(Route(Page.Calendar)) }, ::review, ::create)
+                                } else {
+                                    PracticeScreen(state, { openChat(it) }) { category, filter ->
+                                        go(Route(Page.Browse, category, filter))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Page.Browse -> browseState.SaveableStateProvider("${state.lang}:${route.id}:${route.index}") {
+                        BrowseScreen(state, route.id, route.index ?: 0, ::back, { openChat(it) }, ::mark, ::search)
+                    }
+                    Page.Chat -> {
+                        val id = requireNotNull(route.id)
+                        ChatScreen(
+                            state, id, route.index, ::back, { mark(id) },
+                            { line, offset -> model.update { position(id, line, offset) } },
+                            { kind, line, source -> model.update { log(id, kind, line, source) } },
+                            model::collect, ::showWord, { picker = true; word = it }, ::configure, ::settings,
+                        )
+                    }
+                    Page.Folder -> FolderScreen(
+                        state, route.id, ::back, ::showWord, ::review, ::membership,
+                        { model.update { deleteFolder(it) } }, ::search,
+                    )
+                    Page.Calendar -> CalendarScreen(state, ::back, ::showWord, ::openChat)
+                    Page.Review -> ReviewScreen(
+                        state, route.id, ::back,
+                        {
+                            books = true
+                            while (stack.size > 1) back()
+                        },
+                        ::openChat,
+                        { id, rating -> model.update { grade(id, rating) } },
+                    )
+                    Page.Search -> SearchScreen(
+                        state, books, ::back, { openChat(it) }, ::mark, ::folder, ::showWord,
+                    )
+                    Page.Settings -> {
+                        val status by Sync.status.collectAsStateWithLifecycle()
+                        SettingsScreen(state.lang, state.settings, status, ::back, ::configure, connect)
+                    }
+                }
+            }
+        },
+    )
+    word?.let { id ->
+        WordSheet(state, id, picker, { word = null }, ::openChat, ::membership, ::create)
+    }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { SnackbarHost(messages) }
+}

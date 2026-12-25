@@ -1,0 +1,100 @@
+package io.github.miinhho.study
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+@Composable
+fun SettingsScreen(
+    lang: String,
+    config: Settings,
+    status: String,
+    back: () -> Unit,
+    change: (Settings) -> Unit,
+    connect: () -> Unit,
+) {
+    Column(Modifier.fillMaxSize()) {
+        TopBar("학습 설정", back)
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 21.dp)) {
+            Section("대화 표시")
+            Option("한국어 번역", config.translation) { change(config.copy(translation = it)) }
+            if (lang == "ja") {
+                Option("후리가나", config.furigana) { change(config.copy(furigana = it)) }
+            }
+            Option("내 대사 가리기", config.mask) { change(config.copy(mask = it)) }
+            Section("음성")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("재생 속도", Modifier.weight(1f))
+                TextButton({ change(config.copy(speed = config.nextSpeed())) }) { Text("${config.speed}×") }
+            }
+            Section("화면")
+            Option("동작 줄이기", config.reduceMotion) { change(config.copy(reduceMotion = it)) }
+            Section("자료와 학습 기록")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(status, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(connect) { Text("동기화") }
+            }
+            Section("어휘 자료 출처")
+            val links = LocalUriHandler.current
+            Text("표제어와 의미를 구분하고 문맥에 맞게 풀이를 작성했습니다.", fontSize = 13.sp)
+            TextButton({ links.openUri("https://en-word.net/") }) { Text("Open English Wordnet Community") }
+            TextButton({ links.openUri("https://creativecommons.org/licenses/by/4.0/") }) { Text("CC BY 4.0") }
+            TextButton({ links.openUri("https://www.edrdg.org/jmdict/j_jmdict.html") }) { Text("JMdict") }
+            Text("© James William Breen & Electronic Dictionary Research and Development Group", fontSize = 13.sp)
+            TextButton({ links.openUri("https://www.edrdg.org/edrdg/licence.html") }) {
+                Text("EDRDG 이용 조건 · CC BY-SA 4.0")
+            }
+        }
+    }
+}
+
+@Composable
+private fun Section(title: String) {
+    Text(title, Modifier.padding(top = 24.dp, bottom = 10.dp), fontSize = 17.sp, fontWeight = FontWeight.Bold)
+}
+
+@Composable
+private fun Option(label: String, checked: Boolean, change: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = change).heightIn(min = 56.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, Modifier.weight(1f))
+        Switch(checked, onCheckedChange = null)
+    }
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+@Composable
+fun SearchScreen(
+    state: StudyState,
+    books: Boolean,
+    back: () -> Unit,
+    open: (String) -> Unit,
+    bookmark: (String) -> Unit,
+    folder: (String?) -> Unit,
+    word: (String) -> Unit,
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    Column(Modifier.fillMaxSize()) {
+        TopBar("검색", back)
+        OutlinedTextField(
+            value = query, onValueChange = { query = it },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 21.dp, vertical = 10.dp),
+            singleLine = true, shape = MaterialTheme.shapes.large,
+            placeholder = { Text(if (books) "표현, 예문, 단어장" else "실습 제목, 원문, 번역") },
+        )
+        if (books) BookSearch(state, query, folder, word) else PracticeSearch(state, query, open, bookmark)
+    }
+}
