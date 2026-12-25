@@ -49,7 +49,6 @@ object Sync {
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
             "sync-periodic", ExistingPeriodicWorkPolicy.KEEP, periodic,
         )
-        schedule(context)
     }
 
     suspend fun connect(activity: Activity) {
@@ -92,11 +91,12 @@ object Sync {
         }
         state.value = "동기화 중"
         try {
+            val repository = app.repository.get()
             val valid = withTimeoutOrNull(8 * 60_000L) {
-                exchange(app.repository.get(), current.relay())
+                exchange(repository, current.relay())
             }
             state.value = when (valid) {
-                true -> "동기화 완료"
+                true -> if (repository.pending(limit = 1).isEmpty()) "동기화 완료" else "PC 확인 대기 중"
                 false -> "일부 자료의 형식이나 버전을 확인하세요"
                 null -> "연결 지연 · 자동 재시도 예정"
             }
