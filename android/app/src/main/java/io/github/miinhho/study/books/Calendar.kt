@@ -47,7 +47,7 @@ private fun heat(lang: String, count: Int) = (if (lang == "ja") jaHeat else enHe
 @Composable
 internal fun RecentHeatmap(lang: String, today: LocalDate, counts: Map<String, Int>, calendar: () -> Unit) {
     val weeks = remember(today) { recentWeeks(today) }
-    val months = remember(today) { weeks.flatten().filter { it <= today }.map { it.monthValue }.distinct() }
+    val months = remember(weeks, today) { weeks.flatten().filter { it <= today }.map { it.monthValue }.distinct() }
     // Keep individual date descriptions separate instead of merging 126
     // descriptions into the click target's announcement.
     Column(
@@ -91,23 +91,24 @@ internal fun RecentHeatmap(lang: String, today: LocalDate, counts: Map<String, I
 fun CalendarScreen(state: StudyState, back: () -> Unit, word: (String) -> Unit, open: (String, Int?) -> Unit) {
     val today = state.today()
     val scroll = rememberLazyListState()
-    var selected by rememberSaveable { mutableLongStateOf(today.toEpochDay()) }
-    val day = LocalDate.ofEpochDay(selected).coerceAtMost(today)
-    val counts = remember(state.words) { collectionCounts(state.words) }
-    val studyDays = remember(state.events) {
-        state.events.asSequence().filter { it.kind == "open" || it.kind == "grade" }.map { it.day }.toSet()
+    var selected by rememberSaveable { mutableStateOf<Long?>(null) }
+    val day = selected?.let { LocalDate.ofEpochDay(it).coerceAtMost(today) } ?: today
+    val history = remember(state.words, state.practices, state.events) {
+        BookHistory(state.words, state.practices, state.events)
     }
-    val records = remember(state.words, state.events, state.practices, day) { state.records(day.toString()) }
+    val records = remember(history, day) { history.records(day.toString()) }
     Column(Modifier.fillMaxSize()) {
         TopBar("수집 기록", back) {
             TextButton(onClick = {
-                selected = today.toEpochDay()
+                selected = null
                 scroll.requestScrollToItem(0)
             }) { Text("오늘") }
         }
         LazyColumn(state = scroll, contentPadding = PaddingValues(start = 21.dp, end = 21.dp, bottom = 24.dp)) {
-            item {
-                MonthGrid(state.lang, today, day, counts, studyDays) { selected = it.toEpochDay() }
+            item(key = "month", contentType = "month") {
+                MonthGrid(state.lang, today, day, history.counts, history.studyDays) {
+                    selected = if (it == today) null else it.toEpochDay()
+                }
                 HorizontalDivider(Modifier.padding(top = 25.dp, bottom = 19.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("${day.monthValue}월 ${day.dayOfMonth}일", fontSize = 17.sp, fontWeight = FontWeight.Bold)
@@ -120,9 +121,11 @@ fun CalendarScreen(state: StudyState, back: () -> Unit, word: (String) -> Unit, 
                 }
                 if (records.empty) EmptyBook("이날의 기록이 없어.")
             }
-            items(records.collected) { item -> WordRow(item) { word(item.id) } }
-            if (records.opened.isNotEmpty()) item { GroupLabel("열어 본 실습") }
-            items(records.opened) { practice ->
+            items(records.collected, key = { "collected:${it.id}" }, contentType = { "word" }) { item ->
+                WordRow(item) { word(item.id) }
+            }
+            if (records.opened.isNotEmpty()) item(key = "opened", contentType = "label") { GroupLabel("열어 본 실습") }
+            items(records.opened, key = { it.eventId }, contentType = { "practice" }) { (_, practice) ->
                 Column(Modifier.fillMaxWidth().clickable { open(practice.id, null) }.padding(vertical = 14.dp)) {
                     Text(practice.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     practice.lines.firstOrNull()?.let {
@@ -138,8 +141,10 @@ fun CalendarScreen(state: StudyState, back: () -> Unit, word: (String) -> Unit, 
                 }
                 HorizontalDivider()
             }
-            if (records.graded.isNotEmpty()) item { GroupLabel("복습한 표현") }
-            items(records.graded) { item -> WordRow(item) { word(item.id) } }
+            if (records.graded.isNotEmpty()) item(key = "graded", contentType = "label") { GroupLabel("복습한 표현") }
+            items(records.graded, key = { it.eventId }, contentType = { "word" }) { (_, item) ->
+                WordRow(item) { word(item.id) }
+            }
         }
     }
 }

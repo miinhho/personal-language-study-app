@@ -28,23 +28,37 @@ internal fun monthRows(month: YearMonth): List<List<LocalDate?>> {
 // source or emit another event without increasing that day's collection count.
 internal fun collectionCounts(words: List<Word>) = words.groupingBy { it.day }.eachCount()
 
+internal data class HistoryEntry<T>(val eventId: String, val item: T)
+
 internal data class DayRecords(
     val collected: List<Word>,
-    val opened: List<Practice>,
-    val graded: List<Word>,
+    val opened: List<HistoryEntry<Practice>>,
+    val graded: List<HistoryEntry<Word>>,
 ) {
     val empty get() = collected.isEmpty() && opened.isEmpty() && graded.isEmpty()
 }
 
-internal fun StudyState.records(day: String): DayRecords {
-    val entries = events.filter { it.day == day }.sortedByDescending { it.at }
-    val practicesById = practices.associateBy { it.id }
-    val wordsById = words.associateBy { it.id }
-    return DayRecords(
-        words.filter { it.day == day }.sortedByDescending { it.collectedAt },
-        entries.filter { it.kind == "open" }.mapNotNull { practicesById[it.practiceId] },
-        entries.filter { it.kind == "grade" }.mapNotNull { wordsById[it.wordId] },
-    )
+// Index the language-scoped snapshot once. A day change only visits that day's records.
+internal class BookHistory(words: List<Word>, practices: List<Practice>, events: List<Event>) {
+    private val practicesById = practices.associateBy { it.id }
+    private val wordsById = words.associateBy { it.id }
+    private val collected = words.groupBy { it.day }
+    private val activity = events.asSequence().filter { it.kind == "open" || it.kind == "grade" }.groupBy { it.day }
+    val counts = collected.mapValues { it.value.size }
+    val studyDays = activity.keys
+
+    fun records(day: String): DayRecords {
+        val entries = activity[day].orEmpty().sortedByDescending { it.at }
+        return DayRecords(
+            collected[day].orEmpty().sortedByDescending { it.collectedAt },
+            entries.filter { it.kind == "open" }.mapNotNull { event ->
+                practicesById[event.practiceId]?.let { HistoryEntry(event.id, it) }
+            },
+            entries.filter { it.kind == "grade" }.mapNotNull { event ->
+                wordsById[event.wordId]?.let { HistoryEntry(event.id, it) }
+            },
+        )
+    }
 }
 
 internal fun StudyState.folderWords(folder: Folder?, byName: Boolean): List<Word> {
@@ -54,13 +68,13 @@ internal fun StudyState.folderWords(folder: Folder?, byName: Boolean): List<Word
     return items.sortedWith { a, b -> collator.compare(a.lemma, b.lemma) }
 }
 
-internal fun StudyState.searchWords(query: String): List<Word> {
-    val lines = practices.associate { it.id to it.lines }
-    return words.filter { word ->
+internal fun List<Word>.searchWords(query: String, practices: Map<String, Practice>): List<Word> {
+    if (query.isEmpty()) return this
+    return filter { word ->
         word.lemma.contains(query, ignoreCase = true) ||
             word.meaning.contains(query, ignoreCase = true) ||
             word.sources.any { source ->
-                val line = lines[source.practiceId]?.getOrNull(source.line)
+                val line = practices[source.practiceId]?.lines?.getOrNull(source.line)
                 line != null && (line.text.contains(query, ignoreCase = true) ||
                     line.translation.contains(query, ignoreCase = true))
             }

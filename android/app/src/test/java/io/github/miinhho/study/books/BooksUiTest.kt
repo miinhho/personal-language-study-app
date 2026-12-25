@@ -1,9 +1,13 @@
 package io.github.miinhho.study
 
 import android.app.Application
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -13,7 +17,9 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
@@ -30,6 +36,58 @@ class BooksUiTest {
     val ui = createComposeRule()
 
     private val word = Word("w", "ja", "向かう", "towards", "향하다", 1, "2026-12-20", emptyList())
+
+    @Test
+    fun pickerKeepsFoldersAndDoneReachableForLongManualSelections() {
+        val longWord = word.copy(lemma = "すぐに駅に向かいます。".repeat(40))
+        val state = StudyState("ja", words = listOf(longWord), folders = listOf(Folder("a", "일상")))
+        var selected = ""
+        ui.setContent {
+            StudyTheme("ja") {
+                Box(Modifier.height(240.dp)) {
+                    WordContent(
+                        state, longWord, true, close = {}, open = { _, _ -> },
+                        toggle = { folder, _ -> selected = folder }, create = { _, _ -> },
+                    )
+                }
+            }
+        }
+        ui.onNodeWithText("완료").assertIsDisplayed()
+        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(1)
+        ui.onNodeWithText("일상").assertIsDisplayed().performClick()
+        ui.runOnIdle { assertEquals("a", selected) }
+    }
+
+    @Test
+    fun changingSearchStartsAtFirstResultEvenIfTheOldTopWordStillMatches() {
+        var query by mutableStateOf("")
+        val state = StudyState("ja", words = List(60) { word.copy(id = "w$it", lemma = "向かう $it") })
+        ui.setContent {
+            StudyTheme("ja") { BookSearch(state, query, {}, {}) }
+        }
+        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(30)
+        ui.onNodeWithText("向かう 30").assertIsDisplayed()
+        ui.runOnIdle { query = "向かう" }
+        ui.onNodeWithText("向かう 0").assertIsDisplayed()
+    }
+
+    @Test
+    fun todayFollowsMidnightButAnExplicitPastDayStaysSelected() {
+        val start = LocalDate.parse("2026-12-31")
+        fun at(days: Long) = start.plusDays(days).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        var now by mutableStateOf(at(0))
+        ui.setContent {
+            StudyTheme("ja") { CalendarScreen(StudyState("ja", now = now), {}, {}, { _, _ -> }) }
+        }
+        ui.onNodeWithText("2026년 12월").assertIsDisplayed()
+        ui.runOnIdle { now = at(1) }
+        ui.onNodeWithText("2027년 1월").assertIsDisplayed()
+        ui.onNodeWithContentDescription("이전 달").performClick()
+        ui.runOnIdle { now = at(2) }
+        ui.onNodeWithText("2026년 12월").assertIsDisplayed()
+        ui.onNodeWithText("오늘").performClick()
+        ui.onNodeWithText("2027년 1월").assertIsDisplayed()
+    }
 
     @Test
     fun wordDetailPickerReflectsChangesToEachMembershipIndependently() {

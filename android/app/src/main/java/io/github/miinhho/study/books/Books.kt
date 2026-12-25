@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -54,7 +55,7 @@ fun BooksScreen(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 21.dp, end = 21.dp, bottom = 18.dp),
     ) {
-        item {
+        item(key = "summary", contentType = "summary") {
             Row(
                 Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 18.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -86,7 +87,7 @@ fun BooksScreen(
                 }
             }
         }
-        item {
+        item(key = "recent", contentType = "recent") {
             BookHeading("최근 수집") {
                 IconButton(onClick = calendar) {
                     Icon(Icons.Outlined.CalendarMonth, "수집 기록", tint = MaterialTheme.colorScheme.primary)
@@ -94,14 +95,14 @@ fun BooksScreen(
             }
             RecentHeatmap(state.lang, state.today(), counts, calendar)
         }
-        item {
+        item(key = "folders", contentType = "heading") {
             BookHeading("내 단어장") {
                 IconButton(onClick = { creating = true }) {
                     Icon(Icons.Default.Add, "새 단어장", tint = MaterialTheme.colorScheme.primary)
                 }
             }
         }
-        itemsIndexed(state.folders, key = { _, item -> item.id }) { index, item ->
+        itemsIndexed(state.folders, key = { _, item -> item.id }, contentType = { _, _ -> "folder" }) { index, item ->
             FolderRow(state.lang, item, index) { folder(item.id) }
         }
     }
@@ -251,16 +252,19 @@ fun BookSearch(state: StudyState, query: String, folder: (String?) -> Unit, word
     val folders = remember(state.folders, text) {
         state.folders.withIndex().filter { it.value.name.contains(text, ignoreCase = true) }
     }
-    val words = remember(state.words, state.practices, text) { state.searchWords(text) }
+    val practices = remember(state.practices) { state.practices.associateBy { it.id } }
+    val words = remember(state.words, practices, text) { state.words.searchWords(text, practices) }
+    val scroll = key(text) { rememberLazyListState() }
     LazyColumn(
+        state = scroll,
         modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(horizontal = 21.dp),
     ) {
-        items(folders, key = { "folder:${it.value.id}" }) { (index, item) ->
+        items(folders, key = { "folder:${it.value.id}" }, contentType = { "folder" }) { (index, item) ->
             FolderRow(state.lang, item, index) { folder(item.id) }
         }
-        items(words, key = { "word:${it.id}" }) { item -> WordRow(item) { word(item.id) } }
-        if (folders.isEmpty() && words.isEmpty()) item { EmptyBook("검색 결과가 없어.") }
+        items(words, key = { "word:${it.id}" }, contentType = { "word" }) { item -> WordRow(item) { word(item.id) } }
+        if (folders.isEmpty() && words.isEmpty()) item(key = "empty", contentType = "empty") { EmptyBook("검색 결과가 없어.") }
     }
 }
 

@@ -35,20 +35,24 @@ class BookRecordsTest {
 
     @Test
     fun firstSavedDaySurvivesNewSourcesAndRepeatedGrades() {
-        assertEquals(mapOf(word.day to 1), collectionCounts(state.words))
-        assertEquals(listOf(word), state.records(word.day).collected)
-        val next = state.records("2028-03-01")
+        val history = BookHistory(state.words, state.practices, state.events)
+        assertEquals(mapOf(word.day to 1), history.counts)
+        assertEquals(collectionCounts(state.words), history.counts)
+        assertEquals(setOf("2028-03-01"), history.studyDays)
+        assertEquals(listOf(word), history.records(word.day).collected)
+        val next = history.records("2028-03-01")
         assertTrue(next.collected.isEmpty())
-        assertEquals(listOf(word, word), next.graded)
-        assertEquals(listOf(conversation), next.opened)
-        assertTrue(state.records("2028-03-02").empty)
+        assertEquals(listOf(HistoryEntry("d", word), HistoryEntry("c", word)), next.graded)
+        assertEquals(listOf(HistoryEntry("e", conversation)), next.opened)
+        assertTrue(history.records("2028-03-02").empty)
     }
 
     @Test
     fun searchIncludesLaterExamplesAndTheirTranslations() {
-        assertEquals(listOf(word), state.searchWords("IF WE RUN"))
-        assertEquals(listOf(word), state.searchWords("뛰면"))
-        assertTrue(state.searchWords("train").isEmpty())
+        val byId = state.practices.associateBy { it.id }
+        assertEquals(listOf(word), state.words.searchWords("IF WE RUN", byId))
+        assertEquals(listOf(word), state.words.searchWords("뛰면", byId))
+        assertTrue(state.words.searchWords("train", byId).isEmpty())
     }
 
     @Test

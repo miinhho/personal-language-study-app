@@ -46,13 +46,13 @@ fun FolderScreen(
         TopBar("단어장", back)
         return
     }
-    val words = remember(state.words, folder, byName) { state.folderWords(folder, byName) }
+    val words = remember(state.words, state.lang, folder, byName) { state.folderWords(folder, byName) }
     Column(Modifier.fillMaxSize()) {
         TopBar(folder?.name ?: "전체 표현", back) {
             IconButton(onClick = search) { Icon(Icons.Default.Search, "검색") }
         }
         LazyColumn(contentPadding = PaddingValues(horizontal = 21.dp, vertical = 10.dp)) {
-            item {
+            item(key = "actions", contentType = "actions") {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { byName = !byName }, contentPadding = PaddingValues(0.dp)) {
                         Icon(Icons.Default.SwapVert, null, Modifier.size(18.dp))
@@ -73,8 +73,8 @@ fun FolderScreen(
                     }
                 }
             }
-            items(words, key = { it.id }) { item -> WordRow(item) { word(item.id) } }
-            if (words.isEmpty()) item { EmptyBook("아직 저장한 표현이 없어.") }
+            items(words, key = { it.id }, contentType = { "word" }) { item -> WordRow(item) { word(item.id) } }
+            if (words.isEmpty()) item(key = "empty", contentType = "empty") { EmptyBook("아직 저장한 표현이 없어.") }
         }
     }
     if (folder == null) return
@@ -87,10 +87,12 @@ fun FolderScreen(
             Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp)) {
                 Text("표현 추가", fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 LazyColumn(Modifier.weight(1f, fill = false)) {
-                    items(state.words, key = { it.id }) { item ->
+                    items(state.words, key = { it.id }, contentType = { "selection" }) { item ->
                         WordRow(item, item.id in folder.wordIds) { toggle(folder.id, item.id) }
                     }
-                    if (state.words.isEmpty()) item { EmptyBook("대화에서 표현을 먼저 담아 봐.") }
+                    if (state.words.isEmpty()) item(key = "empty", contentType = "empty") {
+                        EmptyBook("대화에서 표현을 먼저 담아 봐.")
+                    }
                 }
                 FinishSelection { choose = false }
             }
@@ -197,20 +199,27 @@ internal fun WordContent(
         val original = LocalTextStyle.current.copy(localeList = LocaleList(Locale(word.lang)))
         if (picking) {
             Text("단어장에 추가", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Text(word.lemma, Modifier.padding(top = 8.dp), style = original, color = MaterialTheme.colorScheme.onSurfaceVariant)
             LazyColumn(Modifier.weight(1f, fill = false)) {
-                itemsIndexed(state.folders, key = { _, item -> item.id }) { index, folder ->
+                item(key = "lemma", contentType = "lemma") {
+                    Text(
+                        word.lemma, Modifier.padding(top = 8.dp), style = original,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                itemsIndexed(
+                    state.folders, key = { _, item -> item.id }, contentType = { _, _ -> "folder" },
+                ) { index, folder ->
                     FolderRow(state.lang, folder, index, word.id in folder.wordIds) {
                         toggle(folder.id, word.id)
                     }
                 }
-                item { AddBookAction("새 단어장") { creating = true } }
+                item(key = "create", contentType = "action") { AddBookAction("새 단어장") { creating = true } }
             }
             FinishSelection(close)
         } else {
             val practices = remember(state.practices) { state.practices.associateBy { it.id } }
             LazyColumn(Modifier.weight(1f, fill = false)) {
-                item {
+                item(key = "detail", contentType = "detail") {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             word.lemma, Modifier.weight(1f), style = original,
@@ -221,7 +230,11 @@ internal fun WordContent(
                     if (word.meaning.isNotBlank()) Text(word.meaning, fontSize = 17.sp)
                     Spacer(Modifier.height(16.dp))
                 }
-                items(word.sources) { source ->
+                items(
+                    word.sources,
+                    key = { "${it.practiceId}:${it.line}:${it.usage.start}:${it.usage.end}" },
+                    contentType = { "example" },
+                ) { source ->
                     val line = practices[source.practiceId]?.lines?.getOrNull(source.line)
                     if (line != null) {
                         WordExample(word.lang, line, source.usage)
