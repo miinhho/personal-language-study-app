@@ -1,0 +1,129 @@
+package acp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// The helper speaks raw JSON-RPC on the test binary's stdio. Check what the
+// agent actually receives, independently of the SDK's Go types.
+func TestAgentProcess(t *testing.T) {
+	mode := os.Getenv("STUDY_TEST_AGENT")
+	if mode == "" {
+		return
+	}
+	if os.Getenv("GOOGLE_APPLICATION_CREDENTIALS") != "" {
+		t.Fatal("received relay credentials")
+	}
+	in := json.NewDecoder(os.Stdin)
+	for _, method := range []string{"initialize", "session/new", "session/set_mode", "session/prompt"} {
+		var req struct {
+			ID     json.RawMessage
+			Method string
+			Params struct {
+				ProtocolVersion        int
+				Cwd, SessionID, ModeID string
+				MCPServers             []struct {
+					Name, Command string
+					Args, Env     []string
+				}
+				Prompt []struct{ Type, Text string }
+			}
+		}
+		if err := in.Decode(&req); err != nil || req.Method != method {
+			t.Fatalf("expected %s, got %s (%v)", method, req.Method, err)
+		}
+		p := req.Params
+		result := "{}"
+		switch method {
+		case "initialize":
+			if p.ProtocolVersion != 1 {
+				t.Fatal("unexpected ACP version")
+			}
+			result = `{"protocolVersion":1,"agentCapabilities":{},"authMethods":[]}`
+		case "session/new":
+			if !filepath.IsAbs(p.Cwd) || len(p.MCPServers) != 1 {
+				t.Fatal("missing workspace or MCP server")
+			}
+			s := p.MCPServers[0]
+			if s.Name != "study" || !filepath.IsAbs(s.Command) || s.Env == nil ||
+				!slices.Equal(s.Args, []string{"tools", "-lexicon", os.Getenv("STUDY_TEST_PATH")}) {
+				t.Fatalf("unexpected MCP config: %+v", s)
+			}
+			result = `{"sessionId":"test"}`
+		case "session/set_mode":
+			if p.SessionID != "test" || p.ModeID != "read-only" {
+				t.Fatal("expected read-only mode")
+			}
+			if mode == "denied" {
+				fmt.Printf(`{"jsonrpc":"2.0","id":%s,"error":{"code":-32602,"message":"mode unavailable"}}`+"\n", req.ID)
+				os.Exit(0)
+			}
+		case "session/prompt":
+			if p.SessionID != "test" || len(p.Prompt) != 1 || p.Prompt[0].Type != "text" || p.Prompt[0].Text != "일상" {
+				t.Fatal("unexpected prompt")
+			}
+			if mode == "hang" {
+				time.Sleep(time.Minute)
+			}
+			for _, chunk := range []struct{ kind, text string }{
+				{"agent_thought_chunk", "ignore"}, {"agent_message_chunk", "急い"}, {"agent_message_chunk", "で"},
+			} {
+				fmt.Printf(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"test","update":{"sessionUpdate":%q,"content":{"type":"text","text":%q}}}}`+"\n", chunk.kind, chunk.text)
+			}
+			result = fmt.Sprintf(`{"stopReason":%q}`, mode)
+		}
+		fmt.Printf(`{"jsonrpc":"2.0","id":%s,"result":%s}`+"\n", req.ID, result)
+	}
+	os.Exit(0)
+}
+
+func TestGenerate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "개인 사전.sqlite")
+	t.Setenv("STUDY_TEST_PATH", path)
+	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "private-test-value")
+	cmd := []string{os.Args[0], "-test.run=^TestAgentProcess$"}
+	for _, mode := range []string{"end_turn", "max_tokens", "denied", "hang"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Setenv("STUDY_TEST_AGENT", mode)
+			timeout := 10 * time.Second
+			if mode == "hang" {
+				timeout = time.Second
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), timeout)
+			defer cancel()
+			got, err := Generate(ctx, cmd, "일상", path)
+			if mode == "end_turn" {
+				if got != "急いで" || err != nil {
+					t.Fatalf("answer %q, error %v", got, err)
+				}
+				return
+			}
+			if got != "" || err == nil {
+				t.Fatalf("accepted partial answer %q, error %v", got, err)
+			}
+			switch mode {
+			case "hang":
+				if !errors.Is(err, context.DeadlineExceeded) {
+					t.Fatal(err)
+				}
+			case "max_tokens":
+				if !strings.Contains(err.Error(), "max_tokens") {
+					t.Fatal(err)
+				}
+			case "denied":
+				if !strings.Contains(err.Error(), "mode unavailable") {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}
