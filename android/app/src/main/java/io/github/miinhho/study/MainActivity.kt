@@ -100,7 +100,7 @@ internal fun StudyApp(state: StudyState, model: StudyViewModel, connect: () -> U
     fun create(name: String, id: String?) = model.update { createFolder(state.lang, name, id) }
     fun membership(id: String, item: String) = model.update { toggle(id, item) }
     fun mark(id: String) = model.update { bookmark(id) }
-    fun configure(config: Settings) = model.change(state.lang, config)
+    fun configure(transform: Settings.() -> Settings) = model.change(state.lang, transform)
 
     val duration = if (state.settings.reduceMotion) 0 else 160
     NavDisplay(
@@ -125,8 +125,14 @@ internal fun StudyApp(state: StudyState, model: StudyViewModel, connect: () -> U
                             }
                         }
                     }
-                    Page.Browse -> browseState.SaveableStateProvider("${state.lang}:${route.id}:${route.index}") {
-                        BrowseScreen(state, route.id, route.index ?: 0, ::back, { openChat(it) }, ::mark, ::search)
+                    Page.Browse -> {
+                        val filter = route.index ?: 0
+                        val content = @Composable {
+                            BrowseScreen(state, route.id, filter, ::back, { openChat(it) }, ::mark, ::search)
+                        }
+                        // Shortcuts start on the requested tab. NavDisplay retains it during a chat.
+                        if (filter == 0) browseState.SaveableStateProvider("${state.lang}:${route.id}", content)
+                        else content()
                     }
                     Page.Chat -> {
                         val id = requireNotNull(route.id)
@@ -134,7 +140,8 @@ internal fun StudyApp(state: StudyState, model: StudyViewModel, connect: () -> U
                             state, id, route.index, ::back, { mark(id) },
                             { line, offset -> model.update { position(id, line, offset) } },
                             { kind, line, source -> model.update { log(id, kind, line, source) } },
-                            model::collect, ::showWord, { picker = true; word = it }, ::configure, ::settings,
+                            model::collect, ::showWord, { picker = true; word = it },
+                            { updated -> configure { copy(speed = updated.speed) } }, ::settings,
                         )
                     }
                     Page.Folder -> FolderScreen(
@@ -156,7 +163,8 @@ internal fun StudyApp(state: StudyState, model: StudyViewModel, connect: () -> U
                     )
                     Page.Settings -> {
                         val status by Sync.status.collectAsStateWithLifecycle()
-                        SettingsScreen(state.lang, state.settings, status, ::back, ::configure, connect)
+                        val setupUid by Sync.setupUid.collectAsStateWithLifecycle()
+                        SettingsScreen(state.lang, state.settings, status, ::back, ::configure, connect, setupUid)
                     }
                 }
             }

@@ -3,6 +3,14 @@ package io.github.miinhho.study
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 
+@Preview(widthDp = 360, heightDp = 800)
+@Composable
+fun OwnerSetupPreview() {
+    StudyTheme("en") {
+        SettingsScreen("en", Settings(), "소유자 UID 등록 필요", {}, {}, {}, "sampleOwnerForLocalPreview")
+    }
+}
+
 @Preview(widthDp = 380, heightDp = 724)
 @Composable
 fun EnglishSettings() {

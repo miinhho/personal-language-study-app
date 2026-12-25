@@ -3,6 +3,7 @@ package io.github.miinhho.study
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -21,25 +22,26 @@ fun SettingsScreen(
     config: Settings,
     status: String,
     back: () -> Unit,
-    change: (Settings) -> Unit,
+    change: (Settings.() -> Settings) -> Unit,
     connect: () -> Unit,
+    setupUid: String? = null,
 ) {
     Column(Modifier.fillMaxSize()) {
         TopBar("학습 설정", back)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 21.dp)) {
             Section("대화 표시")
-            Option("한국어 번역", config.translation) { change(config.copy(translation = it)) }
+            Option("한국어 번역", config.translation) { change { copy(translation = it) } }
             if (lang == "ja") {
-                Option("후리가나", config.furigana) { change(config.copy(furigana = it)) }
+                Option("후리가나", config.furigana) { change { copy(furigana = it) } }
             }
-            Option("내 대사 가리기", config.mask) { change(config.copy(mask = it)) }
+            Option("내 대사 가리기", config.mask) { change { copy(mask = it) } }
             Section("음성")
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("재생 속도", Modifier.weight(1f))
-                TextButton({ change(config.copy(speed = config.nextSpeed())) }) { Text("${config.speed}×") }
+                TextButton({ change { copy(speed = nextSpeed()) } }) { Text("${config.speed}×") }
             }
             Section("화면")
-            Option("동작 줄이기", config.reduceMotion) { change(config.copy(reduceMotion = it)) }
+            Option("동작 줄이기", config.reduceMotion) { change { copy(reduceMotion = it) } }
             Section("자료와 학습 기록")
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -47,6 +49,12 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 TextButton(connect) { Text("동기화") }
+            }
+            if (setupUid != null) {
+                Text("동기화하려면 아래 UID를 소유자로 등록하세요.", fontSize = 14.sp)
+                SelectionContainer {
+                    Text(setupUid, Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.primary)
+                }
             }
             Section("어휘 자료 출처")
             val links = LocalUriHandler.current

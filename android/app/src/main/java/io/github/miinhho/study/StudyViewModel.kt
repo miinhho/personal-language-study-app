@@ -35,16 +35,16 @@ class StudyViewModel @Inject constructor(
     }
     private val clock = MutableStateFlow(System.currentTimeMillis())
 
+    private fun settings(raw: String?): Settings = try {
+        json.decodeFromString<Settings>(raw ?: "{}")
+    } catch (_: SerializationException) {
+        Settings()
+    }
+
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val state = preferences.map { it[language] ?: "en" }.distinctUntilChanged().flatMapLatest { lang ->
         val key = stringPreferencesKey(lang)
-        val settings = preferences.map {
-            try {
-                json.decodeFromString<Settings>(it[key] ?: "{}")
-            } catch (_: SerializationException) {
-                Settings()
-            }
-        }.distinctUntilChanged()
+        val settings = preferences.map { settings(it[key]) }.distinctUntilChanged()
         combine(repository.observe(lang), settings, clock) { data, config, now ->
             data.copy(settings = config, now = maxOf(now, System.currentTimeMillis()))
         }
@@ -66,8 +66,9 @@ class StudyViewModel @Inject constructor(
 
     fun select(lang: String) = update { store.edit { it[language] = lang } }
 
-    fun change(lang: String, settings: Settings) = update {
-        store.edit { it[stringPreferencesKey(lang)] = json.encodeToString(settings) }
+    fun change(lang: String, transform: Settings.() -> Settings) = update {
+        val key = stringPreferencesKey(lang)
+        store.edit { it[key] = json.encodeToString(settings(it[key]).transform()) }
     }
 
     suspend fun collect(source: Source) = repository.collect(source)
