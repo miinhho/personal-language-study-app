@@ -15,9 +15,9 @@
 ### 생성 데이터로 왕복 확인
 
 1. 실제 사전에서 의미를 조회해 영어·일본어 대화를 준비한다. UTF-8 JSON 파일을 각각 저장소 루트의 `data/generated-practice.json`, `data/generated-ja.json`에 둔다. 두 파일에 고유 ID와 생성 시각을 포함한다. 직접 준비하거나 ACP에서 생성한 뒤 PC 서비스의 `-import`로 별도 빈 DB에 넣어 의미 연결을 검증한다.
-2. Android SDK 테스트 명령에서 `--tests *FirebaseEmulatorTest`를 빼고 전체 테스트를 실행한다. Room 테스트가 새로 쓴 `data/generated-events.json`에는 영어 대화 열람부터 복습까지의 합성 기록이 들어간다. 해당 경로는 테스트 전용으로 사용한다.
+2. Go 서비스를 빌드하고 `$env:STUDY_PC_TEST = "1"`로 설정한다. [Android SDK 테스트 명령](../android/SYNC.md)에서 `--tests *FirebaseEmulatorTest`를 빼고 전체 테스트를 실행한다. 실제 Go 실행 파일이 임시 SQLite에 저장한 두 대화를 Android SDK가 받는다. Room 테스트가 별도로 쓴 `data/generated-events.json`에는 영어 대화 열람부터 복습까지의 합성 기록이 들어간다. 해당 경로는 테스트 전용으로 사용한다. 실행 후 `Remove-Item Env:STUDY_PC_TEST`로 해제한다.
 3. 에뮬레이터가 종료되면 `$env:STUDY_GENERATED = "1"`을 설정하고 `firebase`에서 `npm test`를 실행한다. 이후 이 환경 변수를 제거한다.
-4. 대화가 재전송되어도 한 번만 저장되고, ACK 전에 연결이 끊어져도 로컬 변경이 남는지 확인한다. 별도 실행에서 Android SDK 쪽은 PC 응답을, Go 쪽은 모바일 요청을 로컬 클라이언트로 재현한다.
+4. 대화가 재전송되어도 한 번만 저장되고, ACK 전에 연결이 끊어져도 로컬 변경이 남는지 확인한다. 별도의 Go 연결 복구 테스트에서는 모바일 요청을 인증된 REST 클라이언트로 재현한다.
 
 ### 해석 범위
 
