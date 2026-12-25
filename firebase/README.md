@@ -52,3 +52,8 @@ PC가 받은 이벤트와 ACK를 확인한 실습은 Firestore 문서 갱신 후
 개인 계정의 접근을 확인한다. 서버 SDK는 규칙을 거치지 않으므로 별도 서비스 계정의
 IAM 권한을 검토한다. [Auth 에뮬레이터 안내](https://firebase.google.com/docs/emulator-suite/connect_auth)와
 [Firestore 필드 제한 안내](https://firebase.google.com/docs/firestore/security/rules-fields)를 참고한다.
+
+운영 환경에서만 `STUDY_FCM=1`을 지정하면 PC가 새 실습을 전송한 뒤
+[FCM HTTP v1](https://firebase.google.com/docs/cloud-messaging/send/v1-api)로
+`sync` 주제에 동기화 신호 한 건을 보낸다. 주제에는 누구나 가입할 수 있어 본문이나
+사용자 식별자를 넣지 않는다. 에뮬레이터에서는 이 설정을 무시한다.

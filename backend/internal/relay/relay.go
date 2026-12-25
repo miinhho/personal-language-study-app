@@ -13,12 +13,15 @@ import (
 	"time"
 
 	"cloud.google.com/go/firestore"
+	"google.golang.org/api/fcm/v1"
 	"google.golang.org/api/iterator"
+	"google.golang.org/api/option"
 )
 
 type relay struct {
-	db   *sql.DB
-	user *firestore.DocumentRef
+	db            *sql.DB
+	user          *firestore.DocumentRef
+	notifyProject string
 }
 
 func connect(ctx context.Context, db *sql.DB, project, uid string) (relay, func() error, error) {
@@ -36,7 +39,33 @@ func connect(ctx context.Context, db *sql.DB, project, uid string) (relay, func(
 	if err != nil {
 		return relay{}, nil, err
 	}
-	return relay{db, client.Collection("users").Doc(uid)}, client.Close, nil
+	r := relay{db: db, user: client.Collection("users").Doc(uid)}
+	if address == "" && os.Getenv("STUDY_FCM") == "1" {
+		r.notifyProject = project
+	}
+	return r, client.Close, nil
+}
+
+// A topic is public. Only a constant wake-up hint is safe here.
+func notify(ctx context.Context, project string) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	service, err := fcm.NewService(ctx, option.WithScopes(fcm.FirebaseMessagingScope))
+	if err != nil {
+		return err
+	}
+	return sendHint(ctx, service, project)
+}
+
+func sendHint(ctx context.Context, service *fcm.Service, project string) error {
+	_, err := service.Projects.Messages.Send("projects/"+project, &fcm.SendMessageRequest{
+		Message: &fcm.Message{
+			Topic:   "sync",
+			Data:    map[string]string{"sync": "1"},
+			Android: &fcm.AndroidConfig{CollapseKey: "sync"},
+		},
+	}).Context(ctx).Do()
+	return err
 }
 
 func (r relay) pending() firestore.Query {

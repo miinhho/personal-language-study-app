@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -16,6 +17,8 @@ import (
 	"cloud.google.com/go/firestore"
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
+	"google.golang.org/api/fcm/v1"
+	"google.golang.org/api/option"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -57,6 +60,27 @@ func TestDemoRequiresLoopback(t *testing.T) {
 			t.Fatalf("accepted %q", address)
 		}
 	}
+}
+
+func TestWakeUpHint(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" || r.URL.Path != "/v1/projects/test/messages:send" {
+			t.Error(r.Method, r.URL.Path)
+		}
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		raw, err := json.Marshal(body)
+		if err != nil || string(raw) != `{"message":{"android":{"collapseKey":"sync"},"data":{"sync":"1"},"topic":"sync"}}` {
+			t.Error("unexpected payload", string(raw), err)
+		}
+		_, _ = io.WriteString(w, "{}")
+	}))
+	defer server.Close()
+	service, err := fcm.NewService(t.Context(), option.WithEndpoint(server.URL+"/"), option.WithoutAuthentication())
+	check(t, err)
+	check(t, sendHint(t.Context(), service, "test"))
 }
 
 func fixture(t *testing.T, path string, value any) {
@@ -109,6 +133,7 @@ func TestEmulator(t *testing.T) {
 		t.Fatal("local emulator required")
 	}
 	const project, uid = "demo-study", "study-owner"
+	t.Setenv("STUDY_FCM", "1")
 	db := testDB(t)
 	ctx := t.Context()
 	var p wire.Practice
@@ -148,6 +173,9 @@ func TestEmulator(t *testing.T) {
 	r, closeClient, err := connect(ctx, db, project, uid)
 	check(t, err)
 	defer closeClient()
+	if r.notifyProject != "" {
+		t.Fatal("enabled FCM for emulator")
+	}
 	// A second automatic pass respects the persisted next_attempt.
 	check(t, r.send(ctx, false))
 	var attempts int

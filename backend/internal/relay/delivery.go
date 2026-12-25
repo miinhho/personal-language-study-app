@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"cloud.google.com/go/firestore"
@@ -62,10 +63,18 @@ func storeEvent(ctx context.Context, db *sql.DB, id, payload string) error {
 	return nil
 }
 
-func (r relay) publish(ctx context.Context, id, payload string) (bool, error) {
+type delivery int
+
+const (
+	waiting delivery = iota
+	created
+	confirmed
+)
+
+func (r relay) publish(ctx context.Context, id, payload string) (delivery, error) {
 	var p wire.Practice
 	if json.Unmarshal([]byte(payload), &p) != nil || p.ID != id || p.Validate() != nil {
-		return false, errors.New("invalid practice in outbox")
+		return waiting, errors.New("invalid practice in outbox")
 	}
 	ref := r.user.Collection("practices").Doc(id)
 	doc, err := ref.Get(ctx)
@@ -73,19 +82,22 @@ func (r relay) publish(ctx context.Context, id, payload string) (bool, error) {
 		// Create never resets a concurrent ACK. A concurrent creation will
 		// be reconciled on the next attempt.
 		_, err := ref.Create(ctx, envelope{Version: wire.Version, Payload: payload})
-		return false, err
+		return created, err
 	}
 	if err != nil {
-		return false, err
+		return waiting, err
 	}
 	var msg envelope
 	if err := doc.DataTo(&msg); err != nil {
-		return false, err
+		return waiting, err
 	}
 	if msg.Version != wire.Version || msg.Payload != payload {
-		return false, errors.New("practice ID reused with different content")
+		return waiting, errors.New("practice ID reused with different content")
 	}
-	return msg.Acked, nil
+	if msg.Acked {
+		return confirmed, nil
+	}
+	return waiting, nil
 }
 
 // Read one row at a time so the only SQLite connection is free during RPCs.
@@ -93,6 +105,7 @@ func (r relay) publish(ctx context.Context, id, payload string) (bool, error) {
 func (r relay) send(ctx context.Context, manual bool) error {
 	var last string
 	var failures error
+	var published bool
 	for {
 		var id, payload string
 		var attempts int
@@ -100,21 +113,28 @@ func (r relay) send(ctx context.Context, manual bool) error {
 			WHERE id>? AND acked_at IS NULL AND (? OR next_attempt<=?) ORDER BY id LIMIT 1`,
 			last, manual, time.Now().UnixMilli()).Scan(&id, &payload, &attempts)
 		if errors.Is(err, sql.ErrNoRows) {
+			if published && r.notifyProject != "" {
+				if err := notify(ctx, r.notifyProject); err != nil {
+					slog.Warn("FCM hint failed; client will retry on schedule", "error", err)
+				}
+			}
 			return failures
 		}
 		if err != nil {
 			return err
 		}
 		last = id
-		acked, sendErr := r.publish(ctx, id, payload)
+		state, sendErr := r.publish(ctx, id, payload)
 		if sendErr != nil {
 			failures = errors.Join(failures, fmt.Errorf("publish %s: %w", id, sendErr))
+		} else if state == created {
+			published = true
 		}
 		now := time.Now()
 		delay := 30 * time.Second << min(attempts, 6)
 		_, err = r.db.ExecContext(ctx, `UPDATE outbox SET attempts=attempts+1,next_attempt=?,
 			acked_at=CASE WHEN ? THEN ? END WHERE id=? AND acked_at IS NULL`,
-			now.Add(delay).UnixMilli(), acked, now.UnixMilli(), id)
+			now.Add(delay).UnixMilli(), state == confirmed, now.UnixMilli(), id)
 		if err != nil {
 			return err
 		}
