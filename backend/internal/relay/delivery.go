@@ -54,7 +54,9 @@ func (r relay) receive(ctx context.Context, doc *firestore.DocumentSnapshot) err
 
 	// A crash here leaves an unacknowledged event. The same ID and bytes
 	// can be replayed safely, including after a failed ACK response.
-	_, err = doc.Ref.Update(ctx, []firestore.Update{{Path: "acked", Value: true}}, firestore.LastUpdateTime(doc.UpdateTime))
+	ack, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	_, err = doc.Ref.Update(ack, []firestore.Update{{Path: "acked", Value: true}}, firestore.LastUpdateTime(doc.UpdateTime))
 	return err
 }
 
@@ -87,6 +89,9 @@ const (
 )
 
 func (r relay) publish(ctx context.Context, id, payload string) (delivery, error) {
+	// Keep time for the parent to persist backoff even when an RPC stalls.
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
 	var p wire.Practice
 	if json.Unmarshal([]byte(payload), &p) != nil || p.ID != id || p.Validate() != nil {
 		return waiting, errors.New("invalid practice in outbox")
@@ -119,21 +124,26 @@ func (r relay) publish(ctx context.Context, id, payload string) (delivery, error
 // An explicit Sync ignores backoff and retries pending records immediately.
 func (r relay) send(ctx context.Context, manual bool) error {
 	var last string
-	var failures error
+	var firstFailure error
 	var published bool
-	for {
+	cutoff := time.Now().UnixMilli()
+	for n := 0; manual || n < batchSize; n++ {
 		var id, payload string
 		var attempts int
-		err := r.db.QueryRowContext(ctx, `SELECT id,payload,attempts FROM outbox
-			WHERE id>? AND acked_at IS NULL AND (? OR next_attempt<=?) ORDER BY id LIMIT 1`,
-			last, manual, time.Now().UnixMilli()).Scan(&id, &payload, &attempts)
+		// The unsent index finds due work in order. Every attempted row moves
+		// past this fixed cutoff, so neither a broken record nor a stream of
+		// fresh imports can force an unbounded pass.
+		var row *sql.Row
+		if manual {
+			row = r.db.QueryRowContext(ctx, `SELECT id,payload,attempts FROM outbox
+				WHERE acked_at IS NULL AND id>? ORDER BY id LIMIT 1`, last)
+		} else {
+			row = r.db.QueryRowContext(ctx, `SELECT id,payload,attempts FROM outbox
+				WHERE acked_at IS NULL AND next_attempt<=? ORDER BY next_attempt LIMIT 1`, cutoff)
+		}
+		err := row.Scan(&id, &payload, &attempts)
 		if errors.Is(err, sql.ErrNoRows) {
-			if published && r.notifyProject != "" {
-				if err := notify(ctx, r.notifyProject); err != nil {
-					slog.Warn("FCM hint failed; client will retry on schedule", "error", err)
-				}
-			}
-			return failures
+			break
 		}
 		if err != nil {
 			return err
@@ -141,7 +151,9 @@ func (r relay) send(ctx context.Context, manual bool) error {
 		last = id
 		state, sendErr := r.publish(ctx, id, payload)
 		if sendErr != nil {
-			failures = errors.Join(failures, fmt.Errorf("publish %s: %w", id, sendErr))
+			if firstFailure == nil {
+				firstFailure = fmt.Errorf("publish %s: %w", id, sendErr)
+			}
 		} else if state == created {
 			published = true
 		}
@@ -154,4 +166,10 @@ func (r relay) send(ctx context.Context, manual bool) error {
 			return err
 		}
 	}
+	if published && r.notifyProject != "" {
+		if err := notify(ctx, r.notifyProject); err != nil {
+			slog.Warn("FCM hint failed; client will retry on schedule", "error", err)
+		}
+	}
+	return firstFailure
 }

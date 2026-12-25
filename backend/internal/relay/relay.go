@@ -19,6 +19,8 @@ import (
 	"google.golang.org/api/option"
 )
 
+const batchSize = 64
+
 type relay struct {
 	db            *sql.DB
 	user          *firestore.DocumentRef
@@ -76,17 +78,22 @@ func (r relay) pending() firestore.Query {
 func (r relay) pull(ctx context.Context) error {
 	docs := r.pending().Documents(ctx)
 	defer docs.Stop()
-	var failures error
+	var rejected error
 	for {
 		doc, err := docs.Next()
 		if err == iterator.Done {
-			return failures
+			return rejected
 		}
 		if err != nil {
-			return errors.Join(failures, err)
+			return err
 		}
 		if err := r.receive(ctx, doc); err != nil {
-			failures = errors.Join(failures, fmt.Errorf("receive %s: %w", doc.Ref.ID, err))
+			if !errors.Is(err, database.ErrInvalidEvent) {
+				return fmt.Errorf("receive %s: %w", doc.Ref.ID, err)
+			}
+			if rejected == nil {
+				rejected = fmt.Errorf("receive %s: %w", doc.Ref.ID, err)
+			}
 		}
 	}
 }
@@ -100,48 +107,98 @@ func Sync(ctx context.Context, db *sql.DB, project, uid string) error {
 		return err
 	}
 	defer closeClient()
-	return errors.Join(r.pull(ctx), r.send(ctx, true), r.prune(ctx, time.Now().Add(-7*24*time.Hour)))
+	incoming := make(chan error, 1)
+	go func() { incoming <- r.pull(ctx) }()
+	outgoing := r.send(ctx, true)
+	return errors.Join(<-incoming, outgoing, r.prune(ctx, time.Now().Add(-7*24*time.Hour)))
 }
 
 func (r relay) prune(ctx context.Context, before time.Time) error {
 	for _, name := range []string{"events", "practices"} {
-		docs := r.user.Collection(name).Where("acked", "==", true).Documents(ctx)
-		defer docs.Stop()
+		var after string
 		for {
-			doc, err := docs.Next()
-			if err == iterator.Done {
-				break
-			}
+			next, err := r.prunePage(ctx, name, before, after)
 			if err != nil {
 				return err
 			}
-			if !doc.UpdateTime.Before(before) {
-				continue
+			if next == "" {
+				break
 			}
-			msg, ok := readEnvelope(doc.Data())
-			if !ok || !msg.Acked {
-				continue
-			}
-			// Never remove the sole ACK while this PC was offline.
-			var known bool
-			query := "SELECT EXISTS(SELECT 1 FROM events WHERE id=? AND payload=?)"
-			if name == "practices" {
-				query = "SELECT EXISTS(SELECT 1 FROM outbox WHERE id=? AND payload=? AND acked_at IS NOT NULL)"
-			}
-			if err := r.db.QueryRowContext(ctx, query, doc.Ref.ID, msg.Payload).Scan(&known); err != nil {
-				return err
-			}
-			if known {
-				if _, err := doc.Ref.Delete(ctx, firestore.LastUpdateTime(doc.UpdateTime)); err != nil {
-					return err
-				}
-			}
+			after = next
 		}
 	}
 	return nil
 }
 
+// The cursor advances over retained ACKs too. A large collection of recent or
+// unrecognized documents must not hide older records at the end of the index.
+func (r relay) prunePage(ctx context.Context, name string, before time.Time, after string) (string, error) {
+	q := r.user.Collection(name).Where("acked", "==", true).OrderBy(firestore.DocumentID, firestore.Asc).Limit(batchSize)
+	if after != "" {
+		q = q.StartAfter(after)
+	}
+	docs := q.Documents(ctx)
+	defer docs.Stop()
+	query := "SELECT EXISTS(SELECT 1 FROM events WHERE id=? AND payload=?)"
+	if name == "practices" {
+		query = "SELECT EXISTS(SELECT 1 FROM outbox WHERE id=? AND payload=? AND acked_at IS NOT NULL)"
+	}
+	for range batchSize {
+		doc, err := docs.Next()
+		if err == iterator.Done {
+			return "", nil
+		}
+		if err != nil {
+			return after, err
+		}
+		msg, ok := readEnvelope(doc.Data())
+		if doc.UpdateTime.Before(before) && ok && msg.Acked {
+			// Never remove the sole ACK while this PC was offline.
+			var known bool
+			if err := r.db.QueryRowContext(ctx, query, doc.Ref.ID, msg.Payload).Scan(&known); err != nil {
+				return after, err
+			}
+			if known {
+				if _, err := doc.Ref.Delete(ctx, firestore.LastUpdateTime(doc.UpdateTime)); err != nil {
+					return after, err
+				}
+			}
+		}
+		after = doc.Ref.ID
+	}
+	return after, nil
+}
+
+type cleanup struct {
+	after string
+	due   time.Time
+}
+
+func (r relay) maintain(ctx context.Context, cursors map[string]cleanup, now time.Time) {
+	for _, name := range []string{"events", "practices"} {
+		c := cursors[name]
+		if now.Before(c.due) {
+			continue
+		}
+		next, err := r.prunePage(ctx, name, now.Add(-7*24*time.Hour), c.after)
+		c.after = next
+		if err != nil {
+			if ctx.Err() == nil {
+				slog.Warn("cleaning up acknowledged deliveries", "collection", name, "error", err)
+			}
+		} else if next == "" {
+			c.due = now.Add(24 * time.Hour)
+		}
+		cursors[name] = c
+	}
+}
+
 func (r relay) listen(ctx context.Context) error {
+	// A snapshot materializes the entire initial result. Stream any offline
+	// backlog first. The snapshot then covers writes racing with that drain.
+	if err := r.pull(ctx); err != nil && !errors.Is(err, database.ErrInvalidEvent) {
+		return err
+	}
 	snapshots := r.pending().Snapshots(ctx)
 	defer snapshots.Stop()
 	for {
@@ -149,7 +206,6 @@ func (r relay) listen(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		var failures error
 		for _, change := range snapshot.Changes {
 			if change.Kind == firestore.DocumentRemoved {
 				continue
@@ -161,13 +217,10 @@ func (r relay) listen(ctx context.Context) error {
 					slog.Warn("leaving event unacknowledged", "id", change.Doc.Ref.ID, "error", err)
 					continue
 				}
-				failures = errors.Join(failures, fmt.Errorf("receive %s: %w", change.Doc.Ref.ID, err))
+				// Reopen to include any records whose ACK failed even if the phone
+				// writes nothing else.
+				return fmt.Errorf("receive %s: %w", change.Doc.Ref.ID, err)
 			}
-		}
-		// Reopening the query includes any records whose ACK failed, even
-		// if nothing else is written by the phone.
-		if failures != nil {
-			return failures
 		}
 	}
 }
@@ -200,20 +253,16 @@ func Run(ctx context.Context, db *sql.DB, project, uid string) error {
 	}()
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
-	var cleanup time.Time
+	cursors := make(map[string]cleanup)
 	for {
-		pass, cancel := context.WithTimeout(ctx, time.Minute)
+		pass, cancel := context.WithTimeout(ctx, 50*time.Second)
 		if err := r.send(pass, false); err != nil && ctx.Err() == nil {
 			slog.Warn("retrying practice delivery", "error", err)
 		}
-		if time.Now().After(cleanup) {
-			if err := r.prune(pass, time.Now().Add(-7*24*time.Hour)); err != nil && ctx.Err() == nil {
-				slog.Warn("cleaning up acknowledged deliveries", "error", err)
-			} else {
-				cleanup = time.Now().Add(24 * time.Hour)
-			}
-		}
 		cancel()
+		pruning, stop := context.WithTimeout(ctx, 10*time.Second)
+		r.maintain(pruning, cursors, time.Now())
+		stop()
 		select {
 		case <-ctx.Done():
 			<-done
