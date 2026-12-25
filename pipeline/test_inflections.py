@@ -5,8 +5,29 @@ from io import BytesIO
 
 import pytest
 
-from lexicon import SCHEMA, english, japanese, japanese_forms
+from lexicon import SCHEMA, english, japanese, japanese_forms, verb_forms
 from neighbors import candidates
+
+
+def test_irregular_participles_do_not_hide_regular_past_or_duplicate_particles():
+    forms = {
+        "die": {"dying"},
+        "singe": {"singing"},
+        "tie": {"tying"},
+        "put": {"putting"},
+        "take": {"took", "taken"},
+        "take off": {"took off"},
+    }
+    assert set(verb_forms("die", forms)) == {"died", "dies", "dying"}
+    assert set(verb_forms("singe", forms)) == {"singed", "singes", "singeing"}
+    assert "tied up" in set(verb_forms("tie up", forms))
+    assert set(verb_forms("put off", forms)) == {"putting off", "puts off"}
+    assert set(verb_forms("take off", forms)) == {
+        "took off",
+        "taken off",
+        "takes off",
+        "taking off",
+    }
 
 
 def test_english_inflections_link_to_verbs_only_and_do_not_expand_embeddings():

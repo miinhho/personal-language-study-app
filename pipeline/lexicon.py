@@ -48,6 +48,10 @@ def key(lang: str, source: str) -> str:
 # Ordinal zero denotes a search alias, never an authored JMdict spelling.
 # Don't resolve dictionary cross-references or expand embeddings through aliases.
 ALIAS = "INSERT OR IGNORE INTO forms VALUES(?, '', ?, 0)"
+UNCHANGED_PAST = frozenset(
+    "beset broadcast burst cast cost crosscut cut hit hurt inset let offset put read reset set "
+    "shut slit split spread sublet typeset underbid undercut upset".split()
+)
 
 
 def verb_forms(lemma, irregular):
@@ -55,7 +59,16 @@ def verb_forms(lemma, irregular):
     head, space, tail = lemma.partition(" ")
     if not head.isascii() or not head.isalpha():
         return
-    forms = set(irregular.get(head, ())) | set(irregular.get(lemma, ()))
+    if tail:
+        # A dictionary-supplied multi-word form already contains its particle.
+        yield from sorted(irregular.get(lemma, ()))
+    forms = set(irregular.get(head, ()))
+    # The pinned OEWN lists "singing" for both sing and singe.
+    if head == "singe":
+        forms.discard("singing")
+        forms.add("singeing")
+    if head == "taxi":
+        forms.add("taxiing")
     if head != "be":
         consonant_y = len(head) > 1 and head.endswith("y") and head[-2] not in "aeiou"
         if head != "have":
@@ -68,9 +81,12 @@ def verb_forms(lemma, irregular):
         if not any(f.endswith("ing") for f in forms):
             drop_e = head.endswith("e") and not head.endswith(("ee", "oe", "ye"))
             forms.add((head[:-1] if drop_e else head) + "ing")
-        # Do not fabricate regular past forms for an irregular verb.
-        unchanged = {"broadcast", "burst", "cast", "cost", "hurt", "read", "shut", "spread"}
-        if (head not in irregular and head not in unchanged) or head in {"show", "travel"}:
+        # OEWN can supply only a participle (die → dying) or only an alternate
+        # past (show → shown). Some verbs have no distinct past form at all.
+        has_past = any(not form.endswith("ing") for form in irregular.get(head, ()))
+        if head in {"sled", "bulldog"}:
+            forms.add(head + head[-1] + "ed")
+        elif (not has_past and head not in UNCHANGED_PAST) or head in {"show", "travel"}:
             forms.add(head[:-1] + "ied" if consonant_y else head.removesuffix("e") + "ed")
     for form in sorted(forms):
         yield form + space + tail
