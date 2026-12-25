@@ -17,6 +17,7 @@ internal interface Speech {
         started: () -> Unit,
         range: (Int) -> Unit,
         done: () -> Unit,
+        interrupted: () -> Unit,
         error: () -> Unit,
     )
     fun stop()
@@ -44,7 +45,7 @@ internal class DialoguePlayer(
         if (current.playing) {
             pause()
         } else {
-            if (current.offset == lines[current.line].text.length) current = Playback()
+            if (current.offset == lines[current.line].text.length) select(0, speed, play = false)
             speak(speed)
         }
     }
@@ -58,9 +59,11 @@ internal class DialoguePlayer(
     }
 
     fun repeatLine(line: Int, speed: Float) {
+        if (line !in lines.indices) return
         if (current.line != line) select(line, speed, play = false)
         current = current.copy(repeating = !current.repeating)
         if (current.repeating && !current.playing) {
+            if (current.offset != 0) position(line, 0)
             current = current.copy(offset = 0)
             speak(speed)
         }
@@ -94,6 +97,7 @@ internal class DialoguePlayer(
             speed,
             started = { heard(line, repeat) },
             range = { start -> current = current.copy(offset = text.safeOffset(offset + start)) },
+            interrupted = ::pause,
             done = {
                 when {
                     current.repeating -> {

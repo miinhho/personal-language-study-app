@@ -39,6 +39,12 @@ class DialogueTest {
     private val heard = mutableListOf<Pair<Int, Boolean>>()
     private var unavailable = false
 
+    @Test
+    fun aSupplementaryHanCharacterCanBeTappedOutsideMappedExpressions() {
+        val japanese = practice.copy(lang = "ja", lines = listOf(Line(true, "𠮷", "길할 길", emptyList())))
+        assertEquals("𠮷", japanese.tapSource(0, 0)?.usage?.surface)
+    }
+
     private fun player(line: Int = 0, offset: Int = 0) = DialoguePlayer(
         practice.lines, line, offset, voice,
         position = { n, i -> positions.add(n to i) },
@@ -80,6 +86,21 @@ class DialogueTest {
         assertEquals(1 to 6, positions.last())
         player.toggle(1f)
         assertEquals(0, player.state.value.line)
+        assertEquals(0 to 0, positions.last())
+    }
+
+    @Test
+    fun engineInterruptionSavesTheCursorAndLoopRestartsAtZero() {
+        val player = player()
+        player.toggle(1f)
+        voice.range(4)
+        voice.interrupted()
+        assertEquals(Playback(offset = 4), player.state.value)
+        assertFalse(unavailable)
+        player.repeatLine(0, 1f)
+        assertEquals(listOf(0 to 4, 0 to 0), positions)
+        assertEquals("Can make it!", voice.text)
+        assertTrue(player.state.value.repeating)
     }
 
     @Test
@@ -99,6 +120,7 @@ class DialogueTest {
         var closed = false
         var fail = false
         lateinit var done: () -> Unit
+        lateinit var interrupted: () -> Unit
         lateinit var range: (Int) -> Unit
 
         override fun speak(
@@ -107,12 +129,14 @@ class DialogueTest {
             started: () -> Unit,
             range: (Int) -> Unit,
             done: () -> Unit,
+            interrupted: () -> Unit,
             error: () -> Unit,
         ) {
             this.text = text
             this.rate = speed
             this.range = range
             this.done = done
+            this.interrupted = interrupted
             if (fail) error() else started()
         }
 

@@ -12,7 +12,7 @@ internal fun Practice.tapSource(line: Int, offset: Int): Source? {
     val end = iterator.following(offset)
     if (end == BreakIterator.DONE) return null
     val start = iterator.previous()
-    if (start < 0 || item.text.substring(start, end).none { it.isLetterOrDigit() }) return null
+    if (start < 0 || !item.text.substring(start, end).codePoints().anyMatch(Character::isLetterOrDigit)) return null
     return rangeSource(line, start, end)
 }
 

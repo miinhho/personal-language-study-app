@@ -20,23 +20,31 @@ internal class AndroidSpeech(private val context: Context, private val lang: Str
         started: () -> Unit,
         range: (Int) -> Unit,
         done: () -> Unit,
+        interrupted: () -> Unit,
         error: () -> Unit,
     ) {
-        val id = (++generation).toString()
+        val request = ++generation
+        val id = request.toString()
         val play = {
             val tts = engine
             if (tts != null && ready) {
                 tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     // Some engines deliver the previous utterance's completion even after stop().
-                    private fun dispatch(utterance: String?, action: () -> Unit) {
-                        if (utterance == id) main.post { if (id == generation.toString()) action() }
+                    private fun dispatch(utterance: String?, terminal: Boolean = false, action: () -> Unit) {
+                        if (utterance == id) main.post {
+                            if (request != generation) return@post
+                            if (terminal) generation++
+                            action()
+                        }
                     }
-                    override fun onStart(utteranceId: String?) = dispatch(utteranceId, started)
+                    override fun onStart(utteranceId: String?) = dispatch(utteranceId, action = started)
                     override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) =
                         dispatch(utteranceId) { range(start) }
-                    override fun onDone(utteranceId: String?) = dispatch(utteranceId, done)
+                    override fun onDone(utteranceId: String?) = dispatch(utteranceId, true, done)
+                    override fun onStop(utteranceId: String?, wasInterrupted: Boolean) =
+                        dispatch(utteranceId, true, interrupted)
                     @Deprecated("Implements the legacy Android TTS callback")
-                    override fun onError(utteranceId: String?) = dispatch(utteranceId, error)
+                    override fun onError(utteranceId: String?) = dispatch(utteranceId, true, error)
                 })
                 if (tts.setSpeechRate(speed) == TextToSpeech.ERROR ||
                     tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) == TextToSpeech.ERROR

@@ -116,7 +116,7 @@ internal fun ChatContent(
                         contentPadding = PaddingValues(horizontal = 17.dp, vertical = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        item {
+                        item(key = "situation", contentType = "situation") {
                             Text(
                                 practice.situation,
                                 Modifier.fillMaxWidth().padding(bottom = 13.dp),
@@ -126,7 +126,12 @@ internal fun ChatContent(
                                 textAlign = TextAlign.Center,
                             )
                         }
-                        itemsIndexed(practice.lines) { index, line ->
+                        itemsIndexed(
+                            practice.lines,
+                            // Line numbers are immutable within a practice in the transfer contract.
+                            key = { index, _ -> "${practice.id}:$index" },
+                            contentType = { _, line -> if (line.mine) "mine" else "partner" },
+                        ) { index, line ->
                             val active = playback.line == index
                             Bubble(
                                 practice, index, line, settings,

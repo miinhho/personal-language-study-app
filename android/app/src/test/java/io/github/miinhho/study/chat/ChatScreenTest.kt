@@ -32,19 +32,22 @@ class ChatScreenTest {
         ),
     )
     private val saved = mutableListOf<Source>()
+    private val lookups = mutableListOf<Source>()
     private val folders = mutableListOf<String>()
+    private val opened = mutableListOf<String>()
 
-    private fun show() {
+    private fun show(words: List<Word> = emptyList()) {
         val state = StudyState(
-            lang = "ja", practices = listOf(practice),
+            lang = "ja", practices = listOf(practice), words = words,
             settings = Settings(mask = true, reduceMotion = true),
         )
         ui.setContent {
             StudyTheme("ja") {
                 ChatScreen(
-                    state, practice.id, null, {}, {}, { _, _ -> }, { _, _, _ -> },
+                    state, practice.id, null, {}, {}, { _, _ -> },
+                    log = { kind, _, source -> if (kind == "lookup") lookups.add(requireNotNull(source)) },
                     collect = { saved.add(it); "item" },
-                    word = {},
+                    word = { opened.add(it) },
                     picker = { folders.add(it) },
                     settings = {},
                     openSettings = {},
@@ -70,10 +73,26 @@ class ChatScreenTest {
         ui.onNodeWithText("단어장에 담기").assertDoesNotExist()
         ui.runOnIdle {
             assertEquals(listOf(Source("train", 0, hurry)), saved)
+            assertEquals(saved, lookups)
             assertEquals(emptyList<String>(), folders)
         }
         ui.onNodeWithText("단어장에 추가").performClick()
         ui.runOnIdle { assertEquals(listOf("item"), folders) }
+    }
+
+    @Test
+    fun existingSenseLinksNewContextAndOpensTheOriginalItem() {
+        val previous = Source("earlier", 2, hurry)
+        show(listOf(Word("item", "ja", "急ぐ", "hurry", "서두르다", 1, "2026-09-02", listOf(previous))))
+        ui.onNodeWithText("急いで！").performSemanticsAction(SemanticsActions.SetSelection) {
+            it(0, 3, true)
+        }
+        ui.onNodeWithText("저장한 표현 보기").performClick()
+        ui.runOnIdle {
+            assertEquals(listOf(Source("train", 0, hurry)), saved)
+            assertEquals(listOf("item"), opened)
+            assertEquals(emptyList<String>(), folders)
+        }
     }
 
     @Test
@@ -86,6 +105,7 @@ class ChatScreenTest {
         ui.onNodeWithText("단어장에 담기").performClick()
         ui.runOnIdle {
             assertEquals(listOf(practice.rangeSource(0, 0, 2)), saved)
+            assertEquals(saved, lookups)
         }
     }
 }

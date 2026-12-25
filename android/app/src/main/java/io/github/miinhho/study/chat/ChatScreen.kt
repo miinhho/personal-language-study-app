@@ -92,11 +92,18 @@ fun ChatScreen(
         }
     }
     BackHandler(enabled = selected != null) { selected = null }
-    // Moving native selection handles produces intermediate ranges, not individual lookups.
-    LaunchedEffect(selected) {
-        selected?.let {
-            if (it.usage.sense.startsWith("manual:")) delay(250)
-            record("lookup", it.line, it)
+    var lookedUp by remember(selected) { mutableStateOf(false) }
+    fun lookup(source: Source) {
+        if (!lookedUp) {
+            record("lookup", source.line, source)
+            lookedUp = true
+        }
+    }
+    // Native handles produce intermediate ranges. Saving commits the final range immediately.
+    selected?.let { source ->
+        LaunchedEffect(source) {
+            if (source.usage.sense.startsWith("manual:")) delay(250)
+            lookup(source)
         }
     }
     ChatContent(
@@ -140,6 +147,7 @@ fun ChatScreen(
                 selected = action.source
             }
             ChatAction.Save -> if (!saving) selected?.let { source ->
+                lookup(source)
                 saving = true
                 scope.launch {
                     val id = try {

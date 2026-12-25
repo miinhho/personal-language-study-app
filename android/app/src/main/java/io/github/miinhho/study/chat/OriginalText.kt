@@ -90,8 +90,9 @@ internal fun OriginalText(
                                 val result = layout ?: break
                                 val point = change.position
                                 val cursor = result.getOffsetForPosition(point)
-                                // The cursor on the right half of a glyph belongs to the next character.
-                                val offset = (cursor - 1..cursor).firstOrNull {
+                                // A right-half tap can place the caret beyond both UTF-16 units of a glyph.
+                                val previous = if (cursor == 0) 0 else line.text.offsetByCodePoints(cursor, -1)
+                                val offset = (previous..cursor).firstOrNull {
                                     it in line.text.indices && result.getBoundingBox(it).contains(point)
                                 } ?: break
                                 nativeRange = TextRange.Zero
