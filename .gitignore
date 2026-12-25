@@ -17,6 +17,7 @@ local.properties
 keystore.properties
 google-services.json
 /android/app/src/release/res/values/firebase.xml
+/android/app/release/
 node_modules/
 .firebase/
 .prevue/
