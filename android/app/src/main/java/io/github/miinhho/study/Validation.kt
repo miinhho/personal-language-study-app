@@ -5,7 +5,7 @@ private val documentId = Regex("[A-Za-z0-9_-]{1,128}")
 fun Practice.validate() {
     require(id.matches(documentId) && lang in listOf("en", "ja"))
     require(title.isNotBlank() && category.isNotBlank() && situation.isNotBlank() && createdAt > 0)
-    require(tags.none(String::isBlank))
+    require(tags.none(String::isBlank) && tags.size == tags.toSet().size)
     require(lines.any { it.mine } && lines.any { !it.mine } && lines.any { it.uses.isNotEmpty() })
     lines.forEach { line ->
         require(line.text.isNotBlank() && line.translation.isNotBlank())

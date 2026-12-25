@@ -14,4 +14,6 @@ Firestore 경로는 `users/{uid}/practices/{id}`와 `users/{uid}/events/{id}`다
 | grade | wordId, memory, rating(1~4), direction, algorithm, parameters |
 | folder, deleteFolder | folder와 소속 wordIds |
 
-필드 정의는 [Kotlin](../android/app/src/main/java/io/github/miinhho/study/Models.kt)과 [Go](../backend/internal/wire/wire.go)에 있다. optional 필드는 생략할 수 있다. 수신 순서와 활동 순서가 다를 수 있다. 개인화에는 활동 시각을 사용한다.
+필드 정의는 [Kotlin](../android/app/src/main/java/io/github/miinhho/study/Models.kt), [기억 상태](../android/app/src/main/java/io/github/miinhho/study/review/Fsrs.kt), [Go](../backend/internal/wire/wire.go)에 있다. 필드 이름은 대소문자를 구분하고 중복하지 않는다. 선택 필드는 생략할 수 있다. 실습 태그와 폴더의 wordIds는 각각 중복 없이 보낸다.
+
+PC는 발화 번호와 재생 위치, 선택 범위와 의미를 원본 실습에 대조한다. 직접 선택한 표현은 원문 그대로를 기본형으로, 문장 번역을 뜻으로 보낸다. [일본어 수집 예시](collect-ja.json)처럼 첫 수집 시에는 기억 상태의 rating, stability, difficulty, due가 모두 0이고 lastReview는 없다. 다른 용례를 추가할 때는 기존 기억 상태를 보낸다. 수신 순서와 활동 순서가 다를 수 있으므로 복습 평가가 수집보다 먼저 도착해도 저장한다. 개인화에는 활동 시각을 사용한다.

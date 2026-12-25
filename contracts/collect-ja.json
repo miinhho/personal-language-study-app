@@ -1,0 +1,31 @@
+{
+  "id": "collect-hurry",
+  "kind": "collect",
+  "lang": "ja",
+  "at": 1780000001000,
+  "day": "2026-05-28",
+  "practiceId": "ja-train",
+  "wordId": "hurry",
+  "source": {
+    "practiceId": "ja-train",
+    "line": 1,
+    "usage": {
+      "start": 0,
+      "end": 3,
+      "surface": "急いで",
+      "lemma": "急ぐ",
+      "sense": "ja:hurry",
+      "meaning": "서두르다"
+    }
+  },
+  "memory": {
+    "wordId": "hurry",
+    "direction": "recognition",
+    "stability": 0.0,
+    "difficulty": 0.0,
+    "due": 0,
+    "rating": 0,
+    "algorithm": "FSRS-6",
+    "parameters": "default-v1"
+  }
+}

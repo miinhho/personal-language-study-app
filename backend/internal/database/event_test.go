@@ -1,0 +1,70 @@
+package database
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
+)
+
+func TestEventAgainstPersistedPractice(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "study.sqlite")
+	db, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p wire.Practice
+	var e wire.Event
+	for name, dest := range map[string]any{"practice-ja": &p, "collect-ja": &e} {
+		b, err := os.ReadFile("../../../contracts/" + name + ".json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(b, dest); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := Save(ctx, db, p); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err = Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	check := func(valid bool) {
+		t.Helper()
+		err := ValidateEvent(ctx, db, e)
+		if valid && err != nil || !valid && !errors.Is(err, ErrInvalidEvent) {
+			t.Fatalf("expected valid=%v, got %v", valid, err)
+		}
+	}
+	check(true)
+	e.Source.Usage.Sense = "ja:another"
+	check(false)
+	e.Source.Usage = wire.Usage{Start: 0, End: 2, Surface: "🚆", Lemma: "🚆", Sense: "manual:ja-train:0:0:2", Meaning: p.Lines[0].Translation}
+	e.Source.Line = 0
+	check(true)
+	e.Source.Usage.Surface, e.Source.Usage.Lemma = "🚄", "🚄"
+	check(false)
+
+	e.Kind, e.Source, e.WordID, e.Memory = "position", nil, "", nil
+	e.Progress = &wire.Progress{PracticeID: p.ID, Offset: 1}
+	check(false) // between the two UTF-16 units of 🚆
+	e.Progress.Offset = 2
+	check(true)
+	e.Progress.Offset = 100
+	check(false)
+	e.Progress.Offset = 0
+	e.Lang = "en"
+	check(false)
+	e.Lang, e.Progress.Line = p.Lang, len(p.Lines)
+	check(false)
+}

@@ -2,6 +2,7 @@
 package wire
 
 import (
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"regexp"
@@ -106,12 +107,32 @@ func filled(fields ...string) bool {
 	return true
 }
 
+func unique(fields []string) bool {
+	seen := make(map[string]bool, len(fields))
+	for _, field := range fields {
+		if seen[field] {
+			return false
+		}
+		seen[field] = true
+	}
+	return true
+}
+
 func (u Usage) valid() bool {
-	return u.Start >= 0 && u.End > u.Start && u.End-u.Start == len(utf16.Encode([]rune(u.Surface))) && filled(u.Surface, u.Lemma, u.Sense, u.Meaning)
+	return u.Start >= 0 && u.End > u.Start && filled(u.Surface, u.Lemma, u.Sense, u.Meaning) &&
+		u.End-u.Start == len(utf16.Encode([]rune(u.Surface)))
+}
+
+// Matches compares UTF-16 units directly so neither half of a surrogate pair
+// can accidentally match a replacement character.
+func (u Usage) Matches(units []uint16) bool {
+	return u.Start >= 0 && u.End > u.Start && u.End <= len(units) &&
+		slices.Equal(units[u.Start:u.End], utf16.Encode([]rune(u.Surface)))
 }
 
 func (p Practice) Validate() error {
-	if !idPattern.MatchString(p.ID) || !validLanguage(p.Lang) || !filled(p.Title, p.Category, p.Situation) || p.CreatedAt <= 0 || len(p.Lines) < 2 || !filled(p.Tags...) {
+	if !idPattern.MatchString(p.ID) || !validLanguage(p.Lang) || !filled(p.Title, p.Category, p.Situation) ||
+		p.CreatedAt <= 0 || len(p.Lines) < 2 || !filled(p.Tags...) || !unique(p.Tags) {
 		return errors.New("invalid practice metadata")
 	}
 	var mine, other, used bool
@@ -124,9 +145,7 @@ func (p Practice) Validate() error {
 		units := utf16.Encode([]rune(l.Text))
 		cursor := 0
 		for _, u := range l.Uses {
-			// Comparing code units directly also rejects either half of a surrogate pair.
-			if !u.valid() || u.Start < cursor || u.End > len(units) ||
-				!slices.Equal(units[u.Start:u.End], utf16.Encode([]rune(u.Surface))) {
+			if !u.valid() || u.Start < cursor || !u.Matches(units) {
 				return fmt.Errorf("line %d: incorrect or overlapping UTF-16 range [%d,%d)", i, u.Start, u.End)
 			}
 			cursor = u.End
@@ -139,28 +158,62 @@ func (p Practice) Validate() error {
 	return nil
 }
 
+// Duplicate keys and case-folded names could validate in Go but index
+// differently in SQLite, which queries the sender's original payload.
+func DecodeEvent(data []byte) (Event, error) {
+	var e Event
+	err := json.Unmarshal(data, &e, json.RejectUnknownMembers(true))
+	return e, err
+}
+
+func (m *Memory) valid(word string) bool {
+	if m == nil || m.WordID != word || !filled(word, m.Direction, m.Algorithm, m.Parameters) {
+		return false
+	}
+	if m.LastReview == nil {
+		return m.Rating == 0 && m.Due == 0 && m.Stability == 0 && m.Difficulty == 0
+	}
+	return *m.LastReview > 0 && m.Due > *m.LastReview && m.Rating >= 1 && m.Rating <= 4 &&
+		m.Stability > 0 && m.Difficulty >= 1 && m.Difficulty <= 10
+}
+
 func (e Event) Validate() error {
 	_, err := time.Parse(time.DateOnly, e.Day)
 	if err != nil || !idPattern.MatchString(e.ID) || !validLanguage(e.Lang) || e.At <= 0 {
 		return errors.New("invalid event metadata")
 	}
 	practice := idPattern.MatchString(e.PracticeID)
-	memory := e.Memory != nil && filled(e.WordID) && e.Memory.WordID == e.WordID
+	if e.Kind != "grade" && (e.Rating != 0 || e.Direction != "" || e.Algorithm != "" || e.Parameters != "") {
+		return errors.New("unexpected grading fields")
+	}
+	if e.Kind != "collect" && e.Kind != "grade" && (e.WordID != "" || e.Memory != nil) {
+		return errors.New("unexpected memory")
+	}
 	switch e.Kind {
 	case "open", "position", "bookmark", "repeat", "play":
-		if practice && e.Progress != nil && e.Progress.PracticeID == e.PracticeID && e.Progress.Line >= 0 && e.Progress.Offset >= 0 {
+		p := e.Progress
+		if practice && e.Folder == nil && e.Source == nil && p != nil && p.PracticeID == e.PracticeID &&
+			p.Line >= 0 && p.Offset >= 0 && (p.FirstAt == nil) == (p.LastAt == nil) &&
+			(e.Kind != "open" || (p.LastAt != nil && *p.LastAt == e.At)) {
 			return nil
 		}
 	case "lookup", "collect":
-		if practice && e.Source != nil && e.Source.PracticeID == e.PracticeID && e.Source.Line >= 0 && e.Source.Usage.valid() && (e.Kind == "lookup" || memory) {
+		s := e.Source
+		if practice && e.Folder == nil && e.Progress == nil && s != nil && s.PracticeID == e.PracticeID &&
+			s.Line >= 0 && s.Usage.valid() && (e.Kind == "lookup" || e.Memory.valid(e.WordID)) {
 			return nil
 		}
 	case "folder", "deleteFolder":
-		if e.Folder != nil && filled(e.Folder.ID, e.Folder.Name) && e.Folder.WordIDs != nil {
+		f := e.Folder
+		if e.PracticeID == "" && e.Progress == nil && e.Source == nil && f != nil && filled(f.ID, f.Name) &&
+			f.WordIDs != nil && filled(f.WordIDs...) && unique(f.WordIDs) {
 			return nil
 		}
 	case "grade":
-		if memory && e.Rating >= 1 && e.Rating <= 4 && e.Memory.Rating == e.Rating && filled(e.Direction, e.Algorithm, e.Parameters) && e.Memory.Direction == e.Direction && e.Memory.Algorithm == e.Algorithm && e.Memory.Parameters == e.Parameters && e.Memory.LastReview != nil && *e.Memory.LastReview == e.At {
+		m := e.Memory
+		if e.PracticeID == "" && e.Progress == nil && e.Source == nil && e.Folder == nil &&
+			m.valid(e.WordID) && m.LastReview != nil && *m.LastReview == e.At &&
+			m.Rating == e.Rating && m.Direction == e.Direction && m.Algorithm == e.Algorithm && m.Parameters == e.Parameters {
 			return nil
 		}
 	}

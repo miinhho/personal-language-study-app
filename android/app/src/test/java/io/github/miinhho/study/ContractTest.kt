@@ -16,10 +16,15 @@ class ContractTest {
             p.validate()
             val line = p.lines.first()
             val u = line.uses.single()
-            for (bad in listOf(listOf(u, u), listOf(u.copy(start = u.start - 1, end = u.end - 1)))) {
+            val splitPair = u.copy(start = 0, end = 1, surface = line.text.take(1))
+            val shifted = u.copy(start = u.start - 1, end = u.end - 1)
+            for (bad in listOf(listOf(u, u), listOf(shifted), listOf(splitPair))) {
                 assertThrows(IllegalArgumentException::class.java) {
                     p.copy(lines = listOf(line.copy(uses = bad), p.lines.last())).validate()
                 }
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                p.copy(tags = p.tags + p.tags).validate()
             }
         }
     }
@@ -29,5 +34,12 @@ class ContractTest {
         val e = fixture<Event>("event")
         assertEquals(fixture<Practice>("practice").id, e.progress?.practiceId)
         assertEquals(e.at, e.progress?.firstAt)
+        val collected = fixture<Event>("collect-ja")
+        val practice = fixture<Practice>("practice-ja")
+        val source = requireNotNull(collected.source)
+        assertEquals(practice.id, source.practiceId)
+        assertEquals(practice.lines[source.line].uses.single(), source.usage)
+        assertEquals(collected.wordId, collected.memory?.wordId)
+        assertEquals(Memory(requireNotNull(collected.wordId)), collected.memory)
     }
 }
