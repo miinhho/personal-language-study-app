@@ -3,6 +3,7 @@ package generator
 import (
 	"context"
 	"database/sql"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -30,6 +31,7 @@ func lexicon(t *testing.T) *sql.DB {
     CREATE TABLE forms(lemma,sense);
     CREATE TABLE relations(source,target,kind,score);
     INSERT INTO senses VALUES('rail','en','train','railway cars',''),('teach','en','train','teach skills',''),('tram','en','tram','streetcar','');
+    INSERT INTO senses VALUES('ja:arrive','ja','間に合う','arrive in time','まにあう'),('ja:hurry','ja','急ぐ','hurry','いそぐ');
     INSERT INTO relations VALUES('rail','tram','similar',0.91);`)
 	if err != nil {
 		t.Fatal(err)
@@ -85,6 +87,10 @@ func TestValidationAndStock(t *testing.T) {
 	ctx := t.Context()
 	lex := lexicon(t)
 	for _, bad := range []string{
+		strings.Replace(draft, `"mine":false,`, "", 1),
+		strings.Replace(draft, `"mine":false`, `"mine":null`, 1),
+		strings.NewReplacer("Our train!", "train!", `"start":4,"end":9`, `"end":5`).Replace(draft),
+		strings.NewReplacer("Our train!", "train!", `"start":4,"end":9`, `"start":null,"end":5`).Replace(draft),
 		strings.Replace(draft, `"lang":"en"`, `"lang":"ja","lang":"en"`, 1),
 		strings.Replace(draft, `"lang"`, `"Lang"`, 1),
 		strings.Replace(draft, "Three.", `Three.\ud800`, 1),
@@ -155,6 +161,31 @@ func TestImportPreservesOriginalAndAllowsShorterDialogues(t *testing.T) {
 	oversize := strings.NewReader(draft + strings.Repeat(" ", 600_000))
 	if _, err := Parse(ctx, lex, oversize, ""); err == nil || oversize.Len() == 0 {
 		t.Fatal("must stop reading oversized input")
+	}
+}
+
+func TestJapaneseReadingAndInflection(t *testing.T) {
+	ctx, lex := t.Context(), lexicon(t)
+	raw, err := os.ReadFile("../../../contracts/practice-ja.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := string(raw)
+	p, err := Parse(ctx, lex, strings.NewReader(input), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if use := p.Lines[1].Uses[0]; use.Surface != "急いで" || use.Lemma != "急ぐ" {
+		t.Fatalf("lost inflection: %+v", use)
+	}
+	for _, bad := range []string{
+		strings.Replace(input, "いそいでいこう。", "急いで行こう。", 1),
+		strings.Replace(input, "ja:hurry", "ja:arrive", 1),
+		strings.Replace(input, "ja:hurry", "rail", 1),
+	} {
+		if _, err := Parse(ctx, lex, strings.NewReader(bad), ""); err == nil {
+			t.Fatal("accepted mismatched reading, lemma or language")
+		}
 	}
 }
 

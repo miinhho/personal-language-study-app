@@ -5,8 +5,10 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
@@ -16,6 +18,19 @@ const maxPracticeBytes = 1_000_000
 
 // Save publishes an immutable practice and its delivery record in one transaction.
 func Save(ctx context.Context, db *sql.DB, p wire.Practice) error {
+	return save(ctx, db, p, "", 0)
+}
+
+// SaveGenerated checks the reservation and remaining demand in the same
+// write transaction as publication. Manual imports can run while ACP works.
+func SaveGenerated(ctx context.Context, db *sql.DB, p wire.Practice, owner string, target int) error {
+	if owner == "" || target <= 0 {
+		return errors.New("missing refill reservation")
+	}
+	return save(ctx, db, p, owner, target)
+}
+
+func save(ctx context.Context, db *sql.DB, p wire.Practice, owner string, target int) error {
 	if err := p.Validate(); err != nil {
 		return err
 	}
@@ -36,6 +51,26 @@ func Save(ctx context.Context, db *sql.DB, p wire.Practice) error {
 		return err
 	}
 	defer tx.Rollback()
+	if owner != "" {
+		// Consume the lease first to take SQLite's writer lock. A timed-out
+		// request must not publish after another process has taken its slot.
+		var expires int64
+		err := tx.QueryRowContext(ctx, "DELETE FROM refill_leases WHERE lang=? AND owner=? RETURNING expires_at",
+			p.Lang, owner).Scan(&expires)
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && expires <= time.Now().UnixMilli()) {
+			return errors.New("refill reservation expired")
+		}
+		if err != nil {
+			return err
+		}
+		var stock int
+		if err := tx.QueryRowContext(ctx, unreadQuery, p.Lang).Scan(&stock); err != nil {
+			return err
+		}
+		if stock >= target {
+			return tx.Commit()
+		}
+	}
 	if _, err = tx.ExecContext(ctx, "INSERT INTO situations(category,description) VALUES(?,?) ON CONFLICT DO NOTHING", p.Category, p.Situation); err != nil {
 		return err
 	}
@@ -65,10 +100,12 @@ func Save(ctx context.Context, db *sql.DB, p wire.Practice) error {
 	return tx.Commit()
 }
 
+const unreadQuery = `SELECT count(*) FROM practices p WHERE p.lang=?
+        AND NOT EXISTS (SELECT 1 FROM events WHERE practice=p.id AND kind='open' AND lang=p.lang)`
+
 // Unread includes unsent practices. Neither delivery nor bookmarks consume stock.
 func Unread(ctx context.Context, db *sql.DB, lang string) (int, error) {
 	var n int
-	err := db.QueryRowContext(ctx, `SELECT count(*) FROM practices p WHERE p.lang=?
-        AND NOT EXISTS (SELECT 1 FROM events WHERE practice=p.id AND kind='open' AND lang=p.lang)`, lang).Scan(&n)
+	err := db.QueryRowContext(ctx, unreadQuery, lang).Scan(&n)
 	return n, err
 }
