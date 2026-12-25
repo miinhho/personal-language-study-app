@@ -90,9 +90,24 @@ test("practice updates are limited to one forward ACK", async () => {
     await check(403, other, "study-owner/practices");
     await check(403, undefined, path);
     await check(403, other, path, ack);
+    await check(403, owner, path, { ...ack, version: { doubleValue: 1 } });
     await check(403, owner, path, { ...ack, payload: { stringValue: "changed" } });
     await check(403, owner, path, { ...ack, unknown: { integerValue: "0" } });
     await check(200, owner, path, ack);
+    await check(403, owner, path, ack);
     await check(403, owner, path, pending);
     await check(403, owner, path, undefined, "DELETE");
+});
+
+test("unknown or malformed practice envelopes cannot be acknowledged", async () => {
+    const owner = await signIn("study-owner");
+    for (const invalid of [
+        { ...pending, version: { integerValue: "2" } },
+        { ...pending, version: { doubleValue: 1 } },
+        { ...pending, payload: { stringValue: "" } },
+    ]) {
+        const path = "study-owner/practices/" + randomUUID();
+        await check(200, "owner", path, invalid);
+        await check(403, owner, path, { ...invalid, acked: ack.acked });
+    }
 });
