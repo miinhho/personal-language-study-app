@@ -80,7 +80,7 @@ fun PracticeScreen(state: StudyState, open: (String) -> Unit, browse: (String?, 
     val palette = MaterialTheme.colorScheme
 
     LazyColumn(contentPadding = PaddingValues(bottom = 18.dp)) {
-        item {
+        item(key = "title", contentType = "title") {
             Row(
                 Modifier.fillMaxWidth().padding(start = 21.dp, end = 13.dp, bottom = 13.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -93,7 +93,7 @@ fun PracticeScreen(state: StudyState, open: (String) -> Unit, browse: (String?, 
                 }
             }
         }
-        item {
+        item(key = "recommendations", contentType = "recommendations") {
             if (picks.isEmpty()) {
                 PracticeEmpty(catalog, 0) { browse(null, 1) }
             } else {
@@ -109,7 +109,7 @@ fun PracticeScreen(state: StudyState, open: (String) -> Unit, browse: (String?, 
                 }
             }
         }
-        item {
+        item(key = "categories", contentType = "categories") {
             Row(
                 Modifier.fillMaxWidth().padding(start = 21.dp, end = 21.dp, top = 23.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -119,7 +119,7 @@ fun PracticeScreen(state: StudyState, open: (String) -> Unit, browse: (String?, 
                 Text("새 실습 ${catalog.fresh.size}", color = palette.onSurfaceVariant, fontSize = 11.sp)
             }
         }
-        items(rows) { pair ->
+        items(rows, key = { "row:${it.first()}" }, contentType = { "categories-row" }) { pair ->
             Row(Modifier.padding(horizontal = 21.dp).padding(bottom = 10.dp), Arrangement.spacedBy(10.dp)) {
                 for (name in pair) {
                     val count = counts[name] ?: 0
@@ -141,7 +141,7 @@ fun PracticeScreen(state: StudyState, open: (String) -> Unit, browse: (String?, 
                                     Spacer(Modifier.size(6.dp).background(palette.primary, CircleShape))
                                     Text(
                                         count.toString(),
-                                        Modifier.padding(start = 5.dp).semantics { contentDescription = "새 실습 $count" },
+                                        Modifier.padding(start = 5.dp).clearAndSetSemantics { contentDescription = "새 실습 $count" },
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = palette.primary,
@@ -155,7 +155,7 @@ fun PracticeScreen(state: StudyState, open: (String) -> Unit, browse: (String?, 
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
-        item {
+        item(key = "shortcuts", contentType = "shortcuts") {
             Column(Modifier.padding(horizontal = 21.dp).padding(top = 7.dp)) {
                 Shortcut("학습 기록", Icons.Outlined.History) { browse(null, 1) }
                 Shortcut("저장한 실습", Icons.Outlined.BookmarkBorder, catalog.saved.size) { browse(null, 2) }

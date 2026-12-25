@@ -8,9 +8,13 @@ import java.util.Locale
 internal data class Suggestion(
     val score: Int,
     val reason: String,
-    val line: String,
+    val example: Line,
     val keyword: String?,
-)
+) {
+    val exampleKeyword get() = keyword ?: example.uses.firstOrNull()?.lemma
+}
+
+internal data class PracticeMatch(val practice: Practice, val line: Line)
 
 internal enum class PracticeOrder(val title: String) {
     DEFAULT("추천순"),
@@ -20,8 +24,8 @@ internal enum class PracticeOrder(val title: String) {
 
 internal class PracticeCatalog(private val state: StudyState, category: String? = null) {
     private val ready = state.practices.filter { it.lang == state.lang && it.lines.isNotEmpty() }
-    private val words = state.words.filter { it.lang == state.lang }.associateBy { it.lemma to it.sense }
-    private val topics = buildSet {
+    private val words by lazy { state.words.filter { it.lang == state.lang }.associateBy { it.lemma to it.sense } }
+    private fun interestedTopics(): Set<String> = buildSet {
         for (practice in ready) {
             val progress = state.progress[practice.id]
             if (progress?.firstAt != null || progress?.savedAt != null) {
@@ -36,14 +40,17 @@ internal class PracticeCatalog(private val state: StudyState, category: String? 
     val seen = all.filter { state.progress[it.id]?.firstAt != null }
     val saved = all.filter { state.progress[it.id]?.savedAt != null }
     val waiting = ready.isEmpty()
-    val suggestions by lazy { fresh.associate { it.id to suggest(it) } }
+    val suggestions by lazy {
+        val topics = interestedTopics()
+        fresh.associate { it.id to suggest(it, topics) }
+    }
 
     // Score the strongest single match per dialogue, so repeated tokens and long
     // dialogues have no advantage. The explanation points to that exact line.
-    private fun suggest(practice: Practice): Suggestion {
+    private fun suggest(practice: Practice, topics: Set<String>): Suggestion {
         val related = practice.category in topics || practice.tags.any { it in topics }
         var score = 0
-        var example = practice.lines.first()
+        var example = practice.lines.firstOrNull { it.uses.isNotEmpty() } ?: practice.lines.first()
         var keyword: String? = null
         for (line in practice.lines) {
             for (usage in line.uses) {
@@ -65,7 +72,7 @@ internal class PracticeCatalog(private val state: StudyState, category: String? 
             related -> "관심 있는 주제의 대화"
             else -> "새로 도착한 대화"
         }
-        return Suggestion(score + if (related) 1 else 0, reason, example.text, keyword)
+        return Suggestion(score + if (related) 1 else 0, reason, example, keyword)
     }
 
     private val latest = compareByDescending<Practice> { it.createdAt }.thenBy { it.id }
@@ -88,17 +95,21 @@ internal class PracticeCatalog(private val state: StudyState, category: String? 
         return pool.sortedWith(comparator.then(latest))
     }
 
-    fun search(query: String): List<Practice> {
+    fun search(query: String): List<PracticeMatch> {
         val key = query.trim()
         fun String.matchesQuery() = contains(key, ignoreCase = true)
-        return all.filter { p ->
-            p.title.matchesQuery() || p.situation.matchesQuery() || p.category.matchesQuery() ||
-                p.tags.any { it.matchesQuery() } ||
-                p.lines.any { line ->
-                    line.text.matchesQuery() || line.translation.matchesQuery() || line.reading.matchesQuery() ||
-                        line.uses.any { it.lemma.matchesQuery() || it.meaning.matchesQuery() }
-                }
-        }.sortedWith(latest)
+        return all.mapNotNull { p ->
+            val match = p.lines.firstOrNull { line ->
+                line.text.matchesQuery() || line.translation.matchesQuery() || line.reading.matchesQuery() ||
+                    line.uses.any { it.lemma.matchesQuery() || it.meaning.matchesQuery() }
+            }
+            when {
+                match != null -> PracticeMatch(p, match)
+                p.title.matchesQuery() || p.situation.matchesQuery() || p.category.matchesQuery() ||
+                    p.tags.any { it.matchesQuery() } -> PracticeMatch(p, p.lines.first())
+                else -> null
+            }
+        }.sortedWith(compareBy<PracticeMatch, Practice>(latest) { it.practice })
     }
 
     private val days by lazy {

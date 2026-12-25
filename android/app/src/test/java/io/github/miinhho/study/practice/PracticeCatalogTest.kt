@@ -41,11 +41,19 @@ class PracticeCatalogTest {
         fun catalog(memory: Memory) = PracticeCatalog(state.copy(words = listOf(word.copy(memory = memory))))
         val due = catalog(Memory("w", due = 100, rating = 3))
         assertEquals(morning, due.list(0).first())
-        assertEquals(reply.text, due.suggestions.getValue("morning").line)
+        assertEquals(reply, due.suggestions.getValue("morning").example)
         assertEquals("get up", due.suggestions.getValue("morning").keyword)
         assertEquals(train, due.list(0, PracticeOrder.NEWEST).first())
         assertEquals(morning, catalog(Memory("w", due = 150, rating = 2)).list(0).first())
         assertEquals(train, catalog(Memory("w", due = 150, rating = 3)).list(0).first())
+    }
+
+    @Test
+    fun coldStartExampleContainsItsDisplayedExpression() {
+        val suggestion = PracticeCatalog(state).suggestions.getValue(morning.id)
+        assertEquals(reply, suggestion.example)
+        assertEquals(usage.lemma, suggestion.exampleKeyword)
+        assertEquals(0, suggestion.score)
     }
 
     @Test
@@ -86,9 +94,11 @@ class PracticeCatalogTest {
     @Test
     fun searchIncludesTranslationLemmaAndContextMeaning() {
         val catalog = PracticeCatalog(state)
-        for (query in listOf("늦잠", " just GOT ", "방금", "GET UP", "일어나다")) {
-            assertEquals(query, listOf(morning), catalog.search(query))
+        for (query in listOf(" just GOT ", "방금", "GET UP", "일어나다")) {
+            assertEquals(query, listOf(PracticeMatch(morning, reply)), catalog.search(query))
         }
-        assertEquals(emptyList<Practice>(), catalog.search("知らない"))
+        assertEquals(PracticeMatch(morning, morning.lines.first()), catalog.search("늦잠").single())
+        assertEquals(listOf(train, morning), catalog.search(" ").map { it.practice })
+        assertTrue(catalog.search("知らない").isEmpty())
     }
 }

@@ -51,6 +51,21 @@ class PracticeScreenTest {
     }
 
     @Test
+    fun translatedQueryShowsMatchingJapaneseLineAndOpensItsDialogue() {
+        var opened: String? = null
+        ui.setContent {
+            StudyTheme("ja") {
+                PracticeSearch(
+                    StudyState("ja", practices = listOf(train)), "10분",
+                    open = { opened = it }, bookmark = {},
+                )
+            }
+        }
+        ui.onNodeWithText("あと十分。").performClick()
+        ui.runOnIdle { assertEquals(train.id, opened) }
+    }
+
+    @Test
     fun savingFromSpotlightDoesNotOpenThePractice() {
         var state by mutableStateOf(StudyState("ja", practices = listOf(train)))
         val opened = mutableListOf<String>()

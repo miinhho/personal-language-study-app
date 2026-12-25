@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -46,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -99,9 +101,11 @@ fun BrowseScreen(
             }
         }
         HorizontalDivider()
+        val recommended = tab == 0 && order == PracticeOrder.DEFAULT
+        val history = tab == 1 && order == PracticeOrder.DEFAULT
         key(tab, order) {
             LazyColumn(contentPadding = PaddingValues(start = 21.dp, end = 21.dp, bottom = 18.dp)) {
-                item {
+                item(key = "browse:sort", contentType = "sort") {
                     Row(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -124,11 +128,14 @@ fun BrowseScreen(
                     }
                 }
                 if (entries.isEmpty()) {
-                    item { PracticeEmpty(catalog, tab) { tab = it } }
+                    item(key = "browse:empty", contentType = "empty") { PracticeEmpty(catalog, tab) { tab = it } }
                 }
-                itemsIndexed(entries, key = { _, practice -> practice.id }) { index, practice ->
-                    val recommended = tab == 0 && order == PracticeOrder.DEFAULT
-                    if (tab == 1 && order == PracticeOrder.DEFAULT) {
+                itemsIndexed(
+                    entries,
+                    key = { _, practice -> practice.id },
+                    contentType = { index, _ -> if (recommended && index == 0) "spotlight" else "practice" },
+                ) { index, practice ->
+                    if (history) {
                         val day = catalog.lastDay(practice)
                         if (index == 0 || day != catalog.lastDay(entries[index - 1])) {
                             SectionLabel(
@@ -162,13 +169,13 @@ fun PracticeSearch(state: StudyState, query: String, open: (String) -> Unit, boo
     key(query) {
         LazyColumn(contentPadding = PaddingValues(horizontal = 21.dp, vertical = 12.dp)) {
             if (results.isEmpty()) {
-                item {
+                item(key = "search:empty", contentType = "empty") {
                     if (catalog.waiting) PracticeEmpty(catalog, 0) {}
                     else Text("검색 결과가 없어요.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            itemsIndexed(results, key = { _, practice -> practice.id }) { _, practice ->
-                PracticeItem(practice, state.progress[practice.id], open, bookmark)
+            items(results, key = { it.practice.id }, contentType = { "practice" }) { match ->
+                PracticeItem(match.practice, state.progress[match.practice.id], open, bookmark, match.line.text)
             }
         }
     }
@@ -177,7 +184,7 @@ fun PracticeSearch(state: StudyState, query: String, open: (String) -> Unit, boo
 @Composable
 private fun SectionLabel(label: String) {
     Text(
-        label, Modifier.padding(top = 22.dp, bottom = 2.dp),
+        label, Modifier.padding(top = 22.dp, bottom = 2.dp).semantics { heading() },
         fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
@@ -195,7 +202,13 @@ private fun BookmarkAction(saved: Boolean, bookmark: () -> Unit) {
 }
 
 @Composable
-private fun PracticeItem(practice: Practice, progress: Progress?, open: (String) -> Unit, bookmark: (String) -> Unit) {
+private fun PracticeItem(
+    practice: Practice,
+    progress: Progress?,
+    open: (String) -> Unit,
+    bookmark: (String) -> Unit,
+    excerpt: String = practice.lines.first().text,
+) {
     val palette = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().clickable(role = Role.Button) { open(practice.id) }.padding(vertical = 12.dp),
@@ -209,7 +222,7 @@ private fun PracticeItem(practice: Practice, progress: Progress?, open: (String)
         Column(Modifier.weight(1f).padding(start = 10.dp)) {
             Text(practice.title, fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
             Text(
-                practice.lines.first().text, Modifier.padding(top = 5.dp),
+                excerpt, Modifier.padding(top = 5.dp),
                 fontSize = 12.sp, lineHeight = 20.sp, color = palette.onSurfaceVariant,
                 style = TextStyle(localeList = LocaleList(Locale(practice.lang))),
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -243,10 +256,10 @@ private fun Spotlight(practice: Practice, suggestion: Suggestion, saved: Boolean
             }
             Column(Modifier.padding(end = 12.dp)) {
                 Text(practice.title, fontSize = 20.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
-                Text(suggestion.line, Modifier.padding(top = 7.dp), style = language, fontSize = 14.sp, lineHeight = 22.sp)
+                Text(suggestion.example.text, Modifier.padding(top = 7.dp), style = language, fontSize = 14.sp, lineHeight = 22.sp)
                 Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        suggestion.keyword ?: practice.lines.firstNotNullOfOrNull { it.uses.firstOrNull()?.lemma }.orEmpty(),
+                        suggestion.exampleKeyword.orEmpty(),
                         Modifier.weight(1f), color = palette.onSurfaceVariant, fontSize = 12.sp, style = language,
                     )
                     StartArrow(palette.primary)
