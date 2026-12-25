@@ -10,13 +10,14 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 
 private fun practiceSample(lang: String): StudyState {
+    val now = 1_798_192_800_000L
     val ja = lang == "ja"
     val keyword = if (ja) "間に合う" else "make it"
     val phrase = if (ja) "まだ間に合うかな。" else "Will we make it?"
     val start = phrase.indexOf(keyword)
     val use = Usage(start, start + keyword.length, keyword, keyword, "in-time", "시간에 맞추다")
     val train = Practice(
-        "train", lang, "막차를 놓칠 것 같아", "여행·이동", "역으로 서둘러 가는 길", 100,
+        "train", lang, "막차를 놓칠 것 같아", "여행·이동", "역으로 서둘러 가는 길", now - 60_000,
         listOf(
             Line(false, if (ja) "終電は何時？" else "What time is the last train?", "막차는 몇 시야?", emptyList()),
             Line(true, phrase, "아직 시간에 맞을 수 있을까?", listOf(use)),
@@ -37,8 +38,9 @@ private fun practiceSample(lang: String): StudyState {
     val ticket = train.copy(id = "ticket", title = "기차표를 예매할 때")
     return StudyState(
         lang = lang, practices = listOf(train, home, coffee, airport, ticket),
-        progress = mapOf("ticket" to Progress("ticket", firstAt = 999, lastAt = 999, savedAt = 1000)),
-        words = listOf(Word("word", lang, keyword, use.sense, use.meaning, 1, "2026-12-25", emptyList())),
+        progress = mapOf("ticket" to Progress("ticket", firstAt = now, lastAt = now, savedAt = now)),
+        words = listOf(Word("word", lang, keyword, use.sense, use.meaning, now, "2026-12-25", emptyList())),
+        now = now,
     )
 }
 

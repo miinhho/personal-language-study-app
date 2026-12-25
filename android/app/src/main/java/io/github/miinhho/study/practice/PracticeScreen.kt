@@ -48,8 +48,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.intl.Locale
@@ -161,6 +164,10 @@ fun PracticeScreen(state: StudyState, open: (String) -> Unit, browse: (String?, 
     }
 }
 
+// Android can break a Korean heading between any two syllables. Keep each
+// word together on narrow covers without altering the title read by TalkBack.
+private val insideKoreanWord = Regex("(?<=[가-힣])(?=[가-힣])")
+
 @Composable
 private fun Cover(practice: Practice, suggestion: Suggestion, index: Int, open: () -> Unit) {
     val japanese = practice.lang == "ja"
@@ -184,8 +191,8 @@ private fun Cover(practice: Practice, suggestion: Suggestion, index: Int, open: 
                     Text(practice.category, Modifier.padding(start = 6.dp), fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
                 Text(
-                    practice.title,
-                    Modifier.padding(top = 10.dp),
+                    remember(practice.title) { practice.title.replace(insideKoreanWord, "\u2060") },
+                    Modifier.padding(top = 10.dp).clearAndSetSemantics { text = AnnotatedString(practice.title) },
                     fontSize = 23.sp,
                     lineHeight = 31.sp,
                     letterSpacing = (-.9).sp,
