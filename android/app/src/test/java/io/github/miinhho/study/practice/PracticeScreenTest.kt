@@ -1,0 +1,75 @@
+package io.github.miinhho.study
+
+import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
+class PracticeScreenTest {
+    @get:Rule
+    val ui = createComposeRule()
+
+    private val train = Practice(
+        "train", "ja", "막차를 놓칠 것 같아", "여행·이동", "역으로 가는 길", 10,
+        listOf(
+            Line(false, "終電は何時？", "막차는 몇 시야?", listOf(Usage(0, 2, "終電", "終電", "last-train", "막차"))),
+            Line(true, "あと十分。", "10분 뒤야.", emptyList()),
+        ),
+    )
+
+    @Test
+    fun firstDownloadAndLastOpenChangeTheHomeAction() {
+        var state by mutableStateOf(StudyState("ja"))
+        var filter = -1
+        ui.setContent {
+            StudyTheme("ja") {
+                PracticeScreen(
+                    state,
+                    open = { state = state.copy(progress = mapOf(it to Progress(it, firstAt = 100, lastAt = 100))) },
+                    browse = { _, tab -> filter = tab },
+                )
+            }
+        }
+        ui.onNodeWithText("첫 동기화 대기 중").assertIsDisplayed()
+        ui.runOnIdle { state = state.copy(practices = listOf(train)) }
+        ui.onNodeWithText(train.title).performClick()
+        ui.onNodeWithText("학습 기록 보기").performClick()
+        ui.runOnIdle { assertEquals(1, filter) }
+    }
+
+    @Test
+    fun savingFromSpotlightDoesNotOpenThePractice() {
+        var state by mutableStateOf(StudyState("ja", practices = listOf(train)))
+        val opened = mutableListOf<String>()
+        ui.setContent {
+            StudyTheme("ja") {
+                BrowseScreen(
+                    state, null, 0, back = {}, open = { opened.add(it) },
+                    bookmark = { state = state.copy(progress = mapOf(it to Progress(it, savedAt = 12))) },
+                    search = {},
+                )
+            }
+        }
+        ui.onNodeWithContentDescription("실습 저장").performClick()
+        ui.onNodeWithContentDescription("실습 저장 해제").assertIsDisplayed()
+        ui.onNodeWithText("저장함").performClick()
+        ui.onNodeWithText(train.title).assertIsDisplayed()
+        ui.runOnIdle { assertEquals(emptyList<String>(), opened) }
+        ui.onNodeWithText("새 실습").performClick()
+        ui.onNodeWithText(train.title).performClick()
+        ui.runOnIdle { assertEquals(listOf(train.id), opened) }
+    }
+}
