@@ -42,7 +42,10 @@ fun SettingsScreen(
             Option("동작 줄이기", config.reduceMotion) { change(config.copy(reduceMotion = it)) }
             Section("자료와 학습 기록")
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(status, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    status.replace(" · ", "\n"), Modifier.weight(1f), fontSize = 13.sp, lineHeight = 20.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 TextButton(connect) { Text("동기화") }
             }
             Section("어휘 자료 출처")
@@ -61,7 +64,7 @@ fun SettingsScreen(
 
 @Composable
 private fun Section(title: String) {
-    Text(title, Modifier.padding(top = 24.dp, bottom = 10.dp), fontSize = 17.sp, fontWeight = FontWeight.Bold)
+    Text(title, Modifier.padding(top = 20.dp, bottom = 6.dp), fontSize = 17.sp, fontWeight = FontWeight.Bold)
 }
 
 @Composable

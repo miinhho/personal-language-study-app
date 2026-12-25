@@ -26,14 +26,19 @@ private fun bookSample(lang: String = "ja"): StudyState {
     val line = if (ja) Line(false, "もう少し急いで！", "조금 더 서둘러!", listOf(use))
     else Line(false, "Can we make it?", "제시간에 도착할 수 있을까?", listOf(use))
     val practice = Practice("train", lang, "막차를 놓칠 것 같아", "여행·이동", "역으로 가는 길", time, listOf(line))
-    val examples = if (ja) listOf("向かう" to "향하다", "終電" to "막차", "駅" to "역", "電車" to "전철")
-    else listOf("head to" to "향하다", "last train" to "막차", "station" to "역", "train" to "기차")
+    val examples = if (ja) listOf(
+        "向かう" to "향하다", "終電" to "막차", "駅" to "역", "電車" to "전철",
+        "乗り換える" to "갈아타다", "改札口" to "개찰구", "間に合う" to "시간에 맞추다",
+    ) else listOf(
+        "head to" to "향하다", "last train" to "막차", "station" to "역", "train" to "기차",
+        "transfer" to "갈아타다", "ticket gate" to "개찰구", "on time" to "제시간에",
+    )
     val words = buildList {
         add(Word("first", lang, use.lemma, use.sense, use.meaning, time, today.toString(), listOf(Source("train", 0, use))))
         repeat(120) { i ->
             val n = (i * 19 + i * i) % 5
             repeat(n) { j ->
-                val (lemma, meaning) = examples[(i + j) % examples.size]
+                val (lemma, meaning) = examples[(size - 1) % examples.size]
                 val id = "w$i-$j"
                 add(
                     Word(
