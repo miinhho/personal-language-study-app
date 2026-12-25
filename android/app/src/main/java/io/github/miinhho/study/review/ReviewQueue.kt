@@ -1,5 +1,9 @@
 package io.github.miinhho.study
 
+// A fresh Room memory uses zero for "due immediately". It became
+// reviewable at collection, so it mustn't jump ahead of overdue cards.
+internal val Word.reviewAt: Long get() = maxOf(collectedAt, memory?.due ?: collectedAt)
+
 /**
  * Pick once from the language's collection, so the same card and its memory
  * are shared by all folders. A missing folder must never widen the scope.
@@ -8,7 +12,7 @@ package io.github.miinhho.study
  */
 fun StudyState.dueWords(folderId: String? = null, cutoff: Long = now): List<Word> {
     return inFolder(words, folderId).filter {
-        it.lang == lang && it.collectedAt <= cutoff && (it.memory?.due ?: 0L) <= cutoff
+        it.lang == lang && it.reviewAt <= cutoff
     }
 }
 

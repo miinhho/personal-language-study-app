@@ -34,6 +34,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.intl.LocaleList
@@ -57,8 +60,8 @@ fun ReviewScreen(
     val initiallyDue = rememberSaveable(state.lang, folderId) { due.size }
     val completed = (initiallyDue - due.size).coerceAtLeast(0)
     val queue = remember(due, folderId, state.folders) { state.inFolder(due, folderId) }
-    val word = queue.minByOrNull { it.memory?.due ?: it.collectedAt }
-    var revealedId by rememberSaveable { mutableStateOf<String?>(null) }
+    val word = remember(queue) { queue.minByOrNull { it.reviewAt } }
+    var revealedId by rememberSaveable(state.lang, folderId) { mutableStateOf<String?>(null) }
     if (word == null) {
         ReviewComplete(completed, state.settings.reduceMotion, books)
     } else {
@@ -95,7 +98,9 @@ internal fun ReviewCard(
             Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(4.dp)).background(colors.outlineVariant)) {
                 Box(Modifier.fillMaxWidth(completed.toFloat() / total).height(4.dp).background(colors.primary))
             }
-            val flip = if (revealed) Modifier else Modifier.clickable(onClickLabel = "정답 보기", onClick = reveal)
+            val flip = if (revealed) Modifier else Modifier.clickable(
+                role = Role.Button, onClickLabel = "정답 보기", onClick = reveal,
+            )
             Column(
                 Modifier.weight(1f).fillMaxWidth().then(flip).verticalScroll(rememberScrollState())
                     .padding(vertical = 20.dp),
@@ -151,7 +156,7 @@ private fun Grades(memory: Memory, now: Long, grade: (Int) -> Unit) {
             val good = rating == 3
             Surface(
                 onClick = { grade(rating) },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).semantics { role = Role.Button },
                 shape = RoundedCornerShape(14.dp),
                 color = if (good) colors.primaryContainer else colors.background,
                 contentColor = if (good) colors.primary else colors.onBackground,

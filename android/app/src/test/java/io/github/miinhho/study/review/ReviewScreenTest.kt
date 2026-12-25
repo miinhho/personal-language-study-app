@@ -21,6 +21,34 @@ class ReviewScreenTest {
     val ui = createComposeRule()
 
     @Test
+    fun newCollectionDoesNotDisplaceAnOverdueReviewAndFolderChangesDoNotCountAsGrades() {
+        val memory = Fsrs.grade(Memory("old"), 1, 1L)
+        val overdue = Word("old", "en", "wait", "pause", "기다리다", 1L, "1970-01-01", emptyList(), memory)
+        val fresh = Word("new", "en", "leave", "go", "떠나다", memory.due + 1, "1970-01-01", emptyList(), Memory("new"))
+        val folder = Folder("f", "Travel", setOf("new", "old"))
+        var state by mutableStateOf(
+            StudyState(words = listOf(fresh, overdue), folders = listOf(folder), now = fresh.collectedAt),
+        )
+        var scope by mutableStateOf<String?>(null)
+        ui.setContent {
+            StudyTheme("en") {
+                ReviewScreen(state, scope, {}, {}, { _, _ -> }, { _, _ -> })
+            }
+        }
+        ui.onNodeWithText("wait").assertExists()
+        ui.onNodeWithText("정답 보기").performClick()
+        ui.onNodeWithText("기다리다").assertExists()
+        ui.runOnIdle { scope = folder.id }
+        ui.onNodeWithText("기다리다").assertDoesNotExist()
+        ui.runOnIdle { state = state.copy(folders = listOf(folder.copy(wordIds = setOf("new")))) }
+        ui.onNodeWithText("leave").assertExists()
+        ui.onNodeWithText("1 / 1").assertExists()
+        ui.runOnIdle { state = state.copy(folders = emptyList()) }
+        ui.onNodeWithText("지금 복습할 표현이 없어요.").assertExists()
+        ui.onNodeWithText("복습 완료").assertDoesNotExist()
+    }
+
+    @Test
     fun revealAndSourceLeaveMemoryAloneAndCompletionWaitsForPersistence() {
         val usage = Usage(0, 3, "急いで", "急ぐ", "hurry", "서두르다")
         val line = Line(true, "急いで駅に向かってるよ。", "서둘러 역으로 가고 있어.", listOf(usage))
