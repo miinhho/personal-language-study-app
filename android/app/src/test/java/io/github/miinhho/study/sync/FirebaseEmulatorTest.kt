@@ -36,6 +36,7 @@ class FirebaseEmulatorTest {
     @get:Rule val temp = TemporaryFolder()
 
     private val usePc = System.getenv("STUDY_PC_TEST") == "1"
+    private val bulk = System.getenv("STUDY_BULK_TEST") == "1"
 
     // Run the same CLI a user runs, always against a disposable database on loopback.
     private fun pc(vararg args: String): String {
@@ -48,13 +49,33 @@ class FirebaseEmulatorTest {
         command.environment()["FIRESTORE_EMULATOR_HOST"] = "127.0.0.1:8080"
         val process = command.start()
         try {
-            check(process.waitFor(20, TimeUnit.SECONDS)) { "PC sync timed out" }
+            check(process.waitFor(if (bulk) 130 else 20, TimeUnit.SECONDS)) { "PC sync timed out" }
             val output = process.inputStream.bufferedReader().use { it.readText() }
             check(process.exitValue() == 0) { output }
             return output
         } finally {
             if (process.isAlive) process.destroyForcibly()
         }
+    }
+
+    private fun inputs(): List<Practice> {
+        if (bulk) {
+            check(usePc) { "Bulk mode requires STUDY_PC_TEST=1" }
+            val records = File("../../data/bulk45.jsonl").readLines().map { Json.decodeFromString<Practice>(it) }
+            check(records.map { it.id }.distinct().size == records.size)
+            check(listOf("en", "ja").all { lang -> records.count { it.lang == lang } > PAGE_SIZE })
+            return records
+        }
+        return listOf("practice", "ja").map { name ->
+            val fallback = if (name == "ja") "practice-ja" else "practice"
+            val file = if (usePc) File("../../data/generated-$name.json") else File("../../contracts/$fallback.json")
+            Json.decodeFromString<Practice>(file.readText()).copy(id = UUID.randomUUID().toString())
+        }
+    }
+
+    private fun assertStock(expected: Map<String, Int>) {
+        val lines = pc("-check").lines()
+        for ((lang, count) in expected) assertTrue(lines.toString(), "$lang unread: $count" in lines)
     }
 
     @Test
@@ -64,45 +85,56 @@ class FirebaseEmulatorTest {
         val session = requireNotNull(FirebaseSession.create(context))
         val db = Room.inMemoryDatabaseBuilder(context, StudyDatabase::class.java).build()
         try {
-            withTimeout(60_000) {
-                val practices = listOf("practice", "ja").map { name ->
-                    val fallback = if (name == "ja") "practice-ja" else "practice"
-                    val file = if (usePc) File("../../data/generated-$name.json") else File("../../contracts/$fallback.json")
-                    val practice = Json.decodeFromString<Practice>(file.readText()).copy(id = UUID.randomUUID().toString())
+            withTimeout(if (bulk) 600_000L else 60_000L) {
+                val practices = inputs()
+                val counts = practices.groupingBy { it.lang }.eachCount()
+                practices.forEachIndexed { index, practice ->
                     if (usePc) {
-                        val input = temp.newFile("$name.json")
+                        val input = temp.newFile("$index.json")
                         input.writeText(Json.encodeToString(practice))
                         pc("-import", input.absolutePath)
                     } else {
                         write("practices/${practice.id}", Json.encodeToString(practice), false)
                     }
-                    practice
                 }
                 if (usePc) {
                     pc("-sync")
-                    val stock = pc("-check")
-                    practices.forEach { assertTrue(stock.contains("${it.lang} unread: 1")) }
+                    assertStock(counts)
                 }
 
                 val local = StudyRepository(db)
                 val relay = session.relay()
-                val first = relay.practices("").first { it.id == practices.first().id }
+                val first = relay.practices("").first { envelope -> practices.any { it.id == envelope.id } }
                 assertFalse(relay.acknowledge(first.copy(payload = "{}")))
                 assertFalse(read("practices/${first.id}").getJSONObject("acked").getBoolean("booleanValue"))
                 assertTrue(exchange(local, relay))
                 assertTrue(relay.acknowledge(first))
+                val stored = counts.keys.flatMap { local.observe(it).first().practices }.associateBy { it.id }
+                val graded = mutableSetOf<String>()
                 for (practice in practices) {
-                    val stored = local.observe(practice.lang).first().practices.single { it.id == practice.id }
-                    assertEquals(practice, stored)
+                    assertEquals(practice, stored[practice.id])
                     assertTrue(read("practices/${practice.id}").getJSONObject("acked").getBoolean("booleanValue"))
                     local.open(practice.id)
                     val line = practice.lines.indexOfFirst { it.uses.isNotEmpty() }
                     val source = Source(practice.id, line, practice.lines[line].uses.first())
-                    local.grade(local.collect(source), 3)
+                    val word = local.collect(source)
+                    if (graded.add(word)) local.grade(word, 3)
                 }
+                val unique = practices.map { p ->
+                    val usage = p.lines.first { it.uses.isNotEmpty() }.uses.first()
+                    Triple(p.lang, usage.lemma, usage.sense)
+                }.toSet()
+                assertEquals(unique.size, graded.size)
                 assertTrue(exchange(local, relay))
-                val events = local.pending()
-                assertEquals(6, events.size)
+                val expected = practices.size * 2 + unique.size
+                val events = local.pending(limit = expected + 1)
+                assertEquals(expected, events.size)
+                if (bulk) {
+                    assertTrue(unique.size < practices.size)
+                    // Replay before the PC consumes anything. No local events should disappear.
+                    assertTrue(exchange(local, relay))
+                    assertEquals(events, local.pending(limit = expected + 1))
+                }
                 for (event in events) {
                     val eventPath = "events/${event.id}"
                     val payload = read(eventPath).getJSONObject("payload").getString("stringValue")
@@ -112,8 +144,7 @@ class FirebaseEmulatorTest {
                 if (usePc) {
                     pc("-sync")
                     pc("-sync")
-                    val stock = pc("-check")
-                    practices.forEach { assertTrue(stock.contains("${it.lang} unread: 0")) }
+                    assertStock(counts.mapValues { 0 })
                 }
                 assertTrue(exchange(local, relay))
                 assertTrue(local.pending().isEmpty())

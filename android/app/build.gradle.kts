@@ -39,7 +39,8 @@ tasks.withType<Test>().configureEach {
     val sdk = providers.environmentVariable("STUDY_SDK_TEST").orNull == "1"
     val pc = providers.environmentVariable("STUDY_PC_TEST").orNull == "1"
     if (!sdk) exclude("**/FirebaseEmulatorTest.class")
-    if (sdk || pc) doNotTrackState("Exercises local services or a private dictionary")
+    val history = providers.environmentVariable("STUDY_HISTORY_TEST").orNull == "1"
+    if (sdk || pc || history) doNotTrackState("Exercises local services, history load or a private dictionary")
 }
 
 dependencies {
