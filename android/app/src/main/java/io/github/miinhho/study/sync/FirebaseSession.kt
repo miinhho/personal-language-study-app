@@ -17,28 +17,41 @@ import com.google.firebase.messaging.FirebaseMessaging
 import java.util.Base64
 import kotlinx.coroutines.tasks.await
 
+internal enum class SyncAccess {
+    SETUP, SIGN_IN, OWNER;
+
+    companion object {
+        fun resolve(owner: String, authenticatedUid: String?) = when {
+            owner.isBlank() -> SETUP
+            owner == authenticatedUid -> OWNER
+            else -> SIGN_IN
+        }
+    }
+}
+
 internal class FirebaseSession private constructor(
     app: FirebaseApp,
     private val owner: String,
 ) {
     private val auth = FirebaseAuth.getInstance(app)
-    private val db = FirebaseFirestore.getInstance(app)
-
-    init {
+    private val db by lazy {
         // Room owns the durable queue and the offline copy of downloaded practices.
+        val db = FirebaseFirestore.getInstance(app)
         db.firestoreSettings = FirebaseFirestoreSettings.Builder()
             .setLocalCacheSettings(MemoryCacheSettings.newBuilder().build())
             .build()
-        if (BuildConfig.DEBUG) {
-            auth.useEmulator("127.0.0.1", 9099)
-            db.useEmulator("127.0.0.1", 8080)
-        }
+        if (BuildConfig.DEBUG) db.useEmulator("127.0.0.1", 8080)
+        db
     }
 
-    val signedIn get() = auth.currentUser?.uid == owner
+    init {
+        if (BuildConfig.DEBUG) auth.useEmulator("127.0.0.1", 9099)
+    }
+
+    val access get() = SyncAccess.resolve(owner, auth.currentUser?.uid)
     @Volatile private var messagingStarted = false
 
-    suspend fun signIn(activity: Activity) {
+    suspend fun signIn(activity: Activity): String? {
         val option = GetGoogleIdOption.Builder()
             .setFilterByAuthorizedAccounts(false)
             .setServerClientId(activity.getString(R.string.study_web_client_id))
@@ -46,11 +59,16 @@ internal class FirebaseSession private constructor(
         val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
         val result = CredentialManager.create(activity).getCredential(activity, request)
         val token = GoogleIdTokenCredential.createFrom(result.credential.data).idToken
-        auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
-        if (!signedIn) {
+        val login = auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+        val uid = checkNotNull(login.user).uid
+        val granted = SyncAccess.resolve(owner, uid)
+        if (granted != SyncAccess.OWNER) {
             auth.signOut()
+            // Identification only. Never enroll the first account as the owner.
+            if (granted == SyncAccess.SETUP) return uid
             throw IllegalArgumentException("Unexpected owner")
         }
+        return null
     }
 
     suspend fun relay(): FirestoreRelay {
@@ -58,13 +76,13 @@ internal class FirebaseSession private constructor(
             // The local Auth emulator may have restarted since the last request.
             auth.signInWithCustomToken(emulatorToken()).await()
         }
-        check(signedIn)
+        check(access == SyncAccess.OWNER)
         if (!messagingStarted) refreshTopic()
         return FirestoreRelay(db, owner)
     }
 
     fun refreshTopic() {
-        if (BuildConfig.DEBUG || !signedIn) return
+        if (BuildConfig.DEBUG || access != SyncAccess.OWNER) return
         // A public topic carries a wake-up hint only. The worker always authenticates.
         messagingStarted = true
         FirebaseMessaging.getInstance().subscribeToTopic("sync")
@@ -87,7 +105,7 @@ internal class FirebaseSession private constructor(
                 val key = context.getString(R.string.study_api_key)
                 val sender = context.getString(R.string.study_sender_id)
                 val client = context.getString(R.string.study_web_client_id)
-                if (listOf(uid, project, app, key, sender, client).any { it.isBlank() }) return null
+                if (listOf(project, app, key, sender, client).any { it.isBlank() }) return null
                 options.setApplicationId(app).setProjectId(project).setApiKey(key).setGcmSenderId(sender)
             }
             return FirebaseSession(FirebaseApp.initializeApp(context, options.build()), uid)

@@ -27,8 +27,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 object Sync {
     private const val LOGIN = "개인 Google 계정으로 로그인"
+    private const val IDENTIFY = "Google 로그인으로 UID 확인"
     private val state = MutableStateFlow("동기화 설정 없음")
     val status = state.asStateFlow()
+    private val identifiedUid = MutableStateFlow<String?>(null)
+    val setupUid = identifiedUid.asStateFlow()
     private var session: FirebaseSession? = null
     private val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
     private val lock = Mutex()
@@ -43,6 +46,10 @@ object Sync {
             state.value = "Firebase 설정을 확인하세요"
             return
         }
+        if (readySession() != null) schedulePeriodic(context)
+    }
+
+    private fun schedulePeriodic(context: Context) {
         val periodic = PeriodicWorkRequestBuilder<SyncWorker>(1, TimeUnit.HOURS)
             .setInitialDelay(1, TimeUnit.HOURS)
             .setConstraints(constraints)
@@ -54,11 +61,12 @@ object Sync {
 
     suspend fun connect(activity: Activity) {
         val current = session ?: return
-        if (!BuildConfig.DEBUG && !current.signedIn) {
+        if (!BuildConfig.DEBUG && current.access != SyncAccess.OWNER) {
+            identifiedUid.value = null
             try {
-                current.signIn(activity)
+                identifiedUid.value = current.signIn(activity)
             } catch (_: GetCredentialCancellationException) {
-                state.value = LOGIN
+                state.value = if (current.access == SyncAccess.SETUP) IDENTIFY else LOGIN
                 return
             } catch (_: NoCredentialException) {
                 state.value = "기기에 Google 계정을 추가하세요"
@@ -69,8 +77,24 @@ object Sync {
                 state.value = "로그인 실패 · 소유자 계정을 확인하세요"
                 return
             }
+            if (current.access == SyncAccess.OWNER) schedulePeriodic(activity)
         }
         schedule(activity, ExistingWorkPolicy.REPLACE)
+    }
+
+    private fun readySession(): FirebaseSession? {
+        val current = session ?: return null
+        when (current.access) {
+            SyncAccess.OWNER -> return current
+            SyncAccess.SIGN_IN -> {
+                // Local workers obtain a new token from the emulator in relay().
+                if (BuildConfig.DEBUG) return current
+                state.value = LOGIN
+            }
+            SyncAccess.SETUP -> state.value =
+                if (identifiedUid.value == null) IDENTIFY else "소유자 UID 등록 필요"
+        }
+        return null
     }
 
     internal fun refreshTopic() {
@@ -78,11 +102,7 @@ object Sync {
     }
 
     internal fun schedule(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP) {
-        val current = session ?: return
-        if (!BuildConfig.DEBUG && !current.signedIn) {
-            state.value = LOGIN
-            return
-        }
+        if (readySession() == null) return
         state.value = "동기화 대기 중"
         val request = OneTimeWorkRequestBuilder<SyncWorker>()
             .setConstraints(constraints)
@@ -92,11 +112,7 @@ object Sync {
     }
 
     internal suspend fun run(app: StudyApplication): Boolean = lock.withLock {
-        val current = session ?: return true
-        if (!BuildConfig.DEBUG && !current.signedIn) {
-            state.value = LOGIN
-            return true
-        }
+        val current = readySession() ?: return true
         state.value = "동기화 중"
         try {
             val repository = app.repository.get()
