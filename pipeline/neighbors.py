@@ -2,9 +2,7 @@
 
 import argparse
 import sqlite3
-from collections import Counter
 from contextlib import closing
-from heapq import nlargest
 from itertools import batched
 from pathlib import Path
 from time import perf_counter
@@ -18,6 +16,7 @@ from lexicon import clean
 from sources import DATA, EMBEDDER, prepare
 
 BATCH = 32
+DEFAULT_K = 20
 
 
 class Encoder:
@@ -59,7 +58,7 @@ def candidates(db, lang: str, lemmas: list[str] | None):
            SELECT id FROM senses WHERE lang=?1 AND lemma=?2
            UNION ALL
            SELECT s.id FROM forms f JOIN senses s ON s.id=f.sense
-           WHERE f.lemma=?2 AND s.lang=?1""",
+           WHERE f.lemma=?2 AND f.ordinal>0 AND s.lang=?1""",
         [(lang, clean(x)) for x in lemmas],
     )
     # Expand the original set by one hop only. Earlier model output never
@@ -83,23 +82,32 @@ def encode(model, rows):
 def edges(rows, vectors, k):
     index = faiss.IndexFlatIP(vectors.shape[1])
     index.add(vectors)
-    # In the worst case the first k spellings (including the source)
-    # occupy every slot before the last distinct suggestion.
-    counts = Counter(lemma for _, lemma, _ in rows)
-    limit = min(len(rows), sum(nlargest(k, counts.values())) + 1)
+    # Most queries have few repeated lemmas. Widen only the ambiguous rows
+    # instead of paying the worst-case retrieval cost on every query.
     for start in range(0, len(rows), 256):
-        scores, indices = index.search(vectors[start : start + 256], limit)
-        for i, (hits, weights) in enumerate(zip(indices, scores, strict=True), start):
-            source, lemma, _ = rows[i]
-            seen = {lemma}
-            for j, score in zip(hits, weights, strict=True):
-                target, other, _ = rows[j]
-                if other in seen:
-                    continue
-                seen.add(other)
-                yield source, target, min(1.0, max(-1.0, float(score)))
-                if len(seen) > k:
-                    break
+        pending = list(range(start, min(start + 256, len(rows))))
+        limit = min(len(rows), 2 * k + 8)
+        while pending:
+            scores, indices = index.search(vectors[pending], limit)
+            retry = []
+            for i, hits, weights in zip(pending, indices, scores, strict=True):
+                source, lemma, _ = rows[i]
+                seen = {lemma}
+                matches = []
+                for j, score in zip(hits, weights, strict=True):
+                    target, other, _ = rows[j]
+                    if other in seen:
+                        continue
+                    seen.add(other)
+                    matches.append((source, target, min(1.0, max(-1.0, float(score)))))
+                    if len(matches) == k:
+                        break
+                if len(matches) == k or limit == len(rows):
+                    yield from matches
+                else:
+                    retry.append(i)
+            pending = retry
+            limit = min(len(rows), 2 * limit)
 
 
 def enrich(db, model, lemmas, k):
@@ -155,7 +163,7 @@ if __name__ == "__main__":
     scope.add_argument(
         "--all", action="store_true", help="CPU-intensive exact index for all senses"
     )
-    parser.add_argument("-k", type=int, default=3, choices=range(1, 51), metavar="1..50")
+    parser.add_argument("-k", type=int, default=DEFAULT_K, choices=range(1, 51), metavar="1..50")
     args = parser.parse_args()
     lemmas = (
         args.vocabulary.read_text(encoding="utf-8-sig").splitlines() if args.vocabulary else None
