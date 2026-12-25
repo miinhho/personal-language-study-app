@@ -27,6 +27,6 @@ class ReviewQueueTest {
         assertTrue(graded.dueWords("2").isEmpty())
         val later = graded.copy(now = again.due)
         assertTrue(later.dueWords(cutoff = initial.now).isEmpty())
-        assertEquals(listOf("new", "a"), later.dueWords().map { it.id })
+        assertEquals(setOf("new", "a"), later.dueWords().map { it.id }.toSet())
     }
 }

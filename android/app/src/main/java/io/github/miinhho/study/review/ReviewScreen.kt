@@ -1,0 +1,188 @@
+package io.github.miinhho.study
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.intl.LocaleList
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+@Composable
+fun ReviewScreen(
+    state: StudyState,
+    folderId: String?,
+    back: () -> Unit,
+    books: () -> Unit,
+    open: (String, Int) -> Unit,
+    grade: (String, Int) -> Unit,
+) {
+    val cutoff = rememberSaveable(state.lang, folderId) { state.now }
+    // Opening the original conversation can change folder membership. Count
+    // cards leaving the due set, never cards merely removed from a folder.
+    val due = remember(state.words, state.lang, cutoff) { state.dueWords(cutoff = cutoff) }
+    val initiallyDue = rememberSaveable(state.lang, folderId) { due.size }
+    val completed = (initiallyDue - due.size).coerceAtLeast(0)
+    val queue = remember(due, folderId, state.folders) { state.inFolder(due, folderId) }
+    val word = queue.minByOrNull { it.memory?.due ?: it.collectedAt }
+    var revealedId by rememberSaveable { mutableStateOf<String?>(null) }
+    if (word == null) {
+        ReviewComplete(completed, state.settings.reduceMotion, books)
+    } else {
+        key(word.id) {
+            ReviewCard(
+                state, word, completed, completed + queue.size, revealedId == word.id,
+                back, { revealedId = word.id }, open, { grade(word.id, it) },
+            )
+        }
+    }
+}
+
+@Composable
+internal fun ReviewCard(
+    state: StudyState,
+    word: Word,
+    completed: Int,
+    total: Int,
+    revealed: Boolean,
+    back: () -> Unit,
+    reveal: () -> Unit,
+    open: (String, Int) -> Unit,
+    grade: (Int) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxSize().background(colors.background)) {
+        TopBar("복습", back) {
+            Text("${completed + 1} / $total", fontSize = 13.sp, color = colors.onSurfaceVariant)
+        }
+        Column(
+            Modifier.fillMaxSize().padding(horizontal = 22.dp).padding(top = 12.dp, bottom = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(4.dp)).background(colors.outlineVariant)) {
+                Box(Modifier.fillMaxWidth(completed.toFloat() / total).height(4.dp).background(colors.primary))
+            }
+            val flip = if (revealed) Modifier else Modifier.clickable(onClickLabel = "정답 보기", onClick = reveal)
+            Column(
+                Modifier.weight(1f).fillMaxWidth().then(flip).verticalScroll(rememberScrollState())
+                    .padding(vertical = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    word.lemma,
+                    style = TextStyle(
+                        localeList = LocaleList(word.lang),
+                        fontSize = 34.sp,
+                        lineHeight = 51.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                    ),
+                )
+                if (revealed) {
+                    Text(
+                        word.meaning, Modifier.padding(top = 16.dp, bottom = 32.dp),
+                        color = colors.primary, fontSize = 20.sp, lineHeight = 30.sp,
+                        textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold,
+                    )
+                    val source = word.sources.firstOrNull()
+                    if (source != null) {
+                        val practice = state.practices.find { it.id == source.practiceId }
+                        practice?.lines?.getOrNull(source.line)?.let { line ->
+                            WordExample(word.lang, line, source.usage)
+                            TextButton(onClick = { open(source.practiceId, source.line) }) {
+                                Text("원문 보기", fontSize = 13.sp)
+                                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+            }
+            if (revealed) {
+                Grades(word.memory ?: Memory(word.id), state.now, grade)
+            } else {
+                ReviewButton("정답 보기", reveal)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Grades(memory: Memory, now: Long, grade: (Int) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(bottom = 5.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        listOf("다시", "어려움", "좋음", "쉬움").forEachIndexed { index, label ->
+            val rating = index + 1
+            val interval = Fsrs.grade(memory, rating, now).due - now
+            val duration = if (interval < 86_400_000L) "${interval / 60_000}분" else "${interval / 86_400_000}일"
+            val good = rating == 3
+            Surface(
+                onClick = { grade(rating) },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(14.dp),
+                color = if (good) colors.primaryContainer else colors.background,
+                contentColor = if (good) colors.primary else colors.onBackground,
+                border = if (good) null else BorderStroke(1.dp, colors.outlineVariant),
+            ) {
+                Column(
+                    Modifier.padding(vertical = 14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Text(
+                        duration, color = if (good) colors.primary else colors.onSurfaceVariant,
+                        fontSize = 12.sp, lineHeight = 16.sp, textAlign = TextAlign.Center,
+                    )
+                    Text(
+                        label, fontSize = 13.sp, lineHeight = 18.sp, textAlign = TextAlign.Center,
+                        fontWeight = if (good) FontWeight.Bold else FontWeight.Medium,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ReviewButton(label: String, action: () -> Unit) {
+    Button(
+        onClick = action,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 49.dp),
+        shape = RoundedCornerShape(16.dp),
+    ) {
+        Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
