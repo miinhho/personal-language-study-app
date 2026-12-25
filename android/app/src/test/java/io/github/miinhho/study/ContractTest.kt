@@ -10,6 +10,15 @@ class ContractTest {
         Json.decodeFromString(File("../../contracts/$name.json").readText())
 
     @Test
+    fun practiceIdsExcludeReservedFirestoreNames() {
+        val practice = fixture<Practice>("practice")
+        for (id in listOf("____", "__demo__")) {
+            assertThrows(IllegalArgumentException::class.java) { practice.copy(id = id).validate() }
+        }
+        for (id in listOf("___", "__demo", "demo__", "__a__b")) practice.copy(id = id).validate()
+    }
+
+    @Test
     fun selectionsUseOriginalUtf16Offsets() {
         for (name in listOf("practice", "practice-ja")) {
             val p = fixture<Practice>(name)
