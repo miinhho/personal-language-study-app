@@ -1,0 +1,93 @@
+package io.github.miinhho.study
+
+import androidx.room.Embedded
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.ForeignKey.Companion.CASCADE
+import androidx.room.Index
+import androidx.room.PrimaryKey
+
+// A practice and its ordered lines/usages are an immutable, versioned unit.
+// Its primary key doubles as the durable receipt for duplicate deliveries.
+@Entity(tableName = "practices", indices = [Index("lang", "createdAt")])
+internal data class PracticeRow(
+    @PrimaryKey val id: String,
+    val lang: String,
+    val createdAt: Long,
+    val payload: String,
+)
+
+@Entity(
+    tableName = "progress",
+    primaryKeys = ["practiceId"],
+    foreignKeys = [ForeignKey(PracticeRow::class, ["id"], ["practiceId"])],
+)
+internal data class ProgressRow(@Embedded val progress: Progress)
+
+@Entity(
+    tableName = "words",
+    indices = [Index("lang", "lemma", "sense", unique = true)],
+)
+internal data class WordRow(
+    @PrimaryKey val id: String,
+    val lang: String,
+    val lemma: String,
+    val sense: String,
+    val meaning: String,
+    val collectedAt: Long,
+    val day: String,
+)
+
+@Entity(
+    tableName = "sources",
+    primaryKeys = ["wordId", "practiceId", "line", "start", "end"],
+    foreignKeys = [
+        ForeignKey(WordRow::class, ["id"], ["wordId"]),
+        ForeignKey(PracticeRow::class, ["id"], ["practiceId"]),
+    ],
+    indices = [Index("practiceId")],
+)
+internal data class SourceRow(
+    val wordId: String,
+    val practiceId: String,
+    val line: Int,
+    @Embedded val usage: Usage,
+) {
+    fun source() = Source(practiceId, line, usage)
+}
+
+@Entity(
+    tableName = "memories",
+    primaryKeys = ["wordId", "direction"],
+    foreignKeys = [ForeignKey(WordRow::class, ["id"], ["wordId"])],
+)
+internal data class MemoryRow(@Embedded val memory: Memory)
+
+@Entity(tableName = "folders", indices = [Index("lang", "name", unique = true)])
+internal data class FolderRow(@PrimaryKey val id: String, val lang: String, val name: String)
+
+@Entity(
+    tableName = "memberships",
+    primaryKeys = ["folderId", "wordId"],
+    foreignKeys = [
+        ForeignKey(FolderRow::class, ["id"], ["folderId"], onDelete = CASCADE),
+        ForeignKey(WordRow::class, ["id"], ["wordId"]),
+    ],
+    indices = [Index("wordId")],
+)
+internal data class MembershipRow(val folderId: String, val wordId: String)
+
+@Entity(tableName = "events", indices = [Index("lang", "kind", "at")])
+internal data class EventRow(
+    @PrimaryKey val id: String,
+    val lang: String,
+    val kind: String,
+    val at: Long,
+    val payload: String,
+)
+
+@Entity(
+    tableName = "outbox",
+    foreignKeys = [ForeignKey(EventRow::class, ["id"], ["id"], onDelete = CASCADE)],
+)
+internal data class OutboxRow(@PrimaryKey val id: String)

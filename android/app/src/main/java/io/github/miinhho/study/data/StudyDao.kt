@@ -1,0 +1,126 @@
+package io.github.miinhho.study
+
+import androidx.room.Dao
+import androidx.room.Embedded
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Relation
+import androidx.room.Transaction
+import androidx.room.Upsert
+import kotlinx.coroutines.flow.Flow
+
+internal data class CollectedWord(
+    @Embedded val word: WordRow,
+    @Relation(parentColumn = "id", entityColumn = "wordId")
+    val sources: List<SourceRow>,
+    @Relation(parentColumn = "id", entityColumn = "wordId")
+    val memories: List<MemoryRow>,
+) {
+    fun model() = with(word) {
+        Word(
+            id, lang, lemma, sense, meaning, collectedAt, day,
+            sources.map { it.source() },
+            memories.firstOrNull { it.memory.direction == "recognition" }?.memory,
+        )
+    }
+}
+
+internal data class FolderWithWords(
+    @Embedded val folder: FolderRow,
+    @Relation(
+        entity = MembershipRow::class,
+        parentColumn = "id",
+        entityColumn = "folderId",
+        projection = ["wordId"],
+    )
+    val words: List<String>,
+) {
+    fun model() = Folder(folder.id, folder.name, words.toSet())
+}
+
+@Dao
+internal interface StudyDao {
+    @Query("SELECT payload FROM practices WHERE lang = :lang ORDER BY createdAt DESC")
+    fun practices(lang: String): Flow<List<String>>
+
+    @Query("SELECT payload FROM practices WHERE id = :id")
+    suspend fun practice(id: String): String?
+
+    @Insert
+    suspend fun insert(row: PracticeRow)
+
+    @Query("SELECT p.* FROM progress p JOIN practices r ON p.practiceId = r.id WHERE r.lang = :lang")
+    fun progressFor(lang: String): Flow<List<Progress>>
+
+    @Query("SELECT * FROM progress WHERE practiceId = :id")
+    suspend fun progress(id: String): Progress?
+
+    @Upsert
+    suspend fun save(row: ProgressRow)
+
+    @Transaction
+    @Query("SELECT * FROM words WHERE lang = :lang ORDER BY collectedAt DESC")
+    fun words(lang: String): Flow<List<CollectedWord>>
+
+    @Query("SELECT * FROM words WHERE lang = :lang AND lemma = :lemma AND sense = :sense")
+    suspend fun findWord(lang: String, lemma: String, sense: String): WordRow?
+
+    @Query("SELECT lang FROM words WHERE id = :id")
+    suspend fun wordLanguage(id: String): String?
+
+    @Insert
+    suspend fun insert(row: WordRow)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun addSource(row: SourceRow): Long
+
+    @Query("SELECT * FROM memories WHERE wordId = :id AND direction = 'recognition'")
+    suspend fun memory(id: String): Memory?
+
+    @Upsert
+    suspend fun save(row: MemoryRow)
+
+    @Transaction
+    @Query("SELECT * FROM folders WHERE lang = :lang ORDER BY rowid")
+    fun folders(lang: String): Flow<List<FolderWithWords>>
+
+    @Transaction
+    @Query("SELECT * FROM folders WHERE id = :id")
+    suspend fun folder(id: String): FolderWithWords?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun create(row: FolderRow): Long
+
+    @Query("DELETE FROM folders WHERE id = :id")
+    suspend fun deleteFolder(id: String)
+
+    @Insert
+    suspend fun insert(row: MembershipRow)
+
+    @Query("DELETE FROM memberships WHERE folderId = :folderId AND wordId = :wordId")
+    suspend fun remove(folderId: String, wordId: String)
+
+    @Query("SELECT COUNT(*) FROM events WHERE lang = :lang AND kind IN ('open','grade')")
+    fun historyCount(lang: String): Flow<Int>
+
+    @Query("SELECT payload FROM events WHERE lang = :lang AND kind IN ('open','grade') ORDER BY `at` DESC")
+    suspend fun history(lang: String): List<String>
+
+    @Insert
+    suspend fun insert(row: EventRow)
+
+    @Insert
+    suspend fun insert(row: OutboxRow)
+
+    @Query(
+        """
+        SELECT e.payload FROM outbox o JOIN events e ON e.id = o.id
+        WHERE o.id > :after ORDER BY o.id LIMIT :limit
+        """,
+    )
+    suspend fun pending(limit: Int, after: String): List<String>
+
+    @Query("DELETE FROM outbox WHERE id = :id")
+    suspend fun acknowledge(id: String)
+}
