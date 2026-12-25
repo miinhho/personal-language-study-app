@@ -6,7 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -89,7 +91,10 @@ internal fun ReviewCard(
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().background(colors.background)) {
         TopBar("복습", back) {
-            Text("${completed + 1} / $total", fontSize = 13.sp, color = colors.onSurfaceVariant)
+            Text(
+                "${completed + 1} / $total", Modifier.padding(end = 12.dp),
+                fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.primary,
+            )
         }
         Column(
             Modifier.fillMaxSize().padding(horizontal = 22.dp).padding(top = 12.dp, bottom = 16.dp),
@@ -137,7 +142,10 @@ internal fun ReviewCard(
                 }
             }
             if (revealed) {
-                Grades(word.memory ?: Memory(word.id), state.now, grade)
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val narrow = maxWidth < 248.dp * LocalDensity.current.fontScale
+                    Grades(word.memory ?: Memory(word.id), state.now, if (narrow) 2 else 4, grade)
+                }
             } else {
                 ReviewButton("정답 보기", reveal)
             }
@@ -146,9 +154,14 @@ internal fun ReviewCard(
 }
 
 @Composable
-private fun Grades(memory: Memory, now: Long, grade: (Int) -> Unit) {
+private fun Grades(memory: Memory, now: Long, columns: Int, grade: (Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().padding(bottom = 5.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+    FlowRow(
+        Modifier.fillMaxWidth().padding(bottom = 5.dp),
+        maxItemsInEachRow = columns,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         listOf("다시", "어려움", "좋음", "쉬움").forEachIndexed { index, label ->
             val rating = index + 1
             val interval = Fsrs.grade(memory, rating, now).due - now
@@ -163,17 +176,17 @@ private fun Grades(memory: Memory, now: Long, grade: (Int) -> Unit) {
                 border = if (good) null else BorderStroke(1.dp, colors.outlineVariant),
             ) {
                 Column(
-                    Modifier.padding(vertical = 14.dp),
+                    Modifier.padding(vertical = if (columns == 2) 8.dp else 14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
+                    Text(
+                        label, fontSize = 14.sp, lineHeight = 20.sp, textAlign = TextAlign.Center,
+                        fontWeight = FontWeight.Bold,
+                    )
                     Text(
                         duration, color = if (good) colors.primary else colors.onSurfaceVariant,
                         fontSize = 12.sp, lineHeight = 16.sp, textAlign = TextAlign.Center,
-                    )
-                    Text(
-                        label, fontSize = 13.sp, lineHeight = 18.sp, textAlign = TextAlign.Center,
-                        fontWeight = if (good) FontWeight.Bold else FontWeight.Medium,
                     )
                 }
             }
