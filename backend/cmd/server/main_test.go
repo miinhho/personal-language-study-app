@@ -1,11 +1,39 @@
 package main
 
 import (
+	"errors"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
 )
+
+func TestMissingBackupSource(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "missing.sqlite")
+	dst := filepath.Join(dir, "backup.sqlite")
+	if err := run(t.Context(), []string{"-db", src, "-backup", dst}); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing source: %v", err)
+	}
+	for _, path := range []string{src, dst} {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("unexpected backup artifact %q: %v", path, err)
+		}
+	}
+}
+
+func TestOwnerRequiredOutsideEmulator(t *testing.T) {
+	t.Setenv("FIRESTORE_EMULATOR_HOST", "127.0.0.1:8080")
+	path := filepath.Join(t.TempDir(), "study.sqlite")
+	for _, action := range []string{"-sync", "-serve"} {
+		err := run(t.Context(), []string{"-db", path, "-project", "example", action})
+		if err == nil || !strings.Contains(err.Error(), "-owner") {
+			t.Fatalf("%s without owner: %v", action, err)
+		}
+	}
+}
 
 func TestSnapshot(t *testing.T) {
 	ctx := t.Context()

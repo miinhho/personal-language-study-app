@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/acp"
@@ -44,7 +45,7 @@ func run(ctx context.Context, args []string) error {
 	check := flags.Bool("check", false, "verify database initialization and report unread stock")
 	backup := flags.String("backup", "", "write a consistent SQLite snapshot to a new file")
 	project := flags.String("project", "demo-study", "Firestore project")
-	owner := flags.String("owner", "study-owner", "owner UID")
+	owner := flags.String("owner", "", "owner UID (defaults to study-owner only for demo projects)")
 	sync := flags.Bool("sync", false, "reconcile Firestore once")
 	serve := flags.Bool("serve", false, "listen for events and retry outgoing deliveries")
 	lang := flags.String("lang", "en", "en or ja for lookup or generation")
@@ -64,6 +65,22 @@ func run(ctx context.Context, args []string) error {
 	if actions != 1 || *path == "" || (*lang != "en" && *lang != "ja") || *target < 0 || *target > 50 || (*target > 0) != (flags.NArg() > 0) {
 		flags.Usage()
 		return errors.New("select exactly one operation, with an adapter command only for -target")
+	}
+	if (*sync || *serve) && strings.TrimSpace(*owner) == "" {
+		if !strings.HasPrefix(*project, "demo-") {
+			return errors.New("specify -owner for non-demo projects")
+		}
+		*owner = "study-owner"
+	}
+	if *backup != "" {
+		// Open initializes new study files. A typo must not yield a successful empty backup.
+		source, err := os.Stat(*path)
+		if err != nil {
+			return fmt.Errorf("backup source: %w", err)
+		}
+		if !source.Mode().IsRegular() || source.Size() == 0 {
+			return errors.New("backup requires an existing study database")
+		}
 	}
 	var lex *sql.DB
 	if tools || *lemma != "" || *related != "" || *file != "" || *target != 0 {
@@ -104,11 +121,12 @@ func run(ctx context.Context, args []string) error {
 	case *sync:
 		return relay.Sync(ctx, db, *project, *owner)
 	case *file != "":
-		data, err := os.ReadFile(*file)
+		src, err := os.Open(*file)
 		if err != nil {
 			return err
 		}
-		p, err := generator.Parse(ctx, lex, data, "")
+		defer src.Close()
+		p, err := generator.Parse(ctx, lex, src, "")
 		if err != nil {
 			return err
 		}

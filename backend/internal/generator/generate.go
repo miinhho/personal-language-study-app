@@ -2,11 +2,10 @@
 package generator
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"database/sql"
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -24,21 +23,24 @@ func contains(text string, scripts ...*unicode.RangeTable) bool {
 
 // Parse accepts one practice. ACP supplies content only, while offline imports
 // may already have a stable ID and creation time.
-func Parse(ctx context.Context, lexicon *sql.DB, data []byte, requested string) (wire.Practice, error) {
+func Parse(ctx context.Context, lexicon *sql.DB, src io.Reader, requested string) (wire.Practice, error) {
 	var p wire.Practice
-	if len(data) > 500_000 {
-		return p, errors.New("practice exceeds 500 KB")
-	}
-	d := json.NewDecoder(bytes.NewReader(data))
-	d.DisallowUnknownFields()
-	if err := d.Decode(&p); err != nil {
+	const maxBytes = 500_000
+	data, err := io.ReadAll(io.LimitReader(src, maxBytes+1))
+	if err != nil {
 		return p, err
 	}
-	if d.Decode(new(any)) != io.EOF {
-		return p, errors.New("trailing content after practice")
+	if len(data) > maxBytes {
+		return p, errors.New("practice exceeds 500 KB")
+	}
+	if err := json.Unmarshal(data, &p, json.RejectUnknownMembers(true)); err != nil {
+		return p, err
 	}
 	if requested != "" && requested != p.Lang {
 		return p, errors.New("wrong requested language")
+	}
+	if requested != "" && (len(p.Lines) < 4 || len(p.Lines) > 8 || !contains(p.Situation, unicode.Hangul)) {
+		return p, errors.New("generated practice requires 4-8 lines and a Korean situation")
 	}
 	if requested != "" || p.ID == "" {
 		p.ID = rand.Text()
@@ -92,7 +94,7 @@ func Refill(ctx context.Context, db, lexicon *sql.DB, lang string, target int, g
 		if err != nil {
 			return err
 		}
-		p, err := Parse(ctx, lexicon, []byte(data), lang)
+		p, err := Parse(ctx, lexicon, strings.NewReader(data), lang)
 		if err != nil {
 			return fmt.Errorf("validate generated practice: %w", err)
 		}
