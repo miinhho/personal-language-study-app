@@ -1,0 +1,218 @@
+package io.github.miinhho.study
+
+import android.app.Application
+import android.database.sqlite.SQLiteException
+import androidx.room.Room
+import java.io.File
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class, sdk = [35])
+class StudyRepositoryTest {
+    private lateinit var db: StudyDatabase
+    private lateinit var repository: StudyRepository
+
+    private val usage = Usage(2, 5, "向かう", "向かう", "go", "향하다")
+    private val practice = Practice(
+        "station", "ja", "역으로 가는 길", "여행·이동", "약속 장소로 이동", 10,
+        listOf(
+            Line(true, "駅に向かうよ。", "역으로 갈게.", listOf(usage)),
+            Line(false, "気をつけて！", "조심해!", emptyList()),
+        ),
+    )
+
+    @Before
+    fun setup() {
+        db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), StudyDatabase::class.java).build()
+        repository = StudyRepository(db)
+    }
+
+    @After
+    fun close() = db.close()
+
+    private suspend fun state() = repository.observe("ja").first()
+
+    @Test
+    fun verifyPcPayloadsAndGenerateMobileHistory() = runBlocking {
+        val json = Json {
+            encodeDefaults = true
+            explicitNulls = false
+        }
+        val data = File("../../data")
+        val generated = data.resolve("generated-practice.json")
+        val fixtures = listOf(File("../../contracts/practice.json"), File("../../contracts/practice-ja.json"))
+        val local = listOf(generated, data.resolve("generated-ja.json")).filter { it.isFile }
+        for (file in fixtures + local) {
+            if (file in local) {
+                db.close()
+                setup()
+            }
+            val input = json.decodeFromString<Practice>(file.readText())
+            repository.receive(input)
+            val stored = repository.observe(input.lang).first().practices.single { it.id == input.id }
+            assertEquals(input, stored)
+            val line = stored.lines.indexOfFirst { it.uses.isNotEmpty() }
+            val usage = stored.lines[line].uses.first()
+            assertEquals(usage.surface, stored.lines[line].text.substring(usage.start, usage.end))
+            val source = Source(stored.id, line, usage)
+            repository.open(stored.id)
+            repository.bookmark(stored.id)
+            repository.log(stored.id, "play", line)
+            repository.log(stored.id, "repeat", line)
+            repository.position(stored.id, line, usage.end)
+            repository.log(stored.id, "lookup", line, source)
+            val word = repository.collect(source)
+            repository.createFolder(stored.lang, stored.id, word)
+            repository.grade(word, 3)
+            val events = repository.pending()
+            assertEquals(
+                setOf("open", "bookmark", "play", "repeat", "position", "lookup", "collect", "folder", "grade"),
+                events.map { it.kind }.toSet(),
+            )
+            if (file == generated) {
+                data.resolve("generated-events.json").writeText(json.encodeToString(events.sortedBy { it.at }))
+            }
+            events.forEach { repository.acknowledge(it.id) }
+        }
+    }
+
+    @Test
+    fun openingIsIndependentOfDownloadBookmarkAndPlayback() = runBlocking {
+        repository.receive(practice)
+        repository.receive(practice)
+        assertTrue(runCatching { repository.receive(practice.copy(title = "변경")) }.isFailure)
+        assertEquals(listOf(practice), state().practices)
+        repository.bookmark(practice.id)
+        assertNull(state().progress.getValue(practice.id).firstAt)
+        repository.open(practice.id)
+        val first = state().progress.getValue(practice.id)
+        assertNotNull(first.savedAt)
+        assertNotNull(first.firstAt)
+        repository.log(practice.id, "play", 1)
+        repository.log(practice.id, "repeat", 1)
+        repository.position(practice.id, 1, 2)
+        repository.open(practice.id)
+        val reopened = state()
+        assertEquals(listOf("open", "open"), reopened.events.map { it.kind })
+        val progress = reopened.progress.getValue(practice.id)
+        assertEquals(first.firstAt, progress.firstAt)
+        assertEquals(1, progress.line)
+        assertEquals(2, progress.offset)
+        repository.open(practice.id, 0)
+        repository.bookmark(practice.id)
+        val linked = state().progress.getValue(practice.id)
+        assertNull(linked.savedAt)
+        assertEquals(0, linked.offset)
+        assertEquals(0, linked.line)
+        assertEquals(2, repository.pending().count { it.kind == "play" || it.kind == "repeat" })
+    }
+
+    @Test
+    fun contextsShareOneMemoryAcrossFoldersWithoutChangingCollectionDay() = runBlocking {
+        repository.receive(practice)
+        repository.receive(practice.copy(id = "return"))
+        val source = Source(practice.id, 0, usage)
+        val id = repository.collect(source)
+        val first = state().words.single()
+        repository.createFolder("ja", "출근", id)
+        repository.createFolder("ja", "여행", id)
+        repository.createFolder("ja", " 여행 ")
+        assertTrue(runCatching { repository.createFolder("en", "Invalid", id) }.isFailure)
+        repository.grade(id, 2)
+        repository.grade(id, 4)
+        repository.log(practice.id, "lookup", 0, source)
+        repository.collect(source)
+        assertEquals(id, repository.collect(source.copy(practiceId = "return")))
+        val result = state()
+        assertEquals(2, result.folders.size)
+        assertTrue(result.folders.all { it.wordIds == setOf(id) })
+        val word = result.words.single()
+        assertEquals(2, word.sources.size)
+        assertEquals(first.collectedAt, word.collectedAt)
+        assertEquals(first.day, word.day)
+        val grade = result.events.single()
+        assertEquals("grade", grade.kind)
+        assertEquals(2, grade.rating)
+        assertEquals(Fsrs.grade(Memory(id), 2, grade.at), word.memory)
+        assertEquals(word.memory, grade.memory)
+        assertEquals(Fsrs.ALGORITHM, grade.algorithm)
+        assertEquals(Fsrs.PARAMETERS, grade.parameters)
+        assertEquals(2, repository.pending().count { it.kind == "collect" })
+        repository.toggle(result.folders.first().id, id)
+        repository.deleteFolder(result.folders.last().id)
+        assertTrue(state().folders.single().wordIds.isEmpty())
+        assertEquals(word, state().words.single())
+        val english = repository.observe("en").first()
+        assertTrue(english.words.isEmpty() && english.folders.isEmpty() && english.events.isEmpty())
+    }
+
+    @Test
+    fun distinctSensesAndManualRangesRemainLinkedToOriginalText() = runBlocking {
+        repository.receive(practice)
+        val second = usage.copy(sense = "face", meaning = "마주 보다")
+        val newLine = Line(true, "海に向かう。", "바다를 마주 봐.", listOf(second))
+        repository.receive(practice.copy(id = "ocean", lines = listOf(newLine, practice.lines.last())))
+        repository.collect(Source(practice.id, 0, usage))
+        repository.collect(Source("ocean", 0, second))
+        val manual = Usage(0, 2, "駅に", "駅に", "manual:station:0:0:2", "역으로 갈게.")
+        val source = Source(practice.id, 0, manual)
+        val id = repository.collect(source)
+        assertTrue(runCatching { repository.collect(source.copy(usage = manual.copy(surface = "海に"))) }.isFailure)
+        val words = state().words
+        assertEquals(3, words.size)
+        assertEquals(source, words.single { it.id == id }.sources.single())
+    }
+
+    @Test
+    fun failedEnqueueRollsBackBothHistoryAndLocalState() = runBlocking {
+        repository.receive(practice)
+        db.openHelper.writableDatabase.execSQL(
+            "CREATE TRIGGER reject BEFORE INSERT ON outbox BEGIN SELECT RAISE(ABORT, 'failed'); END",
+        )
+        val error = runCatching { repository.open(practice.id) }.exceptionOrNull()
+        assertTrue(error.toString(), error is SQLiteException)
+        assertTrue(state().events.isEmpty())
+        assertTrue(state().progress.isEmpty())
+        assertTrue(repository.pending().isEmpty())
+    }
+
+    @Test
+    fun migrationPreservesHistoryAndEnqueuesPreSyncEventsExactlyOnce() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        db.close()
+        db = DatabaseModule.database(context)
+        repository = StudyRepository(db)
+        repository.receive(practice)
+        repeat(3) { repository.open(practice.id) }
+        val history = repository.pending()
+        // Recreate the last local-only schema before opening with the production builder.
+        val sqlite = db.openHelper.writableDatabase
+        sqlite.execSQL("DROP TABLE outbox")
+        sqlite.version = 1
+        db.close()
+        db = DatabaseModule.database(context)
+        repository = StudyRepository(db)
+        val page = repository.pending(2)
+        assertEquals(2, page.size)
+        assertEquals(history, page + repository.pending(2, page.last().id))
+        repeat(2) { repository.acknowledge(page.first().id) }
+        db.close()
+        db = DatabaseModule.database(context)
+        repository = StudyRepository(db)
+        assertEquals(history.drop(1), repository.pending())
+        assertEquals(history.toSet(), state().events.toSet())
+    }
+}
