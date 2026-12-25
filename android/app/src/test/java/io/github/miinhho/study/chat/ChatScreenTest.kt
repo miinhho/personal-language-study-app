@@ -8,12 +8,14 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.TextLayoutResult
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
@@ -52,11 +54,16 @@ class ChatScreenTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun tapSelectsTheDictionaryFormAndFolderAssignmentIsOptional() {
         show()
         ui.onNodeWithText("はい。").assertDoesNotExist()
         ui.onNodeWithText("いそいで！").assertExists()
-        ui.onNodeWithText("急いで！").performTouchInput { click() }
+        val original = ui.onNodeWithText("急いで！")
+        val layouts = mutableListOf<TextLayoutResult>()
+        original.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val glyph = layouts.single().getBoundingBox(1)
+        original.performTouchInput { click(glyph.center) }
         ui.onNodeWithText("急ぐ").assertExists()
         ui.onNodeWithText("서두르다").assertExists()
         ui.onNodeWithText("단어장에 담기").performClick()
