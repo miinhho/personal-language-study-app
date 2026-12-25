@@ -42,6 +42,7 @@ func run(ctx context.Context, args []string) error {
 	path := flags.String("db", filepath.Join(dir, "language-study", "study.sqlite"), "local SQLite file")
 	lexicon := flags.String("lexicon", "../pipeline/data/lexicon.sqlite", "read-only dictionary")
 	check := flags.Bool("check", false, "verify database initialization and report unread stock")
+	backup := flags.String("backup", "", "write a consistent SQLite snapshot to a new file")
 	project := flags.String("project", "demo-study", "Firestore project")
 	owner := flags.String("owner", "study-owner", "owner UID")
 	sync := flags.Bool("sync", false, "reconcile Firestore once")
@@ -55,7 +56,7 @@ func run(ctx context.Context, args []string) error {
 		return err
 	}
 	actions := 0
-	for _, selected := range []bool{tools, *check, *serve, *sync, *lemma != "", *related != "", *file != "", *target != 0} {
+	for _, selected := range []bool{tools, *check, *backup != "", *serve, *sync, *lemma != "", *related != "", *file != "", *target != 0} {
 		if selected {
 			actions++
 		}
@@ -88,6 +89,16 @@ func run(ctx context.Context, args []string) error {
 	}
 	defer db.Close()
 	switch {
+	case *backup != "":
+		destination, err := filepath.Abs(*backup)
+		if err != nil {
+			return err
+		}
+		if _, err := os.Lstat(destination); !errors.Is(err, os.ErrNotExist) {
+			return errors.New("choose a new backup file")
+		}
+		_, err = db.ExecContext(ctx, "VACUUM INTO ?", destination)
+		return err
 	case *serve:
 		return relay.Run(ctx, db, *project, *owner)
 	case *sync:
