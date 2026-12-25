@@ -3,6 +3,7 @@ package io.github.miinhho.study
 import android.app.Activity
 import android.content.Context
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -59,6 +60,9 @@ object Sync {
             } catch (_: GetCredentialCancellationException) {
                 state.value = LOGIN
                 return
+            } catch (_: NoCredentialException) {
+                state.value = "기기에 Google 계정을 추가하세요"
+                return
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
@@ -67,6 +71,10 @@ object Sync {
             }
         }
         schedule(activity, ExistingWorkPolicy.REPLACE)
+    }
+
+    internal fun refreshTopic() {
+        session?.refreshTopic()
     }
 
     internal fun schedule(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP) {
@@ -119,6 +127,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
 }
 
 class StudyMessagingService : FirebaseMessagingService() {
+    override fun onNewToken(token: String) = Sync.refreshTopic()
     override fun onMessageReceived(message: RemoteMessage) = Sync.schedule(this)
     override fun onDeletedMessages() = Sync.schedule(this)
 }

@@ -36,7 +36,7 @@ internal class FirebaseSession private constructor(
     }
 
     val signedIn get() = auth.currentUser?.uid == owner
-    private var messagingStarted = false
+    @Volatile private var messagingStarted = false
 
     suspend fun signIn(activity: Activity) {
         val option = GetGoogleIdOption.Builder()
@@ -59,12 +59,16 @@ internal class FirebaseSession private constructor(
             auth.signInWithCustomToken(emulatorToken()).await()
         }
         check(signedIn)
-        if (!BuildConfig.DEBUG && !messagingStarted) {
-            // A public topic carries a wake-up hint only. The worker always authenticates.
-            FirebaseMessaging.getInstance().subscribeToTopic("sync")
-            messagingStarted = true
-        }
+        if (!messagingStarted) refreshTopic()
         return FirestoreRelay(db, owner)
+    }
+
+    fun refreshTopic() {
+        if (BuildConfig.DEBUG || !signedIn) return
+        // A public topic carries a wake-up hint only. The worker always authenticates.
+        messagingStarted = true
+        FirebaseMessaging.getInstance().subscribeToTopic("sync")
+            .addOnFailureListener { messagingStarted = false }
     }
 
     companion object {
