@@ -1,0 +1,122 @@
+package relay
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"cloud.google.com/go/firestore"
+	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+type envelope struct {
+	Version int    `firestore:"version"`
+	Payload string `firestore:"payload"`
+	Acked   bool   `firestore:"acked"`
+}
+
+func (r relay) receive(ctx context.Context, doc *firestore.DocumentSnapshot) error {
+	var msg envelope
+	var event wire.Event
+	if err := doc.DataTo(&msg); err != nil {
+		return err
+	}
+	if msg.Version != wire.Version || msg.Acked || json.Unmarshal([]byte(msg.Payload), &event) != nil || event.ID != doc.Ref.ID {
+		return errors.New("invalid event envelope")
+	}
+	if err := event.Validate(); err != nil {
+		return err
+	}
+	if err := storeEvent(ctx, r.db, event.ID, msg.Payload); err != nil {
+		return err
+	}
+
+	// A crash here leaves an unacknowledged event. The same ID and bytes
+	// can be replayed safely, including after a failed ACK response.
+	_, err := doc.Ref.Update(ctx, []firestore.Update{{Path: "acked", Value: true}}, firestore.LastUpdateTime(doc.UpdateTime))
+	return err
+}
+
+func storeEvent(ctx context.Context, db *sql.DB, id, payload string) error {
+	res, err := db.ExecContext(ctx, `INSERT INTO events(id,payload,received_at) VALUES(?,?,?) ON CONFLICT(id) DO NOTHING`,
+		id, payload, time.Now().UnixMilli())
+	if err != nil {
+		return err
+	}
+	rows, err := res.RowsAffected()
+	if err != nil || rows == 1 {
+		return err
+	}
+	var previous string
+	if err := db.QueryRowContext(ctx, "SELECT payload FROM events WHERE id=?", id).Scan(&previous); err != nil {
+		return err
+	}
+	if previous != payload {
+		return errors.New("event ID reused with different payload")
+	}
+	return nil
+}
+
+func (r relay) publish(ctx context.Context, id, payload string) (bool, error) {
+	var p wire.Practice
+	if json.Unmarshal([]byte(payload), &p) != nil || p.ID != id || p.Validate() != nil {
+		return false, errors.New("invalid practice in outbox")
+	}
+	ref := r.user.Collection("practices").Doc(id)
+	doc, err := ref.Get(ctx)
+	if status.Code(err) == codes.NotFound {
+		// Create never resets a concurrent ACK. A concurrent creation will
+		// be reconciled on the next attempt.
+		_, err := ref.Create(ctx, envelope{Version: wire.Version, Payload: payload})
+		return false, err
+	}
+	if err != nil {
+		return false, err
+	}
+	var msg envelope
+	if err := doc.DataTo(&msg); err != nil {
+		return false, err
+	}
+	if msg.Version != wire.Version || msg.Payload != payload {
+		return false, errors.New("practice ID reused with different content")
+	}
+	return msg.Acked, nil
+}
+
+// Read one row at a time so the only SQLite connection is free during RPCs.
+// An explicit Sync ignores backoff and retries pending records immediately.
+func (r relay) send(ctx context.Context, manual bool) error {
+	var last string
+	var failures error
+	for {
+		var id, payload string
+		var attempts int
+		err := r.db.QueryRowContext(ctx, `SELECT id,payload,attempts FROM outbox
+			WHERE id>? AND acked_at IS NULL AND (? OR next_attempt<=?) ORDER BY id LIMIT 1`,
+			last, manual, time.Now().UnixMilli()).Scan(&id, &payload, &attempts)
+		if errors.Is(err, sql.ErrNoRows) {
+			return failures
+		}
+		if err != nil {
+			return err
+		}
+		last = id
+		acked, sendErr := r.publish(ctx, id, payload)
+		if sendErr != nil {
+			failures = errors.Join(failures, fmt.Errorf("publish %s: %w", id, sendErr))
+		}
+		now := time.Now()
+		delay := 30 * time.Second << min(attempts, 6)
+		_, err = r.db.ExecContext(ctx, `UPDATE outbox SET attempts=attempts+1,next_attempt=?,
+			acked_at=CASE WHEN ? THEN ? END WHERE id=? AND acked_at IS NULL`,
+			now.Add(delay).UnixMilli(), acked, now.UnixMilli(), id)
+		if err != nil {
+			return err
+		}
+	}
+}

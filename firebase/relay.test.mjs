@@ -1,0 +1,98 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { randomUUID } from "node:crypto";
+import { execFileSync } from "node:child_process";
+
+// Never use SDK credentials or send test data outside the local suite.
+assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST, "127.0.0.1:9099");
+assert.equal(process.env.FIRESTORE_EMULATOR_HOST, "127.0.0.1:8080");
+const store = "http://127.0.0.1:8080/v1/projects/demo-study/databases/(default)/documents/users/";
+const auth = "http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=demo";
+
+async function signIn(uid) {
+    const encode = (obj) => Buffer.from(JSON.stringify(obj)).toString("base64url");
+    const aud = "https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit";
+    const token = encode({ alg: "none" }) + "." + encode({ uid, aud }) + ".";
+    const response = await fetch(auth, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ token, returnSecureToken: true }),
+    });
+    const result = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(result.error));
+    assert.equal(JSON.parse(Buffer.from(result.idToken.split(".")[1], "base64url")).sub, uid);
+    return result.idToken;
+}
+
+async function check(status, token, path, fields, method = fields ? "PATCH" : "GET") {
+    const response = await fetch(store + path, {
+        method,
+        headers: {
+            ...token && { authorization: "Bearer " + token },
+            "content-type": "application/json",
+        },
+        body: fields && JSON.stringify({ fields }),
+    });
+    const text = await response.text();
+    assert.equal(response.status, status, method + " " + path + ": " + text);
+}
+
+const pending = {
+    version: { integerValue: "1" },
+    payload: { stringValue: '{"id":"example"}' },
+    acked: { booleanValue: false },
+};
+const ack = { ...pending, acked: { booleanValue: true } };
+
+test("PC SQLite ↔ Firestore ↔ signed-in mobile client", async () => {
+    const token = await signIn("study-owner");
+    execFileSync("go", ["-C", "../backend", "test", "-count=1", "-v", "./internal/relay"], {
+        env: { ...process.env, STUDY_TEST_TOKEN: token },
+        stdio: "inherit",
+    });
+});
+
+test("only the owner may read deliveries or create pending events", async () => {
+    const owner = await signIn("study-owner");
+    const other = await signIn("stranger");
+    const event = "study-owner/events/" + randomUUID();
+    await check(403, undefined, event, pending);
+    await check(403, other, event, pending);
+    await check(403, other, "stranger/events/private", pending);
+    await check(403, owner, "stranger/events/private", pending);
+    await check(403, owner, event + ".bad", pending);
+    for (const invalid of [
+        ack,
+        { ...pending, version: { integerValue: "2" } },
+        { ...pending, version: { doubleValue: 1 } },
+        { ...pending, payload: { stringValue: "" } },
+        { ...pending, payload: { integerValue: "1" } },
+        { ...pending, extra: { stringValue: "field" } },
+        { ...pending, acked: undefined },
+    ]) {
+        await check(403, owner, event, invalid);
+    }
+    await check(200, owner, event, pending);
+    await check(200, owner, event);
+    await check(403, undefined, event);
+    await check(403, other, event);
+    await check(403, owner, event, ack);
+    await check(403, owner, event, undefined, "DELETE");
+});
+
+test("practice updates are limited to one forward ACK", async () => {
+    const owner = await signIn("study-owner");
+    const other = await signIn("stranger");
+    const path = "study-owner/practices/" + randomUUID();
+    await check(403, owner, path, pending);
+    await check(200, "owner", path, pending); // emulator admin, like the Go SDK
+    await check(200, owner, "study-owner/practices");
+    await check(403, other, "study-owner/practices");
+    await check(403, undefined, path);
+    await check(403, other, path, ack);
+    await check(403, owner, path, { ...ack, payload: { stringValue: "changed" } });
+    await check(403, owner, path, { ...ack, unknown: { integerValue: "0" } });
+    await check(200, owner, path, ack);
+    await check(403, owner, path, pending);
+    await check(403, owner, path, undefined, "DELETE");
+});

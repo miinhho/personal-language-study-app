@@ -1,0 +1,43 @@
+name: Firebase relay
+
+on:
+  pull_request:
+    paths:
+      - 'firebase/**'
+      - 'contracts/**'
+      - 'backend/**'
+      - '.github/workflows/firebase.yml'
+  push:
+    paths:
+      - 'firebase/**'
+      - 'contracts/**'
+      - 'backend/**'
+      - '.github/workflows/firebase.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  local-suite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: firebase
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: firebase/package-lock.json
+      - run: npm ci
+      - run: npm test
