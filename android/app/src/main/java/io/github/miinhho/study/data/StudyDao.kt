@@ -41,8 +41,16 @@ internal data class FolderWithWords(
 
 @Dao
 internal interface StudyDao {
-    @Query("SELECT payload FROM practices WHERE lang = :lang ORDER BY createdAt DESC")
-    fun practices(lang: String): Flow<List<String>>
+    @Query("SELECT IFNULL(MAX(rowid), 0) FROM practices")
+    fun latestPracticeRow(): Flow<Long>
+
+    @Query(
+        """
+        SELECT payload FROM practices NOT INDEXED
+        WHERE rowid > :after AND rowid <= :through AND lang = :lang ORDER BY rowid DESC
+        """,
+    )
+    suspend fun practices(lang: String, after: Long, through: Long): List<String>
 
     @Query("SELECT payload FROM practices WHERE id = :id")
     suspend fun practice(id: String): String?
@@ -101,11 +109,17 @@ internal interface StudyDao {
     @Query("DELETE FROM memberships WHERE folderId = :folderId AND wordId = :wordId")
     suspend fun remove(folderId: String, wordId: String)
 
-    @Query("SELECT COUNT(*) FROM events WHERE lang = :lang AND kind IN ('open','grade')")
-    fun historyCount(lang: String): Flow<Int>
+    @Query("SELECT IFNULL(MAX(rowid), 0) FROM events")
+    fun latestEventRow(): Flow<Long>
 
-    @Query("SELECT payload FROM events WHERE lang = :lang AND kind IN ('open','grade') ORDER BY `at` DESC")
-    suspend fun history(lang: String): List<String>
+    @Query(
+        """
+        SELECT payload FROM events NOT INDEXED
+        WHERE rowid > :after AND rowid <= :through AND lang = :lang AND kind IN ('open','grade')
+        ORDER BY rowid DESC
+        """,
+    )
+    suspend fun history(lang: String, after: Long, through: Long): List<String>
 
     @Insert
     suspend fun insert(row: EventRow)

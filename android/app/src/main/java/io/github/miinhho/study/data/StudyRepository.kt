@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
@@ -19,17 +20,39 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
     private val dao = db.study()
     private val json = Json { encodeDefaults = true }
 
-    // Decode immutable practice content only when new material arrives.
+    // Both tables are append-only. A rowid cursor lives only for this subscription,
+    // never in persistent storage. Late arrivals can have older or equal timestamps.
+    private fun <T> snapshots(
+        lastRow: Flow<Long>,
+        read: suspend (after: Long, through: Long) -> List<T>,
+        timestamp: (T) -> Long,
+    ): Flow<List<T>> = flow {
+        var cursor: Long? = null
+        var snapshot = emptyList<T>()
+        lastRow.distinctUntilChanged().collect { through ->
+            val additions = read(cursor ?: 0L, through)
+            if (cursor == null || additions.isNotEmpty()) {
+                snapshot = buildList(additions.size + snapshot.size) {
+                    addAll(additions)
+                    addAll(snapshot)
+                    sortByDescending(timestamp)
+                }
+                emit(snapshot)
+            }
+            cursor = through
+        }
+    }
+
     fun observe(lang: String): Flow<StudyState> = combine(
-        dao.practices(lang).map { rows -> rows.map { json.decodeFromString<Practice>(it) } },
+        snapshots(dao.latestPracticeRow(), { after, through ->
+            dao.practices(lang, after, through).map { json.decodeFromString<Practice>(it) }
+        }, Practice::createdAt),
         dao.progressFor(lang).map { rows -> rows.associateBy { it.practiceId } },
         dao.words(lang).map { rows -> rows.map { it.model() } },
         dao.folders(lang).map { rows -> rows.map { it.model() } },
-        // History is append-only. Playback updates invalidate events too, so
-        // check the covering index before loading the calendar's payloads.
-        dao.historyCount(lang).distinctUntilChanged().map {
-            dao.history(lang).map { json.decodeFromString<Event>(it) }
-        },
+        snapshots(dao.latestEventRow(), { after, through ->
+            dao.history(lang, after, through).map { json.decodeFromString<Event>(it) }
+        }, Event::at),
     ) { practices, progress, words, folders, events ->
         StudyState(lang, practices, progress, words, folders, events)
     }.flowOn(Dispatchers.Default)

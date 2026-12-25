@@ -5,12 +5,16 @@ import android.database.sqlite.SQLiteException
 import androidx.room.Room
 import java.io.File
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.produceIn
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -45,6 +49,45 @@ class StudyRepositoryTest {
     fun close() = db.close()
 
     private suspend fun state() = repository.observe("ja").first()
+
+    @Test
+    fun liveSnapshotsIncludeLateAndTiedArrivalsWithoutDecodingPastRows() = runBlocking {
+        val snapshots = repository.observe("ja").produceIn(this)
+        suspend fun await(matches: (StudyState) -> Boolean) = withTimeout(10_000L) {
+            snapshots.receiveAsFlow().first(matches)
+        }
+        try {
+            val empty = await { true }
+            assertTrue(empty.events.isEmpty() && empty.practices.isEmpty())
+            repository.receive(practice)
+            repository.open(practice.id)
+            val first = await { it.practices.size == 1 && it.events.size == 1 }
+            val opening = first.events.single()
+            repository.position(practice.id, 0, 2)
+            val playback = await { it.progress[practice.id]?.offset == 2 }
+            assertSame(first.events, playback.events)
+            repository.receive(practice.copy(id = "late", createdAt = 1))
+            repository.receive(practice.copy(id = "tie"))
+            for (event in listOf(
+                opening.copy(id = "older", at = opening.at - 1),
+                opening.copy(id = "english", lang = "en"),
+                opening.copy(id = "tied"),
+            )) {
+                db.study().insert(EventRow(event.id, event.lang, event.kind, event.at, Json.encodeToString(event)))
+            }
+            val result = await { it.practices.size == 3 && it.events.size == 3 }
+            assertEquals(listOf("tie", "station", "late"), result.practices.map { it.id })
+            assertEquals(listOf("tied", opening.id, "older"), result.events.map { it.id })
+            assertSame(first.practices.single(), result.practices[1])
+            assertSame(opening, result.events[1])
+            assertEquals(listOf(opening), first.events)
+            val restarted = state()
+            assertEquals(result.events, restarted.events)
+            assertEquals(result.practices, restarted.practices)
+        } finally {
+            snapshots.cancel()
+        }
+    }
 
     @Test
     fun verifyPcPayloadsAndGenerateMobileHistory() = runBlocking {
