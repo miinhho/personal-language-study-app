@@ -1,0 +1,120 @@
+package io.github.miinhho.study
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import java.time.LocalDate
+import java.time.ZoneId
+
+private fun bookSample(lang: String = "ja"): StudyState {
+    val today = LocalDate.of(2026, 12, 25)
+    val time = today.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    val ja = lang == "ja"
+    val use = if (ja) Usage(4, 7, "急いで", "急ぐ", "hurry", "서두르다")
+    else Usage(7, 14, "make it", "make it", "arrive", "제시간에 도착하다")
+    val line = if (ja) Line(false, "もう少し急いで！", "조금 더 서둘러!", listOf(use))
+    else Line(false, "Can we make it?", "제시간에 도착할 수 있을까?", listOf(use))
+    val practice = Practice("train", lang, "막차를 놓칠 것 같아", "여행·이동", "역으로 가는 길", time, listOf(line))
+    val examples = if (ja) listOf("向かう" to "향하다", "終電" to "막차", "駅" to "역", "電車" to "전철")
+    else listOf("head to" to "향하다", "last train" to "막차", "station" to "역", "train" to "기차")
+    val words = buildList {
+        add(Word("first", lang, use.lemma, use.sense, use.meaning, time, today.toString(), listOf(Source("train", 0, use))))
+        repeat(120) { i ->
+            val n = (i * 19 + i * i) % 5
+            repeat(n) { j ->
+                val (lemma, meaning) = examples[(i + j) % examples.size]
+                val id = "w$i-$j"
+                add(
+                    Word(
+                        id, lang, lemma, id, meaning, time - (i + 1L) * 86_400_000L,
+                        today.minusDays(i + 1L).toString(), emptyList(),
+                        Memory(id, due = if (i < 4) time else time + 100_000L),
+                    ),
+                )
+            }
+        }
+    }
+    val folders = listOf(
+        Folder("transport", "여행할 때", words.take(8).map { it.id }.toSet()),
+        Folder("work", "회사에서 자주 쓰는 말", words.takeLast(12).map { it.id }.toSet()),
+        Folder("daily", "일상 대화", words.take(23).map { it.id }.toSet()),
+    )
+    val events = listOf(
+        Event("1", lang, "open", time, today.toString(), practiceId = practice.id),
+        Event("2", lang, "grade", time, today.minusDays(1).toString(), wordId = words.last().id),
+    )
+    return StudyState(lang, listOf(practice), words = words, folders = folders, events = events, now = time)
+}
+
+@Composable
+private fun BookHome(state: StudyState) {
+    HomeFrame(state.lang, books = true) { BooksScreen(state, {}, {}, {}, { _, _ -> }) }
+}
+
+@Preview(widthDp = 380, heightDp = 724)
+@Composable
+fun BooksJapanesePreview() {
+    StudyTheme("ja") { BookHome(bookSample()) }
+}
+
+@Preview(widthDp = 380, heightDp = 724)
+@Composable
+fun CalendarEnglishPreview() {
+    StudyTheme("en") { CalendarScreen(bookSample("en"), {}, {}, { _, _ -> }) }
+}
+
+@Preview(widthDp = 320, heightDp = 615, fontScale = 1.3f)
+@Composable
+fun BooksEmptyPreview() {
+    StudyTheme("en") { BookHome(StudyState()) }
+}
+
+@Preview(widthDp = 380, heightDp = 724)
+@Composable
+fun FolderPreview() {
+    StudyTheme("ja") {
+        FolderScreen(bookSample(), "transport", {}, {}, {}, { _, _ -> }, {}, {})
+    }
+}
+
+@Composable
+private fun BookSheetPreview(state: StudyState, picker: Boolean) {
+    StudyTheme(state.lang) {
+        Box(Modifier.fillMaxSize()) {
+            BookHome(state)
+            Box(Modifier.fillMaxSize().background(Color(0x4518212C)))
+            Surface(
+                Modifier.align(Alignment.BottomCenter),
+                shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
+                color = MaterialTheme.colorScheme.surface,
+            ) {
+                Column(Modifier.padding(top = 24.dp)) {
+                    WordContent(state, state.words.first(), picker, {}, { _, _ -> }, { _, _ -> }, { _, _ -> })
+                }
+            }
+        }
+    }
+}
+
+@Preview(widthDp = 380, heightDp = 724)
+@Composable
+fun FolderPickerPreview() {
+    BookSheetPreview(bookSample(), true)
+}
+
+@Preview(widthDp = 380, heightDp = 724)
+@Composable
+fun WordDetailPreview() {
+    BookSheetPreview(bookSample("en"), false)
+}
