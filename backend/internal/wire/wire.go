@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf16"
@@ -123,7 +124,9 @@ func (p Practice) Validate() error {
 		units := utf16.Encode([]rune(l.Text))
 		cursor := 0
 		for _, u := range l.Uses {
-			if !u.valid() || u.Start < cursor || u.End > len(units) || utf16.IsSurrogate(rune(units[u.Start])) && units[u.Start] >= 0xdc00 || units[u.End-1] >= 0xd800 && units[u.End-1] < 0xdc00 || string(utf16.Decode(units[u.Start:u.End])) != u.Surface {
+			// Comparing code units directly also rejects either half of a surrogate pair.
+			if !u.valid() || u.Start < cursor || u.End > len(units) ||
+				!slices.Equal(units[u.Start:u.End], utf16.Encode([]rune(u.Surface))) {
 				return fmt.Errorf("line %d: incorrect or overlapping UTF-16 range [%d,%d)", i, u.Start, u.End)
 			}
 			cursor = u.End

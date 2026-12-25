@@ -36,6 +36,11 @@ func TestV1(t *testing.T) {
 		if p.Validate() == nil {
 			t.Fatal("accepted code point index")
 		}
+		u.Start, u.End, u.Surface = 0, 1, "�"
+		line.Uses = []Usage{u}
+		if p.Validate() == nil {
+			t.Fatal("accepted a split surrogate as a replacement character")
+		}
 	}
 	var e Event
 	fixture(t, "event", &e)
