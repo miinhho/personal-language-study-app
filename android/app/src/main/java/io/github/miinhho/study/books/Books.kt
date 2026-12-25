@@ -62,8 +62,7 @@ fun BooksScreen(
             ) {
                 Text(
                     "단어장", Modifier.weight(1f).semantics { heading() },
-                    fontSize = 29.sp, lineHeight = 38.sp, letterSpacing = (-1).sp,
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.headlineLarge,
                 )
                 ReviewClock(state.dueWords().size) { review(null) }
             }
@@ -264,7 +263,9 @@ fun BookSearch(state: StudyState, query: String, folder: (String?) -> Unit, word
             FolderRow(state.lang, item, index) { folder(item.id) }
         }
         items(words, key = { "word:${it.id}" }, contentType = { "word" }) { item -> WordRow(item) { word(item.id) } }
-        if (folders.isEmpty() && words.isEmpty()) item(key = "empty", contentType = "empty") { EmptyBook("검색 결과가 없어.") }
+        if (folders.isEmpty() && words.isEmpty()) item(key = "empty", contentType = "empty") {
+            EmptyBook(if (query.isBlank()) "대화에서 담은 표현이 여기에 표시돼요." else "검색 결과가 없어요.")
+        }
     }
 }
 

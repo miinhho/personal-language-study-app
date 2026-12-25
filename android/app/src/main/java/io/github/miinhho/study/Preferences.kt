@@ -5,12 +5,21 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -58,7 +67,7 @@ fun SettingsScreen(
             }
             Section("어휘 자료 출처")
             val links = LocalUriHandler.current
-            Text("표제어와 의미를 구분하고 문맥에 맞게 풀이를 작성했습니다.", fontSize = 13.sp)
+            Text("사전의 뜻을 바탕으로 문맥에 맞게 풀이했어요.", style = MaterialTheme.typography.bodyMedium)
             TextButton({ links.openUri("https://en-word.net/") }) { Text("Open English Wordnet Community") }
             TextButton({ links.openUri("https://creativecommons.org/licenses/by/4.0/") }) { Text("CC BY 4.0") }
             TextButton({ links.openUri("https://www.edrdg.org/jmdict/j_jmdict.html") }) { Text("JMdict") }
@@ -72,7 +81,10 @@ fun SettingsScreen(
 
 @Composable
 private fun Section(title: String) {
-    Text(title, Modifier.padding(top = 20.dp, bottom = 6.dp), fontSize = 17.sp, fontWeight = FontWeight.Bold)
+    Text(
+        title, Modifier.padding(top = 24.dp, bottom = 4.dp).semantics { heading() },
+        color = MaterialTheme.colorScheme.primary, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+    )
 }
 
 @Composable
@@ -98,13 +110,26 @@ fun SearchScreen(
     word: (String) -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
+    val focus = LocalFocusManager.current
+    val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize()) {
         TopBar("검색", back)
         OutlinedTextField(
             value = query, onValueChange = { query = it },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 21.dp, vertical = 10.dp),
             singleLine = true, shape = MaterialTheme.shapes.large,
-            placeholder = { Text(if (books) "표현, 예문, 단어장" else "실습 제목, 원문, 번역") },
+            leadingIcon = { Icon(Icons.Outlined.Search, null) },
+            trailingIcon = if (query.isEmpty()) null else {
+                { IconButton({ query = "" }) { Icon(Icons.Outlined.Close, "검색어 지우기") } }
+            },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+            colors = OutlinedTextFieldDefaults.colors(
+                unfocusedContainerColor = colors.surfaceContainer,
+                unfocusedBorderColor = colors.surfaceContainer,
+                focusedContainerColor = colors.surfaceContainerLowest,
+            ),
+            placeholder = { Text(if (books) "표현, 예문, 단어장" else "제목, 원문, 번역, 표현") },
         )
         if (books) BookSearch(state, query, folder, word) else PracticeSearch(state, query, open, bookmark)
     }

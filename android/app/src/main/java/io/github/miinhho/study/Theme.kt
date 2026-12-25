@@ -3,6 +3,7 @@ package io.github.miinhho.study
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -16,6 +17,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -32,6 +34,8 @@ private fun palette(ja: Boolean): ColorScheme {
         onPrimaryContainer = tone(0xFF17385E, 0xFF6A3025),
         secondaryContainer = tone(0xFFC7D9EC, 0xFFEDCDBD), onSecondaryContainer = ink,
         surfaceVariant = tone(0xFFEEF0F3, 0xFFF0EEEB),
+        surfaceContainerHighest = tone(0xFFE8EEF4, 0xFFF3EAE4),
+        outline = tone(0xFF727F8D, 0xFF82736C),
         surfaceContainer = tone(0xFFF0F5FA, 0xFFFAF0E9),
         onSurfaceVariant = tone(0xFF606C78, 0xFF736963),
         outlineVariant = tone(0xFFE5E8E9, 0xFFEEE6E1),
@@ -41,10 +45,15 @@ private fun palette(ja: Boolean): ColorScheme {
 
 private val english = palette(false)
 private val japanese = palette(true)
+private val studyType = Typography(
+    headlineLarge = TextStyle(fontSize = 29.sp, lineHeight = 38.sp, letterSpacing = (-.55).sp, fontWeight = FontWeight.Bold),
+    bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 25.sp, letterSpacing = 0.sp),
+    bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 22.sp, letterSpacing = 0.sp),
+)
 
 @Composable
 fun StudyTheme(lang: String, content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (lang == "ja") japanese else english) {
+    MaterialTheme(colorScheme = if (lang == "ja") japanese else english, typography = studyType) {
         Surface(color = MaterialTheme.colorScheme.background, content = content)
     }
 }
@@ -80,18 +89,18 @@ fun HomeFrame(
             Modifier.padding(start = 19.dp, end = 11.dp, top = 6.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(Modifier.background(colors.surfaceContainer, RoundedCornerShape(13.dp)).padding(4.dp)) {
+            Row(Modifier.selectableGroup().background(colors.surfaceContainer, RoundedCornerShape(15.dp)).padding(4.dp)) {
                 for (code in listOf("en", "ja")) {
                     val selected = code == lang
                     Box(
                         Modifier.clip(RoundedCornerShape(10.dp))
                             .background(if (selected) colors.primary else Color.Transparent)
                             .selectable(selected, role = Role.Tab) { language(code) }
-                            .sizeIn(minWidth = 50.dp, minHeight = 34.dp),
+                            .sizeIn(minWidth = 52.dp, minHeight = 40.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            code.uppercase(), fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                            code.uppercase(), fontSize = 13.sp, fontWeight = FontWeight.Bold,
                             color = if (selected) colors.onPrimary else colors.onSurfaceVariant,
                         )
                     }
@@ -103,7 +112,7 @@ fun HomeFrame(
         }
         Box(Modifier.weight(1f)) { content() }
         HorizontalDivider(color = colors.outlineVariant)
-        Row(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().selectableGroup()) {
             for (tab in listOf(false, true)) {
                 val active = books == tab
                 Column(
@@ -119,7 +128,10 @@ fun HomeFrame(
                     ) {
                         Icon(if (tab) Icons.AutoMirrored.Outlined.MenuBook else Icons.Outlined.ChatBubbleOutline, null, tint = tint)
                     }
-                    Text(if (tab) "단어장" else "실습", color = tint, fontSize = 11.sp)
+                    Text(
+                        if (tab) "단어장" else "실습", color = tint, fontSize = 12.sp,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                    )
                 }
             }
         }

@@ -12,6 +12,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.cancel
@@ -30,6 +32,18 @@ import org.robolectric.annotation.Config
 @Config(application = Application::class, sdk = [35])
 class NavigationTest {
     @get:Rule val ui = createComposeRule()
+
+    @Test
+    fun clearingBookSearchRestoresTheCollection() {
+        val state = StudyState(folders = listOf(Folder("greetings", "첫인사")))
+        ui.setContent { StudyTheme("en") { SearchScreen(state, true, {}, {}, {}, {}, {}) } }
+        ui.onNodeWithText("첫인사").assertExists()
+        ui.onNode(hasSetTextAction()).performTextInput("기차")
+        ui.onNodeWithText("검색 결과가 없어요.").assertExists()
+        ui.onNodeWithContentDescription("검색어 지우기").performClick()
+        ui.onNodeWithContentDescription("검색어 지우기").assertDoesNotExist()
+        ui.onNodeWithText("첫인사").assertExists()
+    }
 
     @Test
     fun historyShortcutAlwaysStartsOnSeenTab() {

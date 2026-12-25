@@ -47,7 +47,7 @@ private fun practiceSample(lang: String): StudyState {
 @Composable
 private fun PracticeSample(state: StudyState) {
     StudyTheme(state.lang) {
-        HomeFrame(state.lang, false) { PracticeScreen(state, {}, { _, _ -> }) }
+        HomeFrame(state.lang, false) { PracticeScreen(state, {}, {}) { _, _ -> } }
     }
 }
 

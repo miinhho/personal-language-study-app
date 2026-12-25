@@ -119,7 +119,7 @@ fun CalendarScreen(state: StudyState, back: () -> Unit, word: (String) -> Unit, 
                     DayCount("실습", records.opened.size)
                     DayCount("복습", records.graded.size)
                 }
-                if (records.empty) EmptyBook("이날의 기록이 없어.")
+                if (records.empty) EmptyBook("이날은 학습 기록이 없어요.")
             }
             items(records.collected, key = { "collected:${it.id}" }, contentType = { "word" }) { item ->
                 WordRow(item) { word(item.id) }

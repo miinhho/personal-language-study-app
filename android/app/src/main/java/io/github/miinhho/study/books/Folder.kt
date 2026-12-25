@@ -74,7 +74,7 @@ fun FolderScreen(
                 }
             }
             items(words, key = { it.id }, contentType = { "word" }) { item -> WordRow(item) { word(item.id) } }
-            if (words.isEmpty()) item(key = "empty", contentType = "empty") { EmptyBook("아직 저장한 표현이 없어.") }
+            if (words.isEmpty()) item(key = "empty", contentType = "empty") { EmptyBook("아직 저장한 표현이 없어요.") }
         }
     }
     if (folder == null) return
@@ -91,7 +91,7 @@ fun FolderScreen(
                         WordRow(item, item.id in folder.wordIds) { toggle(folder.id, item.id) }
                     }
                     if (state.words.isEmpty()) item(key = "empty", contentType = "empty") {
-                        EmptyBook("대화에서 표현을 먼저 담아 봐.")
+                        EmptyBook("대화에서 표현을 먼저 담아 보세요.")
                     }
                 }
                 FinishSelection { choose = false }
@@ -101,8 +101,8 @@ fun FolderScreen(
     if (confirm) {
         AlertDialog(
             onDismissRequest = { confirm = false },
-            title = { Text("단어장을 삭제할까?") },
-            text = { Text("‘${folder.name}’에 담긴 표현과 복습 기록은 전체 표현에 남아.") },
+            title = { Text("단어장을 삭제할까요?") },
+            text = { Text("‘${folder.name}’에 담긴 표현과 복습 기록은 전체 표현에 남아요.") },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("취소") } },
             confirmButton = {
                 TextButton(onClick = {
@@ -131,7 +131,7 @@ internal fun NewFolderDialog(folders: List<Folder>, dismiss: () -> Unit, create:
                 onValueChange = { if (it.length <= 30) input = it },
                 label = { Text("단어장 이름") },
                 isError = duplicate,
-                supportingText = { if (duplicate) Text("이미 사용 중인 이름이야.") },
+                supportingText = { if (duplicate) Text("이미 사용 중인 이름이에요.") },
                 singleLine = true,
             )
         },

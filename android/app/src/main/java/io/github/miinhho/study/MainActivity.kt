@@ -118,7 +118,7 @@ internal fun StudyApp(state: StudyState, model: StudyViewModel, connect: () -> U
                                 if (books) {
                                     BooksScreen(state, ::folder, { go(Route(Page.Calendar)) }, ::review, ::create)
                                 } else {
-                                    PracticeScreen(state, { openChat(it) }) { category, filter ->
+                                    PracticeScreen(state, { openChat(it) }, ::settings) { category, filter ->
                                         go(Route(Page.Browse, category, filter))
                                     }
                                 }

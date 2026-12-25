@@ -34,16 +34,20 @@ class PracticeScreenTest {
     fun firstDownloadAndLastOpenChangeTheHomeAction() {
         var state by mutableStateOf(StudyState("ja"))
         var filter = -1
+        var settingsOpened = false
         ui.setContent {
             StudyTheme("ja") {
                 PracticeScreen(
                     state,
                     open = { state = state.copy(progress = mapOf(it to Progress(it, firstAt = 100, lastAt = 100))) },
                     browse = { _, tab -> filter = tab },
+                    settings = { settingsOpened = true },
                 )
             }
         }
         ui.onNodeWithText("첫 동기화 대기 중").assertIsDisplayed()
+        ui.onNodeWithText("동기화 설정 열기").performClick()
+        ui.runOnIdle { assertEquals(true, settingsOpened) }
         ui.runOnIdle { state = state.copy(practices = listOf(train)) }
         ui.onNodeWithText(train.title).performClick()
         ui.onNodeWithText("학습 기록 보기").performClick()
