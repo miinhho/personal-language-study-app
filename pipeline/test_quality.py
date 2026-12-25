@@ -83,6 +83,15 @@ def test_neighbor_must_have_its_own_embedding(db):
         check_neighbors(db)
 
 
+def test_uniformly_truncated_graph_cannot_replace_a_full_build(db):
+    db.execute("""INSERT INTO relations
+        SELECT sense, CASE WHEN sense='a' OR sense='b' THEN 'c' ELSE 'a' END,
+               'embedding',0.9 FROM embeddings""")
+    check_neighbors(db, 1)
+    with pytest.raises(ValueError, match="Unexpected en neighbor count"):
+        check_neighbors(db, 2)
+
+
 def test_contrasts_cover_distinct_words_and_cues_in_each_language():
     assert set(PAIRS) == {"en", "ja"}
     for pairs in PAIRS.values():

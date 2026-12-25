@@ -12,7 +12,7 @@ from contrasts import PAIRS
 from sources import DATA
 
 
-def check_neighbors(db):
+def check_neighbors(db, expected_k=None):
     # Every source in a language has the same number of other spellings
     # available, even when k exceeds the vocabulary size.
     for lang, smallest, largest, most_edges, fewest_vectors in db.execute("""
@@ -29,6 +29,14 @@ def check_neighbors(db):
     """):
         if smallest == 0 or len({smallest, largest, most_edges, fewest_vectors}) != 1:
             raise ValueError(f"Incomplete or duplicate {lang} neighbors")
+        if expected_k is not None:
+            (distinct,) = db.execute(
+                """SELECT count(DISTINCT lemma) FROM embeddings e
+                   CROSS JOIN senses s ON s.id=e.sense WHERE s.lang=?""",
+                (lang,),
+            ).fetchone()
+            if smallest != min(expected_k, distinct - 1):
+                raise ValueError(f"Unexpected {lang} neighbor count: {smallest}")
 
 
 def matrix(blobs):
@@ -145,7 +153,7 @@ def evaluate(db, lang, pairs):
         raise ValueError(f"{lang} contrasts do not beat the fixed-sense baseline")
 
 
-def check(db):
+def check(db, expected_k=None):
     if (
         db.execute("PRAGMA integrity_check").fetchone() != ("ok",)
         or db.execute("PRAGMA foreign_key_check").fetchone()
@@ -154,7 +162,7 @@ def check(db):
     if db.execute("""SELECT 1 FROM relations r JOIN senses s ON r.source=s.id
         JOIN senses t ON r.target=t.id WHERE s.lang<>t.lang OR (kind='embedding' AND s.lemma=t.lemma) LIMIT 1""").fetchone():
         raise ValueError("Invalid relation")
-    check_neighbors(db)
+    check_neighbors(db, expected_k)
 
     for lang, pairs in PAIRS.items():
         evaluate(db, lang, pairs)

@@ -33,7 +33,7 @@ def rebuild(destination: Path, vocabulary: Path):
                 raise ValueError(f"Missing vocabulary ({len(missing)}): {missing[:10]}")
             with db:
                 neighbors.enrich(db, neighbors.Encoder(), lemmas, neighbors.DEFAULT_K)
-            quality.check(db)
+            quality.check(db, neighbors.DEFAULT_K)
         staged.replace(destination)
 
 
