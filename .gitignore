@@ -1,0 +1,45 @@
+# Local development
+.idea/
+.vscode/
+.gradle/
+.kotlin/
+**/build/
+local.properties
+*.iml
+.env
+.env.*
+!.env.example
+*.log
+
+# Android and Firebase credentials
+*.jks
+*.keystore
+keystore.properties
+google-services.json
+*service-account*.json
+*serviceAccount*.json
+*firebase-adminsdk*.json
+*.pem
+*.key
+
+# Generated files and personal data
+/data/
+/backend/data/
+/pipeline/data/
+/backend/bin/
+/backend/server
+*.exe
+*.sqlite*
+*.db
+*.db-*
+*.faiss
+*.safetensors
+*.onnx
+*.npy
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/

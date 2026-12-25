@@ -1,0 +1,30 @@
+[versions]
+agp = "9.4.1"
+kotlin = "2.3.21"
+ksp = "2.3.16"
+hilt = "2.61"
+navigation = "1.2.2"
+
+[plugins]
+android = { id = "com.android.application", version.ref = "agp" }
+compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
+hilt = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }
+
+[libraries]
+bom = { module = "androidx.compose:compose-bom", version = "2026.09.00" }
+activity = { module = "androidx.activity:activity-compose", version = "1.13.0" }
+material = { module = "androidx.compose.material3:material3" }
+icons = { module = "androidx.compose.material:material-icons-core", version = "1.7.8" }
+preview = { module = "androidx.compose.ui:ui-tooling-preview" }
+tooling = { module = "androidx.compose.ui:ui-tooling" }
+navigation = { module = "androidx.navigation3:navigation3-ui", version.ref = "navigation" }
+hilt = { module = "com.google.dagger:hilt-android", version.ref = "hilt" }
+compiler = { module = "com.google.dagger:hilt-compiler", version.ref = "hilt" }
+datastore = { module = "androidx.datastore:datastore-preferences", version = "1.2.1" }
+lifecycle = { module = "androidx.lifecycle:lifecycle-runtime-compose", version = "2.11.0" }
+junit = { module = "junit:junit", version = "4.13.2" }
+runner = { module = "androidx.test:runner", version = "1.7.0" }
+uitest = { module = "androidx.compose.ui:ui-test-junit4" }
+testmanifest = { module = "androidx.compose.ui:ui-test-manifest" }
