@@ -26,6 +26,7 @@ class StudyRepositoryTest {
     private lateinit var repository: StudyRepository
 
     private val usage = Usage(2, 5, "向かう", "向かう", "go", "향하다")
+    private val manual = Usage(0, 2, "駅に", "駅に", "manual:station:0:0:2", "역으로 갈게.")
     private val practice = Practice(
         "station", "ja", "역으로 가는 길", "여행·이동", "약속 장소로 이동", 10,
         listOf(
@@ -123,6 +124,45 @@ class StudyRepositoryTest {
     }
 
     @Test
+    fun resumingKeepsTheOffsetButRepeatingRestartsTheSameLine() = runBlocking {
+        repository.receive(practice)
+        repository.open(practice.id)
+        repository.position(practice.id, 0, 2)
+        repository.log(practice.id, "play", 0)
+        repository.log(practice.id, "repeat", 0)
+
+        val events = repository.pending().associateBy { it.kind }
+        assertEquals(2, events.getValue("play").progress!!.offset)
+        val repeated = events.getValue("repeat").progress!!
+        assertEquals(0, repeated.offset)
+        assertEquals(repeated, state().progress.getValue(practice.id))
+    }
+
+    @Test
+    fun folderOutboxIncludesEveryMemberAfterEachChange() = runBlocking {
+        repository.receive(practice)
+        val first = repository.collect(Source(practice.id, 0, usage))
+        val second = repository.collect(Source(practice.id, 0, manual))
+        repository.createFolder("ja", "여행", first)
+        val folder = state().folders.single()
+        suspend fun checkSnapshot(kind: String, vararg ids: String) {
+            val expected = folder.copy(wordIds = ids.toSet())
+            val event = repository.pending().single { it.kind == kind }
+            assertEquals(expected, event.folder)
+            repository.acknowledge(event.id)
+            if (kind == "folder") assertEquals(expected, state().folders.single())
+            else assertTrue(state().folders.isEmpty())
+        }
+        checkSnapshot("folder", first)
+        repository.toggle(folder.id, second)
+        checkSnapshot("folder", first, second)
+        repository.toggle(folder.id, first)
+        checkSnapshot("folder", second)
+        repository.deleteFolder(folder.id)
+        checkSnapshot("deleteFolder", second)
+    }
+
+    @Test
     fun contextsShareOneMemoryAcrossFoldersWithoutChangingCollectionDay() = runBlocking {
         repository.receive(practice)
         repository.receive(practice.copy(id = "return"))
@@ -169,7 +209,6 @@ class StudyRepositoryTest {
         repository.receive(practice.copy(id = "ocean", lines = listOf(newLine, practice.lines.last())))
         repository.collect(Source(practice.id, 0, usage))
         repository.collect(Source("ocean", 0, second))
-        val manual = Usage(0, 2, "駅に", "駅に", "manual:station:0:0:2", "역으로 갈게.")
         val source = Source(practice.id, 0, manual)
         val id = repository.collect(source)
         assertTrue(runCatching { repository.collect(source.copy(usage = manual.copy(surface = "海に"))) }.isFailure)

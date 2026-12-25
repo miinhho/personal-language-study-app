@@ -112,7 +112,8 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
             }
             "play", "repeat" -> {
                 val old = dao.progress(practiceId) ?: Progress(practiceId)
-                val progress = if (old.line == line) old else old.copy(line = line, offset = 0)
+                // Resuming keeps a paused position. Each loop starts at the beginning.
+                val progress = if (kind == "repeat" || old.line != line) old.copy(line = line, offset = 0) else old
                 if (old != progress) dao.save(ProgressRow(progress))
                 record(event.copy(progress = progress))
             }
@@ -160,7 +161,7 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
             require(dao.wordLanguage(wordId) == lang)
             dao.insert(MembershipRow(folder.id, wordId))
         }
-        record(event(lang, "folder").copy(folder = dao.folder(folder.id)!!.model()))
+        record(event(lang, "folder").copy(folder = Folder(folder.id, folder.name, setOfNotNull(wordId))))
     }
 
     suspend fun deleteFolder(folderId: String) = db.withTransaction {
@@ -172,8 +173,15 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
     suspend fun toggle(folderId: String, wordId: String) = db.withTransaction {
         val folder = dao.folder(folderId) ?: return@withTransaction
         require(dao.wordLanguage(wordId) == folder.folder.lang)
-        if (wordId in folder.words) dao.remove(folderId, wordId) else dao.insert(MembershipRow(folderId, wordId))
-        record(event(folder.folder.lang, "folder").copy(folder = dao.folder(folderId)!!.model()))
+        val members = folder.words.toMutableSet()
+        if (members.remove(wordId)) {
+            dao.remove(folderId, wordId)
+        } else {
+            dao.insert(MembershipRow(folderId, wordId))
+            members.add(wordId)
+        }
+        val snapshot = Folder(folderId, folder.folder.name, members)
+        record(event(folder.folder.lang, "folder").copy(folder = snapshot))
     }
 
     suspend fun grade(wordId: String, rating: Int) = db.withTransaction {
