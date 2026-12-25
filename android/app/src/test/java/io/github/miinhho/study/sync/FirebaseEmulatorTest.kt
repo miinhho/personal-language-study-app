@@ -17,6 +17,7 @@ import kotlinx.serialization.json.Json
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -85,7 +86,11 @@ class FirebaseEmulatorTest {
 
                 val local = StudyRepository(db)
                 val relay = session.relay()
+                val first = relay.practices("").first { it.id == practices.first().id }
+                assertFalse(relay.acknowledge(first.copy(payload = "{}")))
+                assertFalse(read("practices/${first.id}").getJSONObject("acked").getBoolean("booleanValue"))
                 assertTrue(exchange(local, relay))
+                assertTrue(relay.acknowledge(first))
                 for (practice in practices) {
                     val stored = local.observe(practice.lang).first().practices.single { it.id == practice.id }
                     assertEquals(practice, stored)

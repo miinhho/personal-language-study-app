@@ -13,7 +13,7 @@ internal data class Envelope(
 
 internal interface Relay {
     suspend fun practices(after: String): List<Envelope>
-    suspend fun acknowledge(practiceId: String)
+    suspend fun acknowledge(practice: Envelope): Boolean
     suspend fun publish(events: List<Envelope>): List<Envelope>
 }
 
@@ -39,7 +39,7 @@ internal suspend fun exchange(repository: StudyRepository, relay: Relay): Boolea
                 continue
             }
             // Room committed first. A crash here replays the same immutable practice.
-            relay.acknowledge(message.id)
+            if (!relay.acknowledge(message)) valid = false
         }
         if (incoming.size < PAGE_SIZE) break
         after = incoming.last().id

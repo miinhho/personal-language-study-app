@@ -69,6 +69,16 @@ class ExchangeTest {
         assertEquals(PAGE_SIZE + 1, local.observe("en").first().events.size)
     }
 
+    @Test fun changedPracticeWithExistingIdDoesNotReplaceOrAcknowledgeTheOriginal() = runBlocking {
+        assertTrue(exchange(local, FakeRelay(listOf(sample))))
+        val original = local.observe("en").first().practices.single()
+        val changed = original.copy(title = "A different conversation")
+        val relay = FakeRelay(listOf(sample.copy(payload = Json.encodeToString(changed))))
+        assertFalse(exchange(local, relay))
+        assertTrue(relay.acks.isEmpty())
+        assertEquals(original, local.observe("en").first().practices.single())
+    }
+
     private class FakeRelay(private val incoming: List<Envelope>) : Relay {
         val acks = mutableSetOf<String>()
         val events = mutableMapOf<String, Envelope>()
@@ -78,9 +88,10 @@ class ExchangeTest {
         override suspend fun practices(after: String) =
             incoming.filter { it.id > after && it.id !in acks }.sortedBy { it.id }.take(PAGE_SIZE)
 
-        override suspend fun acknowledge(practiceId: String) {
+        override suspend fun acknowledge(practice: Envelope): Boolean {
             if (failAck) throw IOException()
-            acks += practiceId
+            acks += practice.id
+            return true
         }
 
         override suspend fun publish(events: List<Envelope>): List<Envelope> {

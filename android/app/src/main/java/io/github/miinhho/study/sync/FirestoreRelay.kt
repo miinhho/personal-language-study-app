@@ -29,9 +29,20 @@ internal class FirestoreRelay(
         return query.get(Source.SERVER).await().documents.map(::document)
     }
 
-    override suspend fun acknowledge(practiceId: String) {
-        practices.document(practiceId).update("acked", true).await()
-    }
+    // A timed-out worker may still finish its write after the next worker reads the page.
+    override suspend fun acknowledge(practice: Envelope): Boolean =
+        db.runTransaction { tx ->
+            val ref = practices.document(practice.id)
+            val current = document(tx.get(ref))
+            when (current) {
+                practice.copy(acked = true) -> true
+                practice -> {
+                    tx.update(ref, "acked", true)
+                    true
+                }
+                else -> false
+            }
+        }.await()
 
     // A blind set would undo the PC's ACK on retry. Read and create atomically.
     override suspend fun publish(events: List<Envelope>): List<Envelope> =
