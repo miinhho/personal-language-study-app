@@ -45,15 +45,56 @@ def key(lang: str, source: str) -> str:
     return lang + "-" + sha256(source.encode()).hexdigest()[:24]
 
 
+# Ordinal zero denotes a search alias, never an authored JMdict spelling.
+# Don't resolve dictionary cross-references or expand embeddings through aliases.
+ALIAS = "INSERT OR IGNORE INTO forms VALUES(?, '', ?, 0)"
+
+
+def verb_forms(lemma, irregular):
+    # OEWN records irregulars on the head verb, e.g. took → take → take off.
+    head, space, tail = lemma.partition(" ")
+    if not head.isascii() or not head.isalpha():
+        return
+    forms = set(irregular.get(head, ())) | set(irregular.get(lemma, ()))
+    if head != "be":
+        consonant_y = len(head) > 1 and head.endswith("y") and head[-2] not in "aeiou"
+        if head != "have":
+            if consonant_y:
+                forms.add(head[:-1] + "ies")
+            elif head.endswith(("ch", "sh", "s", "x", "z")) or head in {"do", "go"}:
+                forms.add(head + "es")
+            else:
+                forms.add(head + "s")
+        if not any(f.endswith("ing") for f in forms):
+            drop_e = head.endswith("e") and not head.endswith(("ee", "oe", "ye"))
+            forms.add((head[:-1] if drop_e else head) + "ing")
+        # Do not fabricate regular past forms for an irregular verb.
+        unchanged = {"broadcast", "burst", "cast", "cost", "hurt", "read", "shut", "spread"}
+        if (head not in irregular and head not in unchanged) or head in {"show", "travel"}:
+            forms.add(head[:-1] + "ied" if consonant_y else head.removesuffix("e") + "ed")
+    for form in sorted(forms):
+        yield form + space + tail
+
+
 def english(db: sqlite3.Connection, stream):
     members = defaultdict(list)
     definitions = {}
     links = []
+    verbs = defaultdict(list)
+    irregular = defaultdict(set)
     for _, element in iterparse(stream):
         if element.tag == "LexicalEntry":
-            lemma = clean(element.find("Lemma").attrib["writtenForm"])
+            attrs = element.find("Lemma").attrib
+            lemma = clean(attrs["writtenForm"])
+            is_verb = attrs.get("partOfSpeech") == "v"
+            if is_verb:
+                for form in element.findall("Form"):
+                    irregular[lemma].add(clean(form.attrib["writtenForm"]))
             for sense in element.findall("Sense"):
-                members[sense.attrib["synset"]].append((key("en", sense.attrib["id"]), lemma))
+                sid = key("en", sense.attrib["id"])
+                members[sense.attrib["synset"]].append((sid, lemma))
+                if is_verb:
+                    verbs[lemma].append(sid)
         elif element.tag == "Synset":
             group = element.attrib["id"]
             definitions[group] = clean(element.findtext("Definition"))
@@ -71,6 +112,15 @@ def english(db: sqlite3.Connection, stream):
             (sid, lemma, definitions[group])
             for group, items in members.items()
             for sid, lemma in items
+        ),
+    )
+    db.executemany(
+        ALIAS,
+        (
+            (form, sid)
+            for lemma, ids in verbs.items()
+            for form in verb_forms(lemma, irregular)
+            for sid in ids
         ),
     )
     db.executemany(
@@ -110,6 +160,54 @@ def variants(word, sense):
                 yield clean(lemma), clean(reading)
 
 
+# Dictionary ending, polite stem, negative stem, te-form ending.
+GODAN = {
+    "v5u": ("う", "い", "わ", "って"),
+    "v5k": ("く", "き", "か", "いて"),
+    "v5k-s": ("く", "き", "か", "って"),
+    "v5g": ("ぐ", "ぎ", "が", "いで"),
+    "v5s": ("す", "し", "さ", "して"),
+    "v5t": ("つ", "ち", "た", "って"),
+    "v5n": ("ぬ", "に", "な", "んで"),
+    "v5b": ("ぶ", "び", "ば", "んで"),
+    "v5m": ("む", "み", "ま", "んで"),
+    "v5r": ("る", "り", "ら", "って"),
+}
+
+
+def japanese_forms(word, tags):
+    for tag in tags:
+        if tag in GODAN:
+            ending, polite, negative, te = GODAN[tag]
+            if not word.endswith(ending):
+                continue
+            stem = word[:-1]
+        elif tag in {"v1", "v1-s"} and word.endswith("る"):
+            stem, polite, negative, te = word[:-1], "", "", "て"
+        elif tag == "vs":
+            yield word + "する"
+            stem, polite, negative, te = word, "し", "し", "して"
+        elif tag == "vs-i" and word.endswith("する"):
+            stem, polite, negative, te = word[:-2], "し", "し", "して"
+        elif tag == "vk" and word.endswith("来る"):
+            stem, polite, negative, te = word[:-1], "", "", "て"
+        elif tag == "vk" and word.endswith("くる"):
+            stem, polite, negative, te = word[:-2], "き", "こ", "きて"
+        elif tag == "adj-i" and word.endswith("い") and word != "いい":
+            for ending in ("かった", "くて", "くない", "くなかった"):
+                yield word[:-1] + ending
+            continue
+        else:
+            continue
+        yield stem + te
+        yield stem + te[:-1] + ("だ" if te.endswith("で") else "た")
+        if word not in {"ある", "有る", "在る"}:
+            yield stem + negative + "ない"
+            yield stem + negative + "なかった"
+        for ending in ("ます", "ました", "ません", "ませんでした"):
+            yield stem + polite + ending
+
+
 def japanese(db: sqlite3.Connection, stream, labels: dict[str, str]):
     links = []
     for word in ijson.items(stream, "words.item"):
@@ -132,6 +230,13 @@ def japanese(db: sqlite3.Connection, stream, labels: dict[str, str]):
                 "INSERT OR IGNORE INTO forms VALUES(?,?,?,?)",
                 [(form, r, sid, number) for form, r in forms],
             )
+            tags = sense.get("partOfSpeech", ())
+            aliases = {r for form, r in forms if r != form}
+            for form, reading in forms:
+                aliases.update(japanese_forms(form, tags))
+                if reading != form:
+                    aliases.update(japanese_forms(reading, tags))
+            db.executemany(ALIAS, ((form, sid) for form in sorted(aliases)))
             for kind in ("related", "antonym"):
                 for ref in sense[kind]:
                     ordinal = ref[-1] if isinstance(ref[-1], int) else None
@@ -143,7 +248,7 @@ def japanese(db: sqlite3.Connection, stream, labels: dict[str, str]):
     for sid, kind, spelling, kana, ordinal in links:
         targets = db.execute(
             """
-            SELECT DISTINCT sense FROM forms WHERE lemma=?
+            SELECT DISTINCT sense FROM forms WHERE lemma=? AND ordinal>0
                 AND (? IS NULL OR reading=?) AND (? IS NULL OR ordinal=?) LIMIT 2
         """,
             (spelling, kana, kana, ordinal, ordinal),
