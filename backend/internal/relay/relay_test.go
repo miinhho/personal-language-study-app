@@ -60,6 +60,23 @@ func TestDemoRequiresLoopback(t *testing.T) {
 			t.Fatalf("accepted %q", address)
 		}
 	}
+	t.Setenv("FIRESTORE_EMULATOR_HOST", "127.0.0.1:8080")
+	if _, _, err := connect(t.Context(), nil, "other-project", "study-owner"); err == nil {
+		t.Fatal("non-demo project accepted by emulator")
+	}
+}
+
+func TestReadEnvelope(t *testing.T) {
+	for _, fields := range []map[string]any{
+		{"version": 1.0, "acked": false, "payload": "{}"},
+		{"version": int64(2), "acked": true, "payload": "{}"},
+		{"version": int64(1), "payload": "{}"},
+		{"version": int64(1), "acked": false, "payload": 42},
+	} {
+		if _, ok := readEnvelope(fields); ok {
+			t.Errorf("accepted malformed envelope: %v", fields)
+		}
+	}
 }
 
 func TestWakeUpHint(t *testing.T) {
@@ -248,6 +265,35 @@ func TestEmulator(t *testing.T) {
 	if Sync(ctx, db, project, uid) == nil || mobile(t, "events/wrong-id", nil).Acked {
 		t.Fatal("acknowledged invalid event")
 	}
+	// The invalid document remains pending. It must not close the stream
+	// before another event can be delivered.
+	t.Run("keep listening after rejected event", func(t *testing.T) {
+		stream, stop := context.WithTimeout(ctx, 10*time.Second)
+		defer stop()
+		result := make(chan error, 1)
+		go func() { result <- r.listen(stream) }()
+		_, err := ref.Update(stream, []firestore.Update{{Path: "acked", Value: false}})
+		check(t, err)
+		for !mobile(t, "events/"+first, nil).Acked {
+			select {
+			case err := <-result:
+				t.Fatal("listener stopped", err)
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
+		stop()
+		if err := <-result; !errors.Is(err, context.Canceled) && status.Code(err) != codes.Canceled {
+			t.Fatal("unexpected listener termination", err)
+		}
+	})
+	_, err = ref.Update(ctx, []firestore.Update{{Path: "version", Value: 2}})
+	check(t, err)
+	check(t, r.prune(ctx, time.Now().Add(time.Hour)))
+	if _, err := ref.Get(ctx); err != nil {
+		t.Fatal("removed unrecognized version", err)
+	}
+	_, err = ref.Update(ctx, []firestore.Update{{Path: "version", Value: wire.Version}})
+	check(t, err)
 	check(t, r.prune(ctx, time.Now().Add(time.Hour)))
 	for _, doc := range []*firestore.DocumentRef{ref, r.user.Collection("practices").Doc(p.ID)} {
 		if _, err := doc.Get(ctx); status.Code(err) != codes.NotFound {

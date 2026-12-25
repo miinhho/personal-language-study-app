@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"cloud.google.com/go/firestore"
+	"github.com/miinhho/personal-language-study-app/backend/internal/database"
 	"google.golang.org/api/fcm/v1"
 	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
@@ -117,13 +118,17 @@ func (r relay) prune(ctx context.Context, before time.Time) error {
 			if !doc.UpdateTime.Before(before) {
 				continue
 			}
+			msg, ok := readEnvelope(doc.Data())
+			if !ok || !msg.Acked {
+				continue
+			}
 			// Never remove the sole ACK while this PC was offline.
 			var known bool
 			query := "SELECT EXISTS(SELECT 1 FROM events WHERE id=? AND payload=?)"
 			if name == "practices" {
 				query = "SELECT EXISTS(SELECT 1 FROM outbox WHERE id=? AND payload=? AND acked_at IS NOT NULL)"
 			}
-			if err := r.db.QueryRowContext(ctx, query, doc.Ref.ID, doc.Data()["payload"]).Scan(&known); err != nil {
+			if err := r.db.QueryRowContext(ctx, query, doc.Ref.ID, msg.Payload).Scan(&known); err != nil {
 				return err
 			}
 			if known {
@@ -150,6 +155,12 @@ func (r relay) listen(ctx context.Context) error {
 				continue
 			}
 			if err := r.receive(ctx, change.Doc); err != nil {
+				// Reopening for the same immutable, invalid document would
+				// repeatedly read it and delay all subsequent events.
+				if errors.Is(err, database.ErrInvalidEvent) {
+					slog.Warn("leaving event unacknowledged", "id", change.Doc.Ref.ID, "error", err)
+					continue
+				}
 				failures = errors.Join(failures, fmt.Errorf("receive %s: %w", change.Doc.Ref.ID, err))
 			}
 		}

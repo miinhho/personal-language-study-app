@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"cloud.google.com/go/firestore"
+	"github.com/miinhho/personal-language-study-app/backend/internal/database"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -21,16 +22,30 @@ type envelope struct {
 	Acked   bool   `firestore:"acked"`
 }
 
+// DataTo coerces 1.0 to an integer and defaults a missing acked to false.
+// Match the mobile reader's field types before accepting or pruning a document.
+func readEnvelope(fields map[string]any) (envelope, bool) {
+	payload, _ := fields["payload"].(string)
+	acked, ok := fields["acked"].(bool)
+	if fields["version"] != int64(wire.Version) || payload == "" || !ok {
+		return envelope{}, false
+	}
+	return envelope{Version: wire.Version, Payload: payload, Acked: acked}, true
+}
+
 func (r relay) receive(ctx context.Context, doc *firestore.DocumentSnapshot) error {
-	var msg envelope
-	var event wire.Event
-	if err := doc.DataTo(&msg); err != nil {
-		return err
+	msg, ok := readEnvelope(doc.Data())
+	if !ok || msg.Acked {
+		return fmt.Errorf("%w: invalid envelope", database.ErrInvalidEvent)
 	}
-	if msg.Version != wire.Version || msg.Acked || json.Unmarshal([]byte(msg.Payload), &event) != nil || event.ID != doc.Ref.ID {
-		return errors.New("invalid event envelope")
+	event, err := wire.DecodeEvent([]byte(msg.Payload))
+	if err != nil || event.ID != doc.Ref.ID {
+		return fmt.Errorf("%w: invalid payload or document ID", database.ErrInvalidEvent)
 	}
-	if err := event.Validate(); err != nil {
+	if err := database.ValidateEvent(ctx, r.db, event); err != nil {
+		if errors.Is(err, database.ErrInvalidEvent) {
+			return database.ErrInvalidEvent
+		}
 		return err
 	}
 	if err := storeEvent(ctx, r.db, event.ID, msg.Payload); err != nil {
@@ -39,7 +54,7 @@ func (r relay) receive(ctx context.Context, doc *firestore.DocumentSnapshot) err
 
 	// A crash here leaves an unacknowledged event. The same ID and bytes
 	// can be replayed safely, including after a failed ACK response.
-	_, err := doc.Ref.Update(ctx, []firestore.Update{{Path: "acked", Value: true}}, firestore.LastUpdateTime(doc.UpdateTime))
+	_, err = doc.Ref.Update(ctx, []firestore.Update{{Path: "acked", Value: true}}, firestore.LastUpdateTime(doc.UpdateTime))
 	return err
 }
 
@@ -58,7 +73,7 @@ func storeEvent(ctx context.Context, db *sql.DB, id, payload string) error {
 		return err
 	}
 	if previous != payload {
-		return errors.New("event ID reused with different payload")
+		return fmt.Errorf("%w: ID reused with different payload", database.ErrInvalidEvent)
 	}
 	return nil
 }
@@ -87,11 +102,11 @@ func (r relay) publish(ctx context.Context, id, payload string) (delivery, error
 	if err != nil {
 		return waiting, err
 	}
-	var msg envelope
-	if err := doc.DataTo(&msg); err != nil {
-		return waiting, err
+	msg, ok := readEnvelope(doc.Data())
+	if !ok {
+		return waiting, errors.New("invalid practice envelope")
 	}
-	if msg.Version != wire.Version || msg.Payload != payload {
+	if msg.Payload != payload {
 		return waiting, errors.New("practice ID reused with different content")
 	}
 	if msg.Acked {
