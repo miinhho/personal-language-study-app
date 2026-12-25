@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Check
@@ -36,7 +37,6 @@ import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
@@ -90,9 +90,7 @@ internal fun ChatContent(
     val focus = selected?.line ?: playback.line
     LaunchedEffect(focus, selected != null, playback.playing) {
         withFrameNanos { }
-        if (list.isScrollInProgress || (selected == null && !playback.playing && focus == 0)) {
-            return@LaunchedEffect
-        }
+        if (list.isScrollInProgress) return@LaunchedEffect
         val info = list.layoutInfo
         val target = focus + 1 // first item is the situation
         val row = info.visibleItemsInfo.find { it.index == target }
@@ -129,9 +127,14 @@ internal fun ChatContent(
                             )
                         }
                         itemsIndexed(practice.lines) { index, line ->
+                            val active = playback.line == index
                             Bubble(
-                                practice, index, line, settings, playback,
-                                selected?.takeIf { it.line == index }?.usage, action,
+                                practice, index, line, settings,
+                                active = active,
+                                speaking = active && playback.playing,
+                                looping = active && playback.repeating,
+                                selected = selected?.takeIf { it.line == index }?.usage,
+                                action = action,
                             )
                         }
                     }
@@ -153,14 +156,14 @@ private fun Bubble(
     index: Int,
     line: Line,
     settings: Settings,
-    playback: Playback,
+    active: Boolean,
+    speaking: Boolean,
+    looping: Boolean,
     selected: Usage?,
     action: (ChatAction) -> Unit,
 ) {
     val mine = line.mine
     val colors = MaterialTheme.colorScheme
-    val active = index == playback.line
-    val speaking = active && playback.playing
     val shape = RoundedCornerShape(if (mine) 19.dp else 5.dp, if (mine) 5.dp else 19.dp, 19.dp, 19.dp)
     var revealed by rememberSaveable(settings.mask) { mutableStateOf(false) }
     Row(
@@ -210,11 +213,10 @@ private fun Bubble(
                 }) {
                     if (speaking) Wave()
                     else Icon(
-                        Icons.Default.VolumeUp, "문장 재생", Modifier.size(18.dp),
+                        Icons.AutoMirrored.Filled.VolumeUp, "문장 재생", Modifier.size(18.dp),
                         tint = if (active) colors.primary else colors.onSurfaceVariant,
                     )
                 }
-                val looping = active && playback.repeating
                 IconButton({ action(ChatAction.Loop(index)) }) {
                     Icon(
                         Icons.Default.RepeatOne,

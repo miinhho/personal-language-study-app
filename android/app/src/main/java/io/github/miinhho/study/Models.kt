@@ -98,4 +98,10 @@ data class Settings(
     val mask: Boolean = false,
     val speed: Float = 1f,
     val reduceMotion: Boolean = false,
-)
+) {
+    fun nextSpeed(): Float = when (speed) {
+        1f -> 1.2f
+        1.2f -> 0.8f
+        else -> 1f
+    }
+}

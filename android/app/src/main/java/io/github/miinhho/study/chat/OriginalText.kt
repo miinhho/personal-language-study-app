@@ -57,7 +57,7 @@ internal fun OriginalText(
             textStyle = TextStyle(
                 fontSize = 18.sp,
                 lineHeight = if (practice.lang == "ja") 31.sp else 28.sp,
-                color = colors.onSurface,
+                color = if (line.mine) colors.onPrimaryContainer else colors.onSurface,
                 fontWeight = FontWeight.Medium,
                 localeList = LocaleList(practice.lang),
             ),

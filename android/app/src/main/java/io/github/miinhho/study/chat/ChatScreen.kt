@@ -110,7 +110,10 @@ fun ChatScreen(
         snackbar = snackbar,
     ) { action ->
         when (action) {
-            ChatAction.Back -> if (selected == null) back() else selected = null
+            ChatAction.Back -> {
+                player.pause()
+                if (selected == null) back() else selected = null
+            }
             ChatAction.Settings -> {
                 player.pause()
                 selected = null
@@ -118,17 +121,19 @@ fun ChatScreen(
             }
             ChatAction.Bookmark -> bookmark()
             ChatAction.Speed -> {
-                val next = when (speed) {
-                    1f -> 1.2f
-                    1.2f -> 0.8f
-                    else -> 1f
-                }
+                val next = state.settings.nextSpeed()
                 settings(state.settings.copy(speed = next))
                 player.changeSpeed(next)
             }
             ChatAction.Toggle -> player.toggle(speed)
-            is ChatAction.Seek -> player.select(action.line, speed, action.play || playback.playing)
-            is ChatAction.Loop -> player.repeatLine(action.line, speed)
+            is ChatAction.Seek -> {
+                selected = null
+                player.select(action.line, speed, action.play || player.state.value.playing)
+            }
+            is ChatAction.Loop -> {
+                selected = null
+                player.repeatLine(action.line, speed)
+            }
             is ChatAction.Select -> {
                 player.pause()
                 snackbar.currentSnackbarData?.dismiss()
