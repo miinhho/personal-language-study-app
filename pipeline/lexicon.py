@@ -52,6 +52,16 @@ UNCHANGED_PAST = frozenset(
     "beset broadcast burst cast cost crosscut cut hit hurt inset let offset put read reset set "
     "shut slit split spread sublet typeset underbid undercut upset".split()
 )
+# The pinned OEWN attaches principal parts to the entry. These senses instead
+# have a regular past. Key by source ID so unrelated phrasal verbs stay intact.
+SENSE_PAST = {
+    "oewn-lie__2.32.00..": ({"lay", "lain"}, "lied"),
+    "oewn-hang__2.41.00..": ({"hung"}, "hanged"),
+    "oewn-ring__2.35.00..": ({"rang", "rung"}, "ringed"),
+    "oewn-ring__2.35.03..": ({"rang", "rung"}, "ringed"),
+    "oewn-shine__2.35.00..": ({"shone"}, "shined"),
+    "oewn-fly__2.35.01..": ({"flew", "flown"}, "flied"),
+}
 
 
 def verb_forms(lemma, irregular):
@@ -69,7 +79,11 @@ def verb_forms(lemma, irregular):
         forms.add("singeing")
     if head == "taxi":
         forms.add("taxiing")
-    if head != "be":
+    if head == "travel":
+        forms.add("traveling")
+    if head == "be":
+        forms.add("being")
+    else:
         consonant_y = len(head) > 1 and head.endswith("y") and head[-2] not in "aeiou"
         if head != "have":
             if consonant_y:
@@ -86,10 +100,31 @@ def verb_forms(lemma, irregular):
         has_past = any(not form.endswith("ing") for form in irregular.get(head, ()))
         if head in {"sled", "bulldog"}:
             forms.add(head + head[-1] + "ed")
-        elif (not has_past and head not in UNCHANGED_PAST) or head in {"show", "travel"}:
+        elif (not has_past and head not in UNCHANGED_PAST) or head in {
+            "burn",
+            "dream",
+            "learn",
+            "light",
+            "saw",
+            "show",
+            "spell",
+            "travel",
+        }:
             forms.add(head[:-1] + "ied" if consonant_y else head.removesuffix("e") + "ed")
     for form in sorted(forms):
         yield form + space + tail
+
+
+def verb_aliases(verbs, irregular):
+    for lemma, senses in verbs.items():
+        forms = set(verb_forms(lemma, irregular))
+        for source, sid in senses:
+            applicable = forms
+            if source in SENSE_PAST:
+                remove, past = SENSE_PAST[source]
+                applicable = (forms - remove) | {past}
+            for form in sorted(applicable):
+                yield form, sid
 
 
 def english(db: sqlite3.Connection, stream):
@@ -110,7 +145,7 @@ def english(db: sqlite3.Connection, stream):
                 sid = key("en", sense.attrib["id"])
                 members[sense.attrib["synset"]].append((sid, lemma))
                 if is_verb:
-                    verbs[lemma].append(sid)
+                    verbs[lemma].append((sense.attrib["id"], sid))
         elif element.tag == "Synset":
             group = element.attrib["id"]
             definitions[group] = clean(element.findtext("Definition"))
@@ -130,15 +165,7 @@ def english(db: sqlite3.Connection, stream):
             for sid, lemma in items
         ),
     )
-    db.executemany(
-        ALIAS,
-        (
-            (form, sid)
-            for lemma, ids in verbs.items()
-            for form in verb_forms(lemma, irregular)
-            for sid in ids
-        ),
-    )
+    db.executemany(ALIAS, verb_aliases(verbs, irregular))
     db.executemany(
         EDGE,
         (

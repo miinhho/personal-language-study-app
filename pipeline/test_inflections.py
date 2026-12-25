@@ -5,12 +5,35 @@ from io import BytesIO
 
 import pytest
 
-from lexicon import SCHEMA, english, japanese, japanese_forms, verb_forms
+from lexicon import SCHEMA, english, japanese, japanese_forms, verb_aliases, verb_forms
 from neighbors import candidates
+
+
+@pytest.mark.parametrize(
+    ("lemma", "source", "regular", "irregular", "shared"),
+    [
+        ("lie", "oewn-lie__2.32.00..", "lied", {"lay", "lain"}, "lying"),
+        ("hang", "oewn-hang__2.41.00..", "hanged", {"hung"}, "hanging"),
+        ("ring", "oewn-ring__2.35.03..", "ringed", {"rang", "rung"}, "ringing"),
+        ("shine", "oewn-shine__2.35.00..", "shined", {"shone"}, "shining"),
+        ("fly", "oewn-fly__2.35.01..", "flied", {"flew", "flown"}, "flying"),
+    ],
+)
+def test_past_tense_tracks_sense_without_splitting_present(
+    lemma, source, regular, irregular, shared
+):
+    verbs = {lemma: [(source, "a"), ("other", "b")]}
+    aliases = set(verb_aliases(verbs, {lemma: irregular | {shared}}))
+    assert (regular, "a") in aliases and (regular, "b") not in aliases
+    for form in irregular:
+        assert (form, "a") not in aliases and (form, "b") in aliases
+    assert (shared, "a") in aliases and (shared, "b") in aliases
 
 
 def test_irregular_participles_do_not_hide_regular_past_or_duplicate_particles():
     forms = {
+        "be": {"is", "was", "been"},
+        "travel": {"travelled", "travelling"},
         "die": {"dying"},
         "singe": {"singing"},
         "tie": {"tying"},
@@ -18,6 +41,8 @@ def test_irregular_participles_do_not_hide_regular_past_or_duplicate_particles()
         "take": {"took", "taken"},
         "take off": {"took off"},
     }
+    assert set(verb_forms("be", forms)) == {"is", "was", "been", "being"}
+    assert {"traveling", "travelling", "traveled", "travelled"} <= set(verb_forms("travel", forms))
     assert set(verb_forms("die", forms)) == {"died", "dies", "dying"}
     assert set(verb_forms("singe", forms)) == {"singed", "singes", "singeing"}
     assert "tied up" in set(verb_forms("tie up", forms))
