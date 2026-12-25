@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"io"
 	"net/http"
@@ -182,7 +183,7 @@ func TestEmulator(t *testing.T) {
 	})
 	check(t, Sync(ctx, db, project, uid))
 	published := mobile(t, "practices/"+p.ID, nil)
-	expected, err := json.Marshal(p)
+	expected, err := jsonv2.Marshal(p)
 	check(t, err)
 	if published != (envelope{wire.Version, string(expected), false}) {
 		t.Fatal("practice mismatch")

@@ -59,6 +59,29 @@ func TestV1(t *testing.T) {
 	}
 }
 
+func TestFirestoreDocumentIDs(t *testing.T) {
+	var p Practice
+	var e Event
+	fixture(t, "practice", &p)
+	fixture(t, "event", &e)
+	for _, id := range []string{"___", "__train_", "train__", strings.Repeat("x", 128)} {
+		p.ID, e.ID, e.PracticeID, e.Progress.PracticeID = id, id, id, id
+		if p.Validate() != nil || e.Validate() != nil {
+			t.Fatalf("rejected valid document ID %q", id)
+		}
+	}
+	for _, id := range []string{"____", "__train__", "__id42__", strings.Repeat("x", 129)} {
+		p.ID, e.ID, e.PracticeID, e.Progress.PracticeID = id, id, "train", "train"
+		if p.Validate() == nil || e.Validate() == nil {
+			t.Fatalf("accepted invalid document ID %q", id)
+		}
+		e.ID, e.PracticeID, e.Progress.PracticeID = "open", id, id
+		if e.Validate() == nil {
+			t.Fatalf("accepted invalid practice reference %q", id)
+		}
+	}
+}
+
 func TestDecodeEventMatchesSQLiteFieldNames(t *testing.T) {
 	input, err := os.ReadFile("../../../contracts/event.json")
 	if err != nil {

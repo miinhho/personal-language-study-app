@@ -95,6 +95,11 @@ type Event struct {
 }
 
 var idPattern = regexp.MustCompile("^[A-Za-z0-9_-]{1,128}$")
+var reservedID = regexp.MustCompile("^__.*__$")
+
+func validDocumentID(id string) bool {
+	return idPattern.MatchString(id) && !reservedID.MatchString(id)
+}
 
 func validLanguage(s string) bool { return s == "en" || s == "ja" }
 
@@ -131,7 +136,7 @@ func (u Usage) Matches(units []uint16) bool {
 }
 
 func (p Practice) Validate() error {
-	if !idPattern.MatchString(p.ID) || !validLanguage(p.Lang) || !filled(p.Title, p.Category, p.Situation) ||
+	if !validDocumentID(p.ID) || !validLanguage(p.Lang) || !filled(p.Title, p.Category, p.Situation) ||
 		p.CreatedAt <= 0 || len(p.Lines) < 2 || !filled(p.Tags...) || !unique(p.Tags) {
 		return errors.New("invalid practice metadata")
 	}
@@ -179,10 +184,10 @@ func (m *Memory) valid(word string) bool {
 
 func (e Event) Validate() error {
 	_, err := time.Parse(time.DateOnly, e.Day)
-	if err != nil || !idPattern.MatchString(e.ID) || !validLanguage(e.Lang) || e.At <= 0 {
+	if err != nil || !validDocumentID(e.ID) || !validLanguage(e.Lang) || e.At <= 0 {
 		return errors.New("invalid event metadata")
 	}
-	practice := idPattern.MatchString(e.PracticeID)
+	practice := validDocumentID(e.PracticeID)
 	if e.Kind != "grade" && (e.Rating != 0 || e.Direction != "" || e.Algorithm != "" || e.Parameters != "") {
 		return errors.New("unexpected grading fields")
 	}

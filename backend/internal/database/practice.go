@@ -4,12 +4,15 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
-	"encoding/json"
+	"encoding/json/v2"
 	"fmt"
 	"strings"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
+
+// Leave room for the Firestore document name, field names and envelope under 1 MiB.
+const maxPracticeBytes = 1_000_000
 
 // Save publishes an immutable practice and its delivery record in one transaction.
 func Save(ctx context.Context, db *sql.DB, p wire.Practice) error {
@@ -19,6 +22,9 @@ func Save(ctx context.Context, db *sql.DB, p wire.Practice) error {
 	payload, err := json.Marshal(p)
 	if err != nil {
 		return err
+	}
+	if len(payload) > maxPracticeBytes {
+		return fmt.Errorf("practice payload is %d bytes, maximum %d", len(payload), maxPracticeBytes)
 	}
 	digest := sha256.New()
 	fmt.Fprintln(digest, p.Lang)
