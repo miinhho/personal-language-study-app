@@ -16,6 +16,10 @@ local.properties
 *.keystore
 keystore.properties
 google-services.json
+/android/app/src/release/res/values/firebase.xml
+node_modules/
+.firebase/
+.prevue/
 *service-account*.json
 *serviceAccount*.json
 *firebase-adminsdk*.json

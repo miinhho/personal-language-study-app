@@ -1,0 +1,45 @@
+{
+  "id": "ja-train",
+  "lang": "ja",
+  "title": "막차에 늦을 것 같아",
+  "category": "여행·이동",
+  "situation": "역으로 가는 길",
+  "createdAt": 1780000000000,
+  "tags": [
+    "약속"
+  ],
+  "lines": [
+    {
+      "mine": false,
+      "text": "🚆 間に合う？",
+      "reading": "まにあう？",
+      "translation": "시간에 맞출 수 있어?",
+      "uses": [
+        {
+          "start": 3,
+          "end": 7,
+          "surface": "間に合う",
+          "lemma": "間に合う",
+          "sense": "ja:arrive",
+          "meaning": "시간에 맞추다"
+        }
+      ]
+    },
+    {
+      "mine": true,
+      "text": "急いで行こう。",
+      "reading": "いそいでいこう。",
+      "translation": "서둘러 가자.",
+      "uses": [
+        {
+          "start": 0,
+          "end": 3,
+          "surface": "急いで",
+          "lemma": "急ぐ",
+          "sense": "ja:hurry",
+          "meaning": "서두르다"
+        }
+      ]
+    }
+  ]
+}
