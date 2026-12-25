@@ -1,6 +1,7 @@
 name: Android
 on:
   push:
+    branches: [main]
     paths: ['android/**', 'contracts/**', 'firebase/**', '.github/workflows/android.yml']
   pull_request:
     paths: ['android/**', 'contracts/**', 'firebase/**', '.github/workflows/android.yml']
@@ -19,6 +20,8 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-37.0 build-tools;36.0.0'
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew lintDebug assembleDebug assembleRelease
       - run: git diff --exit-code -- app/schemas
