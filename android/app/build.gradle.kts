@@ -33,6 +33,15 @@ android {
 
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 
+tasks.withType<Test>().configureEach {
+    inputs.dir(rootProject.file("../contracts"))
+    // Emulator and PC state can change independently of the Gradle inputs.
+    val sdk = providers.environmentVariable("STUDY_SDK_TEST").orNull == "1"
+    val pc = providers.environmentVariable("STUDY_PC_TEST").orNull == "1"
+    if (!sdk) exclude("**/FirebaseEmulatorTest.class")
+    if (sdk || pc) doNotTrackState("Exercises local services or a private dictionary")
+}
+
 dependencies {
     implementation(libs.room.runtime)
     ksp(libs.room.compiler)

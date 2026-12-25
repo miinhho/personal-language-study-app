@@ -54,7 +54,9 @@ class StudyRepositoryTest {
         val data = File("../../data")
         val generated = data.resolve("generated-practice.json")
         val fixtures = listOf(File("../../contracts/practice.json"), File("../../contracts/practice-ja.json"))
-        val local = listOf(generated, data.resolve("generated-ja.json")).filter { it.isFile }
+        val local = if (System.getenv("STUDY_PC_TEST") == "1") {
+            listOf(generated, data.resolve("generated-ja.json"))
+        } else emptyList()
         for (file in fixtures + local) {
             if (file in local) {
                 db.close()

@@ -66,8 +66,7 @@ class FirebaseEmulatorTest {
             withTimeout(60_000) {
                 val practices = listOf("practice", "ja").map { name ->
                     val fallback = if (name == "ja") "practice-ja" else "practice"
-                    val file = File("../../data/generated-$name.json").takeIf { it.isFile }
-                        ?: File("../../contracts/$fallback.json")
+                    val file = if (usePc) File("../../data/generated-$name.json") else File("../../contracts/$fallback.json")
                     val practice = Json.decodeFromString<Practice>(file.readText()).copy(id = UUID.randomUUID().toString())
                     if (usePc) {
                         val input = temp.newFile("$name.json")

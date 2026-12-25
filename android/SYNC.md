@@ -28,7 +28,7 @@ try {
 }
 ```
 
-`FirebaseEmulatorTest`는 저장소 루트의 `data/generated-practice.json`과 `data/generated-ja.json`이 있으면 해당 파일을 사용하고 없으면 공유 예시를 사용한다. Robolectric에서 로컬 인증, Firestore 읽기, Room 저장, 실습 ACK, 열람·수집·복습 이벤트 업로드와 PC ACK 반영을 확인한다.
+`FirebaseEmulatorTest`는 기본적으로 공유 예시를 사용한다. Robolectric에서 로컬 인증, Firestore 읽기, Room 저장, 실습 ACK, 열람·수집·복습 이벤트 업로드와 PC ACK 반영을 확인한다. `STUDY_PC_TEST=1`일 때만 저장소 루트의 `data/generated-practice.json`과 `data/generated-ja.json`을 읽고 Room 테스트의 합성 이벤트 파일을 갱신한다.
 
 기본 실행은 Firestore의 로컬 관리용 REST API로 PC를 대신한다. [실제 사전과 영어·일본어 실습](../docs/verification.md)을 준비하고 [Go 서비스](../backend/README.md)를 빌드했다면 위 명령을 실행하기 전에 `$env:STUDY_PC_TEST = "1"`을 설정한다. 이 경우 테스트가 `backend/bin/study.exe`를 실행해 임시 SQLite로 실습을 가져오고 두 번 동기화한 뒤 두 언어의 미열람 재고가 각각 1에서 0으로 바뀌는지 검사한다. 실행 후 `Remove-Item Env:STUDY_PC_TEST`로 해제한다.
 
