@@ -82,6 +82,30 @@ func TestCueLookup(t *testing.T) {
 	if err != nil || len(hits) != 1 || hits[0].ID != "eat" || hits[0].CueScore == nil || *hits[0].CueScore != 1 {
 		t.Fatalf("decomposed kana in lookup and cue: %v %v", hits, err)
 	}
+	add("go", "en", "go", 0, 1)
+	add("hurry", "ja", "急ぐ", 1, 0)
+	if _, err := db.Exec("INSERT INTO forms VALUES('went','go'),('急いで','hurry'),('急いで','hurry')"); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ lang, lemma, base, inflected string }{
+		{"en", "bank", "go", "Went"},
+		{"ja", "食べる", "急ぐ", "急いで"},
+	} {
+		base, err := Search(ctx, db, Lookup{Lang: tc.lang, Lemma: tc.lemma, Cue: tc.base})
+		if err != nil || len(base) == 0 || base[0].CueScore == nil {
+			t.Fatalf("canonical cue %q: %v %v", tc.base, base, err)
+		}
+		inflected, err := Search(ctx, db, Lookup{Lang: tc.lang, Lemma: tc.lemma, Cue: tc.inflected})
+		if err != nil || len(inflected) != len(base) {
+			t.Fatalf("inflected cue %q: %v %v", tc.inflected, inflected, err)
+		}
+		for i := range base {
+			if base[i].ID != inflected[i].ID || (base[i].CueScore == nil) != (inflected[i].CueScore == nil) ||
+				(base[i].CueScore != nil && *base[i].CueScore != *inflected[i].CueScore) {
+				t.Fatalf("cue %q differs from %q at %d", tc.inflected, tc.base, i)
+			}
+		}
+	}
 	if _, err := db.Exec("UPDATE embeddings SET vector=x'1234' WHERE sense='b'"); err != nil {
 		t.Fatal(err)
 	}

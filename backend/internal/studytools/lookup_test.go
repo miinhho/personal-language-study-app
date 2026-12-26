@@ -61,6 +61,40 @@ func TestLookupAlternatesAndPaging(t *testing.T) {
 	}
 }
 
+func TestJapaneseSpellingBeforeGeneratedAliases(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	_, err = db.Exec(`CREATE TABLE senses(id TEXT PRIMARY KEY,lang,lemma,gloss,reading);
+		CREATE TABLE forms(lemma,reading,sense,ordinal);
+		INSERT INTO senses VALUES
+		('a','ja','住む','live','すむ'),
+		('b','ja','やる','do','やる'),
+		('c','ja','行く','other sense','いく'),
+		('z','ja','行く','go','いく'),
+		('y','ja','済みません','excuse me','すみません');
+		INSERT INTO forms VALUES
+		('すみません','','a',0),('行った','','b',0),
+		('行った','','c',0),('行った','','z',0),('すみません','','y',0),
+		('住む','すむ','a',1),('やる','やる','b',1),
+		('行く','いく','c',2),('行く','いく','z',1),('済みません','すみません','y',1);`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		surface string
+		first   string
+		count   int
+	}{{"すみません", "y", 2}, {"行った", "z", 3}} {
+		hits, err := Search(t.Context(), db, Lookup{Lang: "ja", Lemma: tc.surface})
+		if err != nil || len(hits) != tc.count || hits[0].ID != tc.first {
+			t.Errorf("%q: %v %v", tc.surface, hits, err)
+		}
+	}
+}
+
 func TestPipelineLookup(t *testing.T) {
 	path := os.Getenv("STUDY_LOOKUP_DB")
 	if path == "" {

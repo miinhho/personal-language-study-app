@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/lexicon"
 	"golang.org/x/text/unicode/norm"
@@ -22,6 +24,31 @@ const lemmaOrder = `
 FROM matches m CROSS JOIN senses s ON s.id=m.id
 WHERE s.lang=?1 GROUP BY s.id
 ORDER BY min(m.priority),s.lemma=?2 DESC,s.id`
+
+// Prefer a Japanese reading or written spelling over an unrelated generated
+// alias. The original sense ordinal is useful when several senses share it.
+// Older dictionaries and small fixtures may lack the ordinal column.
+func matchOrder(ctx context.Context, db *sql.DB, lang, term string) (string, error) {
+	if lang != "ja" {
+		return lemmaOrder, nil
+	}
+	var ordinal bool
+	if err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM pragma_table_info('forms') WHERE name='ordinal')").Scan(&ordinal); err != nil {
+		return "", err
+	}
+	order := strings.TrimSuffix(lemmaOrder, ",s.id")
+	order += ",s.reading=?2 DESC"
+	if first, _ := utf8.DecodeRuneInString(term); unicode.Is(unicode.Han, first) {
+		// A written inflection is more likely to refer to a lemma sharing
+		// its initial kanji than to a homophonic kana-only lemma.
+		order += ",instr(s.lemma,substr(?2,1,1))>0 DESC"
+	}
+	if ordinal {
+		order += `,coalesce((SELECT min(f.ordinal) FROM forms f
+			WHERE f.lemma=s.lemma AND f.sense=s.id AND f.ordinal>0),2147483647)`
+	}
+	return order + ",s.id", nil
+}
 
 func folded(lang, term string) string {
 	if lang == "en" {
@@ -59,7 +86,11 @@ func RelatedSenses(ctx context.Context, db *sql.DB, lang, id string, offset int)
 }
 
 func LemmaSenses(ctx context.Context, db *sql.DB, lang, lemma string, offset int) ([]lexicon.Sense, error) {
-	return scanSenses(db.QueryContext(ctx, lemmaMatches+`'',0`+lemmaOrder+` LIMIT 50 OFFSET ?4`,
+	order, err := matchOrder(ctx, db, lang, lemma)
+	if err != nil {
+		return nil, err
+	}
+	return scanSenses(db.QueryContext(ctx, lemmaMatches+`'',0`+order+` LIMIT 50 OFFSET ?4`,
 		lang, lemma, folded(lang, lemma), offset))
 }
 
@@ -104,8 +135,11 @@ func CueVectors(ctx context.Context, db *sql.DB, lang, cue string) ([][]byte, er
 	if err != nil || !available {
 		return nil, err
 	}
+	// An inflection can match several senses. Rank considers all distinct
+	// same-language cue senses, taking the best similarity for each candidate.
 	rows, err := db.QueryContext(ctx, `WITH cue(id) AS (
 	    SELECT ?2 UNION SELECT id FROM senses WHERE lang=?1 AND lemma IN (?2,?3)
+	    UNION SELECT sense FROM forms WHERE lemma IN (?2,?3)
 	)
 	SELECT e.vector FROM cue c CROSS JOIN senses s ON s.id=c.id
 	CROSS JOIN embeddings e ON e.sense=s.id WHERE s.lang=?1`, lang, cue, folded(lang, cue))
@@ -126,7 +160,11 @@ func CueVectors(ctx context.Context, db *sql.DB, lang, cue string) ([][]byte, er
 }
 
 func Candidates(ctx context.Context, db *sql.DB, lang, lemma string) ([]lexicon.Candidate, error) {
-	rows, err := db.QueryContext(ctx, lemmaMatches+`(SELECT vector FROM embeddings WHERE sense=s.id)`+lemmaOrder,
+	order, err := matchOrder(ctx, db, lang, lemma)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, lemmaMatches+`(SELECT vector FROM embeddings WHERE sense=s.id)`+order,
 		lang, lemma, folded(lang, lemma))
 	if err != nil {
 		return nil, err
