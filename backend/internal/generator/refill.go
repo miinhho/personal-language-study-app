@@ -535,8 +535,10 @@ func (run reviewSession) release(ctx context.Context, request plan, accepted []w
 		if run.focus != nil {
 			run.focus[accepted[i].ID] = focusSenses(accepted[i])
 		}
-		run.extras.attach(&accepted[i])
 		ready = append(ready, accepted[i])
+	}
+	if err := run.enrich(ctx, ready); err != nil {
+		return nil, err
 	}
 	if rejected != nil {
 		return ready, rejectedDraft(rejected)

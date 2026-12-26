@@ -28,7 +28,7 @@ func TestChunkHasItsOwnReviewAndDoesNotReplaceDictionaryWord(t *testing.T) {
 		if len(s[p.ID]) != 2 || s[p.ID][1].Usage.Start != 11 || len(items[0].Lines[0].Chunks) != 0 {
 			t.Fatal(s)
 		}
-		s.confirm(items, `[{"index":0,"keep":[0]}]`, nil)
+		s.confirm(items, `[{"index":0,"keep":[0]}]`)
 		s.attach(&p)
 		if err := p.Validate(); err != nil {
 			t.Fatal(err)
@@ -57,7 +57,7 @@ func TestSelfContainedLearnerMoveStillNeedsIndependentApproval(t *testing.T) {
 	if len(s[p.ID]) != 1 || len(p.Lines[0].Chunks) != 0 {
 		t.Fatal(s)
 	}
-	s.confirm([]wire.Practice{p}, `[{"index":0,"keep":[]}]`, nil)
+	s.confirm([]wire.Practice{p}, `[{"index":0,"keep":[]}]`)
 	if len(s[p.ID]) != 0 {
 		t.Fatal(s)
 	}

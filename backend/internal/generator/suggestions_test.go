@@ -35,7 +35,13 @@ func TestOnlyConfirmedSpansReachThePublishedDialogue(t *testing.T) {
 					}
 					return `[{"index":0,"decision":"ok","add":` + tc.add + `}]`, nil
 				}
-				return "[" + strings.Replace(acceptedRelease, `"turns":`, `"keep":`+tc.keep+`,"turns":`, 1) + "]", nil
+				if strings.Contains(prompt, "Options by dialogue") {
+					return `[{"index":0,"keep":` + tc.keep + `}]`, nil
+				}
+				if strings.Contains(prompt, "Tram") && strings.Contains(prompt, "노면전차") {
+					t.Error("optional proof contaminated release")
+				}
+				return "[" + acceptedRelease + "]", nil
 			}}
 			run := s.session(nil, "en", "test")
 			run.indexed = true
@@ -68,24 +74,14 @@ func TestOnlyConfirmedSpansReachThePublishedDialogue(t *testing.T) {
 	}
 }
 
-func TestSubsetApprovalNeverTransfersAcrossDialogues(t *testing.T) {
+func TestOptionalProofRequiresUniqueApproval(t *testing.T) {
 	items := []wire.Practice{{ID: "one"}, {ID: "two"}}
-	s := suggestions{"one": {{Line: 1}}, "two": {{Line: 2}}}
-	s.confirm(items, `[{"index":0,"keep":[]}]`, []int{1})
-	s.confirm(items[1:], `[{"index":0,"keep":[0]}]`, nil)
-	if len(s["one"]) != 0 || len(s["two"]) != 1 || s["two"][0].Line != 2 {
-		t.Fatal(s)
-	}
-}
-
-func TestInvalidSiblingIndexCannotChangeConfirmedOptions(t *testing.T) {
-	items := []wire.Practice{{ID: "one"}, {ID: "two"}}
-	s := suggestions{"one": {{Line: 1}}, "two": {{Line: 2}}}
-	// The full decoder rejects the first verdict. The optional annotation
-	// projection must skip the same slot, even with a case-variant field.
-	s.confirm(items, `[{"index":0,"Index":99,"keep":[]},{"index":1,"keep":[0]}]`, []int{0})
-	if len(s["one"]) != 1 || len(s["two"]) != 1 {
-		t.Fatal(s)
+	for _, raw := range []string{`[{"index":1,"keep":[0]}]`, `[{"index":0,"keep":[0,1]},{"index":1,"keep":[0]}]`, `[{"index":0,"keep":[0]},{"index":0,"keep":[0]},{"index":1,"keep":[0]}]`} {
+		s := suggestions{"one": {{Line: 1, Gloss: "a"}, {Line: 1, Gloss: "b"}}, "two": {{Line: 2}}}
+		s.confirm(items, raw)
+		if len(s["one"]) != 0 || len(s["two"]) != 1 || s["two"][0].Line != 2 {
+			t.Fatal(s)
+		}
 	}
 }
 

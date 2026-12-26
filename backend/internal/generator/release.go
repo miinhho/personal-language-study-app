@@ -221,16 +221,13 @@ func (r reviewSession) judge(ctx context.Context, practices []wire.Practice, rec
 		if err != nil {
 			return "", err
 		}
-		return r.ask(ctx, "release", r.extras.prompt(items, true)+r.releaseInstructions(prompt, items, recent))
+		return r.ask(ctx, "release", r.releaseInstructions(prompt, items, recent))
 	}
 	raw, err := ask(practices)
 	if err != nil {
 		return nil, err
 	}
 	reasons, retry, err := decodeRelease(raw, practices, r.performed)
-	if reasons != nil {
-		r.extras.confirm(practices, raw, retry)
-	}
 	if err == nil {
 		return reasons, nil
 	}
@@ -267,7 +264,6 @@ func (r reviewSession) judge(ctx context.Context, practices []wire.Practice, rec
 	if err != nil {
 		return nil, err
 	}
-	r.extras.confirm(subset, raw, nil)
 	if reasons == nil {
 		return fixed, nil
 	}
