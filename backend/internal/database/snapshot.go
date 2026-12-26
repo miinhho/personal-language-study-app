@@ -149,6 +149,15 @@ func studySchema(ctx context.Context, db *sql.DB) error {
 		if err != nil {
 			return err
 		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+	}
+	if current >= 7 {
+		rows, err := db.QueryContext(ctx, "SELECT practice,payload FROM practice_tasks LIMIT 0")
+		if err != nil {
+			return err
+		}
 		return rows.Close()
 	}
 	return nil

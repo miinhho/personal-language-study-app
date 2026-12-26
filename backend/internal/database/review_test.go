@@ -157,7 +157,7 @@ func TestReviewSnapshotAndMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Simulate a version 2 database and let Open apply migration 3.
-	if _, err := db.ExecContext(ctx, `DROP TABLE review_checkpoints; DROP TABLE generation_history; DROP TABLE daily_call_budget; DROP TABLE maintenance_state;
+	if _, err := db.ExecContext(ctx, `DROP TABLE practice_tasks; DROP TABLE review_checkpoints; DROP TABLE generation_history; DROP TABLE daily_call_budget; DROP TABLE maintenance_state;
         DROP TABLE pending_reviews; DELETE FROM goose_db_version WHERE version_id>=3`); err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +257,7 @@ func TestRewriteQueuePublicationAndReplacementAreAtomic(t *testing.T) {
 	if n, err := Unread(ctx, db, "en"); err != nil || n != 0 {
 		t.Fatal(n, err)
 	}
-	if _, err := FinishReviewAndStage(ctx, db, "en", "writer", first, accepted, 2, "run", map[string]string{"a": `{"goal":"first"}`}, queue); err != nil {
+	if _, err := FinishReviewAndStage(ctx, db, "en", "writer", first, accepted, 2, "run", map[string]string{"a": `{"goal":"first","practiceId":"a"}`}, queue); err != nil {
 		t.Fatal(err)
 	}
 	check(queue)

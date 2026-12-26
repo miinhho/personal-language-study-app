@@ -77,7 +77,7 @@ func TestPublishedScenesFollowCommittedPractices(t *testing.T) {
 	}
 	a, duplicate, b := reviewPractice("a", "OK."), reviewPractice("dup", "OK."), reviewPractice("b", "Certainly.")
 	accepted := []wire.Practice{a, duplicate, b}
-	if _, err := FinishReviewWithScenes(ctx, db, "en", "owner", pending, accepted, 2, "run", map[string]string{"a": `{"goal":"first"}`}); err == nil {
+	if _, err := FinishReviewWithScenes(ctx, db, "en", "owner", pending, accepted, 2, "run", map[string]string{"a": `{"goal":"first","practiceId":"a"}`}); err == nil {
 		t.Fatal("missing scene must roll back publication")
 	}
 	if scenes, err := RecentScenes(ctx, db, "en"); err != nil || len(scenes) != 0 {

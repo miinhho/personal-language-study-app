@@ -55,13 +55,16 @@ const reviewContexts = `WITH learned AS (
     WHERE sense NOT LIKE 'manual:%' AND (g.rating<=2 OR g.due<=?2 OR g.word IS NULL)
     GROUP BY sense
 ), contexts AS (
-    SELECT c.*,p.id,s.description,max(t.mine) learner_turn,
+    SELECT c.*,p.id,s.description,max(CASE
+        WHEN task.practice IS NULL THEN t.mine
+        WHEN json_extract(task.payload,'$.sense')=c.sense THEN t.mine ELSE 0 END) learner_turn,
         (SELECT min(` + openedAt + `) FROM events e WHERE e.practice=p.id AND e.lang=?1) first_at,
         (SELECT min(e.occurred_at) FROM events e WHERE e.practice=p.id AND e.lang=?1
             AND e.occurred_at<=c.requested_at AND e.kind IN ('collect','lookup') AND json_extract(e.payload,'$.source.usage.sense')=c.sense) source_at
     FROM candidates c JOIN usages u ON u.sense=c.sense
     JOIN utterances t ON t.practice=u.practice AND t.line=u.line
     JOIN practices p ON p.id=u.practice JOIN situations s ON s.id=p.situation
+    LEFT JOIN practice_tasks task ON task.practice=p.id
     WHERE p.lang=?1
     GROUP BY c.sense,p.id
 )
@@ -149,7 +152,10 @@ func HistoryForGeneration(ctx context.Context, db *sql.DB, lang string, now int6
 	rows, err = tx.QueryContext(ctx, `WITH stock AS (
         SELECT p.id FROM practices p WHERE p.lang=? AND `+unopened+`
         ORDER BY p.created_at DESC,p.id LIMIT 50
-    ) SELECT DISTINCT u.lemma,u.sense FROM stock JOIN usages u ON u.practice=stock.id ORDER BY u.lemma,u.sense`, lang)
+    ) SELECT DISTINCT u.lemma,u.sense FROM stock JOIN usages u ON u.practice=stock.id
+      LEFT JOIN practice_tasks task ON task.practice=stock.id
+      WHERE `+focusUsagePredicate+`
+      ORDER BY u.lemma,u.sense`, lang)
 	if err != nil {
 		return h, err
 	}

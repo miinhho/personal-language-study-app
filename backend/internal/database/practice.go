@@ -146,7 +146,16 @@ func saveBatch(ctx context.Context, tx *sql.Tx, ps []wire.Practice, lang, owner 
 			if !ok {
 				return 0, errors.New("missing published scene")
 			}
+			var task struct {
+				PracticeID string `json:"practiceId"`
+			}
+			if err := json.Unmarshal([]byte(payload), &task); err != nil || task.PracticeID != prepared.p.ID {
+				return 0, errors.New("published scene does not match practice")
+			}
 			if err := recordStage(ctx, tx, lang, scenes.runID, "published_scene", payload); err != nil {
+				return 0, err
+			}
+			if _, err := tx.ExecContext(ctx, "INSERT INTO practice_tasks(practice,payload) VALUES(?,?)", prepared.p.ID, payload); err != nil {
 				return 0, err
 			}
 			scenes.saved = append(scenes.saved, prepared.p)
