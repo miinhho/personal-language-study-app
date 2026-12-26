@@ -182,3 +182,27 @@ func TestLexicalStatsAcrossReviewFormats(t *testing.T) {
 		t.Fatal(stats, err)
 	}
 }
+
+func TestProducerReviewerStats(t *testing.T) {
+	ctx := t.Context()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, row := range []struct{ stage, payload string }{
+		{"producer", `{"lines":[]}`}, {"producer", `invalid`},
+		{"reviewer", `{"decision":"approve","feedback":"ok"}`},
+		{"reviewer", `{"decision":"revise","feedback":"fix"}`},
+		{"reviewer", `{"decision":"reject","feedback":"bad"}`},
+		{"reviewer", `{"decision":"unknown","accepted":true}`},
+	} {
+		if err := RecordStage(ctx, db, "en", "run", row.stage, row.payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stats, err := StageStats(ctx, db, "en")
+	if err != nil || len(stats) != 2 || stats[0].DraftItems != 1 || stats[0].DraftCountMissing != 1 || stats[1].Accepted != 1 || stats[1].Rejected != 2 {
+		t.Fatal(stats, err)
+	}
+}

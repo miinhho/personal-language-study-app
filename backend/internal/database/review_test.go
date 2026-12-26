@@ -18,100 +18,7 @@ func reviewPractice(id, reply string) wire.Practice {
 	}}
 }
 
-func TestReviewCheckpointLeaseAndCascade(t *testing.T) {
-	ctx := t.Context()
-	db, err := Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if ok, err := ReserveGeneration(ctx, db, "en", "owner", 1); err != nil || !ok {
-		t.Fatalf("reserve: %v %v", ok, err)
-	}
-	const payload = `{"group":1}`
-	const response = `[{"accepted":true}]`
-	digest := strings.Repeat("a", 64)
-	if err := StageReview(ctx, db, "en", "owner", payload); err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct{ owner, payload string }{{"other", payload}, {"owner", `{"group":2}`}} {
-		if err := SaveReviewCheckpoint(ctx, db, "en", tc.owner, tc.payload, "editor", digest, response); err == nil {
-			t.Fatal("saved checkpoint without matching lease and group")
-		}
-	}
-	if err := SaveReviewCheckpoint(ctx, db, "en", "owner", payload, "editor", digest, response); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := ReviewCheckpoint(ctx, db, "en", "owner", payload, "editor", digest); err != nil || got != response {
-		t.Fatalf("checkpoint: %q %v", got, err)
-	}
-	if got, err := ReviewCheckpoint(ctx, db, "en", "owner", payload, "editor", strings.Repeat("b", 64)); err != nil || got != "" {
-		t.Fatalf("mismatched checkpoint: %q %v", got, err)
-	}
-	for _, stage := range []string{"lexical", "approved", "coverage", "annotations", "listener", "annotation_review"} {
-		if err := SaveReviewCheckpoint(ctx, db, "en", "owner", payload, stage, digest, response); err != nil {
-			t.Fatalf("save %s: %v", stage, err)
-		}
-	}
-	for _, stage := range []string{"editor", "lexical", "approved", "coverage", "annotations", "listener", "annotation_review"} {
-		if got, err := ReviewCheckpoint(ctx, db, "en", "owner", payload, stage, digest); err != nil || got != response {
-			t.Fatalf("independent %s checkpoint: %q %v", stage, got, err)
-		}
-	}
-	if err := SaveReviewCheckpoint(ctx, db, "en", "owner", payload, "unknown", digest, response); err == nil {
-		t.Fatal("unknown stage accepted")
-	}
-	if err := SaveReviewCheckpoint(ctx, db, "en", "owner", payload, "coverage", digest, "invalid"); err == nil {
-		t.Fatal("invalid JSON accepted")
-	}
-	if _, err := FinishReview(ctx, db, "en", "owner", payload, nil, 1); err != nil {
-		t.Fatal(err)
-	}
-	var n int
-	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM review_checkpoints").Scan(&n); err != nil || n != 0 {
-		t.Fatalf("checkpoint cascade: %d %v", n, err)
-	}
-}
-
-func TestAnnotationCheckpointMigrationPreservesExistingReview(t *testing.T) {
-	ctx := t.Context()
-	db, err := Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	provider, err := goose.NewProvider(goose.DialectSQLite3, db, migrations)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for range 2 {
-		if _, err := provider.Down(ctx); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if ok, err := ReserveGeneration(ctx, db, "en", "owner", 1); err != nil || !ok {
-		t.Fatal(ok, err)
-	}
-	const payload, response = `{"group":1}`, `[{"accepted":true}]`
-	digest := strings.Repeat("a", 64)
-	if err := StageReview(ctx, db, "en", "owner", payload); err != nil {
-		t.Fatal(err)
-	}
-	if err := SaveReviewCheckpoint(ctx, db, "en", "owner", payload, "editor", digest, response); err != nil {
-		t.Fatal(err)
-	}
-	if err := migrate(ctx, db); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := ReviewCheckpoint(ctx, db, "en", "owner", payload, "editor", digest); err != nil || got != response {
-		t.Fatal(got, err)
-	}
-	if err := SaveReviewCheckpoint(ctx, db, "en", "owner", payload, "annotations", digest, response); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestListenerCheckpointMigrationPreservesAnnotation(t *testing.T) {
+func TestLegacyReviewMigrationArchivesDraftAndPreservesLearner(t *testing.T) {
 	ctx := t.Context()
 	db, err := Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
 	if err != nil {
@@ -125,28 +32,45 @@ func TestListenerCheckpointMigrationPreservesAnnotation(t *testing.T) {
 	if _, err := provider.Down(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := ReserveGeneration(ctx, db, "ja", "owner", 1); err != nil || !ok {
-		t.Fatal(ok, err)
-	}
-	const payload, response = `{"group":1}`, `[{"accepted":true}]`
-	digest := strings.Repeat("a", 64)
-	if err := StageReview(ctx, db, "ja", "owner", payload); err != nil {
+	if err := Save(ctx, db, reviewPractice("existing", "OK.")); err != nil {
 		t.Fatal(err)
 	}
-	if err := SaveReviewCheckpoint(ctx, db, "ja", "owner", payload, "annotations", digest, response); err != nil {
+	if _, err := db.ExecContext(ctx, `INSERT INTO events(id,payload,received_at) VALUES('event','{"kind":"lookup","lang":"en","at":1}',1)`); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := ReserveGeneration(ctx, db, "ja", "old", 1); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	const payload = `{"drafts":["legacy"]}`
+	if err := StageReview(ctx, db, "ja", "old", payload); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO review_checkpoints VALUES('ja','editor',?, '{"accepted":true}')`, strings.Repeat("a", 64)); err != nil {
 		t.Fatal(err)
 	}
 	if err := migrate(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := ReviewCheckpoint(ctx, db, "ja", "owner", payload, "annotations", digest); err != nil || got != response {
-		t.Fatalf("preserved annotation: %q %v", got, err)
+	var archived string
+	if err := db.QueryRowContext(ctx, `SELECT payload FROM archived_reviews WHERE lang='ja'`).Scan(&archived); err != nil || archived != payload {
+		t.Fatalf("archive %q: %v", archived, err)
 	}
-	if err := SaveReviewCheckpoint(ctx, db, "ja", "owner", payload, "listener", digest, response); err != nil {
-		t.Fatal(err)
+	if got, err := PendingReview(ctx, db, "ja"); err != nil || got != "" {
+		t.Fatalf("pending %q: %v", got, err)
 	}
-	if err := SaveReviewCheckpoint(ctx, db, "ja", "owner", payload, "annotation_review", digest, response); err != nil {
-		t.Fatal(err)
+	for _, tc := range []struct {
+		query string
+		want  int
+	}{
+		{`SELECT count(*) FROM sqlite_schema WHERE name='review_checkpoints'`, 0},
+		{`SELECT count(*) FROM refill_leases`, 0},
+		{`SELECT count(*) FROM practices WHERE id='existing'`, 1},
+		{`SELECT count(*) FROM events WHERE id='event'`, 1},
+	} {
+		var got int
+		if err := db.QueryRowContext(ctx, tc.query).Scan(&got); err != nil || got != tc.want {
+			t.Fatalf("%s: %d %v", tc.query, got, err)
+		}
 	}
 }
 
@@ -251,7 +175,7 @@ func TestReviewSnapshotAndMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Simulate a version 2 database and let Open apply migration 3.
-	if _, err := db.ExecContext(ctx, `DROP TABLE chunks; DROP TABLE practice_tasks; DROP TABLE review_checkpoints; DROP TABLE generation_history; DROP TABLE daily_call_budget; DROP TABLE maintenance_state;
+	if _, err := db.ExecContext(ctx, `DROP TABLE archived_reviews; DROP TABLE chunks; DROP TABLE practice_tasks; DROP TABLE generation_history; DROP TABLE daily_call_budget; DROP TABLE maintenance_state;
         DROP TABLE pending_reviews; DELETE FROM goose_db_version WHERE version_id>=3`); err != nil {
 		t.Fatal(err)
 	}
@@ -319,56 +243,4 @@ func TestReviewSnapshotAndMigration(t *testing.T) {
 	if got, err := PendingReview(ctx, db, "ja"); err != nil || got != payload {
 		t.Fatalf("source pending changed %q: %v", got, err)
 	}
-}
-
-func TestRewriteQueuePublicationAndReplacementAreAtomic(t *testing.T) {
-	ctx := t.Context()
-	db, err := Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	const first, queue, next = `{"draft":1}`, `{"rewrite":1}`, `{"draft":2}`
-	reserve := func() {
-		if ok, err := ReserveGeneration(ctx, db, "en", "writer", 2); err != nil || !ok {
-			t.Fatal(ok, err)
-		}
-	}
-	check := func(want string) {
-		if got, err := PendingReview(ctx, db, "en"); err != nil || want != got {
-			t.Fatal(want, got, err)
-		}
-	}
-	reserve()
-	if err := StageReview(ctx, db, "en", "writer", first); err != nil {
-		t.Fatal(err)
-	}
-	accepted := []wire.Practice{reviewPractice("a", "OK.")}
-	if _, err := FinishReviewAndStage(ctx, db, "en", "writer", first, accepted, 2, "run", nil, queue); err == nil {
-		t.Fatal("missing scene committed")
-	}
-	check(first)
-	if n, err := Unread(ctx, db, "en"); err != nil || n != 0 {
-		t.Fatal(n, err)
-	}
-	if _, err := FinishReviewAndStage(ctx, db, "en", "writer", first, accepted, 2, "run", map[string]string{"a": `{"goal":"first","practiceId":"a"}`}, queue); err != nil {
-		t.Fatal(err)
-	}
-	check(queue)
-	reserve()
-	if err := ReplaceReview(ctx, db, "en", "other", queue, next); err == nil {
-		t.Fatal("replaced without lease")
-	}
-	if err := ReplaceReview(ctx, db, "en", "writer", first, next); err == nil {
-		t.Fatal("replaced stale queue")
-	}
-	check(queue)
-	if err := ReplaceReview(ctx, db, "en", "writer", queue, next); err != nil {
-		t.Fatal(err)
-	}
-	check(next)
-	if _, err := FinishReviewAndStage(ctx, db, "en", "writer", next, nil, 1, "next", nil, queue); err != nil {
-		t.Fatal(err)
-	}
-	check("")
 }

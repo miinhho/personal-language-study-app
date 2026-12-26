@@ -23,7 +23,13 @@ func TestPracticeTaskMigrationAndLookup(t *testing.T) {
 	}
 	// Recreate a v6 database with a bounded log containing duplicate,
 	// foreign-language and orphan references.
-	if _, err := db.ExecContext(ctx, `DROP TABLE chunks; DROP TABLE practice_tasks; DELETE FROM goose_db_version WHERE version_id>=7`); err != nil {
+	if _, err := db.ExecContext(ctx, `DROP TABLE archived_reviews; DROP TABLE chunks; DROP TABLE practice_tasks;
+        CREATE TABLE review_checkpoints (
+            lang TEXT NOT NULL REFERENCES pending_reviews(lang) ON DELETE CASCADE,
+            stage TEXT NOT NULL CHECK (stage IN ('editor','lexical')),
+            digest TEXT NOT NULL CHECK (length(digest)=64),
+            response TEXT NOT NULL CHECK (json_valid(response)), PRIMARY KEY(lang,stage)
+        ); DELETE FROM goose_db_version WHERE version_id>=7`); err != nil {
 		t.Fatal(err)
 	}
 	tx, err := db.BeginTx(ctx, nil)

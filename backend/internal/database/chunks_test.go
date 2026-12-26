@@ -110,7 +110,7 @@ func TestNestedChunksMigrationPreservesExistingSelections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for range 3 {
+	for range 4 {
 		if _, err := provider.Down(ctx); err != nil {
 			t.Fatal(err)
 		}

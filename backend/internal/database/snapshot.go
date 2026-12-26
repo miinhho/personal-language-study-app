@@ -144,7 +144,7 @@ func studySchema(ctx context.Context, db *sql.DB) error {
 			return err
 		}
 	}
-	if current >= 6 {
+	if current >= 6 && current < 12 {
 		rows, err := db.QueryContext(ctx, "SELECT lang,stage,digest,response FROM review_checkpoints LIMIT 0")
 		if err != nil {
 			return err
@@ -164,6 +164,15 @@ func studySchema(ctx context.Context, db *sql.DB) error {
 	}
 	if current >= 8 {
 		rows, err := db.QueryContext(ctx, `SELECT practice,line,start_unit,end_unit,surface,lemma,sense,meaning FROM chunks LIMIT 0`)
+		if err != nil {
+			return err
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+	}
+	if current >= 12 {
+		rows, err := db.QueryContext(ctx, "SELECT id,lang,payload,archived_at FROM archived_reviews LIMIT 0")
 		if err != nil {
 			return err
 		}

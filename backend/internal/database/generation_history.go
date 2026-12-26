@@ -90,7 +90,7 @@ type StageStat struct {
 func (s StageStat) MarshalJSON() ([]byte, error) {
 	type plain StageStat
 	switch s.Stage {
-	case "draft":
+	case "draft", "producer":
 		return json.Marshal(struct {
 			plain
 			DraftItems int `json:"draftItems"`
@@ -146,7 +146,7 @@ func StageStats(ctx context.Context, db *sql.DB, lang string) ([]StageStat, erro
 		}
 		if truncated {
 			s.Truncated++
-			if stage == "draft" {
+			if stage == "draft" || stage == "producer" {
 				s.DraftCountMissing++
 			}
 			if stage == "selection" {
@@ -156,7 +156,7 @@ func StageStats(ctx context.Context, db *sql.DB, lang string) ([]StageStat, erro
 		}
 		var value any
 		if json.Unmarshal([]byte(payload), &value) != nil {
-			if stage == "draft" {
+			if stage == "draft" || stage == "producer" {
 				s.DraftCountMissing++
 			}
 			if stage == "selection" {
@@ -165,7 +165,7 @@ func StageStats(ctx context.Context, db *sql.DB, lang string) ([]StageStat, erro
 			continue
 		}
 		s.ValidJSON++
-		if stage == "draft" {
+		if stage == "draft" || stage == "producer" {
 			items := []any{value}
 			if array, ok := value.([]any); ok {
 				items = array
@@ -202,6 +202,13 @@ func StageStats(ctx context.Context, db *sql.DB, lang string) ([]StageStat, erro
 		count := func(v any) {
 			if obj, ok := v.(map[string]any); ok {
 				accepted, ok := obj["accepted"].(bool)
+				if stage == "reviewer" {
+					decision, valid := obj["decision"].(string)
+					if !valid || (decision != "approve" && decision != "revise" && decision != "reject") {
+						return
+					}
+					accepted, ok = decision == "approve", true
+				}
 				if decision, exists := obj["decision"]; stage == "lexical" && exists {
 					text, valid := decision.(string)
 					_, legacy := obj["accepted"]
