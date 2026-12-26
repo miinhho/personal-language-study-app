@@ -2,6 +2,7 @@ package generator
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -9,6 +10,37 @@ import (
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
 )
+
+// batchEditorAccept simulates the editor's metadata for each fixture draft.
+func batchEditorAccept(t *testing.T, drafts ...string) string {
+	t.Helper()
+	type metadata struct {
+		Index     int      `json:"index"`
+		Accepted  bool     `json:"accepted"`
+		Reason    string   `json:"reason"`
+		Title     string   `json:"title"`
+		Category  string   `json:"category"`
+		Situation string   `json:"situation"`
+		Tags      []string `json:"tags"`
+	}
+	reports := make([]metadata, 0, len(drafts))
+	for i, raw := range drafts {
+		var p metadata
+		if err := json.Unmarshal([]byte(raw), &p); err != nil {
+			t.Fatal(err)
+		}
+		p.Index, p.Accepted = i, true
+		if p.Tags == nil {
+			p.Tags = []string{}
+		}
+		reports = append(reports, p)
+	}
+	data, err := json.Marshal(reports)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
 
 func TestRefillBatchReview(t *testing.T) {
 	const group = "[" + draft + "," + newEnglish + "]"
@@ -23,18 +55,18 @@ func TestRefillBatchReview(t *testing.T) {
 			name:      "malformed report publishes nothing",
 			generated: group,
 			review:    `[{"index":0,"accepted":true,"reason":""},{"index":0,"accepted":true,"reason":""}]`,
-			wantErr:   true, wantCalls: 2,
+			wantErr:   true, wantCalls: 3,
 		},
 		{
 			name:      "review failure publishes nothing",
 			generated: group, reviewErr: failure,
-			wantErr: true, wantCalls: 2,
+			wantErr: true, wantCalls: 3,
 		},
 		{
 			name:      "all accepted",
 			generated: group,
 			review:    `[{"index":1,"accepted":true,"reason":""},{"index":0,"accepted":true,"reason":""}]`,
-			wantStock: 2, wantCalls: 2,
+			wantStock: 2, wantCalls: 3,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -49,7 +81,10 @@ func TestRefillBatchReview(t *testing.T) {
 					}
 					return tc.generated, nil
 				}
-				if calls != 2 || !strings.HasPrefix(prompt, "You are an independent") {
+				if calls == 2 && strings.HasPrefix(prompt, "You are a bilingual editor") {
+					return batchEditorAccept(t, draft, newEnglish), nil
+				}
+				if calls != 3 || !strings.HasPrefix(prompt, "You are an independent") {
 					t.Fatal("unexpected generation or review")
 				}
 				return tc.review, tc.reviewErr
@@ -96,6 +131,11 @@ func TestRefillRepairsRejectedDraft(t *testing.T) {
 			}
 			return draft, nil
 		case 4:
+			if !strings.HasPrefix(prompt, "You are a bilingual editor") {
+				t.Fatal("missing editor")
+			}
+			return batchEditorAccept(t, draft), nil
+		case 5:
 			if !strings.HasPrefix(prompt, "You are an independent") {
 				t.Fatal("repair skipped independent review")
 			}
@@ -105,7 +145,7 @@ func TestRefillRepairsRejectedDraft(t *testing.T) {
 			return "", nil
 		}
 	})
-	if err != nil || calls != 4 {
+	if err != nil || calls != 5 {
 		t.Fatalf("calls=%d: %v", calls, err)
 	}
 	if stock, err := database.Unread(ctx, db, "en"); err != nil || stock != 1 {
@@ -122,7 +162,7 @@ func TestRefillRepairBudgetAndLease(t *testing.T) {
 		if calls > 8 {
 			t.Fatal("exceeded initial generation plus three repairs")
 		}
-		if strings.HasPrefix(prompt, "You are an independent") {
+		if strings.HasPrefix(prompt, "You are a bilingual editor") {
 			return `[{"index":0,"accepted":false,"reason":"번역 오류"}]`, nil
 		}
 		return draft, nil
@@ -172,6 +212,9 @@ func TestRefillFallsBackWithoutCoveringRejectedTarget(t *testing.T) {
 	recordReview(t, db, old, 1)
 	generations, reviews := 0, 0
 	err = Refill(ctx, db, lex, "en", 1, 1, func(_ context.Context, prompt string) (string, error) {
+		if strings.HasPrefix(prompt, "You are a bilingual editor") {
+			return batchEditorAccept(t, newEnglish), nil
+		}
 		if strings.HasPrefix(prompt, "You are an independent") {
 			reviews++
 			return `[{"index":0,"accepted":true,"reason":""}]`, nil
@@ -196,7 +239,7 @@ func TestRefillFallsBackWithoutCoveringRejectedTarget(t *testing.T) {
 			return "", nil
 		}
 	})
-	if err != nil || generations != 4 || reviews != 2 {
+	if err != nil || generations != 4 || reviews != 1 {
 		t.Fatalf("generations=%d reviews=%d: %v", generations, reviews, err)
 	}
 	p, err := makePlan(ctx, db, lex, "en", 9999999999999)
@@ -210,6 +253,9 @@ func TestBatchUsesRequestedCategoriesOnce(t *testing.T) {
 	for _, label := range []string{"교통", "업무"} {
 		second := strings.Replace(newEnglish, "일상", label, 1)
 		accepted, err := reviewGroup(t.Context(), lex, "en", plan{}, 2, "["+draft+","+second+"]", func(_ context.Context, prompt string) (string, error) {
+			if strings.HasPrefix(prompt, "You are a bilingual editor") {
+				return batchEditorAccept(t, draft), nil
+			}
 			if strings.Contains(prompt, "집을 보러") {
 				t.Fatal("invalid category reached reviewer")
 			}
@@ -230,5 +276,114 @@ func TestCategoryPriority(t *testing.T) {
 	p.UnreadByCategory["업무"] = 2
 	if got := p.labels(2); got[0] != "교통" || got[1] != "여행·숙박" {
 		t.Fatal(got)
+	}
+}
+
+func TestEditorialRejectionRepairsOnlyMissingSlot(t *testing.T) {
+	db := studyDB(t, filepath.Join(t.TempDir(), "study.sqlite"))
+	ctx := t.Context()
+	calls := 0
+	err := Refill(ctx, db, lexicon(t), "en", 2, 2, func(_ context.Context, prompt string) (string, error) {
+		calls++
+		switch calls {
+		case 1:
+			return "[" + draft + "," + newEnglish + "]", nil
+		case 2:
+			if !strings.Contains(prompt, "Editorial data:") || strings.Contains(prompt, "dictionaryGloss") || strings.Contains(prompt, "기차 여행") {
+				t.Fatal("editor saw prior framing or dictionary assessment")
+			}
+			return strings.TrimSuffix(batchEditorAccept(t, draft), "]") + `,{"index":1,"accepted":false,"reason":"시점 모순"}]`, nil
+		case 3:
+			if !strings.HasPrefix(prompt, "You are an independent") || strings.Contains(prompt, "집을 보러 갈 때") {
+				t.Fatal("sense review included rejected draft")
+			}
+			return `[{"index":0,"accepted":true,"reason":""}]`, nil
+		case 4:
+			if !strings.Contains(prompt, "시점 모순") {
+				t.Fatal("repair lost reason")
+			}
+			return strings.Replace(newEnglish, "집을 보러 갈 때", "이사 전 확인", 1), nil
+		case 5:
+			if !strings.HasPrefix(prompt, "You are a bilingual editor") {
+				t.Fatal("repair skipped editor")
+			}
+			return batchEditorAccept(t, strings.Replace(newEnglish, "집을 보러 갈 때", "이사 전 확인", 1)), nil
+		case 6:
+			if !strings.HasPrefix(prompt, "You are an independent") {
+				t.Fatal("repair skipped sense review")
+			}
+			return `[{"index":0,"accepted":true,"reason":""}]`, nil
+		}
+		t.Fatal("unexpected request")
+		return "", nil
+	})
+	if err != nil || calls != 6 {
+		t.Fatalf("calls=%d: %v", calls, err)
+	}
+	var n, bad int
+	if err := db.QueryRow("SELECT count(*),sum(title='집을 보러 갈 때') FROM practices JOIN outbox USING(id)").Scan(&n, &bad); err != nil || n != 2 || bad != 0 {
+		t.Fatalf("delivered %d bad %d: %v", n, bad, err)
+	}
+}
+
+func TestMalformedEditorialReportDoesNotPublish(t *testing.T) {
+	db := studyDB(t, filepath.Join(t.TempDir(), "study.sqlite"))
+	ctx := t.Context()
+	calls := 0
+	err := Refill(ctx, db, lexicon(t), "en", 1, 1, func(_ context.Context, prompt string) (string, error) {
+		calls++
+		switch calls {
+		case 1:
+			return draft, nil
+		case 2:
+			if !strings.HasPrefix(prompt, "You are a bilingual editor") {
+				t.Fatal("missing editor")
+			}
+			return "[]", nil
+		}
+		t.Fatal("unexpected retry after reviewer failure")
+		return "", nil
+	})
+	if err == nil || calls != 2 {
+		t.Fatalf("calls %d: %v", calls, err)
+	}
+	if n, e := database.Unread(ctx, db, "en"); n != 0 || e != nil {
+		t.Fatalf("stock %d: %v", n, e)
+	}
+	var outbox int
+	if err := db.QueryRow("SELECT count(*) FROM outbox").Scan(&outbox); err != nil || outbox != 0 {
+		t.Fatalf("outbox %d: %v", outbox, err)
+	}
+}
+
+func TestEditorialMetadataReachesReviewAndStorage(t *testing.T) {
+	ctx := t.Context()
+	db := studyDB(t, filepath.Join(t.TempDir(), "study.sqlite"))
+	calls := 0
+	err := Refill(ctx, db, lexicon(t), "en", 1, 1, func(_ context.Context, prompt string) (string, error) {
+		calls++
+		switch calls {
+		case 1:
+			return draft, nil
+		case 2:
+			if !strings.HasPrefix(prompt, "You are a bilingual editor") || strings.Contains(prompt, "기차 여행") {
+				t.Fatal("editor saw the original title")
+			}
+			return batchEditorAccept(t, strings.NewReplacer("기차 여행", "승강장 찾기", "기차를 기다리며", "기차 승강장을 확인할 때").Replace(draft)), nil
+		case 3:
+			if !strings.HasPrefix(prompt, "You are an independent") || !strings.Contains(prompt, "승강장 찾기") || !strings.Contains(prompt, "기차 승강장을 확인할 때") {
+				t.Fatal("sense review did not receive edited metadata")
+			}
+			return `[{"index":0,"accepted":true,"reason":""}]`, nil
+		}
+		t.Fatal("unexpected request")
+		return "", nil
+	})
+	if err != nil || calls != 3 {
+		t.Fatalf("calls %d: %v", calls, err)
+	}
+	var title, situation string
+	if err := db.QueryRow("SELECT p.title,s.description FROM practices p JOIN situations s ON s.id=p.situation").Scan(&title, &situation); err != nil || title != "승강장 찾기" || situation != "기차 승강장을 확인할 때" {
+		t.Fatalf("stored %q, %q: %v", title, situation, err)
 	}
 }
