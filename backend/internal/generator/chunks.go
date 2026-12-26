@@ -3,6 +3,7 @@ package generator
 import (
 	"encoding/json/v2"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -13,14 +14,19 @@ import (
 // A quote is tied to one occurrence. It is never a dictionary sense, even
 // when it surrounds a separately verified dictionary annotation.
 func (s suggestions) proposeChunks(p wire.Practice, raw []byte) {
-	var quotes []struct {
-		Line    *int   `json:"line"`
-		Surface string `json:"surface"`
-		Meaning string `json:"meaning"`
+	var quotes []chunkQuote
+	if json.Unmarshal(raw, &quotes) == nil {
+		s.addQuotes(p, quotes)
 	}
-	if json.Unmarshal(raw, &quotes) != nil {
-		return
-	}
+}
+
+type chunkQuote struct {
+	Line    *int   `json:"line"`
+	Surface string `json:"surface"`
+	Meaning string `json:"meaning"`
+}
+
+func (s suggestions) addQuotes(p wire.Practice, quotes []chunkQuote) {
 	count := make([]int, len(p.Lines))
 	for _, q := range quotes {
 		if q.Line == nil || *q.Line < 0 || *q.Line >= len(p.Lines) || !releaseKorean(q.Meaning) || utf8.RuneCountInString(q.Meaning) > 80 {
@@ -50,7 +56,9 @@ func (s suggestions) proposeChunks(p wire.Practice, raw []byte) {
 			continue
 		}
 		u := wire.Usage{Start: start, End: end, Surface: q.Surface, Lemma: q.Surface, Meaning: q.Meaning, Sense: fmt.Sprintf("chunk:%s:%d:%d:%d", p.ID, i, start, end)}
-		if duplicateRange(p.Lines[i].Uses, start, end) {
+		if duplicateRange(p.Lines[i].Uses, start, end) || slices.ContainsFunc(s[p.ID], func(c spanCandidate) bool {
+			return strings.HasPrefix(c.Usage.Sense, "chunk:") && c.Line == i && c.Usage.Start == start && c.Usage.End == end
+		}) {
 			continue
 		}
 		s[p.ID] = append(s[p.ID], spanCandidate{i, u, "contextual phrase", "contextual phrase"})

@@ -1,0 +1,183 @@
+package generator
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"fmt"
+
+	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
+)
+
+// Keep each dialogue an independent failure domain. Accept a well-formed
+// array too, but never salvage fragments of a broken JSON document.
+func annotationRows[T any](raw string, dst *[]T) {
+	data := bytes.TrimSpace([]byte(raw))
+	if len(data) == 0 {
+		return
+	}
+	if data[0] == '[' {
+		var rows []T
+		if json.Unmarshal(data, &rows) == nil {
+			*dst = rows
+		}
+		return
+	}
+	for line := range bytes.Lines(data) {
+		var row T
+		if json.Unmarshal(line, &row) == nil {
+			*dst = append(*dst, row)
+		}
+	}
+}
+
+type annotationRow struct {
+	Index        *int            `json:"index"`
+	Translations map[int]*string `json:"translations,omitzero"`
+	Chunks       jsontext.Value  `json:"chunks,omitzero"`
+	Add          jsontext.Value  `json:"add,omitzero"`
+	Keep         jsontext.Value  `json:"keep,omitzero"`
+}
+
+func (r annotationRow) valid(p wire.Practice, proof bool) bool {
+	if proof {
+		var votes []*annotationVote
+		if r.Keep.Kind() != '[' || json.Unmarshal(r.Keep, &votes) != nil {
+			return false
+		}
+		for _, vote := range votes {
+			if vote == nil || vote.Line == nil || vote.Surface == "" || vote.Meaning == "" {
+				return false
+			}
+		}
+		return true
+	}
+	var count int
+	for j, line := range p.Lines {
+		if line.Mine {
+			count += len(boundaryOptions(line, j, p.Lang, count))
+		}
+	}
+	if len(r.Translations) != count {
+		return false
+	}
+	for i := range count {
+		value, ok := r.Translations[i]
+		if !ok || value != nil && !releaseKorean(*value) {
+			return false
+		}
+	}
+	if count == 0 && len(r.Chunks) == 0 && len(r.Add) == 0 {
+		return false
+	}
+	for _, raw := range []jsontext.Value{r.Chunks, r.Add} {
+		if len(raw) == 0 {
+			continue
+		}
+		var picks []*chunkQuote
+		if raw.Kind() != '[' || json.Unmarshal(raw, &picks) != nil {
+			return false
+		}
+		for _, q := range picks {
+			if q == nil || q.Line == nil || q.Surface == "" || q.Meaning == "" {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// The transcript and options define the identity of a pass. Save each valid
+// dialogue against that identity before requesting only the missing rows.
+// A retry uses local ordinals; checkpoints always use the original ordinals.
+func (r reviewSession) collectAnnotations(ctx context.Context, items []wire.Practice, candidates suggestions, proof bool) (string, error) {
+	stage := "coverage"
+	if proof {
+		stage = "annotations"
+	}
+	full := candidates.prompt(items, proof)
+	if full == "" {
+		return "", nil
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(full)))
+	persist := r.source.Planned && r.owner != "" && r.payload != ""
+	accepted := make(map[int]annotationRow)
+	if persist {
+		raw, err := database.ReviewCheckpoint(ctx, r.db, r.lang, r.owner, r.payload, stage, digest)
+		if err != nil {
+			return "", err
+		}
+		if raw != "" {
+			if err := json.Unmarshal([]byte(raw), &accepted); err != nil {
+				return "", err
+			}
+		}
+	}
+	for attempt := 0; ; attempt++ {
+		var subset []wire.Practice
+		var indexes []int
+		var rows []annotationRow
+		for i, p := range items {
+			if proof && len(candidates[p.ID]) == 0 {
+				continue
+			}
+			if row, ok := accepted[i]; ok && row.Index != nil && *row.Index == i && row.valid(items[i], proof) {
+				rows = append(rows, row)
+			} else {
+				indexes = append(indexes, i)
+				subset = append(subset, p)
+			}
+		}
+		if len(subset) == 0 {
+			data, err := json.Marshal(rows)
+			return string(data), err
+		}
+		if attempt >= 2 {
+			return "", fmt.Errorf("%s: incomplete responses for %d dialogues", stage, len(subset))
+		}
+		if check := r.source.BeforeGroup; check != nil {
+			if err := check(1); err != nil {
+				return "", err
+			}
+		}
+		raw, err := r.source.Annotate(ctx, candidates.prompt(subset, proof))
+		if err != nil {
+			return "", fmt.Errorf("%s: %w", stage, err)
+		}
+		if r.source.Planned {
+			if err := database.RecordStage(ctx, r.db, r.lang, r.id, stage, raw); err != nil {
+				return "", err
+			}
+		}
+		var replies []annotationRow
+		annotationRows(raw, &replies)
+		seen := make(map[int]bool)
+		for _, row := range replies {
+			if row.Index == nil || *row.Index < 0 || *row.Index >= len(indexes) {
+				continue
+			}
+			i := indexes[*row.Index]
+			if seen[i] {
+				delete(accepted, i)
+				continue
+			}
+			seen[i] = true
+			if row.valid(items[i], proof) {
+				row.Index = new(i)
+				accepted[i] = row
+			}
+		}
+		if persist {
+			data, err := json.Marshal(accepted)
+			if err != nil {
+				return "", err
+			}
+			if err := database.SaveReviewCheckpoint(ctx, r.db, r.lang, r.owner, r.payload, stage, digest, string(data)); err != nil {
+				return "", err
+			}
+		}
+	}
+}

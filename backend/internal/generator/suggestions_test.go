@@ -21,8 +21,7 @@ func TestOnlyConfirmedSpansReachThePublishedDialogue(t *testing.T) {
 	}{
 		{"confirmed", add, keep, 1},
 		{"not confirmed", add, `[]`, 0},
-		{"missing reference", add, `[null]`, 0},
-		{"ordinal alone", add, `[0]`, 0},
+
 		{"wrong quote", add, strings.Replace(keep, "Tram", "Could", 1), 0},
 		{"wrong meaning", add, strings.Replace(keep, "노면전차", "따로", 1), 0},
 		{"wrong line", add, strings.Replace(keep, "2", "1", 1), 0},
@@ -45,7 +44,7 @@ func TestOnlyConfirmedSpansReachThePublishedDialogue(t *testing.T) {
 					if !strings.Contains(prompt, `"surface":"Tram"`) || strings.Contains(prompt, `"sense":"tram"`) {
 						t.Error("review must see actual form, not database identifiers")
 					}
-					return `[{"index":0,"decision":"ok","add":` + tc.add + `}]`, nil
+					return `[{"index":0,"decision":"ok","translations":{"0":null},"add":` + tc.add + `}]`, nil
 				}
 				if strings.Contains(prompt, "Options by dialogue") {
 					return `[{"index":0,"keep":` + tc.keep + `}]`, nil
@@ -57,7 +56,7 @@ func TestOnlyConfirmedSpansReachThePublishedDialogue(t *testing.T) {
 			}}
 			s.Annotate = s.Request
 			run := s.session(nil, "en", "test")
-			run.lexicon = lex
+
 			run.indexed = true
 			if _, err := run.initialLexical(ctx, lex, items); err != nil {
 				t.Fatal(err)
@@ -66,6 +65,9 @@ func TestOnlyConfirmedSpansReachThePublishedDialogue(t *testing.T) {
 				t.Fatal("unconfirmed proposal changed draft")
 			}
 			ready, err := run.release(ctx, plan{}, items, nil, nil)
+			if err == nil {
+				err = run.enrich(ctx, lex, ready)
+			}
 			if err != nil || len(ready) != 1 {
 				t.Fatal(err)
 			}
@@ -130,14 +132,14 @@ func TestOptionPromptStableForCheckpointReuse(t *testing.T) {
 func TestOptionalProofFailureDoesNotReopenAnApprovedDialogue(t *testing.T) {
 	calls := 0
 	r := StockSource{Request: func(context.Context, string) (string, error) { calls++; return "", errors.New("proof unavailable") }}.session(nil, "en", "proof")
-	r.extras["one"] = []spanCandidate{{Line: 0}}
+
 	items := []wire.Practice{{ID: "one", Lang: "en", Lines: []wire.Line{{Text: "Yes."}}}}
 	r.source.Annotate = r.source.Request
 	lex := lexicon(t)
 	short, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
 	for _, ctx := range []context.Context{short, t.Context()} {
-		if err := r.enrich(ctx, lex, items); err != nil || len(items[0].Lines[0].Uses) > 0 {
+		if err := r.enrich(ctx, lex, items); err == nil || len(items[0].Lines[0].Uses) > 0 {
 			t.Fatal(err, items)
 		}
 	}

@@ -1,0 +1,79 @@
+package generator
+
+import (
+	"context"
+	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestBoundaryOptionsCoverClausesAndCoordinatedActions(t *testing.T) {
+	for _, tc := range []struct {
+		lang, line string
+		want       []string
+	}{
+		{"en", "Could we compare the tickets and choose a quiet seat?", []string{"Could we compare the tickets and choose a quiet seat?", "compare the tickets and choose a quiet seat", "choose a quiet seat"}},
+		{"en", "I’ll text you after I get home.", []string{"I’ll text you", "after I get home"}},
+		{"ja", "雨だけど、時間があれば、図書館に行こうね。明日はどう？", []string{"雨だけど", "時間があれば、図書館に行こうね", "図書館に行こうね", "明日はどう"}},
+	} {
+		got := clauseBoundaries(tc.line, tc.lang)
+		for _, s := range tc.want {
+			if !slices.Contains(got, s) {
+				t.Errorf("missing %q in %v", s, got)
+			}
+		}
+		for _, s := range got {
+			if !strings.Contains(tc.line, s) {
+				t.Fatalf("nonliteral %q", s)
+			}
+		}
+	}
+}
+
+func TestRetryOnlyUnansweredDialogueAndRejoinOriginalIndexes(t *testing.T) {
+	items := []wire.Practice{
+		{ID: "a", Lang: "en", Lines: []wire.Line{{Text: "Take a seat.", Mine: true}}},
+		{ID: "b", Lang: "en", Lines: []wire.Line{{Text: "Please come in.", Mine: true}}},
+	}
+	for _, bad := range []string{`{"index":1,"translations":{},"add":[]}`, `{"index":1,"translations":{"0":"Come in"}}`, `{"index":1,"chunks":[1]}`, `{"index":1}}`} {
+		calls := 0
+		run := StockSource{Annotate: func(_ context.Context, prompt string) (string, error) {
+			calls++
+			if calls == 1 {
+				return `{"index":0,"translations":{"0":"앉으세요"}}` + "\n" + bad, nil
+			}
+			if strings.Contains(prompt, "Take a seat") || !strings.Contains(prompt, "Please come in") {
+				t.Fatal("retry scope", prompt)
+			}
+			return `{"index":0,"translations":{"0":"들어오세요"}}`, nil
+		}}.session(nil, "en", "retry")
+		raw, err := run.collectAnnotations(t.Context(), items, suggestions{}, false)
+		if err != nil || calls != 2 || !strings.Contains(raw, `"index":1`) || !strings.Contains(raw, "앉으세요") || !strings.Contains(raw, "들어오세요") {
+			t.Fatal(raw, err, calls)
+		}
+	}
+}
+
+func TestProofRejectsMalformedKeepAndPreservesEmptyVote(t *testing.T) {
+	for _, keep := range []string{`[0]`, `[null]`, `[{}]`, `null`, `[]`} {
+		row := annotationRow{Keep: []byte(keep)}
+		if row.valid(wire.Practice{}, true) != (keep == "[]") {
+			t.Error(keep)
+		}
+	}
+}
+
+func TestContextualAlternativeSurvivesRejectedDictionarySense(t *testing.T) {
+	p := wire.Practice{ID: "p", Lang: "en", Lines: []wire.Line{{Text: "Come in.", Mine: true}}}
+	c := spanCandidate{Line: 0, Usage: wire.Usage{Start: 0, End: 7, Surface: "Come in", Meaning: "순위에 들다", Sense: "wrong"}}
+	s := suggestions{"p": {c}}
+	s.proposeChunks(p, []byte(`[{"line":0,"surface":"Come in","meaning":"들어오세요"}]`))
+	if len(s["p"]) != 2 {
+		t.Fatal(s)
+	}
+	s.confirm([]wire.Practice{p}, `{"index":0,"keep":[{"option":1,"line":0,"surface":"Come in","meaning":"들어오세요."}]}`)
+	if len(s["p"]) != 1 || !strings.HasPrefix(s["p"][0].Usage.Sense, "chunk:") {
+		t.Fatal(s)
+	}
+}

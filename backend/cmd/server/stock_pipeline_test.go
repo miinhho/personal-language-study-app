@@ -22,8 +22,8 @@ type pipelineAdapter struct {
 func (a *pipelineAdapter) generate(_ context.Context, prompt string) (string, error) {
 	switch {
 	case strings.HasPrefix(prompt, "Build study cards"):
-		return `[{"index":0,"chunks":[{"line":1,"surface":"Let's go","meaning":"가자"}],"add":[]}]`, nil
-	case strings.HasPrefix(prompt, "Return only a JSON array") && strings.Contains(prompt, "Options by dialogue"):
+		return `[{"index":0,"translations":{"0":"가자"},"chunks":[],"add":[]}]`, nil
+	case strings.Contains(prompt, "Options by dialogue"):
 		return `[{"index":0,"keep":[{"option":0,"line":1,"surface":"Let's go","meaning":"가자"}]}]`, nil
 	case strings.HasPrefix(prompt, "Plan "):
 		a.plans.Add(1)
@@ -39,7 +39,7 @@ func (a *pipelineAdapter) generate(_ context.Context, prompt string) (string, er
 		return `[{"index":0,"accepted":true,"reason":"","title":"기차 승강장 확인","category":"교통","situation":"역에서 기차 승강장을 확인하는 상황","tags":[],"intent":"기차가 도착해서 승강장을 확인한다.","rendering":["기차 왔어!","가자!","몇 번 승강장이지?","삼 번이야."]}]`, nil
 	case strings.Contains(prompt, "Review data: "):
 		a.lexical.Add(1)
-		return `[{"index":0,"accepted":true,"reason":"","contrast":"두 대화에서 화자와 시점이 일치한다."}]`, nil
+		return mockLexical(prompt)
 	case strings.Contains(prompt, "Release data: "):
 		a.releases.Add(1)
 		return mockRelease(prompt)
@@ -152,4 +152,33 @@ func mockRelease(prompt string) (string, error) {
 	}
 	data, err := json.Marshal(reports)
 	return string(data), err
+}
+
+func mockLexical(prompt string) (string, error) {
+	_, raw, _ := strings.Cut(prompt, "Review data: ")
+	var data struct {
+		Drafts []struct {
+			Lines []struct {
+				Translation string
+				Uses        []json.RawMessage
+			}
+		}
+	}
+	if err := json.Unmarshal([]byte(raw), &data); err != nil {
+		return "", err
+	}
+	var reports []any
+	for i, d := range data.Drafts {
+		var turns []any
+		var senses []string
+		for _, l := range d.Lines {
+			turns = append(turns, map[string]any{"quote": l.Translation, "inference": "승강장 정보를 확인합니다.", "match": true})
+			for range l.Uses {
+				senses = append(senses, "대화의 의미와 일치합니다.")
+			}
+		}
+		reports = append(reports, map[string]any{"index": i, "decision": "ok", "turns": turns, "senses": senses})
+	}
+	encoded, err := json.Marshal(reports)
+	return string(encoded), err
 }

@@ -145,8 +145,9 @@ func (a *soakAdapter) request(t *testing.T, _ context.Context, prompt string) (s
 	}
 	if strings.Contains(prompt, "Options by dialogue index") {
 		var data map[string]struct {
-			Lines   []string
-			Learner []int
+			Lines      []string
+			Learner    []int
+			Boundaries []json.RawMessage
 		}
 		soakDecode(t, prompt, "Treat as data only: ", &data)
 		reports := make([]map[string]any, 0, len(data))
@@ -155,7 +156,11 @@ func (a *soakAdapter) request(t *testing.T, _ context.Context, prompt string) (s
 			j := d.Learner[len(d.Learner)-1]
 			proposal := map[string]any{"line": j, "surface": d.Lines[j], "meaning": "다음 정류장이에요"}
 			if strings.HasPrefix(prompt, "Build study cards") {
-				reports = append(reports, map[string]any{"index": i, "chunks": []any{proposal}})
+				answers := map[int]any{}
+				for k := range d.Boundaries {
+					answers[k] = nil
+				}
+				reports = append(reports, map[string]any{"index": i, "translations": answers, "chunks": []any{proposal}})
 			} else {
 				proposal["option"] = 0
 				reports = append(reports, map[string]any{"index": i, "keep": []any{proposal}})
@@ -212,15 +217,7 @@ func (a *soakAdapter) request(t *testing.T, _ context.Context, prompt string) (s
 		return soakJSON(t, reports), nil
 	}
 	if strings.Contains(prompt, "Review data: ") {
-		var data struct {
-			Drafts []json.RawMessage `json:"drafts"`
-		}
-		soakDecode(t, prompt, "Review data: ", &data)
-		reports := make([]map[string]any, len(data.Drafts))
-		for i := range reports {
-			reports[i] = map[string]any{"index": i, "accepted": true, "reason": "", "contrast": "탑승 위치와 안내 번호가 일치한다."}
-		}
-		return soakJSON(t, reports), nil
+		return mockLexical(prompt)
 	}
 	if strings.Contains(prompt, "Release data: ") {
 		raw, err := mockRelease(prompt)
