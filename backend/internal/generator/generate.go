@@ -237,7 +237,11 @@ func reviewGroup(ctx context.Context, lex *sql.DB, lang string, request plan, n 
 	if len(drafts) == 0 {
 		return nil, rejected
 	}
-	prompt, err := ReviewPrompt(ctx, lex, drafts)
+	var previous []string
+	if request.Target != nil {
+		previous = request.Target.Previous
+	}
+	prompt, err := ReviewPrompt(ctx, lex, drafts, previous...)
 	if err != nil {
 		return nil, err
 	}

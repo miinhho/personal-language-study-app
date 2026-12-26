@@ -15,11 +15,11 @@ func TestReviewPromptUsesExactDictionaryEvidence(t *testing.T) {
 			Start: 0, End: 5, Surface: "train", Lemma: "train", Sense: "rail", Meaning: "기차",
 		}}}},
 	}
-	prompt, err := ReviewPrompt(t.Context(), lex, []wire.Practice{p})
+	prompt, err := ReviewPrompt(t.Context(), lex, []wire.Practice{p}, "첫차 예매")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`"dictionaryGloss":"railway cars"`, `"otherSenses":["teach skills"]`, `"partOfSpeech":"noun"`, `"index":0`, "Japanese pronunciation"} {
+	for _, want := range []string{`"dictionaryGloss":"railway cars"`, `"otherSenses":["teach skills"]`, `"partOfSpeech":"noun"`, `"previousSituations":["첫차 예매"]`, `"index":0`, "Japanese pronunciation"} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("missing %q in %s", want, prompt)
 		}
