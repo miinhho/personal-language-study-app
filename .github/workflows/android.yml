@@ -25,6 +25,27 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew lintDebug assembleDebug assembleRelease
       - run: git diff --exit-code -- app/schemas
+      # All JVM tests use API 35. Resolve it before starting the emulators so
+      # a Maven outage cannot turn into nine unrelated class setup failures.
+      - name: Cache Robolectric API 35
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/robolectric
+          key: robolectric-15-13954326-i7
+      - name: Prepare verified Robolectric runtime
+        env:
+          SDK: 15-robolectric-13954326-i7
+          SHA512: 5fc64ffccf4788154162686b3966ddd63abea8326542c465e2a7f0129fc92770d0e1e8ddcfabd7f1500e491ec02e3b4104b9e51b61fccd9cf08006c9dc02987c
+        run: |
+          mkdir -p "$RUNNER_TEMP/robolectric"
+          cd "$RUNNER_TEMP/robolectric"
+          jar="android-all-instrumented-$SDK.jar"
+          verify() { echo "$SHA512  $jar" | sha512sum --check --status; }
+          for repo in https://repo.maven.apache.org/maven2 https://maven-central.storage-download.googleapis.com/maven2; do
+            if verify; then break; fi
+            curl -fsSL --retry 2 --max-time 180 "$repo/org/robolectric/android-all-instrumented/$SDK/$jar" -o "$jar" || continue
+          done
+          verify
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
@@ -40,6 +61,7 @@ jobs:
         working-directory: firebase
         env:
           STUDY_SDK_TEST: '1'
+          ROBOLECTRIC_SDK_DIR: ${{ runner.temp }}/robolectric
         run: |
           ./node_modules/.bin/firebase emulators:exec --project demo-study --only auth,firestore \
             'JAVA_HOME="$JAVA_HOME_21_X64" ../android/gradlew -p ../android testDebugUnitTest'
