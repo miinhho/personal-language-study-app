@@ -38,6 +38,7 @@ Keep the chosen purpose consistent with the category throughout the exchange. A 
 const scenePlanningInstruction = `Plan %d distinct everyday conversations for a Korean speaker learning %s. Return only a JSON array of exactly %d objects, even for one scene. Use this shape:
 [{%s"goal":"communicative goal","function":"communicative act practiced","grammarFocus":"one useful target-language grammar pattern","setting":"specific place and circumstances","learnerRole":"who the learner is","partnerRole":"who the other speaker is","stage":"what has already happened and when this exchange occurs","register":"relationship and level of politeness","difficulty":"appropriate language difficulty","sense":"exact candidate ID or empty string","progression":["first action","response","next action","resolution"]}]
 Write descriptions in Korean, each at most 160 characters. %s Give each scene a concrete communicative goal and clear speaker roles. Describe the stage of the activity and the actual action and its timing. List 3–5 ordered actions. For each, name the actor and what new fact, decision or commitment it contributes. Start with a concrete need and end with its resolution. Keep the whole exchange possible at this place and time. Keep roles and locations consistent. Avoid repeating the same topic within the batch.
+Before choosing the setting or objects, decide what the learner needs from the partner and how their reply changes what the learner can say next. Compare that dependency with recentTasks across all categories. Preserve useful language but design a different decision if changing props alone reproduces a prior exchange. Make the source of information available to each speaker clear in the progression.
 Name the communicative function (the act the learner practices, at most 120 characters) and select one useful grammar pattern in the target language. Write the pattern itself in grammarFocus. Include the pattern in the ordered actions so the learner can demonstrate it naturally. When previousTasks is present, reuse the target sense but change what the learner has to decide or negotiate. Compare the sequence of actions, not just the setting. For non-target scenes consult function practice history and vary underused functions. Reuse labels only when the function and grammar are genuinely the same. Do not assume a CEFR or JLPT level.
 Choose a different task from any failedGoals in this refill, even across categories. Avoid repeating recent or prior scenes. Compare goals, roles and stage, not just nouns or locations. If a target is provided, use its exact sense ID in an action the learner must say, with the partner responding. Choose a different goal or stage from its previous situations. Otherwise select a suitable ID from curriculum candidates or contrasts, or leave sense empty when none fits. For non-target scenes choose different senses across scenes. Never invent an ID. Adapt difficulty and register to the learner and the relationship. Keep healthcare tasks focused on describing symptoms, arranging care or asking the professional for clarification without inventing treatment instructions. Choose the relationship and speech level first. The grammar focus must fit the way these people normally speak throughout the scene. Never insert an isolated polite invitation into a casual exchange just to teach a pattern.
 ` + activityGuide + `
@@ -71,14 +72,15 @@ func scenePrompt(p plan, lang string, n int) (string, error) {
 		target = &copy
 	}
 	data, err := json.Marshal(struct {
-		Categories []string                    `json:"categories"`
-		Target     *reviewTarget               `json:"target,omitempty"`
-		Recent     map[string][]string         `json:"recentSituationsByCategory,omitempty"`
-		Failed     []string                    `json:"failedGoals,omitempty"`
-		Prior      []string                    `json:"priorScenes,omitempty"`
-		Curriculum curriculum                  `json:"curriculum"`
-		Functions  []database.FunctionPractice `json:"functionPractice,omitempty"`
-	}{labels, target, recent, p.avoidGoals, sceneExamples(p.PriorScenes, 12), p.Curriculum, p.FunctionPractice})
+		Categories  []string                    `json:"categories"`
+		Target      *reviewTarget               `json:"target,omitempty"`
+		Recent      map[string][]string         `json:"recentSituationsByCategory,omitempty"`
+		Failed      []string                    `json:"failedGoals,omitempty"`
+		Prior       []string                    `json:"priorScenes,omitempty"`
+		Curriculum  curriculum                  `json:"curriculum"`
+		RecentTasks []string                    `json:"recentTasks,omitempty"`
+		Functions   []database.FunctionPractice `json:"functionPractice,omitempty"`
+	}{labels, target, recent, p.avoidGoals, sceneExamples(p.PriorScenes, 12), p.Curriculum, p.recentTasks, p.FunctionPractice})
 	if err != nil {
 		return "", err
 	}
@@ -186,25 +188,30 @@ func parseScenes(raw string, p plan, n int) ([]sceneBrief, error) {
 	return briefs, nil
 }
 
-// Titles alone hide repeated tasks with different props. Only reuse bounded
-// planning metadata for this sense, never private notes or past utterances.
+// The database selects tasks by actual usage, including expressions collected
+// from a partner turn. Never pass raw utterances or private notes to planning.
 func (p *plan) includeTargetTasks(raw []string) {
-	if p.Target == nil {
-		return
+	if p.Target != nil {
+		p.Target.PriorTasks = taskExamples(raw, 3)
 	}
+}
+
+func taskExamples(raw []string, limit int) []string {
+	var tasks []string
 	for _, data := range raw {
 		var scene sceneBrief
-		if json.Unmarshal([]byte(data), &scene) != nil || scene.Sense != p.Target.Sense || len(scene.Progression) == 0 {
+		if json.Unmarshal([]byte(data), &scene) != nil || len(scene.Progression) == 0 {
 			continue
 		}
-		task := fmt.Sprintf("%.120s | %.120s | %.360s", scene.Goal, scene.GrammarFocus, strings.Join(scene.Progression, " → "))
-		if !slices.Contains(p.Target.PriorTasks, task) {
-			p.Target.PriorTasks = append(p.Target.PriorTasks, task)
+		task := fmt.Sprintf("%.120s | %.120s | %.120s | %.120s | %.360s", scene.Goal, scene.LearnerRole, scene.PartnerRole, scene.GrammarFocus, strings.Join(scene.Progression, " → "))
+		if !slices.Contains(tasks, task) {
+			tasks = append(tasks, task)
 		}
-		if len(p.Target.PriorTasks) >= 3 {
+		if len(tasks) >= limit {
 			break
 		}
 	}
+	return tasks
 }
 
 func (p plan) compareTasks(n int) bool {

@@ -70,7 +70,7 @@ func recordStage(ctx context.Context, tx *sql.Tx, lang, runID, stage, payload st
 }
 
 // StageStat summarizes retained outputs. Verdict counts include only explicit
-// boolean accepted fields in a JSON object or the objects of a JSON array.
+// explicit decisions in a JSON object or the objects of a JSON array.
 type StageStat struct {
 	Stage                 string `json:"stage"`
 	Outputs               int    `json:"outputs"`
@@ -201,7 +201,17 @@ func StageStats(ctx context.Context, db *sql.DB, lang string) ([]StageStat, erro
 		}
 		count := func(v any) {
 			if obj, ok := v.(map[string]any); ok {
-				if accepted, ok := obj["accepted"].(bool); ok {
+				accepted, ok := obj["accepted"].(bool)
+				if decision, exists := obj["decision"]; stage == "lexical" && exists {
+					text, valid := decision.(string)
+					_, legacy := obj["accepted"]
+					_, reason := obj["reason"]
+					if !valid || legacy || reason || strings.TrimSpace(text) == "" {
+						return
+					}
+					accepted, ok = text == "ok", true
+				}
+				if ok {
 					if accepted {
 						s.Accepted++
 					} else {

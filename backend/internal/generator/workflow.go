@@ -15,6 +15,7 @@ import (
 )
 
 type reviewSession struct {
+	focus          map[string][]string
 	extras         suggestions
 	previous       map[string]*draftRevision
 	revisions      map[string]*draftRevision
@@ -56,7 +57,7 @@ func (r reviewSession) checkpointAsk(ctx context.Context, stage, prompt string, 
 }
 
 func (s StockSource) session(db *sql.DB, lang, id string) reviewSession {
-	return reviewSession{source: s, db: db, lang: lang, id: id, extras: make(suggestions), assigned: make(map[string]sceneBrief)}
+	return reviewSession{source: s, db: db, lang: lang, id: id, focus: make(map[string][]string), extras: make(suggestions), assigned: make(map[string]sceneBrief)}
 }
 
 func (r reviewSession) ask(ctx context.Context, stage, prompt string) (string, error) {
@@ -102,8 +103,9 @@ func (r reviewSession) published(items []wire.Practice) map[string]string {
 		scene.Category = p.Category
 		data, _ := json.Marshal(struct {
 			sceneBrief
-			PracticeID string `json:"practiceId"`
-		}{scene, p.ID})
+			PracticeID string   `json:"practiceId"`
+			Focus      []string `json:"focusSenses,omitempty"`
+		}{scene, p.ID, r.focus[p.ID]})
 		out[p.ID] = string(data)
 	}
 	return out
@@ -302,4 +304,18 @@ func (r reviewSession) recordSelection(ctx context.Context, group pendingGroup, 
 		return err
 	}
 	return database.RecordStage(ctx, r.db, r.lang, r.id, "selection", string(data))
+}
+
+// Capture the lesson before optional lookup annotations are attached.
+// Only this set participates in the next batch's novelty constraint.
+func focusSenses(p wire.Practice) []string {
+	var senses []string
+	for _, line := range p.Lines {
+		for _, u := range line.Uses {
+			if !slices.Contains(senses, u.Sense) {
+				senses = append(senses, u.Sense)
+			}
+		}
+	}
+	return senses
 }

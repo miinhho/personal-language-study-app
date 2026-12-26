@@ -167,7 +167,14 @@ func (source StockSource) Refill(ctx context.Context, db, lexicon *sql.DB, lang 
 			if err != nil {
 				return err
 			}
-			plan.includeTargetTasks(rawScenes)
+			if plan.Target != nil {
+				tasks, err := database.TasksForSense(ctx, db, lang, plan.Target.Sense)
+				if err != nil {
+					return err
+				}
+				plan.includeTargetTasks(tasks)
+			}
+			plan.recentTasks = taskExamples(rawScenes, 4)
 			plan.PriorScenes = historyGoals(rawScenes, plan.PriorScenes)
 			attempts.adjust(&plan)
 		}
@@ -503,6 +510,9 @@ func (run reviewSession) release(ctx context.Context, request plan, accepted []w
 					batchSenses[u.Sense] = true
 				}
 			}
+		}
+		if run.focus != nil {
+			run.focus[accepted[i].ID] = focusSenses(accepted[i])
 		}
 		run.extras.attach(&accepted[i])
 		ready = append(ready, accepted[i])

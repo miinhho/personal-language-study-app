@@ -3,6 +3,7 @@ package generator
 import (
 	"context"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -49,6 +50,14 @@ func TestOnlyConfirmedSpansReachThePublishedDialogue(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := ready[0]
+			if !slices.Equal(run.focus[got.ID], []string{"rail"}) {
+				t.Fatalf("lookup changed focus %v", run.focus)
+			}
+			run.assigned[got.ID] = testSceneBrief(got.Category, "rail")
+			if payload := run.published(ready)[got.ID]; !strings.Contains(payload, `"focusSenses":["rail"]`) {
+				t.Fatal(payload)
+			}
+
 			if got.Validate() != nil || got.Lines[0].Uses[0].Sense != "rail" || len(got.Lines[2].Uses) != tc.want {
 				t.Fatal(got)
 			}

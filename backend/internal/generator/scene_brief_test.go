@@ -173,8 +173,8 @@ func TestPlanningBindsFixedCategoriesOnly(t *testing.T) {
 func TestTargetHistoryPreservesDecisionsAcrossCategories(t *testing.T) {
 	p := plan{Target: &reviewTarget{Sense: "rail"}}
 	p.includeTargetTasks([]string{
-		`{"sense":"teach","progression":["unrelated"]}`,
-		`{"sense":"rail","goal":"탑승","grammarFocus":"which","progression":["노선 선택","환승 결정"],"practiceId":"private"}`,
+
+		`{"sense":"different-planned-sense","goal":"탑승","grammarFocus":"which","progression":["노선 선택","환승 결정"],"practiceId":"private"}`,
 		`{"sense":"rail","progression":["2"]}`, `{"sense":"rail","progression":["3"]}`, `{"sense":"rail","progression":["4"]}`,
 	})
 	prompt, err := scenePrompt(p, "en", 1)
@@ -259,5 +259,19 @@ func TestReviewAlternativeSurvivesOnlyOneTaskRewrite(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestTaskHistorySurvivesCategoryChangesAndResume(t *testing.T) {
+	raw := []string{`{"goal":"계획 변경","learnerRole":"고객","partnerRole":"직원","progression":["직원이 제약을 알림","고객이 대안을 결정"],"practiceId":"private"}`}
+	p := plan{recentTasks: taskExamples(raw, 4)}
+	prompt, err := scenePrompt(p, "ja", 1)
+	if err != nil || !strings.Contains(prompt, "고객이 대안을 결정") || strings.Contains(prompt, "private") {
+		t.Fatal(err, prompt)
+	}
+	resumed := (pendingGroup{Version: 2}).restore(p)
+	history := reviewHistory(resumed, []sceneBrief{{Category: "교통"}}, nil)
+	if len(history) != 1 || !strings.Contains(history[0], "직원이 제약을 알림") {
+		t.Fatal(history)
 	}
 }

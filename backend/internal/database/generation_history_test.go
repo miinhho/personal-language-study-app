@@ -160,3 +160,25 @@ func TestGenerationEfficiencyStats(t *testing.T) {
 		t.Fatalf("selection stats: %+v", s)
 	}
 }
+
+func TestLexicalStatsAcrossReviewFormats(t *testing.T) {
+	ctx := t.Context()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, raw := range []string{
+		`[{"accepted":true},{"accepted":false}]`,
+		`[{"decision":"ok"},{"decision":"교정: 번역"},{"decision":"다른 의미"}]`,
+		`[{"decision":"ok","accepted":false},{"decision":" "},{"decision":null}]`,
+	} {
+		if err := RecordStage(ctx, db, "ja", "run", "lexical", raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stats, err := StageStats(ctx, db, "ja")
+	if err != nil || len(stats) != 1 || stats[0].Accepted != 2 || stats[0].Rejected != 3 {
+		t.Fatal(stats, err)
+	}
+}
