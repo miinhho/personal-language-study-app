@@ -4,11 +4,14 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/miinhho/personal-language-study-app/backend/internal/database"
 )
 
 func testSceneBrief(category, sense string) sceneBrief {
 	return sceneBrief{
 		Category: category, Goal: "분실물 보관 여부 확인", Setting: "역 분실물 센터",
+		Function: "정보 확인하기", GrammarFocus: "Could you check ...?",
 		LearnerRole: "지갑을 잃어버린 승객", PartnerRole: "분실물 담당 직원",
 		Stage: "열차에서 내린 직후", Register: "정중한 존댓말", Difficulty: "초급",
 		Sense: sense, Progression: []string{"승객이 지갑을 설명한다", "직원이 보관 여부를 확인한다", "승객이 찾으러 갈 시간을 정한다"},
@@ -43,6 +46,10 @@ func TestSceneBriefValidation(t *testing.T) {
 		"unknown category":  func(b *sceneBrief) { b.Category = "unknown" },
 		"ungrounded sense":  func(b *sceneBrief) { b.Sense = "invented" },
 		"empty goal":        func(b *sceneBrief) { b.Goal = " " },
+		"empty function":    func(b *sceneBrief) { b.Function = "" },
+		"empty grammar":     func(b *sceneBrief) { b.GrammarFocus = " " },
+		"long function":     func(b *sceneBrief) { b.Function = strings.Repeat("가", 121) },
+		"long grammar":      func(b *sceneBrief) { b.GrammarFocus = strings.Repeat("가", 161) },
 		"empty stage":       func(b *sceneBrief) { b.Stage = "" },
 		"same roles":        func(b *sceneBrief) { b.PartnerRole = b.LearnerRole },
 		"short progression": func(b *sceneBrief) { b.Progression = []string{"질문", "답변"} },
@@ -114,9 +121,10 @@ func TestSceneBriefBatchRequiresDistinctSelectedSenses(t *testing.T) {
 }
 
 func TestScenePromptAndDraftData(t *testing.T) {
-	p := plan{RecentByCategory: map[string][]string{categories[0]: {"최근 상황"}}, PriorScenes: []string{"이전 상황"}}
+	p := plan{RecentByCategory: map[string][]string{categories[0]: {"최근 상황"}}, PriorScenes: []string{"이전 상황"},
+		FunctionPractice: []database.FunctionPractice{{Function: "정보 확인하기", GrammarFocus: "Could you check ...?", Practices: 2}}}
 	prompt, err := scenePrompt(p, "ja", 1)
-	if err != nil || !strings.Contains(prompt, "Japanese") || !strings.Contains(prompt, "최근 상황") || !strings.Contains(prompt, "이전 상황") {
+	if err != nil || !strings.Contains(prompt, "Japanese") || !strings.Contains(prompt, "최근 상황") || !strings.Contains(prompt, "이전 상황") || !strings.Contains(prompt, `"functionPractice"`) || !strings.Contains(prompt, "정보 확인하기") {
 		t.Fatalf("prompt: %s %v", prompt, err)
 	}
 	if _, err := scenePrompt(p, "xx", 1); err == nil {
@@ -126,7 +134,7 @@ func TestScenePromptAndDraftData(t *testing.T) {
 		t.Fatal("accepted empty batch")
 	}
 	brief := testSceneBrief(categories[0], "")
-	if !strings.Contains(sceneInstructions([]sceneBrief{brief}), brief.Goal) {
+	if data := sceneInstructions([]sceneBrief{brief}); !strings.Contains(data, brief.Goal) || !strings.Contains(data, "grammarFocus") || !strings.Contains(data, brief.Function) {
 		t.Fatal("draft prompt missing brief")
 	}
 }
