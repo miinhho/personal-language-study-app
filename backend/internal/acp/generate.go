@@ -31,7 +31,7 @@ func (client) RequestPermission(context.Context, *acp1.RequestPermissionRequest)
 }
 
 func (client) SessionUpdate(context.Context, *acp1.SessionNotification) error {
-	return nil // Turn.Text collects ordered message chunks for the active turn.
+	return nil // Generate consumes the active turn's ordered updates.
 }
 
 // adapterEnv keeps the runtime and login locations needed by the adapter.
@@ -132,7 +132,29 @@ func Generate(ctx context.Context, command []string, prompt, lexicon string) (st
 	if err != nil {
 		return "", fmt.Errorf("send ACP prompt: %w", err)
 	}
-	answer, response, err := turn.Text()
+	// One turn may include progress messages before a dictionary tool call.
+	// ACP associates chunks of the final answer with a distinct message ID.
+	// Turn.Text concatenates every message, corrupting otherwise valid JSON.
+	var answer strings.Builder
+	var id string
+	for update := range turn.Updates() {
+		chunk, ok := update.As[acp1.SessionUpdateAgentMessageChunk]()
+		if !ok {
+			continue
+		}
+		next := ""
+		if chunk.MessageID != nil {
+			next = string(*chunk.MessageID)
+		}
+		if next != id {
+			answer.Reset()
+			id = next
+		}
+		if text, ok := acp1.TextOf(chunk.Content); ok {
+			answer.WriteString(text)
+		}
+	}
+	response, err := turn.Wait()
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}
@@ -142,7 +164,7 @@ func Generate(ctx context.Context, command []string, prompt, lexicon string) (st
 	if response.StopReason != acp1.StopReasonEndTurn {
 		return "", fmt.Errorf("incomplete ACP answer: %s", response.StopReason)
 	}
-	return jsonAnswer(answer), nil
+	return jsonAnswer(answer.String()), nil
 }
 
 // Codex ACP may concatenate a progress sentence and the final answer. Accept

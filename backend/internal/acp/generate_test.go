@@ -100,6 +100,13 @@ func TestAgentProcess(t *testing.T) {
 			if mode == "hang" {
 				time.Sleep(time.Minute)
 			}
+			if mode == "messages" {
+				for _, part := range []struct{ id, text string }{{"progress", "사전에서 `mention`을 조회할게요."}, {"final", "[{"}, {"final", "}]"}} {
+					fmt.Printf(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"test","update":{"sessionUpdate":"agent_message_chunk","messageId":%q,"content":{"type":"text","text":%q}}}}`+"\n", part.id, part.text)
+				}
+				result = `{"stopReason":"end_turn"}`
+				break
+			}
 			for _, chunk := range []struct{ kind, text string }{
 				{"agent_thought_chunk", "ignore"}, {"agent_message_chunk", "急い"}, {"agent_message_chunk", "で"},
 			} {
@@ -118,7 +125,7 @@ func TestGenerate(t *testing.T) {
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "private-test-value")
 	t.Setenv("OPENAI_API_KEY", "private-test-value")
 	t.Setenv("CODEX_HOME", "test-codex-home")
-	for _, mode := range []string{"end_turn", "max_tokens", "denied", "fallback", "missing", "hang"} {
+	for _, mode := range []string{"end_turn", "messages", "max_tokens", "denied", "fallback", "missing", "hang"} {
 		t.Run(mode, func(t *testing.T) {
 			cmd := []string{os.Args[0], "-test.run=^TestAgentProcess$", "--", mode, path}
 			timeout := 10 * time.Second
@@ -128,6 +135,12 @@ func TestGenerate(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), timeout)
 			defer cancel()
 			got, err := Generate(ctx, cmd, "일상", path)
+			if mode == "messages" {
+				if err != nil || got != "[{}]" {
+					t.Fatalf("message boundaries lost: %q: %v", got, err)
+				}
+				return
+			}
 			if mode == "end_turn" {
 				if got != "急いで" || err != nil {
 					t.Fatalf("answer %q, error %v", got, err)
