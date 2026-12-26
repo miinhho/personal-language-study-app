@@ -45,6 +45,7 @@ class ExchangeTest {
             invalid("bad-title", "\"title\":", "\"title\":\"other\",\"title\":"),
             invalid("bad-start", "\"start\":", "\"st\\u0061rt\":0,\"start\":"),
             invalid("quoted-speaker", "false", "\"false\""),
+            invalid("nonstandard-speaker", "false", "FALSE"),
             invalid("quoted-time", "1780000000000", "\"1780000000000\""),
             invalid("quoted-start", "\"start\": 10", "\"start\": \"10\""),
             invalid("quoted-end", "\"end\": 17", "\"end\": \"17\""),

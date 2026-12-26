@@ -6,6 +6,10 @@ import io.github.miinhho.study.data.StudyRepository
 import io.github.miinhho.study.model.Practice
 import java.io.IOException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 internal const val PAGE_SIZE = 25
 // Leave room for Firestore's document paths, field names and transaction metadata.
@@ -63,7 +67,14 @@ private fun decodePractice(payload: String): Practice {
     } catch (e: IOException) {
         throw IllegalArgumentException("Invalid practice JSON", e)
     }
-    return json.decodeFromString(payload)
+    // Android's JsonReader and the streaming Kotlin decoder both accept
+    // mixed-case booleans. Inspect the original literal before coercion.
+    val document = json.parseToJsonElement(payload)
+    for (line in requireNotNull(document.jsonObject["lines"]).jsonArray) {
+        val literal = requireNotNull(line.jsonObject["mine"]).jsonPrimitive.content
+        require(literal == "false" || literal == "true")
+    }
+    return json.decodeFromJsonElement(document)
 }
 
 // Bad documents remain unacknowledged. A poison message must not block later pages.
