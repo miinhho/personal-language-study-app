@@ -197,6 +197,9 @@ func TestRefillBoundsInvalidAnswersAndResumesFromSavedStock(t *testing.T) {
 func refillFixture(ctx context.Context, db, lex *sql.DB, lang string, target int, generate Generate) error {
 	var source string
 	return Refill(ctx, db, lex, lang, target, 1, func(ctx context.Context, prompt string) (string, error) {
+		if strings.Contains(prompt, "Release data: ") {
+			return releaseApproval(1), nil
+		}
 		if strings.Contains(prompt, "Editorial data:") {
 			var p struct{ Title, Category, Situation string }
 			if err := json.Unmarshal([]byte(source), &p); err != nil {

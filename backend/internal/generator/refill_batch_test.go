@@ -4,12 +4,27 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
 )
+
+// releaseApproval simulates a complete final judgment for each candidate.
+func releaseApproval(n int) string {
+	var out strings.Builder
+	out.WriteByte('[')
+	for i := range n {
+		if i > 0 {
+			out.WriteByte(',')
+		}
+		fmt.Fprintf(&out, `{"index":%d,"accepted":true,"reason":"","checks":{"roles":{"ok":true,"evidence":"질문과 응답의 화자가 일치합니다."},"naturalness":{"ok":true,"evidence":"요청과 응답이 자연스럽습니다."},"translation":{"ok":true,"evidence":"한국어가 원문의 의미를 유지합니다."},"metadata":{"ok":true,"evidence":"제목과 분류가 대화의 목적에 맞습니다."}}}`, i)
+	}
+	out.WriteByte(']')
+	return out.String()
+}
 
 // batchEditorAccept simulates the editor's metadata for each fixture draft.
 func batchEditorAccept(t *testing.T, drafts ...string) string {
@@ -66,7 +81,7 @@ func TestRefillBatchReview(t *testing.T) {
 			name:      "all accepted",
 			generated: group,
 			review:    `[{"index":1,"accepted":true,"reason":""},{"index":0,"accepted":true,"reason":""}]`,
-			wantStock: 2, wantCalls: 3,
+			wantStock: 2, wantCalls: 4,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -83,6 +98,9 @@ func TestRefillBatchReview(t *testing.T) {
 				}
 				if calls == 2 && strings.HasPrefix(prompt, "You are a bilingual editor") {
 					return batchEditorAccept(t, draft, newEnglish), nil
+				}
+				if calls == 4 && strings.Contains(prompt, "Release data: ") {
+					return releaseApproval(2), nil
 				}
 				if calls != 3 || !strings.HasPrefix(prompt, "You are an independent") {
 					t.Fatal("unexpected generation or review")
@@ -140,12 +158,17 @@ func TestRefillRepairsRejectedDraft(t *testing.T) {
 				t.Fatal("repair skipped independent review")
 			}
 			return `[{"index":0,"accepted":true,"reason":""}]`, nil
+		case 6:
+			if !strings.Contains(prompt, "Release data: ") {
+				t.Fatal("repair skipped release review")
+			}
+			return releaseApproval(1), nil
 		default:
 			t.Fatal("unexpected request")
 			return "", nil
 		}
 	})
-	if err != nil || calls != 5 {
+	if err != nil || calls != 6 {
 		t.Fatalf("calls=%d: %v", calls, err)
 	}
 	if stock, err := database.Unread(ctx, db, "en"); err != nil || stock != 1 {
@@ -212,6 +235,9 @@ func TestRefillFallsBackWithoutCoveringRejectedTarget(t *testing.T) {
 	recordReview(t, db, old, 1)
 	generations, reviews := 0, 0
 	err = Refill(ctx, db, lex, "en", 1, 1, func(_ context.Context, prompt string) (string, error) {
+		if strings.Contains(prompt, "Release data: ") {
+			return releaseApproval(1), nil
+		}
 		if strings.HasPrefix(prompt, "You are a bilingual editor") {
 			return batchEditorAccept(t, newEnglish), nil
 		}
@@ -253,6 +279,9 @@ func TestBatchUsesRequestedCategoriesOnce(t *testing.T) {
 	for _, label := range []string{"교통", "업무"} {
 		second := strings.Replace(newEnglish, "일상", label, 1)
 		accepted, err := reviewGroup(t.Context(), lex, "en", plan{}, 2, "["+draft+","+second+"]", func(_ context.Context, prompt string) (string, error) {
+			if strings.Contains(prompt, "Release data: ") {
+				return releaseApproval(1), nil
+			}
 			if strings.HasPrefix(prompt, "You are a bilingual editor") {
 				return batchEditorAccept(t, draft), nil
 			}
@@ -299,25 +328,35 @@ func TestEditorialRejectionRepairsOnlyMissingSlot(t *testing.T) {
 			}
 			return `[{"index":0,"accepted":true,"reason":""}]`, nil
 		case 4:
+			if !strings.Contains(prompt, "Release data: ") {
+				t.Fatal("missing release review for accepted draft")
+			}
+			return releaseApproval(1), nil
+		case 5:
 			if !strings.Contains(prompt, "시점 모순") {
 				t.Fatal("repair lost reason")
 			}
 			return strings.Replace(newEnglish, "집을 보러 갈 때", "이사 전 확인", 1), nil
-		case 5:
+		case 6:
 			if !strings.HasPrefix(prompt, "You are a bilingual editor") {
 				t.Fatal("repair skipped editor")
 			}
 			return batchEditorAccept(t, strings.Replace(newEnglish, "집을 보러 갈 때", "이사 전 확인", 1)), nil
-		case 6:
+		case 7:
 			if !strings.HasPrefix(prompt, "You are an independent") {
 				t.Fatal("repair skipped sense review")
 			}
 			return `[{"index":0,"accepted":true,"reason":""}]`, nil
+		case 8:
+			if !strings.Contains(prompt, "Release data: ") {
+				t.Fatal("repair skipped release review")
+			}
+			return releaseApproval(1), nil
 		}
 		t.Fatal("unexpected request")
 		return "", nil
 	})
-	if err != nil || calls != 6 {
+	if err != nil || calls != 8 {
 		t.Fatalf("calls=%d: %v", calls, err)
 	}
 	var n, bad int
@@ -375,11 +414,16 @@ func TestEditorialMetadataReachesReviewAndStorage(t *testing.T) {
 				t.Fatal("sense review did not receive edited metadata")
 			}
 			return `[{"index":0,"accepted":true,"reason":""}]`, nil
+		case 4:
+			if !strings.Contains(prompt, "Release data: ") || !strings.Contains(prompt, "승강장 찾기") {
+				t.Fatal("release review did not receive edited metadata")
+			}
+			return releaseApproval(1), nil
 		}
 		t.Fatal("unexpected request")
 		return "", nil
 	})
-	if err != nil || calls != 3 {
+	if err != nil || calls != 4 {
 		t.Fatalf("calls %d: %v", calls, err)
 	}
 	var title, situation string
