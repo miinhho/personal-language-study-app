@@ -20,6 +20,7 @@ import (
 )
 
 const batchSize = 64
+const ackRetention = 7 * 24 * time.Hour
 
 type relay struct {
 	db            *sql.DB
@@ -110,7 +111,7 @@ func Sync(ctx context.Context, db *sql.DB, project, uid string) error {
 	incoming := make(chan error, 1)
 	go func() { incoming <- r.pull(ctx) }()
 	outgoing := r.send(ctx, true)
-	return errors.Join(<-incoming, outgoing, r.prune(ctx, time.Now().Add(-7*24*time.Hour)))
+	return errors.Join(<-incoming, outgoing, r.prune(ctx, time.Now().Add(-ackRetention)))
 }
 
 func (r relay) prune(ctx context.Context, before time.Time) error {
@@ -139,9 +140,9 @@ func (r relay) prunePage(ctx context.Context, name string, before time.Time, aft
 	}
 	docs := q.Documents(ctx)
 	defer docs.Stop()
-	query := "SELECT EXISTS(SELECT 1 FROM events WHERE id=? AND payload=?)"
+	knownLocally := database.HasEvent
 	if name == "practices" {
-		query = "SELECT EXISTS(SELECT 1 FROM outbox WHERE id=? AND payload=? AND acked_at IS NOT NULL)"
+		knownLocally = database.HasAcknowledgedPractice
 	}
 	for range batchSize {
 		doc, err := docs.Next()
@@ -154,8 +155,8 @@ func (r relay) prunePage(ctx context.Context, name string, before time.Time, aft
 		msg, ok := readEnvelope(doc.Data())
 		if doc.UpdateTime.Before(before) && ok && msg.Acked {
 			// Never remove the sole ACK while this PC was offline.
-			var known bool
-			if err := r.db.QueryRowContext(ctx, query, doc.Ref.ID, msg.Payload).Scan(&known); err != nil {
+			known, err := knownLocally(ctx, r.db, doc.Ref.ID, msg.Payload)
+			if err != nil {
 				return after, err
 			}
 			if known {
@@ -180,7 +181,7 @@ func (r relay) maintain(ctx context.Context, cursors map[string]cleanup, now tim
 		if now.Before(c.due) {
 			continue
 		}
-		next, err := r.prunePage(ctx, name, now.Add(-7*24*time.Hour), c.after)
+		next, err := r.prunePage(ctx, name, now.Add(-ackRetention), c.after)
 		c.after = next
 		if err != nil {
 			if ctx.Err() == nil {

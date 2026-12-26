@@ -167,8 +167,28 @@ func (p Practice) Validate() error {
 // differently in SQLite, which queries the sender's original payload.
 func DecodeEvent(data []byte) (Event, error) {
 	var e Event
-	err := json.Unmarshal(data, &e, json.RejectUnknownMembers(true))
-	return e, err
+	if err := json.Unmarshal(data, &e, json.RejectUnknownMembers(true)); err != nil {
+		return Event{}, err
+	}
+	if e.Source != nil {
+		// Unlike Progress, Source has no default coordinates. Both zeroes
+		// are meaningful, so checking the decoded integers is insufficient.
+		var required struct {
+			Source struct {
+				Line  *int `json:"line"`
+				Usage struct {
+					Start *int `json:"start"`
+				} `json:"usage"`
+			} `json:"source"`
+		}
+		if err := json.Unmarshal(data, &required); err != nil {
+			return Event{}, err
+		}
+		if required.Source.Line == nil || required.Source.Usage.Start == nil {
+			return Event{}, errors.New("missing source line or selection start")
+		}
+	}
+	return e, nil
 }
 
 func (m *Memory) valid(word string) bool {

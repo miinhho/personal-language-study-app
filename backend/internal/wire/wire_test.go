@@ -98,6 +98,14 @@ func TestDecodeEventMatchesSQLiteFieldNames(t *testing.T) {
 	}
 }
 
+func TestProgressDefaultsToStart(t *testing.T) {
+	e, err := DecodeEvent([]byte(`{"id":"pos","kind":"position","lang":"en","at":1780000000000,
+		"day":"2026-05-28","practiceId":"train","progress":{"practiceId":"train"}}`))
+	if err != nil || e.Validate() != nil || e.Progress.Line != 0 || e.Progress.Offset != 0 {
+		t.Fatalf("invalid default playback position: %+v, %v", e.Progress, err)
+	}
+}
+
 func TestMemorySnapshots(t *testing.T) {
 	var e Event
 	fixture(t, "collect-ja", &e)
