@@ -20,7 +20,19 @@ import (
 
 // A deterministic adapter exercises the actual staging and review paths. The
 // fixture rotates dictionary senses so stock diversity checks remain enabled.
-var soakWords = []struct{ en, ja, kana string }{
+type soakWord struct{ en, ja, kana string }
+
+// The adapter assigns a distinct term to every candidate, including reserves
+// that never enter stock. Rotate after several full refill windows.
+var soakWords = func() []soakWord {
+	var words []soakWord
+	for _, base := range soakVehicles {
+		words = append(words, base, soakWord{"express " + base.en, "急行" + base.ja, "きゅうこう" + base.kana}, soakWord{"local " + base.en, "地域" + base.ja, "ちいき" + base.kana})
+	}
+	return words
+}()
+
+var soakVehicles = []soakWord{
 	{"train", "電車", "でんしゃ"}, {"bus", "バス", "ばす"}, {"taxi", "タクシー", "たくしー"},
 	{"ferry", "フェリー", "ふぇりー"}, {"subway", "地下鉄", "ちかてつ"}, {"tram", "路面電車", "ろめんでんしゃ"},
 	{"bicycle", "自転車", "じてんしゃ"}, {"airplane", "飛行機", "ひこうき"}, {"boat", "ボート", "ぼーと"},
