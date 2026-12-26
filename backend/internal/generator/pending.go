@@ -71,3 +71,7 @@ func (s StockSource) prepare(ctx context.Context, db *sql.DB, lang, owner string
 	payload = string(encoded)
 	return group, payload, database.StageReview(ctx, db, lang, owner, payload)
 }
+
+func sameTarget(a, b *reviewTarget) bool {
+	return a != nil && b != nil && a.Sense == b.Sense && a.Lemma == b.Lemma
+}

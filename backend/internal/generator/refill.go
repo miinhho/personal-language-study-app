@@ -111,6 +111,13 @@ func (source StockSource) Refill(ctx context.Context, db, lexicon *sql.DB, lang 
 		if err != nil {
 			return err
 		}
+		if group.Target != nil && !sameTarget(group.Target, plan.Target) {
+			// A suspended review may already be covered by another import.
+			if _, err := database.FinishReview(ctx, db, lang, owner, payload, nil, target); err != nil {
+				return err
+			}
+			continue
+		}
 		n = group.Count
 		if repair {
 			repairs++
@@ -122,6 +129,16 @@ func (source StockSource) Refill(ctx context.Context, db, lexicon *sql.DB, lang 
 		var rejection *draftRejection
 		if rejected != nil && !errors.As(rejected, &rejection) {
 			return rejected
+		}
+		if len(accepted) > 0 && plan.Target != nil {
+			current, err := planForRefill(ctx, db, lexicon, lang, time.Now().UnixMilli(), plan.deferred)
+			if err != nil {
+				return err
+			}
+			if !sameTarget(plan.Target, current.Target) || current.seen[situationKey(accepted[0].Situation)] {
+				accepted = nil
+				rejected = rejectedDraft(errors.New("review demand changed during evaluation"))
+			}
 		}
 		saved, err := database.FinishReview(ctx, db, lang, owner, payload, accepted, target)
 		if err != nil {
@@ -225,6 +242,9 @@ func reviewGroup(ctx context.Context, lex *sql.DB, lang string, request plan, n 
 	// The editor sees the turns without the proposed framing. Revalidate
 	// the reconstructed scenes before passing them on to the lexical reviewer.
 	clear(seen)
+	for _, label := range request.labels(n) {
+		allowed[label] = true
+	}
 	var candidates []wire.Practice
 	for i, p := range edited {
 		if reasons[i] != "" {
@@ -235,12 +255,17 @@ func reviewGroup(ctx context.Context, lex *sql.DB, lang string, request plan, n 
 			rejected = errors.Join(rejected, err)
 			continue
 		}
+		if !allowed[p.Category] {
+			rejected = errors.Join(rejected, fmt.Errorf("unrequested or repeated edited category %q", p.Category))
+			continue
+		}
 		key := situationKey(p.Situation)
 		if seen[key] {
 			rejected = errors.Join(rejected, errors.New("repeated edited situation"))
 			continue
 		}
 		seen[key] = true
+		delete(allowed, p.Category)
 		candidates = append(candidates, p)
 	}
 	if len(candidates) == 0 {

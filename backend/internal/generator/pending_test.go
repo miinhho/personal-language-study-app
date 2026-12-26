@@ -111,3 +111,52 @@ func TestFinalRejectionTriggersReplacementBeforePublication(t *testing.T) {
 		t.Fatalf("missing replacement: %s %v", payload, err)
 	}
 }
+
+func TestStaleReviewIsDiscardedBeforeEditing(t *testing.T) {
+	ctx, lex := t.Context(), lexicon(t)
+	db := studyDB(t, filepath.Join(t.TempDir(), "pc.db"))
+	if ok, err := database.ReserveGeneration(ctx, db, "en", "old", 1); err != nil || !ok {
+		t.Fatal(err)
+	}
+	source := StockSource{Request: func(context.Context, string) (string, error) { return draft, nil }}
+	_, _, err := source.prepare(ctx, db, "en", "old", plan{Target: &reviewTarget{Sense: "rail", Lemma: "train"}}, 1, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := database.ReleaseGeneration(ctx, db, "en", "old"); err != nil {
+		t.Fatal(err)
+	}
+	stop := errors.New("new draft requested")
+	err = Refill(ctx, db, lex, "en", 1, 1, func(_ context.Context, prompt string) (string, error) {
+		if strings.Contains(prompt, "Editorial data:") {
+			t.Fatal("reviewed an obsolete target")
+		}
+		return "", stop
+	})
+	if !errors.Is(err, stop) {
+		t.Fatal(err)
+	}
+	if pending, err := database.PendingReview(ctx, db, "en"); err != nil || pending != "" {
+		t.Fatalf("stale draft remained: %v", err)
+	}
+}
+
+func TestEditorCannotCollapseRequestedCategories(t *testing.T) {
+	for _, label := range []string{"교통", "업무"} {
+		accepted, err := reviewGroup(t.Context(), lexicon(t), "en", plan{}, 2, "["+draft+","+newEnglish+"]", func(_ context.Context, prompt string) (string, error) {
+			if strings.Contains(prompt, "Editorial data:") {
+				return batchEditorAccept(t, draft, strings.Replace(newEnglish, "일상", label, 1)), nil
+			}
+			if strings.Contains(prompt, "집을 보러") {
+				t.Fatal("invalid edited category reached review")
+			}
+			if strings.Contains(prompt, "Release data:") {
+				return releaseApproval(1), nil
+			}
+			return `[{"index":0,"accepted":true,"reason":""}]`, nil
+		})
+		if len(accepted) != 1 || err == nil || !strings.Contains(err.Error(), "edited category") {
+			t.Fatalf("label %s: %d accepted: %v", label, len(accepted), err)
+		}
+	}
+}
