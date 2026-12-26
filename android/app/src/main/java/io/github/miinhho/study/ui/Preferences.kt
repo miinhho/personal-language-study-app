@@ -33,7 +33,7 @@ import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.StudyState
 import io.github.miinhho.study.practice.PracticeSearch
 
-private const val generationTiming = "설정을 바꾼 다음 날부터, PC와 동기화한 뒤 처음 세우는 보충 계획에 반영돼요."
+private const val generationTiming = "설정을 바꾼 다음 날부터, PC와 동기화한 뒤 처음 세우는 생성 계획에 반영돼요."
 
 @Composable
 fun SettingsScreen(
@@ -51,7 +51,7 @@ fun SettingsScreen(
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 21.dp)) {
             Section("새 실습")
             Text(
-                "아직 열지 않은 실습이 한도에 도달하면 보충을 멈춰요. $generationTiming",
+                "새 실습이 한도에 이르면 더 만들지 않아요. $generationTiming",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             for ((code, name) in listOf("en" to "영어", "ja" to "일본어")) {
@@ -109,7 +109,7 @@ private fun GenerationOption(name: String, config: GenerationSettings, unread: I
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            val daily = if (config.daily == 0) "보충 일시정지" else "하루 최대 ${config.daily}편"
+            val daily = if (config.daily == 0) "생성 일시정지" else "하루 최대 ${config.daily}편"
             Text("$name · $daily", fontWeight = FontWeight.Medium)
             Text(
                 "이 기기의 새 실습 ${unread}편 · 한도 ${config.unreadLimit}편",
@@ -131,8 +131,8 @@ private fun GenerationOption(name: String, config: GenerationSettings, unread: I
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(
                         value = daily, onValueChange = { daily = it },
-                        label = { Text("하루 보충량") }, singleLine = true,
-                        supportingText = { Text("0~10편 · 0이면 보충 일시정지") },
+                        label = { Text("하루 생성량") }, singleLine = true,
+                        supportingText = { Text("0~10편 · 0이면 생성 일시정지") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
                         isError = count == null,
                     )

@@ -43,13 +43,13 @@ class SettingsScreenTest {
     fun bothLanguagesCanBeEditedIndependentlyWithoutChangingTodaysUnreadCounts() {
         showSettings()
         ui.onNodeWithText("일본어 · 하루 최대 3편").performScrollTo().performClick()
-        ui.onNodeWithText("하루 보충량").performTextReplacement("0")
+        ui.onNodeWithText("하루 생성량").performTextReplacement("0")
         ui.onNodeWithText("새 실습 한도").performScrollTo().assertIsDisplayed().performTextReplacement("100")
         ui.onNodeWithText("저장").performClick()
-        ui.onNodeWithText("일본어 · 보충 일시정지").assertExists()
+        ui.onNodeWithText("일본어 · 생성 일시정지").assertExists()
         ui.onNodeWithText("이 기기의 새 실습 17편 · 한도 100편").assertExists()
         ui.onNodeWithText("영어 · 하루 최대 3편").performScrollTo().performClick()
-        ui.onNodeWithText("하루 보충량").performTextReplacement("10")
+        ui.onNodeWithText("하루 생성량").performTextReplacement("10")
         ui.onNodeWithText("새 실습 한도").performTextReplacement("1")
         ui.onNodeWithText("저장").performClick()
         ui.onNodeWithText("이 기기의 새 실습 5편 · 한도 1편").assertExists()
@@ -63,7 +63,7 @@ class SettingsScreenTest {
     fun invalidValuesCannotBeSavedAndCancelDiscardsDraft() {
         showSettings()
         ui.onNodeWithText("영어 · 하루 최대 3편").performScrollTo().performClick()
-        val daily = ui.onNodeWithText("하루 보충량")
+        val daily = ui.onNodeWithText("하루 생성량")
         val limit = ui.onNodeWithText("새 실습 한도")
         val save = ui.onNodeWithText("저장")
         for (value in listOf("", "-1", "11")) {
