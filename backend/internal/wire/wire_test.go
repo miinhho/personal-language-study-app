@@ -89,7 +89,18 @@ func TestContextualChunks(t *testing.T) {
 	q.Lines = append([]Line(nil), p.Lines...)
 	q.Lines[0].Chunks = append(append([]Usage(nil), p.Lines[0].Chunks...), p.Lines[0].Chunks[0])
 	if q.Validate() == nil {
-		t.Fatal("accepted overlapping chunks")
+		t.Fatal("accepted duplicate chunk")
+	}
+	q.Lines[0].Chunks = []Usage{p.Lines[0].Chunks[1], p.Lines[0].Chunks[0], p.Lines[0].Chunks[2]}
+	if q.Validate() == nil {
+		t.Fatal("accepted incorrect order for nested chunks")
+	}
+	q.Lines[0].Chunks = append([]Usage(nil), p.Lines[0].Chunks...)
+	for i := range 6 {
+		q.Lines[0].Chunks = append(q.Lines[0].Chunks, p.Lines[0].Chunks[i%3])
+	}
+	if q.Validate() == nil {
+		t.Fatal("accepted more than eight chunks")
 	}
 }
 

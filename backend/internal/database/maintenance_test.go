@@ -120,12 +120,12 @@ func TestMaintenanceSnapshotAndMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	// Roll back migrations 008 through 004, then apply them again.
+	// Roll back migrations 009 through 004, then apply them again.
 	provider, err := goose.NewProvider(goose.DialectSQLite3, db, migrations)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for range 5 {
+	for range 6 {
 		if _, err := provider.Down(ctx); err != nil {
 			t.Fatal(err)
 		}

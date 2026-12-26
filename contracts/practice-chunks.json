@@ -15,7 +15,9 @@
         {"start": 10, "end": 17, "surface": "make it", "lemma": "make it", "sense": "en:arrive", "meaning": "제시간에 도착하다"}
       ],
       "chunks": [
-        {"start": 3, "end": 17, "surface": "Can we make it", "lemma": "Can we make it", "sense": "chunk:en-train:0:3:17", "meaning": "우리가 제시간에 갈 수 있을까"}
+        {"start": 3, "end": 17, "surface": "Can we make it", "lemma": "Can we make it", "sense": "chunk:en-train:0:3:17", "meaning": "우리가 제시간에 갈 수 있을까"},
+        {"start": 3, "end": 9, "surface": "Can we", "lemma": "Can we", "sense": "chunk:en-train:0:3:9", "meaning": "우리 할 수 있을까"},
+        {"start": 7, "end": 17, "surface": "we make it", "lemma": "we make it", "sense": "chunk:en-train:0:7:17", "meaning": "우리가 제시간에 도착하다"}
       ]
     },
     {"mine": true, "text": "If we hurry.", "translation": "서두르면.", "uses": []}
