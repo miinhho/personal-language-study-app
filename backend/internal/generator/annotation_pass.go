@@ -87,31 +87,43 @@ func (r *annotationRow) separateRevisions(options []spanCandidate) {
 	}
 }
 
+// Partial replies may contain unbound votes alongside valid ones. On the
+// final attempt quarantine only unresolved votes, never reinterpret a wholly
+// invalid response as the reviewer's explicit decision to keep nothing.
+func (r *annotationRow) filterProof(stage string, options []spanCandidate, drop bool) int {
+	var votes []*annotationVote
+	if r.Keep.Kind() != '[' || json.Unmarshal(r.Keep, &votes) != nil {
+		return -1
+	}
+	kept := slices.DeleteFunc(votes, func(v *annotationVote) bool {
+		if v == nil {
+			return true
+		}
+		idx := v.resolve(options)
+		if idx < 0 {
+			return true
+		}
+		needsEvidence := stage == "annotation_review" || !strings.HasPrefix(options[idx].Usage.Sense, "chunk:")
+		return needsEvidence && !releaseKorean(v.Test)
+	})
+	fixes := slices.DeleteFunc(slices.Clone(r.Repairs), func(fix annotationVote) bool {
+		if stage != "annotations" || fix.Option == nil || *fix.Option < 0 || *fix.Option >= len(options) || fix.Line == nil || !releaseKorean(fix.Meaning) || utf8.RuneCountInString(fix.Meaning) > 80 {
+			return true
+		}
+		c := options[*fix.Option]
+		return !strings.HasPrefix(c.Usage.Sense, "chunk:") || c.Line != *fix.Line || c.Usage.Surface != fix.Surface
+	})
+	removed := len(votes) - len(kept) + len(r.Repairs) - len(fixes)
+	if removed > 0 && drop && len(kept)+len(fixes) > 0 {
+		r.Keep, _ = json.Marshal(kept)
+		r.Repairs = fixes
+	}
+	return removed
+}
+
 func (r annotationRow) valid(p wire.Practice, stage string, options []spanCandidate) bool {
 	if stage != "coverage" {
-		var votes []*annotationVote
-		if r.Keep.Kind() != '[' || json.Unmarshal(r.Keep, &votes) != nil {
-			return false
-		}
-		for _, fix := range r.Repairs {
-			if fix.Option == nil || *fix.Option < 0 || *fix.Option >= len(options) || fix.Line == nil || !releaseKorean(fix.Meaning) {
-				return false
-			}
-			c := options[*fix.Option]
-			if stage != "annotations" || !strings.HasPrefix(c.Usage.Sense, "chunk:") || c.Line != *fix.Line || c.Usage.Surface != fix.Surface || utf8.RuneCountInString(fix.Meaning) > 80 {
-				return false
-			}
-		}
-		for _, vote := range votes {
-			if vote == nil {
-				return false
-			}
-			idx := vote.resolve(options)
-			if idx < 0 || (stage == "annotation_review" || !strings.HasPrefix(options[idx].Usage.Sense, "chunk:")) && !releaseKorean(vote.Test) {
-				return false
-			}
-		}
-		return true
+		return r.filterProof(stage, options, false) == 0
 	}
 	var count int
 	for j, line := range p.Lines {
@@ -265,8 +277,14 @@ func (r reviewSession) annotationPass(ctx context.Context, items []wire.Practice
 			if stage == "annotations" {
 				row.separateRevisions(candidates[items[i].ID])
 			}
-			if stage == "coverage" && attempt > 0 {
-				if n := row.filterExtras(items[i], candidates[items[i].ID], true); n > 0 {
+			if attempt > 0 {
+				var n int
+				if proof {
+					n = row.filterProof(stage, candidates[items[i].ID], true)
+				} else {
+					n = row.filterExtras(items[i], candidates[items[i].ID], true)
+				}
+				if n > 0 {
 					slog.Warn("rejected unresolved optional suggestions after retry", "count", n, "dialogue", i)
 				}
 			}

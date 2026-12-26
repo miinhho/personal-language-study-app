@@ -196,3 +196,29 @@ func TestRetryBadOptionalReferencesWithoutLosingValidCards(t *testing.T) {
 		t.Fatal(got, calls, err)
 	}
 }
+
+func TestFailedProofDoesNotEraseIndependentApprovals(t *testing.T) {
+	cards := []spanCandidate{{Usage: wire.Usage{Surface: "take a seat", Meaning: "앉다", Sense: "chunk:1"}}}
+	const invalid = `{"line":0,"surface":"another","meaning":"다른"}`
+	for _, tc := range []struct {
+		keep  string
+		valid bool
+	}{
+		{"[" + invalid + "]", false},
+		{`[{"line":0,"surface":"take a seat","meaning":"앉다"},` + invalid + "]", true},
+	} {
+		row := annotationRow{Keep: []byte(tc.keep)}
+		if row.valid(wire.Practice{}, "annotations", cards) {
+			t.Fatal("invalid first attempt")
+		}
+		if n := row.filterProof("annotations", cards, true); n != 1 {
+			t.Fatal(n)
+		}
+		if row.valid(wire.Practice{}, "annotations", cards) != tc.valid {
+			t.Fatal(row)
+		}
+		if tc.valid && (!strings.Contains(string(row.Keep), "앉다") || strings.Contains(string(row.Keep), "다른")) {
+			t.Fatal(row)
+		}
+	}
+}
