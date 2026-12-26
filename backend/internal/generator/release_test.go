@@ -132,7 +132,7 @@ func TestReleaseTurnEvidence(t *testing.T) {
 		_, err := CheckRelease("["+strings.Replace(acceptedRelease, original, turn, 1)+"]", fixtures)
 		return err
 	}
-	const valid = `{"line":3,"effect":"confirm","trigger":"I heard thirteen","purpose":"탑승 시각을 잘못 들으면 열차를 놓친다.","prior":"supported","source":2,"quote":"at three","evidence":"승객이 놓치지 않으려고 출발 시각을 재확인한다."}`
+	const valid = `{"line":3,"effect":"confirm","trigger":"I heard thirteen","prior":"supported","source":2,"quote":"at three","evidence":"세 시를 열세 시로 들어서 시각을 재확인한다."}`
 	if err := check(valid); err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,6 @@ func TestReleaseTurnEvidence(t *testing.T) {
 		strings.Replace(valid, `"trigger":"I heard thirteen",`, "", 1),
 		strings.Replace(valid, "I heard thirteen", "I heard five", 1),
 		strings.Replace(valid, "confirm", "advance", 1),
-		strings.Replace(valid, `"purpose":"탑승 시각을 잘못 들으면 열차를 놓친다.",`, "", 1),
 		strings.Replace(valid, `"prior":"supported"`, `"prior":"none"`, 1),
 		strings.Replace(original, `"prior":"none",`, "", 1),
 		strings.Replace(valid, `"line":3`, `"line":2`, 1),
