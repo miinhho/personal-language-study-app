@@ -53,10 +53,9 @@ const reviewContexts = `WITH learned AS (
     GROUP BY c.sense,p.id
 )
 SELECT sense,description,seen_at FROM contexts
--- A learner can keep reading without grading again. Rotate difficult senses
+-- A learner can keep reading without grading again. Rotate eligible senses
 -- by their latest dialogue activity, keeping each sense's newest scenes first.
-ORDER BY difficult DESC,
-    CASE WHEN difficult THEN max(seen_at) OVER (PARTITION BY sense) END,
+ORDER BY difficult DESC,max(seen_at) OVER (PARTITION BY sense),
     due,sense,seen_at DESC,id`
 
 func HistoryForGeneration(ctx context.Context, db *sql.DB, lang string, now int64) (GenerationHistory, error) {

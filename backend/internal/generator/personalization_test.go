@@ -134,7 +134,7 @@ func TestLongHistoryFavorsRecentDistinctPracticeAndUncoveredSenses(t *testing.T)
 	}
 }
 
-func TestRefillRotatesDifficultSensesWithoutRegrading(t *testing.T) {
+func TestRefillRotatesEligibleSensesWithoutRegrading(t *testing.T) {
 	ctx, lex := t.Context(), lexicon(t)
 	db := studyDB(t, filepath.Join(t.TempDir(), "study.db"))
 	_, err := db.Exec(`INSERT INTO situations VALUES(1,'일상','역에서');
@@ -163,8 +163,15 @@ func TestRefillRotatesDifficultSensesWithoutRegrading(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := makePlan(ctx, db, lex, "en", 31)
-	if err != nil || p.Target == nil || p.Target.Sense != "tram" {
-		t.Fatalf("expected the other difficult sense: %+v %v", p.Target, err)
+	for _, state := range []string{"difficult", "ungraded"} {
+		if state == "ungraded" {
+			if _, err := db.Exec("DELETE FROM events WHERE kind='grade'"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		p, err := makePlan(ctx, db, lex, "en", 31)
+		if err != nil || p.Target == nil || p.Target.Sense != "tram" {
+			t.Fatalf("expected the other %s sense: %+v %v", state, p.Target, err)
+		}
 	}
 }
