@@ -12,6 +12,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/miinhho/personal-language-study-app/backend/internal/database"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
@@ -166,6 +167,7 @@ func spanCandidates(ctx context.Context, lex *sql.DB, p wire.Practice) ([]spanCa
 	})
 	var selected []spanTerm
 	var perLine [8]int
+	clipped := make(map[[3]int]bool)
 	alternatives := 0
 	// Distribute options across learner turns before spending the remaining
 	// budget on partner turns. Four spans per learner turn allow ordinary
@@ -191,6 +193,21 @@ func spanCandidates(ctx context.Context, lex *sql.DB, p wire.Practice) ([]spanCa
 					})
 				}) {
 					continue
+				}
+				if p.Lang == "ja" {
+					key := [3]int{span.line, span.start, span.end}
+					if _, ok := clipped[key]; !ok {
+						units := utf16.Encode([]rune(p.Lines[span.line].Text))
+						following := string(utf16.Decode(units[span.end:]))
+						cut, err := database.JapaneseVerbContinuation(ctx, lex, span.surface, following)
+						if err != nil {
+							return nil, fmt.Errorf("check Japanese candidate boundary: %w", err)
+						}
+						clipped[key] = cut
+					}
+					if clipped[key] {
+						continue
+					}
 				}
 				selected = append(selected, span)
 				perLine[span.line]++

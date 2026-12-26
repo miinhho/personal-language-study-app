@@ -24,12 +24,16 @@ func japaneseBoundaryLexicon(t *testing.T) *sql.DB {
         CREATE TABLE forms(lemma,sense,ordinal);
         CREATE TABLE usage_hints(sense,part_of_speech);
         INSERT INTO senses VALUES ('noun','ja','乗り換え'),('verb','ja','乗り換える'),
-          ('study','ja','勉強'),('other','ja','別');
+          ('study','ja','勉強'),('other','ja','別'),('shake-n','ja','震え'),
+          ('shake-v','ja','震える'),('read-v','ja','読む');
         INSERT INTO usage_hints VALUES ('noun','noun (common), noun or participle which takes the aux. verb suru'),
           ('verb','Ichidan verb, transitive verb'),('study','noun (common), noun or participle which takes the aux. verb suru'),
-          ('other','noun');
+          ('other','noun'),('shake-n','noun'),('shake-v','Ichidan verb, intransitive verb'),
+          ('read-v','Godan verb with mu ending');
         INSERT INTO forms VALUES ('乗り換えます','verb',0),('乗り換えた','verb',0),('乗り換える','verb',1),('乗り換えれば','verb',0),
-          ('乗り換えて','verb',0),('勉強します','study',0),('別ます','other',0),('別た','other',0);`)
+          ('乗り換えて','verb',0),('勉強します','study',0),('別ます','other',0),('別た','other',0),
+          ('震えます','shake-v',0),('震えて','shake-v',0),
+          ('読みます','read-v',0),('読んで','read-v',0);`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,6 +60,15 @@ func TestPipelineJapaneseUsageBoundary(t *testing.T) {
 		{"乗り換えの案内", "乗り換え", true},
 		{"乗り換え先", "乗り換え", true},
 		{"勉強します。", "勉強", true},
+		{"声が震えちゃって。", "震え", false},
+		{"震えの原因。", "震え", true},
+		{"本を読んじゃった。", "読ん", false},
+		{"声が震えちゃって。", "震え", false},
+		{"また震えちゃう。", "震え", false},
+		{"本を読んじゃった。", "読ん", false},
+		{"震えの原因", "震え", true},
+		{"震えじゃない。", "震え", true},
+		{"別じゃって。", "別", true},
 	} {
 		pos := strings.Index(tc.text, tc.surface)
 		start := len(utf16.Encode([]rune(tc.text[:pos])))
@@ -92,6 +105,34 @@ func TestJapaneseUsageBoundary(t *testing.T) {
 		if (err == nil) != tc.valid {
 			t.Errorf("%q in %q: %v", tc.surface, tc.text, err)
 		}
+	}
+}
+
+func TestJapaneseCandidatesDoNotPromoteClippedNouns(t *testing.T) {
+	lex := japaneseBoundaryLexicon(t)
+	if _, err := lex.Exec("ALTER TABLE senses ADD COLUMN gloss TEXT DEFAULT 'test gloss'"); err != nil {
+		t.Fatal(err)
+	}
+	p := wire.Practice{Lang: "ja", Lines: []wire.Line{
+		{Mine: true, Text: "声が震えちゃって。"},
+		{Mine: true, Text: "震えの原因。"},
+	}}
+	got, err := spanCandidates(t.Context(), lex, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var noun bool
+	for _, candidate := range got {
+		if candidate.Usage.Sense != "shake-n" {
+			continue
+		}
+		if candidate.Line == 0 {
+			t.Fatal("verb stem was offered as a noun")
+		}
+		noun = candidate.Line == 1
+	}
+	if !noun {
+		t.Fatal("standalone noun was not offered")
 	}
 }
 
