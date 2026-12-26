@@ -79,3 +79,22 @@ func TestProvisionalTitleOnlyAllowedBeforeEditing(t *testing.T) {
 		t.Fatal("import bypassed Korean title check")
 	}
 }
+
+func TestOnlyDraftsMayOmitUnusedExpressionLists(t *testing.T) {
+	ctx, lex := t.Context(), lexicon(t)
+	raw := strings.ReplaceAll(draft, `,"uses":[]`, "")
+	got, err := ParseDraft(ctx, lex, raw, "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Lines[1].Uses == nil || len(got.Lines[1].Uses) != 0 || len(got.Lines[0].Uses) != 1 {
+		t.Fatal("incorrectly normalized usage lists")
+	}
+	if _, err := Parse(ctx, lex, strings.NewReader(raw), "en"); err == nil {
+		t.Fatal("accepted incomplete import")
+	}
+	noExpression := strings.Replace(raw, `,"uses":[{"start":4,"end":9,"surface":"train","lemma":"train","sense":"rail","meaning":"기차"}]`, "", 1)
+	if _, err := ParseDraft(ctx, lex, noExpression, "en"); err == nil {
+		t.Fatal("accepted empty dialogue annotations")
+	}
+}

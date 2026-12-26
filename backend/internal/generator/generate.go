@@ -87,11 +87,8 @@ func parse(ctx context.Context, lexicon *sql.DB, src io.Reader, requested string
 	// decoded defaults. Only ACP drafts may omit both offsets.
 	var required struct {
 		Lines []struct {
-			Mine *bool `json:"mine"`
-			Uses []struct {
-				Start jsontext.Value `json:"start"`
-				End   jsontext.Value `json:"end"`
-			} `json:"uses"`
+			Mine *bool          `json:"mine"`
+			Uses jsontext.Value `json:"uses"`
 		} `json:"lines"`
 	}
 	if err := json.Unmarshal(data, &required); err != nil {
@@ -101,8 +98,24 @@ func parse(ctx context.Context, lexicon *sql.DB, src io.Reader, requested string
 		if required.Lines[i].Mine == nil {
 			return p, fmt.Errorf("line %d: specify mine", i)
 		}
+		// The adapter sometimes omits the empty array on unannotated turns.
+		// Preserve explicit null as invalid and keep imported contracts strict.
+		rawUses := required.Lines[i].Uses
+		if draftMode && rawUses == nil {
+			p.Lines[i].Uses = []wire.Usage{}
+		}
+		if len(l.Uses) == 0 {
+			continue
+		}
+		var positions []struct {
+			Start jsontext.Value `json:"start"`
+			End   jsontext.Value `json:"end"`
+		}
+		if err := json.Unmarshal(rawUses, &positions); err != nil {
+			return p, err
+		}
 		for j, u := range l.Uses {
-			offsets := required.Lines[i].Uses[j]
+			offsets := positions[j]
 			switch {
 			case offsets.Start == nil && offsets.End == nil && draftMode:
 				start, end, err := uniqueSurfaceRange(l.Text, u.Surface)
