@@ -1,8 +1,14 @@
 package io.github.miinhho.study
 
+import android.util.JsonReader
+import android.util.JsonToken
+import java.io.IOException
 import kotlinx.serialization.json.Json
 
 internal const val PAGE_SIZE = 25
+// Leave room for Firestore's document paths, field names and transaction metadata.
+private const val MAX_EVENT_BYTES = 1_047_000
+private const val MAX_BATCH_BYTES = 8_000_000
 
 internal data class Envelope(
     val id: String,
@@ -22,6 +28,37 @@ private val json = Json {
     explicitNulls = false
 }
 
+// Check decoded names before deserialization can overwrite a duplicate field.
+private fun JsonReader.checkNames(depth: Int = 0) {
+    require(depth <= 5) // practice → lines → line → uses → usage → scalar
+    when (peek()) {
+        JsonToken.BEGIN_OBJECT -> {
+            beginObject()
+            val names = mutableSetOf<String>()
+            while (hasNext()) {
+                require(names.add(nextName()))
+                checkNames(depth + 1)
+            }
+            endObject()
+        }
+        JsonToken.BEGIN_ARRAY -> {
+            beginArray()
+            while (hasNext()) checkNames(depth + 1)
+            endArray()
+        }
+        else -> skipValue()
+    }
+}
+
+private fun decodePractice(payload: String): Practice {
+    try {
+        JsonReader(payload.reader()).use { it.checkNames() }
+    } catch (e: IOException) {
+        throw IllegalArgumentException("Invalid practice JSON", e)
+    }
+    return json.decodeFromString(payload)
+}
+
 // Bad documents remain unacknowledged. A poison message must not block later pages.
 internal suspend fun exchange(repository: StudyRepository, relay: Relay): Boolean {
     var valid = true
@@ -31,7 +68,7 @@ internal suspend fun exchange(repository: StudyRepository, relay: Relay): Boolea
         for (message in incoming) {
             try {
                 require(message.version == 1L && message.acked == false)
-                val practice = json.decodeFromString<Practice>(requireNotNull(message.payload))
+                val practice = decodePractice(requireNotNull(message.payload))
                 require(practice.id == message.id)
                 repository.receive(practice)
             } catch (_: IllegalArgumentException) {
@@ -45,11 +82,7 @@ internal suspend fun exchange(repository: StudyRepository, relay: Relay): Boolea
         after = incoming.last().id
     }
 
-    after = ""
-    while (true) {
-        val page = repository.pending(PAGE_SIZE, after)
-        if (page.isEmpty()) break
-        val sent = page.map { Envelope(it.id, 1, json.encodeToString(it), false) }
+    suspend fun publish(sent: List<Envelope>) {
         val existing = relay.publish(sent)
         val expected = sent.associateBy { it.id }
         for (remote in existing) {
@@ -59,6 +92,29 @@ internal suspend fun exchange(repository: StudyRepository, relay: Relay): Boolea
                 repository.acknowledge(remote.id)
             }
         }
+    }
+
+    after = ""
+    while (true) {
+        val page = repository.pending(PAGE_SIZE, after)
+        var batch = mutableListOf<Envelope>()
+        var bytes = 0
+        for (event in page) {
+            val payload = json.encodeToString(event)
+            val size = payload.encodeToByteArray().size
+            if (size > MAX_EVENT_BYTES) {
+                valid = false
+                continue
+            }
+            if (bytes + size > MAX_BATCH_BYTES) {
+                publish(batch)
+                batch = mutableListOf()
+                bytes = 0
+            }
+            batch.add(Envelope(event.id, 1, payload, false))
+            bytes += size
+        }
+        if (batch.isNotEmpty()) publish(batch)
         if (page.size < PAGE_SIZE) break
         after = page.last().id
     }

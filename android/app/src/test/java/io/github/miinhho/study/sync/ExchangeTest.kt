@@ -28,6 +28,69 @@ class ExchangeTest {
 
     @After fun close() = db.close()
 
+    @Test fun duplicateNamesAreRejectedBeforeStorageEvenWithEscapes() = runBlocking {
+        fun invalid(id: String, key: String, replacement: String): Envelope {
+            val payload = requireNotNull(sample.payload).replace(sample.id, id)
+            return sample.copy(id = id, payload = payload.replace(key, replacement))
+        }
+        val relay = FakeRelay(listOf(
+            invalid("bad-title", "\"title\":", "\"title\":\"other\",\"title\":"),
+            invalid("bad-start", "\"start\":", "\"st\\u0061rt\":0,\"start\":"),
+            sample.copy(id = "bad-json", payload = "{\"lines\":["),
+            sample,
+        ))
+        assertFalse(exchange(local, relay))
+        assertEquals(setOf(sample.id), relay.acks)
+        assertEquals(listOf(sample.id), local.observe("en").first().practices.map { it.id })
+    }
+
+    private suspend fun enqueue(event: Event) {
+        db.study().insert(EventRow(event.id, event.lang, event.kind, event.at, Json.encodeToString(event)))
+        db.study().insert(OutboxRow(event.id))
+    }
+
+    private fun lookup(length: Int): Event {
+        val form = "駅".repeat(length)
+        val usage = Usage(0, form.length, form, form, "manual:station:0:0:${form.length}", "역")
+        return Event(
+            "lookup", "ja", "lookup", 1, "1970-01-01", practiceId = "station",
+            source = Source("station", 0, usage),
+        )
+    }
+
+    @Test fun oversizedEventStaysPendingWithoutBlockingLaterEvents() = runBlocking {
+        enqueue(lookup(180_000))
+        enqueue(lookup(1).copy(id = "next"))
+        val relay = FakeRelay(emptyList())
+        assertFalse(exchange(local, relay))
+        assertEquals(setOf("next"), relay.events.keys)
+        relay.events.replaceAll { _, value -> value.copy(acked = true) }
+        assertFalse(exchange(local, relay))
+        assertEquals("lookup", local.pending().single().id)
+    }
+
+    @Test fun largeUtf8EventsSplitWithinAPageAndResumeAfterPartialPublication() = runBlocking {
+        val lookup = lookup(130_000)
+        repeat(PAGE_SIZE) { enqueue(lookup.copy(id = "lookup-$it")) }
+        enqueue(Json.decodeFromString<Event>(File("../../contracts/event.json").readText()).copy(id = "z"))
+
+        val relay = FakeRelay(emptyList())
+        relay.failAfterPublish = true
+        assertTrue(runCatching { exchange(local, relay) }.exceptionOrNull() is IOException)
+        assertTrue(relay.events.size in 1 until PAGE_SIZE)
+        assertEquals(PAGE_SIZE + 1, local.pending().size)
+        relay.events.replaceAll { _, value -> value.copy(acked = true) }
+        val confirmed = relay.events.size
+        relay.failAfterPublish = false
+        assertTrue(exchange(local, relay))
+        assertEquals(PAGE_SIZE + 1, relay.events.size)
+        assertTrue("z" in relay.events)
+        assertEquals(PAGE_SIZE + 1 - confirmed, local.pending().size)
+        relay.events.replaceAll { _, value -> value.copy(acked = true) }
+        assertTrue(exchange(local, relay))
+        assertTrue(local.pending().isEmpty())
+    }
+
     @Test fun disconnectAfterCommitReplaysPracticeAndPreservesUnconfirmedEvents() = runBlocking {
         val relay = FakeRelay(listOf(sample))
         relay.failAck = true
@@ -95,6 +158,7 @@ class ExchangeTest {
         }
 
         override suspend fun publish(events: List<Envelope>): List<Envelope> {
+            assertTrue(events.sumOf { requireNotNull(it.payload).encodeToByteArray().size } <= 8_000_000)
             val previous = events.mapNotNull { this.events.putIfAbsent(it.id, it) }
             if (failAfterPublish) throw IOException()
             return previous
