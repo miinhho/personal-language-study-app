@@ -68,3 +68,14 @@ func TestUniqueSurfaceRangeOverlapping(t *testing.T) {
 		t.Fatal("empty surface must be rejected")
 	}
 }
+
+func TestProvisionalTitleOnlyAllowedBeforeEditing(t *testing.T) {
+	ctx, lex := t.Context(), lexicon(t)
+	raw := strings.Replace(draft, "기차 여행", "Train ride", 1)
+	if _, err := ParseDraft(ctx, lex, raw, "en"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Parse(ctx, lex, strings.NewReader(raw), "en"); err == nil {
+		t.Fatal("import bypassed Korean title check")
+	}
+}

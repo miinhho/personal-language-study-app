@@ -55,7 +55,7 @@ func Parse(ctx context.Context, lexicon *sql.DB, src io.Reader, requested string
 	return parse(ctx, lexicon, src, requested, false)
 }
 
-func parse(ctx context.Context, lexicon *sql.DB, src io.Reader, requested string, inferOffsets bool) (wire.Practice, error) {
+func parse(ctx context.Context, lexicon *sql.DB, src io.Reader, requested string, draftMode bool) (wire.Practice, error) {
 	var p wire.Practice
 	const maxBytes = 500_000
 	data, err := io.ReadAll(io.LimitReader(src, maxBytes+1))
@@ -104,7 +104,7 @@ func parse(ctx context.Context, lexicon *sql.DB, src io.Reader, requested string
 		for j, u := range l.Uses {
 			offsets := required.Lines[i].Uses[j]
 			switch {
-			case offsets.Start == nil && offsets.End == nil && inferOffsets:
+			case offsets.Start == nil && offsets.End == nil && draftMode:
 				start, end, err := uniqueSurfaceRange(l.Text, u.Surface)
 				if err != nil {
 					return p, fmt.Errorf("line %d use %d: %w", i, j, err)
@@ -120,7 +120,8 @@ func parse(ctx context.Context, lexicon *sql.DB, src io.Reader, requested string
 	if err := p.Validate(); err != nil {
 		return p, err
 	}
-	if len(p.Lines) > 20 || !contains(p.Title, unicode.Hangul) {
+	// Draft titles are discarded before publication. Imports have no editorial pass.
+	if len(p.Lines) > 20 || (!draftMode && !contains(p.Title, unicode.Hangul)) {
 		return p, errors.New("expected a Korean title and at most 20 lines")
 	}
 	for i, l := range p.Lines {

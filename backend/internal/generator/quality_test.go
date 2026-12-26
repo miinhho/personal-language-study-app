@@ -80,22 +80,21 @@ func TestEditorialPromptContainsOnlySceneEvidence(t *testing.T) {
 		ID: "private-id", Lang: "ja", Title: "수업 시간 변경", Category: "학교·학습",
 		Situation: "친구와 수업 시간을 조정한다", Tags: []string{"수업"},
 		Lines: []wire.Line{{Mine: true, Text: "時間を変えよう。", Reading: "じかんをかえよう。", Translation: "시간을 바꾸자.",
-			Uses: []wire.Usage{{Sense: "private-sense", Lemma: "変える"}}}},
+			Uses: []wire.Usage{{Sense: "private-sense", Lemma: "変える"}}}, {Text: "いいよ。"}, {Mine: true, Text: "ありがとう。"}},
 	}}
 	prompt, err := EditorialPrompt(practices, []string{"친구와 수업을 조정한다"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		`"index":0`, `"lang":"ja"`, `"mine":true`, `"text":"時間を変えよう。"`,
-		`"reading":"じかんをかえよう。"`, `"translation":"시간을 바꾸자."`,
+		`"index":0`, `"lang":"ja"`, `"learner":["1. 時間を変えよう。","3. ありがとう。"]`, `"partner":["2. いいよ。"]`,
 		`"recentSituations":["친구와 수업을 조정한다"]`,
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("missing %q in editorial prompt", want)
 		}
 	}
-	for _, unwanted := range []string{"private-id", "private-sense", `"uses"`, `"title"`, `"category"`, `"situation"`, `"tags"`, "수업 시간 변경", "친구와 수업 시간을 조정한다"} {
+	for _, unwanted := range []string{"private-id", "private-sense", `"reading"`, `"translation"`, "じかんをかえよう。", "시간을 바꾸자.", `"uses"`, `"title"`, `"category"`, `"situation"`, `"tags"`, "수업 시간 변경", "친구와 수업 시간을 조정한다"} {
 		if strings.Contains(prompt, unwanted) {
 			t.Errorf("unexpected %q in editorial prompt", unwanted)
 		}
@@ -104,7 +103,7 @@ func TestEditorialPromptContainsOnlySceneEvidence(t *testing.T) {
 
 func TestEditorialPromptIndexesAndEmptyInput(t *testing.T) {
 	prompt, err := EditorialPrompt([]wire.Practice{{Title: "첫째"}, {Title: "둘째"}}, nil)
-	if err != nil || !strings.Contains(prompt, `"index":1,"lang":"","lines":[]`) {
+	if err != nil || !strings.Contains(prompt, `"index":1,"lang":""`) {
 		t.Fatalf("missing second draft: %v %s", err, prompt)
 	}
 	prompt, err = EditorialPrompt(nil, nil)
@@ -124,6 +123,10 @@ func TestApplyEditorial(t *testing.T) {
 	drafts := []wire.Practice{p, p}
 	accepted := `{"index":0,"accepted":true,"reason":"","title":"잠깐 기다리기","situation":"친구에게 잠시 기다려 달라고 한다","category":"일상","tags":["기다림"]}`
 	rejected := `{"index":1,"accepted":false,"reason":"응답의 역할이 맞지 않습니다."}`
+	// A diagnostic in the original language still rejects the draft and is never published.
+	if _, reasons, err := ApplyEditorial("["+accepted+`,{"index":1,"accepted":false,"reason":"役割が逆です。"}]`, drafts); err != nil || reasons[0] != "" || reasons[1] == "" {
+		t.Fatalf("non-Korean rejection discarded valid sibling: %v %v", reasons, err)
+	}
 	got, reasons, err := ApplyEditorial("["+rejected+","+accepted+"]", drafts)
 	if err != nil || len(got) != 2 || reasons[0] != "" || reasons[1] == "" {
 		t.Fatalf("unexpected result: %v %v %v", got, reasons, err)

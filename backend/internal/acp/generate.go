@@ -102,7 +102,7 @@ func Generate(ctx context.Context, command []string, prompt, lexicon string) (st
 	session, err := agent.NewSession(ctx, &acp1.NewSessionRequest{
 		Cwd: dir,
 		ConfigOptions: []acp1.InitialSessionConfigOption{
-			option("model", model), option("mode", "read-only"), option("reasoning_effort", "medium"),
+			option("model", model), option("mode", "read-only"), option("reasoning_effort", "high"),
 		},
 		Meta: acp1.Meta{"codex": []byte(`{"ephemeral":true}`)},
 		MCPServers: []acp1.MCPServer{acp1.NewMCPServer(acp1.MCPServerStdio{
