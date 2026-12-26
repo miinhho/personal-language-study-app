@@ -122,6 +122,44 @@ func TestMalformedReleaseRetriesOnlyTheJudge(t *testing.T) {
 	}
 }
 
+func TestEvidencedRejectionSurvivesUnrelatedCitationCaseError(t *testing.T) {
+	// The metadata verdict is conclusive even when another turn quotes an
+	// earlier sentence with the wrong initial capitalization.
+	items := releaseFixtures(1)
+	items[0].Lines[1].Text = "Could I see how the large fits over my fleece first?"
+	turns := strings.Replace(fourTurns,
+		`{"line":2,"effect":"advance","prior":"none","evidence":"승강장을 묻는다."}`,
+		`{"line":2,"effect":"advance","prior":"supported","source":1,"quote":"could I see how the large fits over my fleece first?","evidence":"앞선 요청에 동의한다."}`, 1)
+	base := strings.Replace(acceptedRelease, fourTurns, turns, 1)
+	rejected := strings.Replace(base, `"accepted":true,"reason":""`, `"accepted":false,"reason":"이전 핏 확인 과제와 반복된다."`, 1)
+	rejected = strings.Replace(rejected, `"metadata":{"ok":true`, `"metadata":{"ok":false`, 1)
+	for _, tc := range []struct {
+		name, report string
+		calls        int
+		reject       bool
+	}{
+		{"evidenced rejection", rejected, 1, true},
+		{"invalid approval", base, 2, false},
+		{"unevidenced rejection", strings.Replace(rejected, `"metadata":{"ok":false,"evidence":"제목과 분류가 대화의 목적에 맞습니다."`, `"metadata":{"ok":false,"evidence":"no evidence"`, 1), 2, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := studyDB(t, filepath.Join(t.TempDir(), "study.db"))
+			calls := 0
+			s := StockSource{Planned: true, Request: func(context.Context, string) (string, error) {
+				calls++
+				if calls == 1 {
+					return "[" + tc.report + "]", nil
+				}
+				return "[" + acceptedRelease + "]", nil
+			}}
+			got, err := s.session(db, "en", "case-error").judge(t.Context(), items, nil)
+			if err != nil || calls != tc.calls || len(got) != 1 || (got[0] != "") != tc.reject {
+				t.Fatal(got, err, calls)
+			}
+		})
+	}
+}
+
 func TestReleaseTurnEvidence(t *testing.T) {
 	const original = `{"line":3,"effect":"advance","prior":"none","evidence":"승강장 번호를 답한다."}`
 	fixtures := releaseFixtures(1)
