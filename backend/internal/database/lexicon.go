@@ -203,13 +203,12 @@ func scanContext(row interface{ Scan(...any) error }) (lexicon.UsageContext, err
 }
 
 // ReviewSenses returns competing meanings independent of the author's choice.
-// Bound each lemma in the prompt; the reviewer can page through more via lookup.
 func ReviewSenses(ctx context.Context, db *sql.DB, lang, lemma string) ([]lexicon.UsageContext, error) {
 	query, err := senseQuery(ctx, db)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := db.QueryContext(ctx, query+" AND lemma=? ORDER BY id LIMIT 20", lang, lemma)
+	rows, err := db.QueryContext(ctx, query+" AND lemma=? ORDER BY id", lang, lemma)
 	if err != nil {
 		return nil, err
 	}
@@ -220,7 +219,7 @@ func ReviewSenses(ctx context.Context, db *sql.DB, lang, lemma string) ([]lexico
 		if err != nil {
 			return nil, err
 		}
-		if c.Target.Gloss != "" {
+		if strings.TrimSpace(c.Target.Gloss) != "" {
 			result = append(result, c)
 		}
 	}

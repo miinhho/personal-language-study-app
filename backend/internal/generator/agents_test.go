@@ -57,6 +57,8 @@ func TestReviewPromptUsesSelectedDictionarySense(t *testing.T) {
 	if _, err = db.Exec(`CREATE TABLE senses(id TEXT PRIMARY KEY,lang TEXT,lemma TEXT,gloss TEXT,reading TEXT);
     CREATE TABLE usage_hints(sense TEXT,part_of_speech TEXT,register_note TEXT,synset_example TEXT);
     INSERT INTO senses VALUES ('film','ja','撮る','to film','とる'),('photo','ja','撮る','to photograph','とる'),('empty','ja','撮る','','とる');
+    WITH RECURSIVE alternatives(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM alternatives WHERE i<20)
+    INSERT INTO senses SELECT 'alt-'||i,'ja','撮る','alternative '||i,'とる' FROM alternatives;
     INSERT INTO usage_hints VALUES ('photo','verb','','写真を撮る');`); err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +90,7 @@ func TestReviewPromptUsesSelectedDictionarySense(t *testing.T) {
 		t.Fatal(raw)
 	}
 	hit := data.Dictionary["photo"]
-	if len(data.Dictionary) != 2 || data.Dictionary["film"].Target.Gloss != "to film" || hit.Target.Gloss != "to photograph" || hit.PartOfSpeech != "verb" || hit.SynsetExample != "写真を撮る" || hit.Target.Reading != "とる" {
+	if len(data.Dictionary) != 22 || data.Dictionary["film"].Target.Gloss != "to film" || hit.Target.Gloss != "to photograph" || hit.PartOfSpeech != "verb" || hit.SynsetExample != "写真を撮る" || hit.Target.Reading != "とる" {
 		t.Fatalf("missing independent dictionary evidence: %+v", hit)
 	}
 	if data.Lang != "ja" || len(data.Recent) != 1 || data.Recent[0] != "카메라 고르기" || len(data.Dialogue.Lines) != 2 {
