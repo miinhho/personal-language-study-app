@@ -84,10 +84,30 @@ func TestPublishedScenesFollowCommittedPractices(t *testing.T) {
 		t.Fatalf("rolled back scenes: %v %v", scenes, err)
 	}
 	n, err := FinishReviewWithScenes(ctx, db, "en", "owner", pending, accepted, 2, "run", map[string]string{
-		"a": `{"goal":"first"}`, "dup": `{"goal":"duplicate"}`, "b": `{"goal":"second"}`,
+		"a": `{"goal":"first","practiceId":"a"}`, "dup": `{"goal":"duplicate","practiceId":"dup"}`, "b": `{"goal":"second","practiceId":"b"}`,
 	})
 	if err != nil || n != 2 {
 		t.Fatalf("publication: %d %v", n, err)
+	}
+	// Repeated and orphan scene references must not inflate published practices.
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, scene := range []string{`{"practiceId":"a"}`, `{"practiceId":"missing"}`} {
+		if err := recordStage(ctx, tx, "en", "run", "published_scene", scene); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	stats, err := StageStats(ctx, db, "en")
+	if err != nil || len(stats) != 1 || stats[0].Outputs != 4 || stats[0].PublishedPractices != 2 {
+		t.Fatalf("published statistics: %+v %v", stats, err)
+	}
+	if _, err := db.ExecContext(ctx, `DELETE FROM generation_history WHERE stage='published_scene' AND payload IN ('{"practiceId":"a"}','{"practiceId":"missing"}')`); err != nil {
+		t.Fatal(err)
 	}
 	check := func(dbPath string) {
 		t.Helper()
@@ -97,7 +117,7 @@ func TestPublishedScenesFollowCommittedPractices(t *testing.T) {
 		}
 		defer copyDB.Close()
 		scenes, err := RecentScenes(ctx, copyDB, "en")
-		if err != nil || len(scenes) != 2 || scenes[0] != `{"goal":"second"}` || scenes[1] != `{"goal":"first"}` {
+		if err != nil || len(scenes) != 2 || scenes[0] != `{"goal":"second","practiceId":"b"}` || scenes[1] != `{"goal":"first","practiceId":"a"}` {
 			t.Fatalf("scenes: %v %v", scenes, err)
 		}
 	}
@@ -109,4 +129,34 @@ func TestPublishedScenesFollowCommittedPractices(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(restored)
+}
+
+func TestGenerationEfficiencyStats(t *testing.T) {
+	ctx := t.Context()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, row := range []struct{ stage, payload string }{
+		{"draft", `{"lines":[]}`}, {"draft", `[{"lines":[]},{"lines":[]},null]`},
+		{"draft", `broken`}, {"draft", strings.Repeat("x", maxStageBytes+1)},
+		{"selection", `{"requestedCount":3,"readyCount":2}`},
+		{"selection", `{"requestedCount":2,"readyCount":0}`},
+		{"selection", `{"requestedCount":2}`}, {"selection", `{"requestedCount":1,"readyCount":2}`},
+	} {
+		if err := RecordStage(ctx, db, "en", "run", row.stage, row.payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stats, err := StageStats(ctx, db, "en")
+	if err != nil || len(stats) != 2 {
+		t.Fatalf("stats: %+v %v", stats, err)
+	}
+	if s := stats[0]; s.Stage != "draft" || s.Outputs != 4 || s.DraftItems != 3 || s.DraftCountMissing != 3 || s.Truncated != 1 {
+		t.Fatalf("draft stats: %+v", s)
+	}
+	if s := stats[1]; s.Stage != "selection" || s.RequestedCount != 5 || s.ReadyCount != 2 || s.SelectionCountMissing != 2 {
+		t.Fatalf("selection stats: %+v", s)
+	}
 }
