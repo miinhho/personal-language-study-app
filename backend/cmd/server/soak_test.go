@@ -137,16 +137,17 @@ func (a *soakAdapter) request(t *testing.T, _ context.Context, prompt string) (s
 		}
 		var data struct {
 			Drafts []struct {
-				Learner []string `json:"learner"`
-				Partner []string `json:"partner"`
+				Turns []struct {
+					Text string `json:"text"`
+				} `json:"turns"`
 			} `json:"drafts"`
 		}
 		soakDecode(t, prompt, "Editorial data: ", &data)
 		var reports []map[string]any
 		for i, d := range data.Drafts {
 			var match []string
-			for _, line := range append(d.Learner, d.Partner...) {
-				if m := soakNumber.FindStringSubmatch(line); len(m) == 2 {
+			for _, line := range d.Turns {
+				if m := soakNumber.FindStringSubmatch(line.Text); len(m) == 2 {
 					match = m
 					break
 				}
@@ -255,6 +256,24 @@ func (a *soakAdapter) request(t *testing.T, _ context.Context, prompt string) (s
 		lines = append(lines, map[string]any{"mine": l.Mine, "text": l.Text, "reading": l.Reading, "translation": l.Translation, "uses": uses})
 	}
 	return soakJSON(t, []map[string]any{{"index": 0, "lines": lines}}), nil
+}
+
+// Exercise the simulation adapter against production prompts in ordinary CI.
+func TestStockMaintenanceFirstPublication(t *testing.T) {
+	ctx := t.Context()
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	a := soakAdapter{lang: "en", stats: &soakStats{}, metadata: map[int]wire.Practice{}}
+	source := maintenanceSource(ctx, db, a.lang, 40, func(ctx context.Context, prompt string) (string, error) { return a.request(t, ctx, prompt) })
+	if err := maintenancePass(ctx, db, soakLexicon(t), a.lang, 1, 0, 1, source); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := database.Unread(ctx, db, a.lang); err != nil || n != 1 {
+		t.Fatalf("got %d unread, want 1: %v", n, err)
+	}
 }
 
 // TestStockMaintenanceSoak runs 130 virtual days without sleeping or contacting
