@@ -246,7 +246,11 @@ func (source StockSource) Refill(ctx context.Context, db, lexicon *sql.DB, lang 
 		if len(group.Scenes) == 0 {
 			saved, err = database.FinishReview(ctx, db, lang, owner, payload, accepted, target)
 		} else {
-			next, errNext := group.queueRevisions(run.revisions, min(n-len(accepted), repairLimit-repairs))
+			remaining := n - len(accepted)
+			if remaining > 0 && group.Target == nil {
+				remaining++
+			}
+			next, errNext := group.queueRevisions(run.revisions, min(remaining, repairLimit-repairs))
 			if errNext != nil {
 				return errNext
 			}
@@ -265,7 +269,7 @@ func (source StockSource) Refill(ctx context.Context, db, lexicon *sql.DB, lang 
 		if rejected != nil {
 			slog.Info("draft rejected", "language", lang, "requested", n, "stored", saved, "repair", repairs)
 			feedback = rejected
-			attempts.remember(group.Scenes, published)
+			attempts.remember(group.Scenes, published, run.assigned)
 			if plan.Target != nil {
 				targetFailures[plan.Target.Sense]++
 				if targetFailures[plan.Target.Sense] >= maxTargetFailures {
@@ -315,9 +319,9 @@ func (run reviewSession) review(ctx context.Context, lex *sql.DB, lang string, r
 			recent = append(recent, request.RecentByCategory[p.Category]...)
 		}
 	}
-	// Priority requests fill one slot for a particular learner sense. Its
-	// category can follow the dialogue without affecting batch category quotas.
-	reclassify := run.indexed && n == 1 && len(run.scenes) == 1 && request.Target != nil && request.Target.Priority
+	// Ordinary categories guide discovery. The editor classifies the actual
+	// activity, while the release judge still verifies the assigned function.
+	reclassify := run.indexed && (request.Target == nil || request.Target.Priority)
 	edited, reasons, lexical, err := run.assess(ctx, lex, drafts, recent, reclassify)
 	if err != nil {
 		return nil, err
@@ -325,7 +329,11 @@ func (run reviewSession) review(ctx context.Context, lex *sql.DB, lang string, r
 	// Metadata is authored once, by the editor. Validate it against the task.
 	seen := make(map[string]bool)
 	allowed := make(map[string]bool)
-	for _, label := range request.labels(n) {
+	labels := request.labels(n)
+	if reclassify {
+		labels = categories
+	}
+	for _, label := range labels {
 		allowed[label] = true
 	}
 	var candidates []wire.Practice
@@ -349,7 +357,7 @@ func (run reviewSession) review(ctx context.Context, lex *sql.DB, lang string, r
 			rejected = errors.Join(rejected, err)
 			continue
 		}
-		if !reclassify && !allowed[p.Category] {
+		if !allowed[p.Category] {
 			rejected = errors.Join(rejected, fmt.Errorf("unrequested or repeated edited category %q", p.Category))
 			continue
 		}

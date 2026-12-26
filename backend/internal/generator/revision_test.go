@@ -267,3 +267,23 @@ func TestBadOptionRetriesWritingOnly(t *testing.T) {
 		t.Fatal(n, err, plans, writes)
 	}
 }
+
+func TestRevisionPrefersLocalDefectsAndKeepsOneReserve(t *testing.T) {
+	a, b, c := categories[0], categories[1], categories[2]
+	g := pendingGroup{RunID: "partial", Scenes: []sceneBrief{testSceneBrief(a, ""), testSceneBrief(b, ""), testSceneBrief(c, "")}}
+	raw, err := g.queueRevisions(map[string]*draftRevision{
+		a: {ReconsiderTask: true, Reason: "conflicting goals"},
+		b: {InvalidDraft: true, Reason: "invalid range"},
+		c: {Reason: "inaccurate translation"},
+	}, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var next pendingGroup
+	if err := json.Unmarshal([]byte(raw), &next); err != nil {
+		t.Fatal(err)
+	}
+	if next.Count != 2 || next.Scenes[0].Category != b || next.Scenes[1].Category != c || next.Revisions[a] != nil || g.Scenes[0].Category != a {
+		t.Fatal("repair lost priority, reserve or original order", next)
+	}
+}

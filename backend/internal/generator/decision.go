@@ -115,6 +115,9 @@ func plannedSurface(ctx context.Context, lex *sql.DB, lang, text string, evidenc
 func (s sceneBrief) assignment() sceneBrief {
 	if d := s.Decision; d != nil {
 		s.Decision = &speakingDecision{Condition: d.Condition, Outcome: d.Outcome}
+		if s.Sense != "" {
+			s.Decision.Surface = d.Surface
+		}
 		s.Progression = nil
 	}
 	return s

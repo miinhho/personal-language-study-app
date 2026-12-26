@@ -92,7 +92,7 @@ func TestExcerptLongestRegisteredInflection(t *testing.T) {
 func TestReplacementsRotateFailedTasksWithoutChangingPendingWork(t *testing.T) {
 	var attempts rejectedTasks
 	scenes := []sceneBrief{{Category: categories[0], Sense: "a", Goal: "친구에게 화분을 맡기기"}, {Category: categories[1], Sense: "b"}}
-	attempts.remember(scenes, []wire.Practice{{Category: categories[1]}})
+	attempts.remember(scenes, []wire.Practice{{ID: "changed", Category: categories[0]}}, map[string]sceneBrief{"changed": {Category: categories[1]}})
 	p := plan{Interest: categories[0], Curriculum: curriculum{Candidates: []curriculumSense{{Sense: "a"}, {Sense: "b"}}}}
 	attempts.adjust(&p)
 	if p.labels(2)[0] != categories[1] || len(p.Curriculum.Candidates) != 1 || p.Curriculum.Candidates[0].Sense != "b" {

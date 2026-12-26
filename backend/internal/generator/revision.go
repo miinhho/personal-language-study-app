@@ -205,7 +205,20 @@ func (g pendingGroup) queueRevisions(revisions map[string]*draftRevision, limit 
 		return "", nil
 	}
 	next := pendingGroup{RunID: rand.Text(), ParentRunID: g.RunID, Version: 2, Target: g.Target, Revisions: make(map[string]*draftRevision)}
-	for _, scene := range g.Scenes {
+	// Resolve local repairs before spending a slot on a disputed scenario.
+	scenes := slices.Clone(g.Scenes)
+	rank := func(sc sceneBrief) int {
+		rev := revisions[sc.Category]
+		if rev == nil {
+			return 2
+		}
+		if rev.ReconsiderTask {
+			return 1
+		}
+		return 0
+	}
+	slices.SortStableFunc(scenes, func(a, b sceneBrief) int { return rank(a) - rank(b) })
+	for _, scene := range scenes {
 		if revision := revisions[scene.Category]; revision != nil {
 			if revision.ReconsiderTask && g.Target != nil && !g.Rewritten {
 				next.Alternative = g.Alternative

@@ -141,7 +141,7 @@ func TestCategoryReclassificationRemainsBounded(t *testing.T) {
 		seen     map[string]bool
 		want     string
 	}{
-		{"ordinary", nil, learnerDraft, nil, "instead of assigned"},
+		{"ordinary", nil, learnerDraft, nil, "reached lexical review"},
 		{"nonpriority target", &reviewTarget{Sense: "rail", Lemma: "train"}, learnerDraft, nil, "instead of assigned"},
 		{"partner only", &reviewTarget{Sense: "rail", Lemma: "train", Priority: true}, draft, nil, "learner’s own turn"},
 		{"repeated situation", &reviewTarget{Sense: "rail", Lemma: "train", Priority: true}, learnerDraft, map[string]bool{situationKey("분실물 보관 여부 확인"): true}, "repeated situation"},
@@ -149,9 +149,12 @@ func TestCategoryReclassificationRemainsBounded(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r := (StockSource{Request: func(_ context.Context, prompt string) (string, error) {
 				if !strings.Contains(prompt, "Editorial data:") {
+					if tc.target == nil && strings.Contains(prompt, "Review data:") {
+						return "", errors.New("reached lexical review")
+					}
 					return "", errors.New("unexpected review")
 				}
-				if strings.Contains(prompt, `"allowCategoryReclassification":true`) {
+				if strings.Contains(prompt, `"allowCategoryReclassification":true`) != (tc.target == nil) {
 					t.Error("unexpected reclassification permission")
 				}
 				return strings.Replace(batchEditorAccept(t, tc.dialogue), `"category":"교통"`, `"category":"여행·숙박"`, 1), nil

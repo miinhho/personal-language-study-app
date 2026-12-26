@@ -216,3 +216,17 @@ func TestSameGoalDoesNotAliasSpare(t *testing.T) {
 		t.Fatal(g, err)
 	}
 }
+
+func TestWriterSeesVerifiedFormWithoutThePlannersAnswer(t *testing.T) {
+	sc := testSceneBrief("교통", "rail")
+	sc.Decision.Response = "We can catch the train."
+	sc.Decision.Surface = "train"
+	d := sc.assignment().Decision
+	if d.Surface != "train" || d.Response != "" || d.IfChanged != "" {
+		t.Fatal(d)
+	}
+	sc.Sense = ""
+	if sc.assignment().Decision.Surface != "" {
+		t.Fatal("retired assignment left a stale form")
+	}
+}

@@ -80,7 +80,7 @@ func (s StockSource) prepare(ctx context.Context, db, lex *sql.DB, lang, owner s
 				return group, "", errors.New("invalid rewrite group")
 			}
 			if sameTarget(group.Target, request.Target) {
-				if err := group.refreshRevisions(ctx, lex, lang, &request, n); err != nil {
+				if err := group.refreshRevisions(ctx, lex, lang, &request, n+1); err != nil {
 					return group, "", err
 				}
 			}
