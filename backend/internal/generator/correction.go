@@ -175,8 +175,11 @@ func applyCorrection(ctx context.Context, lex *sql.DB, p wire.Practice, raw stri
 	}
 	for i, line := range result.Lines {
 		for _, u := range line.Uses {
-			if !contains(u.Meaning, unicode.Hangul) || (p.Lang == "en" && !englishUsageBoundary(line.Text, u.Start, u.End)) {
+			if !contains(u.Meaning, unicode.Hangul) {
 				return wire.Practice{}, fmt.Errorf("line %d: invalid usage", i)
+			}
+			if err := checkUsageBoundary(ctx, lex, p.Lang, line.Text, u); err != nil {
+				return wire.Practice{}, fmt.Errorf("line %d: %w", i, err)
 			}
 			valid, err := database.ValidSurface(ctx, lex, p.Lang, u.Sense, u.Lemma, u.Surface)
 			if err != nil {

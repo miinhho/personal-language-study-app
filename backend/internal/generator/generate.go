@@ -144,8 +144,8 @@ func parse(ctx context.Context, lexicon *sql.DB, src io.Reader, requested string
 			return p, fmt.Errorf("line %d: check original, Korean translation and Japanese reading", i)
 		}
 		for _, u := range l.Uses {
-			if p.Lang == "en" && !englishUsageBoundary(l.Text, u.Start, u.End) {
-				return p, fmt.Errorf("line %d: expression %q cuts through an English word", i, u.Surface)
+			if err := checkUsageBoundary(ctx, lexicon, p.Lang, l.Text, u); err != nil {
+				return p, fmt.Errorf("line %d: %w", i, err)
 			}
 			if !contains(u.Meaning, unicode.Hangul) {
 				return p, fmt.Errorf("line %d: Korean meaning required", i)
