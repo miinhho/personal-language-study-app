@@ -187,10 +187,12 @@ func (source StockSource) Refill(ctx context.Context, db, lexicon *sql.DB, lang 
 			}
 		}
 		var saved int
+		var published []wire.Practice
 		if len(group.Scenes) == 0 {
 			saved, err = database.FinishReview(ctx, db, lang, owner, payload, accepted, target)
 		} else {
-			saved, err = database.FinishReviewWithScenes(ctx, db, lang, owner, payload, accepted, target, group.RunID, run.published(accepted))
+			published, err = database.FinishReviewWithScenes(ctx, db, lang, owner, payload, accepted, target, group.RunID, run.published(accepted))
+			saved = len(published)
 		}
 		if err != nil {
 			return err
@@ -201,7 +203,7 @@ func (source StockSource) Refill(ctx context.Context, db, lexicon *sql.DB, lang 
 		if rejected != nil {
 			slog.Info("draft rejected", "language", lang, "requested", n, "stored", saved, "repair", repairs)
 			feedback = rejected
-			attempts.remember(group.Scenes, accepted)
+			attempts.remember(group.Scenes, published)
 			if plan.Target != nil {
 				targetFailures[plan.Target.Sense]++
 				if targetFailures[plan.Target.Sense] >= maxTargetFailures {

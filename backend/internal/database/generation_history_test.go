@@ -83,11 +83,11 @@ func TestPublishedScenesFollowCommittedPractices(t *testing.T) {
 	if scenes, err := RecentScenes(ctx, db, "en"); err != nil || len(scenes) != 0 {
 		t.Fatalf("rolled back scenes: %v %v", scenes, err)
 	}
-	n, err := FinishReviewWithScenes(ctx, db, "en", "owner", pending, accepted, 2, "run", map[string]string{
+	published, err := FinishReviewWithScenes(ctx, db, "en", "owner", pending, accepted, 2, "run", map[string]string{
 		"a": `{"goal":"first","practiceId":"a"}`, "dup": `{"goal":"duplicate","practiceId":"dup"}`, "b": `{"goal":"second","practiceId":"b"}`,
 	})
-	if err != nil || n != 2 {
-		t.Fatalf("publication: %d %v", n, err)
+	if err != nil || len(published) != 2 || published[0].ID != "a" || published[1].ID != "b" {
+		t.Fatalf("publication: %v %v", published, err)
 	}
 	// Repeated and orphan scene references must not inflate published practices.
 	tx, err := db.BeginTx(ctx, nil)

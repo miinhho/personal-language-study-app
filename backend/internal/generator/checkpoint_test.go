@@ -87,6 +87,11 @@ func TestCheckpointRequiresExactPromptAndValidResponse(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// A pending v1 group also has stable review inputs even without scene indices.
+	run.indexed = false
+	if _, err := run.checkpointAsk(ctx, "editor", "changed", validate); err != nil {
+		t.Fatal(err)
+	}
 	if calls != 2 {
 		t.Fatalf("expected two distinct prompt calls, got %d", calls)
 	}

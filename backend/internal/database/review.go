@@ -122,17 +122,22 @@ func FinishReview(ctx context.Context, db *sql.DB, lang, owner, payload string, 
 }
 
 type scenePublication struct {
+	saved      []wire.Practice
 	runID      string
 	byPractice map[string]string
 }
 
 // FinishReviewWithScenes records each saved practice's structured scene in the
 // same transaction. Skipped duplicates and excess practices leave no scene.
-func FinishReviewWithScenes(ctx context.Context, db *sql.DB, lang, owner, payload string, accepted []wire.Practice, target int, runID string, scenes map[string]string) (int, error) {
+func FinishReviewWithScenes(ctx context.Context, db *sql.DB, lang, owner, payload string, accepted []wire.Practice, target int, runID string, scenes map[string]string) ([]wire.Practice, error) {
 	if runID == "" || len(runID) > 128 {
-		return 0, errors.New("invalid publication run")
+		return nil, errors.New("invalid publication run")
 	}
-	return finishReview(ctx, db, lang, owner, payload, accepted, target, &scenePublication{runID, scenes})
+	publication := &scenePublication{runID: runID, byPractice: scenes}
+	if _, err := finishReview(ctx, db, lang, owner, payload, accepted, target, publication); err != nil {
+		return nil, err
+	}
+	return publication.saved, nil
 }
 
 func finishReview(ctx context.Context, db *sql.DB, lang, owner, payload string, accepted []wire.Practice, target int, scenes *scenePublication) (int, error) {

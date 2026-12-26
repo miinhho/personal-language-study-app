@@ -28,7 +28,7 @@ type reviewSession struct {
 // checkpointAsk reuses only a validated initial review of the exact prompt.
 // Corrections and final judgments always run against their current inputs.
 func (r reviewSession) checkpointAsk(ctx context.Context, stage, prompt string, validate func(string) error) (string, error) {
-	if !r.indexed || !r.source.Planned || r.owner == "" || r.payload == "" {
+	if !r.source.Planned || r.owner == "" || r.payload == "" {
 		return r.ask(ctx, stage, prompt)
 	}
 	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(prompt)))

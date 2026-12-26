@@ -149,6 +149,7 @@ func saveBatch(ctx context.Context, tx *sql.Tx, ps []wire.Practice, lang, owner 
 			if err := recordStage(ctx, tx, lang, scenes.runID, "published_scene", payload); err != nil {
 				return 0, err
 			}
+			scenes.saved = append(scenes.saved, prepared.p)
 		}
 		saved++
 	}
