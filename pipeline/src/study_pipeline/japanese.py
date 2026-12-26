@@ -99,6 +99,15 @@ def japanese(db: sqlite3.Connection, stream, labels: dict[str, str]):
                 [(form, r, sid, number) for form, r in forms],
             )
             tags = sense.get("partOfSpeech", ())
+            notes = [*sense["misc"], *sense.get("dialect", ()), *sense["field"]]
+            db.execute(
+                "INSERT INTO usage_hints VALUES(?,?,?,'')",
+                (
+                    sid,
+                    ", ".join(labels.get(tag, tag) for tag in tags),
+                    ", ".join(labels.get(tag, tag) for tag in notes),
+                ),
+            )
             aliases = {r for form, r in forms if r != form}
             for form, reading in forms:
                 aliases.update(japanese_forms(form, tags))

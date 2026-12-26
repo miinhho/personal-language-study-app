@@ -16,7 +16,7 @@ import (
 const instruction = `Create one short natural %s dialogue for a Korean speaker. Return only one JSON object:
 {"lang":"%s","title":"short Korean title","situation":"Korean description","category":"short Korean category","tags":["topic"],"lines":[{"mine":false,"text":"original","reading":"kana for whole line if Japanese","translation":"Korean","uses":[{"start":0,"end":5,"surface":"exact substring","lemma":"dictionary form","sense":"exact lookup id","meaning":"contextual Korean meaning"}]}]}
 Use 4-8 turns with both mine values. Create a fresh, concrete everyday situation. Choose a short Korean category for browsing. Keep topic tags separate.
-Call study situations with lang and, if given, target.sense for ideas. Neighbors and related words are optional inspiration only.
+First decide what the speakers are trying to do. With no target, look up a familiar expression that fits that purpose and choose its precise sense. Call study situations with lang and the chosen sense ID (target.sense when given). Check usage and register. A synset example may use a synonym. Do not reproduce examples. Neighbors are optional inspiration only.
 Use study lookup with the expression or a review sense ID. Select the sense matching this context. Copy its id to sense and its canonical lemma to lemma, even for inflected text. Use relatedTo for alternatives. Never invent IDs.
 For ambiguous words, pass a nearby same-language dictionary word or sense ID as cue. Treat cueScore as a hint and verify the gloss.
 Verify that each surface is the actual spelling or inflection of its lemma here. Never assign the ID of a synonym or a merely related expression. Check the part of speech and paraphrase this specific sense in Korean.

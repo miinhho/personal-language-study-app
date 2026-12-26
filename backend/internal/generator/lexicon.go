@@ -3,6 +3,7 @@ package generator
 import (
 	"context"
 	"database/sql"
+	dictionary "github.com/miinhho/personal-language-study-app/backend/internal/lexicon"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -20,7 +21,7 @@ func toolServer(db *sql.DB) *mcp.Server {
 		})
 
 	mcp.AddTool(s, &mcp.Tool{Name: "situations", Description: "Find dictionary ideas for a fresh everyday situation. Use the target meaning in a new setting. Neighbors are optional clues, never substitutes or required vocabulary."},
-		func(ctx context.Context, _ *mcp.CallToolRequest, q situationQuery) (*mcp.CallToolResult, []suggestion, error) {
+		func(ctx context.Context, _ *mcp.CallToolRequest, q situationQuery) (*mcp.CallToolResult, dictionary.UsageContext, error) {
 			ideas, err := suggestions(ctx, db, q)
 			return nil, ideas, err
 		})

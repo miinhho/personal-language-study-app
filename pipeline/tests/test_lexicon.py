@@ -28,11 +28,17 @@ def test_different_meanings_do_not_inherit_synonyms(db):
         <Sense id="a" synset="one"/><Sense id="b" synset="two"/>
       </LexicalEntry>
       <LexicalEntry><Lemma writtenForm="pale"/><Sense id="c" synset="one"/></LexicalEntry>
-      <Synset id="one"><Definition>low saturation</Definition></Synset>
+      <Synset id="one" lexfile="adj.all"><Definition>low saturation</Definition>
+        <Example>pale green</Example></Synset>
       <Synset id="two"><Definition>little weight</Definition></Synset>
     </Lexicon>"""),
     )
     assert db.execute("SELECT count(*) FROM senses WHERE lemma='light'").fetchone() == (2,)
+    assert (
+        db.execute("""SELECT gloss,part_of_speech,synset_example
+        FROM usage_hints JOIN senses ON sense=id WHERE lemma='light' ORDER BY gloss""").fetchall()
+        == [("little weight", "", ""), ("low saturation", "adj", "pale green")]
+    )
     assert db.execute("""SELECT s.gloss,t.lemma FROM senses s JOIN relations r ON s.id=r.source
         JOIN senses t ON t.id=r.target WHERE s.lemma='light'""").fetchall() == [
         ("low saturation", "pale")
@@ -79,6 +85,8 @@ def test_restrictions_and_unambiguous_cross_references(db):
         "[food] coffee",
     )
     assert db.execute("SELECT count(*) FROM forms WHERE lemma='生'").fetchone() == (2,)
+    assert db.execute("""SELECT register_note FROM usage_hints JOIN senses ON sense=id
+        WHERE reading='コーヒー'""").fetchone() == ("uk, food",)
     assert db.execute("SELECT reading FROM senses JOIN relations ON target=id").fetchall() == [
         ("せい",)
     ]

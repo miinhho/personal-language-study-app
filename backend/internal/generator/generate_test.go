@@ -30,12 +30,16 @@ func lexicon(t *testing.T) *sql.DB {
 	_, err = db.Exec(`CREATE TABLE senses(id,lang,lemma,gloss,reading);
     CREATE TABLE forms(lemma,sense);
     CREATE TABLE relations(source,target,kind,score);
+    CREATE TABLE usage_hints(sense,part_of_speech,register_note,synset_example);
     INSERT INTO senses VALUES('rail','en','train','railway cars',''),('teach','en','train','teach skills',''),('tram','en','tram','streetcar','');
     INSERT INTO senses VALUES('ja:arrive','ja','間に合う','arrive in time','まにあう'),('ja:hurry','ja','急ぐ','hurry','いそぐ');
     INSERT INTO senses VALUES('ja:suffice','ja','間に合う','to suffice','まにあう');
     INSERT INTO forms VALUES('間に合います','ja:suffice');
     INSERT INTO forms VALUES('急いで','ja:hurry'),('間に合います','ja:arrive'),('trains','rail');
-    INSERT INTO relations VALUES('rail','tram','similar',0.91);`)
+    INSERT INTO relations VALUES('rail','tram','similar',0.91);
+    INSERT INTO usage_hints SELECT id,'','','' FROM senses;
+    UPDATE usage_hints SET part_of_speech='noun',synset_example='last train' WHERE sense='rail';
+    UPDATE usage_hints SET register_note='informal' WHERE sense='ja:hurry';`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,6 +79,7 @@ func TestLookupTools(t *testing.T) {
 		{"lookup", Lookup{Lang: "en", Lemma: "train"}, "teach"},
 		{"lookup", Lookup{Lang: "en", RelatedTo: "rail"}, "streetcar"},
 		{"situations", map[string]string{"lang": "en", "sense": "rail"}, "streetcar"},
+		{"situations", map[string]string{"lang": "en", "sense": "rail"}, "last train"},
 	} {
 		res, err := c.CallTool(ctx, &mcp.CallToolParams{Name: test.name, Arguments: test.args})
 		if err != nil {

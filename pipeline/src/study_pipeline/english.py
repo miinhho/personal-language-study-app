@@ -93,6 +93,7 @@ def english(db: sqlite3.Connection, stream):
     count = 0
     members = defaultdict(list)
     definitions = {}
+    contexts = {}
     links = []
     verbs = defaultdict(list)
     irregular = defaultdict(set)
@@ -113,6 +114,11 @@ def english(db: sqlite3.Connection, stream):
         elif element.tag == "Synset":
             group = element.attrib["id"]
             definitions[group] = clean(element.findtext("Definition"))
+            # Examples belong to the synset and can use a synonym of the target.
+            contexts[group] = (
+                element.attrib.get("lexfile", "").split(".")[0],
+                clean(element.findtext("Example", "")),
+            )
             for link in element.findall("SynsetRelation"):
                 kind = link.attrib["relType"]
                 if kind in {"hypernym", "similar", "also"}:
@@ -128,6 +134,10 @@ def english(db: sqlite3.Connection, stream):
             for group, items in members.items()
             for sid, lemma in items
         ),
+    )
+    db.executemany(
+        "INSERT INTO usage_hints VALUES(?,?,'',?)",
+        ((sid, *contexts[group]) for group, items in members.items() for sid, _ in items),
     )
     db.executemany(ALIAS, verb_aliases(verbs, irregular))
     db.executemany(

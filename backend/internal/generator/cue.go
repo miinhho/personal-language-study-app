@@ -52,41 +52,35 @@ func Search(ctx context.Context, db *sql.DB, q Lookup) ([]Sense, error) {
 
 type situationQuery struct {
 	Lang  string `json:"lang" jsonschema:"en or ja"`
-	Sense string `json:"sense,omitempty" jsonschema:"Exact sense ID to focus on. Omit to sample new topics."`
+	Sense string `json:"sense" jsonschema:"Exact sense ID from lookup or the requested review target"`
 }
 
-type suggestion struct {
-	Target    Sense   `json:"target"`
-	Neighbors []Sense `json:"neighbors"`
-}
-
-func suggestions(ctx context.Context, db *sql.DB, q situationQuery) ([]suggestion, error) {
-	if q.Lang != "en" && q.Lang != "ja" {
-		return nil, errors.New("expected en or ja")
+func suggestions(ctx context.Context, db *sql.DB, q situationQuery) (dictionary.UsageContext, error) {
+	if (q.Lang != "en" && q.Lang != "ja") || q.Sense == "" {
+		return dictionary.UsageContext{}, errors.New("supply lang (en/ja) and a sense ID from lookup")
 	}
-	targets, err := database.ContextTargets(ctx, db, q.Lang, q.Sense)
+	item, err := database.SenseContext(ctx, db, q.Lang, q.Sense)
+	if errors.Is(err, sql.ErrNoRows) {
+		return item, errors.New("unknown sense for this language")
+	}
 	if err != nil {
-		return nil, err
+		return item, err
 	}
-	out := make([]suggestion, 0, len(targets))
-	for _, target := range targets {
-		related, err := database.RelatedSenses(ctx, db, q.Lang, target.ID, 0)
-		if err != nil {
-			return nil, err
-		}
-		item := suggestion{Target: target, Neighbors: []Sense{}}
-		seen := map[string]bool{target.Lemma: true}
-		for _, s := range related {
-			if seen[s.Lemma] {
-				continue
-			}
-			seen[s.Lemma] = true
-			item.Neighbors = append(item.Neighbors, s)
-			if len(item.Neighbors) == 5 {
-				break
-			}
-		}
-		out = append(out, item)
+	related, err := database.RelatedSenses(ctx, db, q.Lang, item.Target.ID, 0)
+	if err != nil {
+		return item, err
 	}
-	return out, nil
+	item.Neighbors = []Sense{}
+	seen := map[string]bool{item.Target.Lemma: true}
+	for _, s := range related {
+		if seen[s.Lemma] {
+			continue
+		}
+		seen[s.Lemma] = true
+		item.Neighbors = append(item.Neighbors, s)
+		if len(item.Neighbors) == 5 {
+			break
+		}
+	}
+	return item, nil
 }

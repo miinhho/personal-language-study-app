@@ -63,14 +63,22 @@ func LemmaSenses(ctx context.Context, db *sql.DB, lang, lemma string, offset int
 		lang, lemma, folded(lang, lemma), offset))
 }
 
-// Only randomize row IDs from the language index, leaving glosses and
-// embeddings out of the sample sort.
-func ContextTargets(ctx context.Context, db *sql.DB, lang, id string) ([]lexicon.Sense, error) {
-	if id != "" {
-		return scanSenses(db.QueryContext(ctx, "SELECT id,lemma,gloss,reading,'',0 FROM senses WHERE lang=? AND id=?", lang, id))
+func SenseContext(ctx context.Context, db *sql.DB, lang, id string) (lexicon.UsageContext, error) {
+	var result lexicon.UsageContext
+	// Existing dictionaries remain readable until the next local rebuild.
+	var hints bool
+	if err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='usage_hints')").Scan(&hints); err != nil {
+		return result, err
 	}
-	return scanSenses(db.QueryContext(ctx, `SELECT id,lemma,gloss,reading,'',0 FROM senses
- WHERE rowid IN (SELECT rowid FROM senses WHERE lang=? ORDER BY random() LIMIT 5)`, lang))
+	query := "SELECT id,lemma,gloss,reading,'','','' FROM senses WHERE lang=? AND id=?"
+	if hints {
+		query = `SELECT id,lemma,gloss,reading,part_of_speech,register_note,synset_example
+		 FROM senses JOIN usage_hints ON sense=id WHERE lang=? AND id=?`
+	}
+	s := &result.Target
+	err := db.QueryRowContext(ctx, query, lang, id).Scan(&s.ID, &s.Lemma, &s.Gloss, &s.Reading,
+		&result.PartOfSpeech, &result.RegisterNote, &result.SynsetExample)
+	return result, err
 }
 
 func scanSenses(rows *sql.Rows, err error) ([]lexicon.Sense, error) {

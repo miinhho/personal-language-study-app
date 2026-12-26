@@ -105,22 +105,21 @@ func TestPipelineLookup(t *testing.T) {
 func TestSuggestions(t *testing.T) {
 	ctx := t.Context()
 	db := lexicon(t)
-	ideas, err := suggestions(ctx, db, situationQuery{Lang: "en", Sense: "rail"})
-	if err != nil || len(ideas) != 1 || ideas[0].Target.ID != "rail" ||
-		len(ideas[0].Neighbors) != 1 || ideas[0].Neighbors[0].Gloss != "streetcar" {
-		t.Fatalf("focused suggestions: %v, %v", ideas, err)
+	idea, err := suggestions(ctx, db, situationQuery{Lang: "en", Sense: "rail"})
+	if err != nil || idea.Target.ID != "rail" || idea.SynsetExample != "last train" || len(idea.Neighbors) != 1 || idea.Neighbors[0].Gloss != "streetcar" {
+		t.Fatalf("focused suggestions: %v %v", idea, err)
 	}
-	ideas, err = suggestions(ctx, db, situationQuery{Lang: "ja", Sense: "rail"})
-	if err != nil || len(ideas) != 0 {
-		t.Fatalf("cross-language target: %v, %v", ideas, err)
-	}
-	ideas, err = suggestions(ctx, db, situationQuery{Lang: "ja"})
-	if err != nil || len(ideas) == 0 {
-		t.Fatalf("cold start: %v, %v", ideas, err)
-	}
-	for _, idea := range ideas {
-		if idea.Target.Reading == "" || idea.Target.Gloss == "" {
-			t.Fatalf("missing Japanese dictionary context: %v", idea)
+	for _, id := range []string{"rail", ""} {
+		if _, err := suggestions(ctx, db, situationQuery{Lang: "ja", Sense: id}); err == nil {
+			t.Fatalf("accepted missing or cross-language id %q", id)
 		}
+	}
+	hits, err := Search(ctx, db, Lookup{Lang: "ja", Lemma: "急いで"})
+	if err != nil || len(hits) != 1 {
+		t.Fatalf("initial lookup: %v %v", hits, err)
+	}
+	idea, err = suggestions(ctx, db, situationQuery{Lang: "ja", Sense: hits[0].ID})
+	if err != nil || idea.Target.Reading != "いそぐ" || idea.RegisterNote != "informal" || idea.SynsetExample != "" {
+		t.Fatalf("mixed usage contexts: %v %v", idea, err)
 	}
 }

@@ -16,6 +16,10 @@ CREATE TABLE relations(
     PRIMARY KEY(source,kind,target)
 ) WITHOUT ROWID;
 CREATE TABLE provenance(name TEXT PRIMARY KEY, url TEXT NOT NULL, sha256 TEXT NOT NULL);
+CREATE TABLE usage_hints(
+    sense TEXT PRIMARY KEY REFERENCES senses(id),
+    part_of_speech TEXT NOT NULL, register_note TEXT NOT NULL, synset_example TEXT NOT NULL
+) WITHOUT ROWID;
 CREATE TABLE forms(
     lemma TEXT NOT NULL, reading TEXT NOT NULL, sense TEXT NOT NULL REFERENCES senses(id),
     ordinal INTEGER NOT NULL, PRIMARY KEY(lemma,reading,sense)
