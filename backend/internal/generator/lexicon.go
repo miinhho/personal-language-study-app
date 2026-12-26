@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"golang.org/x/text/unicode/norm"
 )
 
 // Concepts come from the pipeline's read-only artifact, never from model output.
@@ -48,9 +49,14 @@ func folded(lang, term string) string {
 	return term
 }
 
+// Match the pipeline's clean() without changing the original dialogue or offsets.
+func lookupTerm(s string) string {
+	return norm.NFC.String(strings.Join(strings.Fields(s), " "))
+}
+
 func Search(ctx context.Context, db *sql.DB, q Lookup) ([]Sense, error) {
-	q.Lemma = strings.Join(strings.Fields(q.Lemma), " ")
-	q.Cue = strings.Join(strings.Fields(q.Cue), " ")
+	q.Lemma = lookupTerm(q.Lemma)
+	q.Cue = lookupTerm(q.Cue)
 	q.RelatedTo = strings.TrimSpace(q.RelatedTo)
 	if (q.Lang != "en" && q.Lang != "ja") || (q.Lemma == "") == (q.RelatedTo == "") || q.Offset < 0 {
 		return nil, errors.New("provide lang (en/ja), either lemma or relatedTo, and a nonnegative offset")

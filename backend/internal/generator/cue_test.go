@@ -76,6 +76,12 @@ func TestCueLookup(t *testing.T) {
 	if _, err := Search(ctx, db, Lookup{Lang: "en", RelatedTo: "c", Cue: "money"}); err == nil {
 		t.Fatal("mixed cue and relation search")
 	}
+	add("eat", "ja", "食べる", 1, 0)
+	add("rice", "ja", "ご飯", 1, 0)
+	hits, err = Search(ctx, db, Lookup{Lang: "ja", Lemma: "食へ\u3099る", Cue: "こ\u3099飯"})
+	if err != nil || len(hits) != 1 || hits[0].ID != "eat" || hits[0].CueScore == nil || *hits[0].CueScore != 1 {
+		t.Fatalf("decomposed kana in lookup and cue: %v %v", hits, err)
+	}
 	if _, err := db.Exec("UPDATE embeddings SET vector=x'1234' WHERE sense='b'"); err != nil {
 		t.Fatal(err)
 	}
