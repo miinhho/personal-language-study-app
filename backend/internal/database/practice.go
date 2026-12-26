@@ -21,15 +21,6 @@ func Save(ctx context.Context, db *sql.DB, p wire.Practice) error {
 	return save(ctx, db, []wire.Practice{p}, "", 0)
 }
 
-// SaveGenerated checks the reservation and remaining demand in the same
-// write transaction as publication. Manual imports can run while ACP works.
-func SaveGenerated(ctx context.Context, db *sql.DB, p wire.Practice, owner string, target int) error {
-	if owner == "" || target <= 0 {
-		return errors.New("missing refill reservation")
-	}
-	return SaveGeneratedBatch(ctx, db, []wire.Practice{p}, owner, target)
-}
-
 // SaveGeneratedBatch consumes one reservation and publishes at most the remaining
 // demand. All selected practices and their outbox records commit together.
 func SaveGeneratedBatch(ctx context.Context, db *sql.DB, ps []wire.Practice, owner string, target int) error {

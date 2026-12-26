@@ -122,14 +122,14 @@ func TestLongHistoryFavorsRecentDistinctPracticeAndUncoveredSenses(t *testing.T)
 	}
 	prompt, err := p.prompt("en", 1)
 	if err != nil || !strings.Contains(prompt, `"interest":"여행·이동"`) || !strings.Contains(prompt, `"sense":"teach"`) ||
-		strings.Contains(prompt, `"제목90"`) || !strings.Contains(prompt, `"제목91"`) {
+		!strings.Contains(prompt, `"stockLemmas":["train"]`) || strings.Contains(prompt, `"제목90"`) || !strings.Contains(prompt, `"제목91"`) {
 		t.Fatalf("unexpected profile: %v %s", err, prompt)
 	}
 	if _, err := db.Exec(`INSERT INTO events VALUES('e','{"kind":"open","lang":"en","practiceId":"waiting","at":204}',204)`); err != nil {
 		t.Fatal(err)
 	}
 	p, err = makePlan(t.Context(), db, lex, "en", 30_000)
-	if err != nil || p.Target == nil || p.Target.Sense != "rail" {
+	if err != nil || p.Target == nil || p.Target.Sense != "rail" || len(p.StockLemmas) != 0 {
 		t.Fatalf("opened practice still suppresses review: %v %+v", err, p.Target)
 	}
 }

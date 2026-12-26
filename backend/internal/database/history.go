@@ -15,6 +15,7 @@ type ReviewHistory struct {
 type GenerationHistory struct {
 	Interest         string
 	RecentTitles     []string
+	StockLemmas      []string
 	UnreadByCategory map[string]int
 	Reviews          []ReviewHistory
 }
@@ -102,6 +103,27 @@ func HistoryForGeneration(ctx context.Context, db *sql.DB, lang string, now int6
 			return h, err
 		}
 		h.RecentTitles = append(h.RecentTitles, title)
+	}
+	if err := rows.Err(); err != nil {
+		return h, err
+	}
+	// Repeated expressions in unopened stock crowd out new material. Limit
+	// context to the newest 50 practices regardless of the full history size.
+	rows, err = tx.QueryContext(ctx, `WITH stock AS (
+        SELECT p.id FROM practices p WHERE p.lang=? AND `+unopened+`
+        ORDER BY p.created_at DESC,p.id LIMIT 50
+    ) SELECT DISTINCT u.lemma FROM stock JOIN usages u ON u.practice=stock.id
+        WHERE length(u.lemma) BETWEEN 1 AND 64 ORDER BY u.lemma LIMIT 50`, lang)
+	if err != nil {
+		return h, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var lemma string
+		if err := rows.Scan(&lemma); err != nil {
+			return h, err
+		}
+		h.StockLemmas = append(h.StockLemmas, lemma)
 	}
 	if err := rows.Err(); err != nil {
 		return h, err

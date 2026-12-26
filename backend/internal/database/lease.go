@@ -31,7 +31,7 @@ func ReserveGeneration(ctx context.Context, db *sql.DB, lang, owner string, targ
 	return stock < target, err
 }
 
-// SaveGenerated normally consumes the reservation. On cancellation or failure
+// SaveGeneratedBatch normally consumes the reservation. On cancellation or failure
 // release only this caller's lease so another pass can retry immediately.
 func ReleaseGeneration(ctx context.Context, db *sql.DB, lang, owner string) error {
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
