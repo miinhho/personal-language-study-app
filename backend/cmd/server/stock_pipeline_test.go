@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
 )
@@ -124,31 +125,7 @@ func soakReading(lemma string) string {
 	return lemma
 }
 
-func TestTargetUsesProductionPipelineWithoutDailyBudget(t *testing.T) {
-	ctx := t.Context()
-	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	lex, err := database.OpenLexicon(ctx, soakLexicon(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer lex.Close()
-	a := &serverAdapter{lang: "en"}
-	if err := targetStock(ctx, db, lex, "en", 1, 1, a.generate); err != nil {
-		t.Fatal(err)
-	}
-	if a.productions != 1 || a.reviews != 1 {
-		t.Fatalf("production=%d review=%d", a.productions, a.reviews)
-	}
-	if n, err := database.DailyCalls(ctx, db, "en"); err != nil || n != 0 {
-		t.Fatalf("budget=%d err=%v", n, err)
-	}
-}
-
-func TestMaintenanceBudgetAcrossRestart(t *testing.T) {
+func TestDailyBudgetResumesDraftAfterRestart(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "study.sqlite")
 	db, err := database.Open(ctx, path)
@@ -156,13 +133,17 @@ func TestMaintenanceBudgetAcrossRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	lex := soakLexicon(t)
-	a := &serverAdapter{lang: "en", failReview: true}
-	source := maintenanceSource(ctx, db, "en", 2, a.generate)
-	if err := maintenancePass(ctx, db, lex, "en", 1, 0, 1, source); err == nil {
-		t.Fatal("expected interrupted review")
+	a := &serverAdapter{lang: "en"}
+	source := maintenanceSource(db, "en", 1, a.generate, dayClock(0))
+	if err := dailyPass(ctx, db, lex, "en", source); !errors.Is(err, errDailyCalls) {
+		t.Fatalf("first day: %v", err)
 	}
-	if n, err := database.DailyCalls(ctx, db, "en"); err != nil || n != 2 {
-		t.Fatalf("calls=%d err=%v", n, err)
+	status, err := dailyStatus(ctx, db, "en", testDay(0).Format(time.DateOnly))
+	if err != nil || !strings.Contains(status, "0/3 published, 3 shortfall") {
+		t.Fatalf("status=%s %v", status, err)
+	}
+	if n, err := database.DailyCallsForDay(ctx, db, "en", testDay(0).Format("2006-01-02")); err != nil || n != 1 {
+		t.Fatalf("calls=%d %v", n, err)
 	}
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
@@ -172,21 +153,73 @@ func TestMaintenanceBudgetAcrossRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	source = maintenanceSource(ctx, db, "en", 2, a.generate)
-	if err := maintenancePass(ctx, db, lex, "en", 1, 0, 1, source); !errors.Is(err, errDailyCalls) {
-		t.Fatalf("same day: %v", err)
+	source = maintenanceSource(db, "en", 1, a.generate, dayClock(0))
+	if err := dailyPass(ctx, db, lex, "en", source); !errors.Is(err, errDailyCalls) {
+		t.Fatalf("same budget: %v", err)
 	}
-	if _, err := db.ExecContext(ctx, "DELETE FROM daily_call_budget WHERE lang='en'"); err != nil {
+	source = maintenanceSource(db, "en", 6, a.generate, dayClock(0))
+	if err := dailyPass(ctx, db, lex, "en", source); err != nil {
 		t.Fatal(err)
 	}
-	if err := maintenancePass(ctx, db, lex, "en", 1, 0, 1, source); err != nil {
+	if a.productions != 3 || a.reviews != 3 {
+		t.Fatalf("draft regenerated: %+v", a)
+	}
+	if n, err := database.Unread(ctx, db, "en"); err != nil || n != 3 {
+		t.Fatalf("stock=%d %v", n, err)
+	}
+}
+
+func TestUnfinishedDayIsNotBackfilled(t *testing.T) {
+	ctx := t.Context()
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if n, err := database.Unread(ctx, db, "en"); err != nil || n != 1 {
-		t.Fatalf("stock=%d err=%v", n, err)
+	defer db.Close()
+	lex := soakLexicon(t)
+	a := &serverAdapter{lang: "en", failReview: true}
+	if err := dailyPass(ctx, db, lex, "en", maintenanceSource(db, "en", 40, a.generate, dayClock(0))); err == nil {
+		t.Fatal("expected review failure")
 	}
-	// The saved draft survives the failed review, so only the review is retried.
-	if n, err := database.DailyCalls(ctx, db, "en"); err != nil || n != 1 {
-		t.Fatalf("new day calls=%d err=%v", n, err)
+	if err := dailyPass(ctx, db, lex, "en", maintenanceSource(db, "en", 40, a.generate, dayClock(5))); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := database.Unread(ctx, db, "en"); err != nil || n != 3 {
+		t.Fatalf("backfill stock=%d %v", n, err)
+	}
+	if a.productions != 4 || a.reviews != 4 {
+		t.Fatalf("old draft reused: %+v", a)
+	}
+}
+
+func TestMidnightStopsBeforeChargingAnotherCall(t *testing.T) {
+	ctx := t.Context()
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	lex := soakLexicon(t)
+	now := testDay(0)
+	a := &serverAdapter{lang: "en"}
+	generate := func(ctx context.Context, prompt string) (string, error) {
+		raw, err := a.generate(ctx, prompt)
+		if strings.HasPrefix(prompt, "Produce one") {
+			now = testDay(1)
+		}
+		return raw, err
+	}
+	source := maintenanceSource(db, "en", 40, generate, func() time.Time { return now })
+	if err := dailyPass(ctx, db, lex, "en", source); err != nil {
+		t.Fatal(err)
+	}
+	for day, want := range map[int]int{0: 1, 1: 0} {
+		n, err := database.DailyCallsForDay(ctx, db, "en", testDay(day).Format(time.DateOnly))
+		if err != nil || n != want {
+			t.Fatalf("day %d calls=%d want=%d: %v", day, n, want, err)
+		}
+	}
+	if a.productions != 1 || a.reviews != 0 {
+		t.Fatalf("crossed midnight: %+v", a)
 	}
 }

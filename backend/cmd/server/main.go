@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/acp"
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
@@ -58,41 +59,30 @@ func run(ctx context.Context, args []string) error {
 	cue := flags.String("cue", "", "rank -lookup results by a same-language context word or sense ID")
 	offset := flags.Int("offset", 0, "skip results for -lookup or -related (50 per page)")
 	file := flags.String("import", "", "validate and store a practice JSON file")
-	target := flags.Int("target", 0, "refill unread stock up to 1-50 items. Follow with -- and an ACP command")
-	maintain := flags.Int("maintain", 0, "continuously maintain unread stock up to 1-50 items. Follow with -- and an ACP command")
-	low := flags.Int("low", 5, "refill when unread stock is at or below this level with -maintain")
-	dailyCalls := flags.Int("daily-calls", 40, "maximum ACP calls per UTC day and language with -maintain (5-200)")
-	batch := flags.Int("batch", 1, "plan 1-5 assignments at a time with -target or -maintain; each dialogue is reviewed individually")
+	daily := flags.Bool("daily", false, "generate today's planned lessons once. Follow with -- and an ACP command")
+	maintain := flags.Bool("maintain", false, "check today's lesson plan periodically. Follow with -- and an ACP command")
+	dailyCalls := flags.Int("daily-calls", 40, "maximum ACP calls per local day and language with -daily or -maintain (2-200)")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	actions := 0
-	for _, selected := range []bool{tools, *check, *qualityStats, *backup != "", *restore != "", *serve, *sync, *lemma != "", *related != "", *file != "", *target != 0, *maintain != 0} {
+	for _, selected := range []bool{tools, *check, *qualityStats, *backup != "", *restore != "", *serve, *sync, *lemma != "", *related != "", *file != "", *daily, *maintain} {
 		if selected {
 			actions++
 		}
 	}
-	if actions != 1 || *path == "" || (*lang != "en" && *lang != "ja") || *target < 0 || *target > 50 || *maintain < 0 || *maintain > 50 ||
-		((*target > 0 || *maintain > 0) && flags.NArg() == 0) || (flags.NArg() > 0 && *target == 0 && *maintain == 0 && *file == "") {
+	if actions != 1 || *path == "" || (*lang != "en" && *lang != "ja") ||
+		((*daily || *maintain) && flags.NArg() == 0) || (flags.NArg() > 0 && !*daily && !*maintain && *file == "") {
 		flags.Usage()
-		return errors.New("select exactly one operation, with an adapter command only for -target, -maintain or -import")
+		return errors.New("select exactly one operation, with an adapter command only for -daily, -maintain or -import")
 	}
 	if *cue != "" && *lemma == "" {
 		return errors.New("-cue requires -lookup")
 	}
-	if *batch < 1 || *batch > 5 || (*batch != 1 && *target == 0 && *maintain == 0) {
-		return errors.New("-batch requires -target or -maintain and a value from 1 to 5")
-	}
-	var maintenanceOptions, explicitLow bool
-	flags.Visit(func(f *flag.Flag) {
-		maintenanceOptions = maintenanceOptions || f.Name == "low" || f.Name == "daily-calls"
-		explicitLow = explicitLow || f.Name == "low"
-	})
-	if *maintain > 0 && !explicitLow {
-		*low = min(*low, *maintain-1)
-	}
-	if (*maintain == 0 && maintenanceOptions) || (*maintain > 0 && (*low < 0 || *low >= *maintain || *dailyCalls < 5 || *dailyCalls > 200)) {
-		return errors.New("-low and -daily-calls require -maintain, with 0 <= low < target and 5 <= daily-calls <= 200")
+	var explicitBudget bool
+	flags.Visit(func(f *flag.Flag) { explicitBudget = explicitBudget || f.Name == "daily-calls" })
+	if (explicitBudget && !*daily && !*maintain) || *dailyCalls < 2 || *dailyCalls > 200 {
+		return errors.New("-daily-calls requires -daily or -maintain and a value from 2 to 200")
 	}
 	if *offset < 0 || (*offset > 0 && *lemma == "" && *related == "") {
 		return errors.New("-offset must be nonnegative and used with -lookup or -related")
@@ -115,7 +105,7 @@ func run(ctx context.Context, args []string) error {
 		return database.Restore(ctx, *restore, *path)
 	}
 	var lex *sql.DB
-	if tools || *lemma != "" || *related != "" || *file != "" || *target != 0 {
+	if tools || *lemma != "" || *related != "" || *file != "" {
 		lex, err = database.OpenLexicon(ctx, *lexicon)
 		if err != nil {
 			return err
@@ -140,11 +130,15 @@ func run(ctx context.Context, args []string) error {
 	}
 	defer db.Close()
 	switch {
-	case *maintain > 0:
-		return maintainStock(ctx, db, *lexicon, *lang, *maintain, *low, *batch, *dailyCalls,
-			func(ctx context.Context, prompt string) (string, error) {
-				return acp.Generate(ctx, flags.Args(), prompt, *lexicon)
-			})
+	case *daily || *maintain:
+		generate := func(ctx context.Context, prompt string) (string, error) {
+			return acp.Generate(ctx, flags.Args(), prompt, *lexicon)
+		}
+		if *maintain {
+			return maintainStock(ctx, db, *lexicon, *lang, *dailyCalls, generate)
+		}
+		source := maintenanceSource(db, *lang, *dailyCalls, generate, nil)
+		return dailyPass(ctx, db, *lexicon, *lang, source)
 	case *serve:
 		return relay.Run(ctx, db, *project, *owner)
 	case *sync:
@@ -162,10 +156,6 @@ func run(ctx context.Context, args []string) error {
 			}
 		}
 		return importPractice(ctx, db, lex, src, review)
-	case *target > 0:
-		return targetStock(ctx, db, lex, *lang, *target, *batch, func(ctx context.Context, prompt string) (string, error) {
-			return acp.Generate(ctx, flags.Args(), prompt, *lexicon)
-		})
 	case *qualityStats:
 		stats, err := database.StageStats(ctx, db, *lang)
 		if err != nil {
@@ -173,15 +163,32 @@ func run(ctx context.Context, args []string) error {
 		}
 		return json.NewEncoder(os.Stdout).Encode(stats)
 	case *check:
+		day := time.Now().Format(time.DateOnly)
 		for _, language := range []string{"en", "ja"} {
-			n, err := database.Unread(ctx, db, language)
+			status, err := dailyStatus(ctx, db, language, day)
 			if err != nil {
 				return err
 			}
-			fmt.Printf("%s unread: %d\n", language, n)
+			fmt.Println(status)
 		}
 	}
 	return nil
+}
+
+func dailyStatus(ctx context.Context, db *sql.DB, lang, day string) (string, error) {
+	n, err := database.Unread(ctx, db, lang)
+	if err != nil {
+		return "", err
+	}
+	plan, err := database.DailyPlan(ctx, db, lang, day)
+	if err != nil {
+		return "", err
+	}
+	if plan == nil {
+		return fmt.Sprintf("%s unread: %d; %s daily: not started", lang, n, day), nil
+	}
+	planned := len(plan.Assignments)
+	return fmt.Sprintf("%s unread: %d; %s daily: %d/%d published, %d shortfall", lang, n, day, plan.Published, planned, max(0, planned-plan.Published)), nil
 }
 
 // An adapter is optional for manual imports. When provided, its independent

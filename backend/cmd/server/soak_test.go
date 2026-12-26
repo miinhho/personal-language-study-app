@@ -76,8 +76,7 @@ func soakKanaNumber(n int) string {
 	return out.String()
 }
 
-// The simulation runs the production maintenance path against deterministic
-// producer and reviewer responses. No external adapter is invoked.
+// Exercise the same daily path used by the CLI without contacting an adapter.
 func TestStockMaintenanceFirstPublication(t *testing.T) {
 	ctx := t.Context()
 	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
@@ -86,23 +85,21 @@ func TestStockMaintenanceFirstPublication(t *testing.T) {
 	}
 	defer db.Close()
 	a := &serverAdapter{lang: "en"}
-	source := maintenanceSource(ctx, db, "en", 40, a.generate)
-	if err := maintenancePass(ctx, db, soakLexicon(t), "en", 3, 0, 3, source); err != nil {
+	source := maintenanceSource(db, "en", 40, a.generate, dayClock(0))
+	if err := dailyPass(ctx, db, soakLexicon(t), "en", source); err != nil {
 		t.Fatal(err)
 	}
-	n, err := database.Unread(ctx, db, "en")
-	if err != nil || n != 3 {
-		t.Fatalf("stock=%d err=%v", n, err)
+	if n, err := database.Unread(ctx, db, "en"); err != nil || n != 3 {
+		t.Fatalf("stock=%d %v", n, err)
 	}
-	used, err := database.DailyCalls(ctx, db, "en")
+	used, err := database.DailyCallsForDay(ctx, db, "en", testDay(0).Format(time.DateOnly))
 	if err != nil || used != a.productions+a.reviews || a.reviews < 3 {
 		t.Fatalf("calls=%d adapter=%+v err=%v", used, a, err)
 	}
 }
 
-// Run with STUDY_SOAK_TEST=1 to simulate 130 days of real maintenance.
-// The cold scenario includes outages, while the provisioned scenario tests
-// normal service with a fully stocked reserve before the first learner opens.
+// Run with STUDY_SOAK_TEST=1. The cold scenario includes outages. The
+// provisioned scenario starts with a full shelf and normal service.
 func TestStockMaintenanceSoak(t *testing.T) {
 	if os.Getenv("STUDY_SOAK_TEST") != "1" {
 		t.Skip("set STUDY_SOAK_TEST=1 to run the virtual day simulation")
@@ -122,40 +119,24 @@ func TestStockMaintenanceSoak(t *testing.T) {
 				}
 			}()
 			adapters := map[string]*serverAdapter{"en": {lang: "en", rejectSometimes: true}, "ja": {lang: "ja", rejectSometimes: true}}
-			resetDay := func() {
-				if _, err := db.ExecContext(ctx, "DELETE FROM daily_call_budget"); err != nil {
-					t.Fatal(err)
-				}
-			}
 			if provisioned {
-				for day := 0; day < 10; day++ {
-					resetDay()
-					complete := true
+				// Seven days at the default 3/day fill the 21-item shelf.
+				for day := 0; day < 7; day++ {
 					for _, lang := range []string{"en", "ja"} {
-						a := adapters[lang]
-						source := maintenanceSource(ctx, db, lang, 40, a.generate)
-						err := maintenancePass(ctx, db, lex, lang, 28, 21, 3, source)
-						if err != nil && !errors.Is(err, errDailyCalls) {
-							t.Fatalf("provision %s: %v", lang, err)
+						source := maintenanceSource(db, lang, 40, adapters[lang].generate, dayClock(day))
+						if err := dailyPass(ctx, db, lex, lang, source); err != nil {
+							t.Fatalf("provision day %d %s: %v", day, lang, err)
 						}
-						stock, err := database.Unread(ctx, db, lang)
-						if err != nil {
-							t.Fatal(err)
-						}
-						complete = complete && stock == 28
-					}
-					if complete {
-						break
-					}
-					if day == 9 {
-						t.Fatal("initial provisioning did not complete")
 					}
 				}
 			}
-			type totals struct{ demand, served, missing, restarts, budgetStops, published int }
+			type totals struct{ demand, served, missing, restarts, published int }
 			stats := map[string]*totals{"en": {}, "ja": {}}
 			for day := 0; day < 130; day++ {
-				resetDay()
+				actual := day
+				if provisioned {
+					actual += 7
+				}
 				if day > 0 && day%9 == 0 {
 					if err := db.Close(); err != nil {
 						t.Fatal(err)
@@ -184,44 +165,48 @@ func TestStockMaintenanceSoak(t *testing.T) {
 						if err != nil {
 							t.Fatal(err)
 						}
-						at := time.Date(2026, 1, 1+day, 12, i, 0, 0, time.UTC)
+						at := testDay(actual).Add(time.Duration(i) * time.Minute)
 						ms := at.UnixMilli()
 						e := wire.Event{ID: fmt.Sprintf("open_%s_%d_%d", lang, day, i), Lang: lang, Kind: "open", At: ms,
 							Day: at.Format(time.DateOnly), PracticeID: id, Progress: &wire.Progress{PracticeID: id, FirstAt: &ms, LastAt: &ms}}
-						payload, err := json.Marshal(e)
+						raw, err := json.Marshal(e)
 						if err != nil {
 							t.Fatal(err)
 						}
-						if err := database.StoreEvent(ctx, db, e.ID, string(payload)); err != nil {
+						if err := database.StoreEvent(ctx, db, e.ID, string(raw)); err != nil {
 							t.Fatal(err)
 						}
 						s.served++
 					}
 					a.outage = !provisioned && ((day >= 13 && day <= 21) || (day >= 48 && day <= 56) || (day >= 84 && day <= 89) || (day >= 102 && day <= 105))
-					source := maintenanceSource(ctx, db, lang, 40, a.generate)
-					err := maintenancePass(ctx, db, lex, lang, 28, 21, 3, source)
-					if errors.Is(err, errDailyCalls) {
-						s.budgetStops++
-					} else if err != nil && !strings.Contains(err.Error(), "simulated adapter outage") {
+					source := maintenanceSource(db, lang, 40, a.generate, dayClock(actual))
+					err := dailyPass(ctx, db, lex, lang, source)
+					if err != nil && !errors.Is(err, errDailyCalls) && !strings.Contains(err.Error(), "simulated adapter outage") {
 						t.Fatalf("day %d %s: %v", day, lang, err)
 					}
-					used, err := database.DailyCalls(ctx, db, lang)
+					used, err := database.DailyCallsForDay(ctx, db, lang, testDay(actual).Format(time.DateOnly))
 					if err != nil || used > 40 {
-						t.Fatalf("day %d %s budget=%d: %v", day, lang, used, err)
+						t.Fatalf("day %d %s calls=%d %v", day, lang, used, err)
+					}
+					plan, err := database.DailyPlan(ctx, db, lang, testDay(actual).Format(time.DateOnly))
+					if err != nil || plan == nil || plan.Published > 3 || plan.Published > len(plan.Assignments) {
+						t.Fatalf("day %d %s plan=%+v %v", day, lang, plan, err)
 					}
 					stock, err := database.Unread(ctx, db, lang)
-					if err != nil || stock > 28 {
-						t.Fatalf("day %d %s stock=%d: %v", day, lang, stock, err)
+					if err != nil || stock > 21 {
+						t.Fatalf("day %d %s stock=%d %v", day, lang, stock, err)
 					}
 				}
 			}
 			for _, lang := range []string{"en", "ja"} {
 				s, a := stats[lang], adapters[lang]
-				var published, outbox, opens, leases int
+				var published, outbox, opens, leases, categories int
 				err := db.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM practices WHERE lang=?1),
                     (SELECT count(*) FROM outbox o JOIN practices p ON p.id=o.id WHERE p.lang=?1),
                     (SELECT count(*) FROM events WHERE lang=?1 AND kind='open'),
-                    (SELECT count(*) FROM refill_leases WHERE lang=?1)`, lang).Scan(&published, &outbox, &opens, &leases)
+                    (SELECT count(*) FROM refill_leases WHERE lang=?1),
+                    (SELECT count(DISTINCT s.category) FROM practices p JOIN situations s ON s.id=p.situation WHERE p.lang=?1)`, lang).
+					Scan(&published, &outbox, &opens, &leases, &categories)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -230,24 +215,19 @@ func TestStockMaintenanceSoak(t *testing.T) {
 					t.Fatal(err)
 				}
 				s.published = published
-				if s.demand != s.served+s.missing || opens != s.served || published != s.served+stock || outbox != published || leases != 0 {
-					t.Fatalf("%s inconsistent totals %+v stock=%d outbox=%d opens=%d leases=%d", lang, s, stock, outbox, opens, leases)
+				if s.demand != s.served+s.missing || opens != s.served || published != s.served+stock || outbox != published || leases != 0 || categories < 5 {
+					t.Fatalf("%s inconsistent %+v stock=%d outbox=%d opens=%d leases=%d categories=%d", lang, s, stock, outbox, opens, leases, categories)
 				}
 				if provisioned && s.missing != 0 {
-					t.Fatalf("%s provisioned stock shortages: %+v", lang, s)
+					t.Fatalf("%s provisioned shortages: %+v", lang, s)
 				}
 				if !provisioned && s.missing == 0 {
 					t.Fatalf("%s outage did not exhaust stock", lang)
 				}
-				var categories int
-				if err := db.QueryRowContext(ctx, `SELECT count(DISTINCT s.category) FROM practices p
-					JOIN situations s ON s.id=p.situation WHERE p.lang=?`, lang).Scan(&categories); err != nil || categories < 5 {
-					t.Fatalf("%s category variety=%d err=%v", lang, categories, err)
-				}
 				if a.reviews == 0 || a.productions < a.reviews {
 					t.Fatalf("%s review path not exercised", lang)
 				}
-				t.Logf("%s %+v stock=%d productions=%d reviews=%d revisions=%d", lang, *s, stock, a.productions, a.reviews, a.revisions)
+				t.Logf("%s %+v stock=%d categories=%d productions=%d reviews=%d revisions=%d", lang, *s, stock, categories, a.productions, a.reviews, a.revisions)
 			}
 		})
 	}

@@ -4,15 +4,178 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
-	"github.com/miinhho/personal-language-study-app/backend/internal/generator"
+	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
-func TestMaintenanceBalancesCategoriesAfterLearnerInterest(t *testing.T) {
+func testDay(day int) time.Time         { return time.Date(2026, 1, 1+day, 12, 0, 0, 0, time.Local) }
+func dayClock(day int) func() time.Time { return func() time.Time { return testDay(day) } }
+
+func TestDailyFreezesPlanAndDoesNotBackfill(t *testing.T) {
+	ctx := t.Context()
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	lex := soakLexicon(t)
+	a := &serverAdapter{lang: "en"}
+	source := maintenanceSource(db, "en", 40, a.generate, dayClock(0))
+	if err := dailyPass(ctx, db, lex, "en", source); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := database.Unread(ctx, db, "en"); err != nil || n != 3 {
+		t.Fatalf("stock=%d %v", n, err)
+	}
+	if err := dailyPass(ctx, db, "missing.sqlite", "en", source); err != nil {
+		t.Fatalf("completed day opened dictionary: %v", err)
+	}
+	if a.productions != 3 || a.reviews != 3 {
+		t.Fatalf("repeated calls: %+v", a)
+	}
+	// Missing days never produce more than the new day's allotment.
+	source = maintenanceSource(db, "en", 40, a.generate, dayClock(9))
+	if err := dailyPass(ctx, db, lex, "en", source); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := database.Unread(ctx, db, "en"); err != nil || n != 6 {
+		t.Fatalf("backfilled stock=%d %v", n, err)
+	}
+	if a.productions != 6 || a.reviews != 6 {
+		t.Fatalf("unexpected calls: %+v", a)
+	}
+}
+
+func TestDailySettingsTakeEffectNextDayAndFreezeCapacity(t *testing.T) {
+	ctx := t.Context()
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	event := wire.Event{ID: "settings", Lang: "en", Kind: "generation", At: testDay(0).UnixMilli(), Day: testDay(0).Format(time.DateOnly), Generation: &wire.Generation{Daily: 3, UnreadLimit: 2}}
+	raw, err := json.Marshal(event)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := database.StoreEvent(ctx, db, event.ID, string(raw)); err != nil {
+		t.Fatal(err)
+	}
+	a := &serverAdapter{lang: "en"}
+	lex := soakLexicon(t)
+	if err := dailyPass(ctx, db, lex, "en", maintenanceSource(db, "en", 40, a.generate, dayClock(0))); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := database.Unread(ctx, db, "en"); err != nil || n != 3 {
+		t.Fatalf("same-day settings applied: %d %v", n, err)
+	}
+	if err := dailyPass(ctx, db, "missing.sqlite", "en", maintenanceSource(db, "en", 40, a.generate, dayClock(1))); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := database.DailyPlan(ctx, db, "en", testDay(1).Format(time.DateOnly))
+	if err != nil || plan == nil || len(plan.Assignments) != 0 || plan.UnreadLimit != 2 {
+		t.Fatalf("full shelf plan=%+v %v", plan, err)
+	}
+	// Reading after the day was frozen cannot expand the plan.
+	for i := range 2 {
+		var id string
+		if err := db.QueryRow(`SELECT p.id FROM practices p WHERE p.lang='en' AND NOT EXISTS
+			(SELECT 1 FROM events e WHERE e.practice=p.id AND e.kind='open') LIMIT 1`).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		at := testDay(1).Add(time.Duration(i) * time.Second).UnixMilli()
+		opened := wire.Event{ID: fmt.Sprintf("open_%d", i), Lang: "en", Kind: "open", At: at, Day: testDay(1).Format(time.DateOnly),
+			PracticeID: id, Progress: &wire.Progress{PracticeID: id, FirstAt: &at, LastAt: &at}}
+		raw, err := json.Marshal(opened)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := database.StoreEvent(ctx, db, opened.ID, string(raw)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := dailyPass(ctx, db, "missing.sqlite", "en", maintenanceSource(db, "en", 40, a.generate, dayClock(1))); err != nil {
+		t.Fatal(err)
+	}
+	if err := dailyPass(ctx, db, lex, "en", maintenanceSource(db, "en", 40, a.generate, dayClock(2))); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := database.Unread(ctx, db, "en"); err != nil || n != 2 {
+		t.Fatalf("next-day cap: %d %v", n, err)
+	}
+}
+
+func TestDailyPauseDoesNotOpenDictionary(t *testing.T) {
+	ctx := t.Context()
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	event := wire.Event{ID: "pause", Lang: "en", Kind: "generation", At: testDay(0).UnixMilli(), Day: testDay(0).Format(time.DateOnly), Generation: &wire.Generation{Daily: 0, UnreadLimit: 21}}
+	raw, err := json.Marshal(event)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := database.StoreEvent(ctx, db, event.ID, string(raw)); err != nil {
+		t.Fatal(err)
+	}
+	source := maintenanceSource(db, "en", 40, func(context.Context, string) (string, error) { return "", errors.New("unexpected adapter call") }, dayClock(1))
+	if err := dailyPass(ctx, db, "missing.sqlite", "en", source); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := database.DailyPlan(ctx, db, "en", testDay(1).Format(time.DateOnly))
+	if err != nil || plan == nil || plan.Daily != 0 || len(plan.Assignments) != 0 {
+		t.Fatalf("pause plan=%+v %v", plan, err)
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := maintainStock(canceled, db, "missing.sqlite", "en", 40, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled=%v", err)
+	}
+}
+
+func TestMaximumDailySettingsHaveSeparateLanguageBudgets(t *testing.T) {
+	ctx := t.Context()
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	lex := soakLexicon(t)
+	for _, lang := range []string{"en", "ja"} {
+		e := wire.Event{ID: "settings_" + lang, Lang: lang, Kind: "generation", At: testDay(0).UnixMilli(), Day: testDay(0).Format(time.DateOnly), Generation: &wire.Generation{Daily: 10, UnreadLimit: 100}}
+		raw, err := json.Marshal(e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := database.StoreEvent(ctx, db, e.ID, string(raw)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, lang := range []string{"en", "ja"} {
+		a := &serverAdapter{lang: lang}
+		if err := dailyPass(ctx, db, lex, lang, maintenanceSource(db, lang, 40, a.generate, dayClock(1))); err != nil {
+			t.Fatal(err)
+		}
+		n, err := database.Unread(ctx, db, lang)
+		if err != nil || n != 10 {
+			t.Fatalf("%s stock=%d %v", lang, n, err)
+		}
+		calls, err := database.DailyCallsForDay(ctx, db, lang, testDay(1).Format(time.DateOnly))
+		if err != nil || calls != 20 {
+			t.Fatalf("%s calls=%d %v", lang, calls, err)
+		}
+	}
+}
+
+func TestDailyBalancesCategoriesAfterRecentExposure(t *testing.T) {
 	ctx := t.Context()
 	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
 	if err != nil {
@@ -20,13 +183,14 @@ func TestMaintenanceBalancesCategoriesAfterLearnerInterest(t *testing.T) {
 	}
 	defer db.Close()
 	if _, err := db.Exec(`INSERT INTO situations VALUES(1,'업무','보고서 확인');
-		INSERT INTO practices VALUES('old','en','보고서',1,1,'old');
-		INSERT INTO events VALUES('open','{"kind":"open","lang":"en","practiceId":"old","at":1,"progress":{"line":0}}',1);`); err != nil {
+        INSERT INTO practices VALUES('old','en','보고서',1,1,'old');
+        INSERT INTO events VALUES('open','{"kind":"open","lang":"en","practiceId":"old","at":1,"progress":{"line":0}}',1),
+        ('grade','{"kind":"grade","lang":"en","wordId":"w","at":3,"rating":1,"memory":{"due":1}}',3);`); err != nil {
 		t.Fatal(err)
 	}
 	var categories []string
 	a := &serverAdapter{lang: "en"}
-	source := maintenanceSource(ctx, db, "en", 40, func(ctx context.Context, prompt string) (string, error) {
+	source := maintenanceSource(db, "en", 40, func(ctx context.Context, prompt string) (string, error) {
 		if strings.HasPrefix(prompt, "Produce one") {
 			_, raw, _ := strings.Cut(prompt, "Production data: ")
 			var data struct {
@@ -40,187 +204,26 @@ func TestMaintenanceBalancesCategoriesAfterLearnerInterest(t *testing.T) {
 			categories = append(categories, data.Assignment.Category)
 		}
 		return a.generate(ctx, prompt)
-	})
-	if err := maintenancePass(ctx, db, soakLexicon(t), "en", 3, 0, 3, source); err != nil {
+	}, dayClock(0))
+	if err := dailyPass(ctx, db, soakLexicon(t), "en", source); err != nil {
 		t.Fatal(err)
 	}
-	if len(categories) != 3 || categories[0] != "업무" || categories[0] == categories[1] || categories[1] == categories[2] || categories[0] == categories[2] {
-		t.Fatalf("expected interest first and balanced stock, got %v", categories)
+	if len(categories) != 3 || categories[0] == "업무" || categories[0] == categories[1] || categories[1] == categories[2] || categories[0] == categories[2] {
+		t.Fatalf("expected fresh, balanced categories: %v", categories)
 	}
 }
 
-func TestMaintenanceSkipsDictionaryAboveLowWatermark(t *testing.T) {
-	ctx := t.Context()
-	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if _, err := db.ExecContext(ctx, `INSERT INTO situations VALUES(1,'일상','상황');
-		INSERT INTO practices VALUES('p','ja','제목',1,1,'fingerprint');`); err != nil {
-		t.Fatal(err)
-	}
-	missing := filepath.Join(t.TempDir(), "missing.sqlite")
-	generate := func(context.Context, string) (string, error) {
-		t.Fatal("unexpected adapter call")
-		return "", nil
-	}
-	if err := maintenancePass(ctx, db, missing, "ja", 3, 0, 1, generator.StockSource{Request: generate}); err != nil {
-		t.Fatalf("stock above low watermark should skip dictionary: %v", err)
-	}
-	if err := maintenancePass(ctx, db, missing, "ja", 3, 1, 1, generator.StockSource{Request: generate}); err == nil {
-		t.Fatal("expected missing dictionary error at low watermark")
-	}
-	if err := database.SetMaintenanceActive(ctx, db, "ja", false); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.ExecContext(ctx, `INSERT INTO pending_reviews(lang,payload) VALUES('ja','{}')`); err != nil {
-		t.Fatal(err)
-	}
-	if err := maintenancePass(ctx, db, missing, "ja", 3, 0, 1, generator.StockSource{Request: generate}); err != nil {
-		t.Fatalf("inactive pending work should wait for the low watermark: %v", err)
-	}
-	if err := maintenancePass(ctx, db, missing, "ja", 1, 0, 1, generator.StockSource{Request: generate}); err != nil {
-		t.Fatalf("target already reached: %v", err)
-	}
-	canceled, cancel := context.WithCancel(ctx)
-	cancel()
-	if err := maintainStock(canceled, db, missing, "ja", 3, 0, 1, 40, generate); !errors.Is(err, context.Canceled) {
-		t.Fatalf("canceled worker: %v", err)
-	}
-}
-
-func TestMaintenanceDoesNotRefillForGradesAboveLowWatermark(t *testing.T) {
-	ctx := t.Context()
-	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if _, err := db.Exec(`INSERT INTO situations VALUES(1,'교통','역에서'),(2,'일상','집에서');
-        INSERT INTO practices VALUES('old','en','기차',1,1,'old'),('stock','en','집',2,2,'stock');
-        INSERT INTO utterances VALUES('old',0,1,'train','기차','');
-        INSERT INTO usages VALUES('old',0,0,5,'train','train','en:train','기차');
-        INSERT INTO events VALUES
-          ('open','{"kind":"open","lang":"en","practiceId":"old","at":1,"progress":{"line":0}}',1),
-          ('collect','{"kind":"collect","lang":"en","practiceId":"old","wordId":"w","at":2,"source":{"usage":{"sense":"en:train","lemma":"train"}}}',2),
-          ('grade','{"kind":"grade","lang":"en","wordId":"w","at":3,"rating":1,"memory":{"due":1}}',3);`); err != nil {
-		t.Fatal(err)
-	}
-	calls := 0
-	source := generator.StockSource{Request: func(context.Context, string) (string, error) {
-		calls++
-		return "", errors.New("unexpected generation")
-	}}
-	// Neither a difficult grade nor a pending job starts a new refill.
-	if _, err := db.Exec(`INSERT INTO pending_reviews(lang,payload) VALUES('en','{}')`); err != nil {
-		t.Fatal(err)
-	}
-	missing := filepath.Join(t.TempDir(), "missing.sqlite")
-	if err := maintenancePass(ctx, db, missing, "en", 3, 0, 1, source); err != nil || calls != 0 {
-		t.Fatalf("above low watermark: calls=%d err=%v", calls, err)
-	}
-	if active, err := database.MaintenanceActive(ctx, db, "en"); err != nil || active {
-		t.Fatalf("unexpected active refill: %t %v", active, err)
-	}
-}
-
-func TestMaintenanceContinuesPartialRefillAfterRestart(t *testing.T) {
-	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "study.sqlite")
-	db, err := database.Open(ctx, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	missing := filepath.Join(t.TempDir(), "offline.sqlite")
-	if err := maintenancePass(ctx, db, missing, "en", 3, 0, 1, generator.StockSource{}); err == nil {
-		t.Fatal("expected offline dictionary failure")
-	}
-	// Simulate one successful publication before a later call failed.
-	if _, err := db.ExecContext(ctx, `INSERT INTO situations VALUES(1,'일상','상황');
-		INSERT INTO practices VALUES('p','en','제목',1,1,'fingerprint');`); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	db, err = database.Open(ctx, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if err := maintenancePass(ctx, db, missing, "en", 3, 0, 1, generator.StockSource{}); err == nil {
-		t.Fatal("partial refill must resume above the low watermark")
-	}
-	if active, err := database.MaintenanceActive(ctx, db, "en"); err != nil || !active {
-		t.Fatalf("lost refill intent: %t %v", active, err)
-	}
-	if _, err := db.ExecContext(ctx, `INSERT INTO practices VALUES('q','en','제목',1,2,'f2'),('r','en','제목',1,3,'f3')`); err != nil {
-		t.Fatal(err)
-	}
-	if err := maintenancePass(ctx, db, missing, "en", 3, 0, 1, generator.StockSource{}); err != nil {
-		t.Fatal(err)
-	}
-	if active, err := database.MaintenanceActive(ctx, db, "en"); err != nil || active {
-		t.Fatalf("completed refill still active: %t %v", active, err)
-	}
-}
-
-func TestCallBudgetPersistsAcrossWorkers(t *testing.T) {
-	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "study.sqlite")
-	db, err := database.Open(ctx, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	calls := 0
-	budget := &callBudget{db: db, lang: "en", limit: 5}
-	bounded := budget.wrap(func(context.Context, string) (string, error) {
-		calls++
-		return "", errors.New("adapter failed")
-	})
-	canceled, cancel := context.WithCancel(ctx)
-	cancel()
-	if _, err := bounded(canceled, ""); !errors.Is(err, context.Canceled) || calls != 0 {
-		t.Fatalf("canceled call: calls=%d err=%v", calls, err)
-	}
-	for range 2 {
-		_, _ = bounded(t.Context(), "")
-	}
-	second, err := database.Open(ctx, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer second.Close()
-	budget = &callBudget{db: second, lang: "en", limit: 5}
-	bounded = budget.wrap(func(context.Context, string) (string, error) {
-		calls++
-		return "", nil
-	})
-	for range 3 {
-		if _, err := bounded(ctx, "review"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := bounded(ctx, ""); !errors.Is(err, errDailyCalls) || calls != 5 {
-		t.Fatalf("calls=%d err=%v", calls, err)
-	}
-	if _, err := (&callBudget{db: second, lang: "ja", limit: 5}).wrap(func(context.Context, string) (string, error) { return "ok", nil })(ctx, ""); err != nil {
-		t.Fatalf("other language budget: %v", err)
-	}
-}
-
-func TestMaintenanceOptions(t *testing.T) {
+func TestDailyOptions(t *testing.T) {
 	for _, args := range [][]string{
-		{"-maintain", "10"},
-		{"-maintain", "5", "-low", "5", "--", "adapter"},
-		{"-maintain", "10", "-daily-calls", "0", "--", "adapter"},
-		{"-maintain", "10", "-target", "10", "--", "adapter"},
-		{"-check", "-low", "0"},
+		{"-daily"}, {"-maintain"}, {"-daily", "-maintain", "--", "adapter"},
+		{"-daily", "-daily-calls", "0", "--", "adapter"},
+		{"-daily", "-daily-calls", "1", "--", "adapter"},
+		{"-maintain", "-daily-calls", "201", "--", "adapter"},
+		{"-check", "-daily-calls", "1"}, {"-target", "3", "--", "adapter"},
+		{"-maintain", "-low", "1", "--", "adapter"}, {"-maintain", "-batch", "2", "--", "adapter"},
 	} {
 		if err := run(t.Context(), args); err == nil {
-			t.Fatalf("accepted invalid options %v", args)
+			t.Fatalf("accepted %v", args)
 		}
 	}
 }

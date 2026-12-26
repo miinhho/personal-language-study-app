@@ -275,7 +275,7 @@ func TestSnapshotRejectsInvalidSource(t *testing.T) {
 					"leases":     "DROP TABLE refill_leases",
 					"history":    "DROP TABLE generation_history",
 					"chunks":     "DROP TABLE chunks",
-					"previous": `DROP TABLE archived_reviews;
+					"previous": `DROP TABLE daily_plans; DROP TABLE archived_reviews;
 						CREATE TABLE review_checkpoints (lang TEXT NOT NULL REFERENCES pending_reviews(lang) ON DELETE CASCADE,
 						stage TEXT NOT NULL, digest TEXT NOT NULL, response TEXT NOT NULL, PRIMARY KEY(lang,stage));
 						DELETE FROM goose_db_version WHERE version_id>=12`,
