@@ -10,6 +10,7 @@ import (
 // evidence of self-reported recall, not a proficiency level.
 type LearnerProfile struct {
 	ExposedSenses   int               `json:"exposedSenses"`
+	RatedSenses     int               `json:"ratedSenses"`
 	KnownSenses     int               `json:"knownSenses"`
 	DifficultSenses int               `json:"difficultSenses"`
 	UnratedSenses   int               `json:"unratedSenses"`
@@ -116,8 +117,13 @@ func LearnerForGeneration(ctx context.Context, db *sql.DB, lang string) (Learner
 			}
 		}
 	}
+	p.RatedSenses = p.KnownSenses + p.DifficultSenses
+	// Only explicit recall ratings provide evidence for difficulty guidance.
+	// Exposure and annotation coverage can change independently of recall.
+	if p.RatedSenses > 0 {
+		p.KnownRatio = float64(p.KnownSenses) / float64(p.RatedSenses)
+	}
 	if p.ExposedSenses > 0 {
-		p.KnownRatio = float64(p.KnownSenses) / float64(p.ExposedSenses)
 		p.UnratedRatio = float64(p.UnratedSenses) / float64(p.ExposedSenses)
 	}
 	rows, err = db.QueryContext(ctx, `SELECT s.category,count(DISTINCT p.id)

@@ -51,11 +51,11 @@ func curriculumFor(ctx context.Context, db, lex *sql.DB, lang string) (curriculu
 	}
 	c.Learner = p
 	switch {
-	case p.ExposedSenses == 0:
-		c.Guidance = "No observed vocabulary yet. Choose an everyday expression for the communicative goal using dictionary lookup."
-	case p.DifficultSenses > 0 && p.DifficultSenses*3 >= p.ExposedSenses:
-		c.Guidance = "Many observed senses have low recall ratings. Reuse familiar language, introduce at most one new sense, and offer a natural contrast when useful."
-	case p.KnownSenses*2 >= p.ExposedSenses:
+	case p.RatedSenses == 0:
+		c.Guidance = "No recall ratings are available. Choose everyday language and introduce one clear sense. Exposure alone does not establish mastery."
+	case p.DifficultSenses*3 >= p.RatedSenses:
+		c.Guidance = "Many rated senses have low recall ratings. Reuse familiar language, introduce at most one new sense, and offer a natural contrast when useful."
+	case p.KnownSenses*2 >= p.RatedSenses:
 		c.Guidance = "Use self-reported known senses as context for one or two related new senses. Keep the exchange natural and check the exact meaning."
 	default:
 		c.Guidance = "Use observed expressions as context and introduce one related new sense. Unrated exposure does not establish mastery."

@@ -3,6 +3,7 @@ package generator
 import (
 	"database/sql"
 	"encoding/binary"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -77,7 +78,7 @@ func TestCurriculumUsesObservedSensesAndRatings(t *testing.T) {
 	}
 	p := c.Learner
 	if p.ExposedSenses != 3 || p.KnownSenses != 1 || p.DifficultSenses != 1 || p.UnratedSenses != 1 ||
-		p.KnownRatio != 1.0/3 || p.UnratedRatio != 1.0/3 || len(p.Categories) != 1 || p.Categories[0].Opened != 1 {
+		p.RatedSenses != 2 || p.KnownRatio != 0.5 || p.UnratedRatio != 1.0/3 || len(p.Categories) != 1 || p.Categories[0].Opened != 1 {
 		t.Fatalf("unexpected learner profile: %+v", p)
 	}
 	if len(c.Candidates) != 1 || c.Candidates[0].Sense != "c" || !p.Reserved["d"] ||
@@ -111,6 +112,38 @@ func TestCurriculumUsesObservedSensesAndRatings(t *testing.T) {
 	c, err = curriculumFor(ctx, db, lex, "en")
 	if err != nil || c.Learner.KnownSenses != 1 || c.Learner.DifficultSenses != 0 {
 		t.Fatalf("resolved directional difficulty: %+v %v", c.Learner, err)
+	}
+}
+
+func TestCurriculumGuidanceIgnoresUnratedExposureCount(t *testing.T) {
+	for _, rating := range []int{1, 4} {
+		t.Run(fmt.Sprint(rating), func(t *testing.T) {
+			ctx := t.Context()
+			db := studyDB(t, filepath.Join(t.TempDir(), "study.db"))
+			lex := lexicon(t)
+			if _, err := db.Exec(`INSERT INTO events VALUES
+			    ('collect',json_object('kind','collect','lang','en','at',1,'wordId','w',
+			      'source',json_object('usage',json_object('sense','rail','lemma','train'))),1),
+			    ('grade',json_object('kind','grade','lang','en','at',2,'wordId','w','rating',?),2)`, rating); err != nil {
+				t.Fatal(err)
+			}
+			before, err := curriculumFor(ctx, db, lex, "en")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.Exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<100)
+			    INSERT INTO events(id,payload,received_at)
+			    SELECT 'lookup'||i,json_object('kind','lookup','lang','en','at',3,
+			      'source',json_object('usage',json_object('sense','extra'||i,'lemma','extra'||i))),3 FROM n`); err != nil {
+				t.Fatal(err)
+			}
+			after, err := curriculumFor(ctx, db, lex, "en")
+			if err != nil || before.Guidance != after.Guidance ||
+				before.Learner.KnownRatio != after.Learner.KnownRatio ||
+				after.Learner.RatedSenses != 1 || after.Learner.UnratedSenses != 100 {
+				t.Fatalf("unrated exposure changed guidance: before=%+v after=%+v err=%v", before, after, err)
+			}
+		})
 	}
 }
 
