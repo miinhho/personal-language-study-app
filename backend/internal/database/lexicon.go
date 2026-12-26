@@ -182,22 +182,57 @@ func LemmaSenses(ctx context.Context, db *sql.DB, lang, lemma string, offset int
 		lang, lemma, folded(lang, lemma), offset))
 }
 
-func SenseContext(ctx context.Context, db *sql.DB, lang, id string) (lexicon.UsageContext, error) {
-	var result lexicon.UsageContext
-	// Existing dictionaries remain readable until the next local rebuild.
+func senseQuery(ctx context.Context, db *sql.DB) (string, error) {
+	// Older dictionaries omit usage hints.
 	var hints bool
 	if err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='usage_hints')").Scan(&hints); err != nil {
-		return result, err
+		return "", err
 	}
-	query := "SELECT id,lemma,gloss,reading,'','','' FROM senses WHERE lang=? AND id=?"
 	if hints {
-		query = `SELECT id,lemma,gloss,reading,coalesce(part_of_speech,''),coalesce(register_note,''),coalesce(synset_example,'')
-		 FROM senses LEFT JOIN usage_hints ON sense=id WHERE lang=? AND id=?`
+		return `SELECT id,lemma,gloss,reading,coalesce(part_of_speech,''),coalesce(register_note,''),coalesce(synset_example,'')
+        FROM senses LEFT JOIN usage_hints ON sense=id WHERE lang=?`, nil
 	}
-	s := &result.Target
-	err := db.QueryRowContext(ctx, query, lang, id).Scan(&s.ID, &s.Lemma, &s.Gloss, &s.Reading,
-		&result.PartOfSpeech, &result.RegisterNote, &result.SynsetExample)
-	return result, err
+	return "SELECT id,lemma,gloss,reading,'','','' FROM senses WHERE lang=?", nil
+}
+
+func scanContext(row interface{ Scan(...any) error }) (lexicon.UsageContext, error) {
+	var c lexicon.UsageContext
+	s := &c.Target
+	err := row.Scan(&s.ID, &s.Lemma, &s.Gloss, &s.Reading, &c.PartOfSpeech, &c.RegisterNote, &c.SynsetExample)
+	return c, err
+}
+
+// ReviewSenses returns competing meanings independent of the author's choice.
+// Bound each lemma in the prompt; the reviewer can page through more via lookup.
+func ReviewSenses(ctx context.Context, db *sql.DB, lang, lemma string) ([]lexicon.UsageContext, error) {
+	query, err := senseQuery(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, query+" AND lemma=? ORDER BY id LIMIT 20", lang, lemma)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var result []lexicon.UsageContext
+	for rows.Next() {
+		c, err := scanContext(rows)
+		if err != nil {
+			return nil, err
+		}
+		if c.Target.Gloss != "" {
+			result = append(result, c)
+		}
+	}
+	return result, rows.Err()
+}
+
+func SenseContext(ctx context.Context, db *sql.DB, lang, id string) (lexicon.UsageContext, error) {
+	query, err := senseQuery(ctx, db)
+	if err != nil {
+		return lexicon.UsageContext{}, err
+	}
+	return scanContext(db.QueryRowContext(ctx, query+" AND id=?", lang, id))
 }
 
 func scanSenses(rows *sql.Rows, err error) ([]lexicon.Sense, error) {

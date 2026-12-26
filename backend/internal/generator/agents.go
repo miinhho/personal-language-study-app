@@ -63,6 +63,8 @@ Use the three views in order:
 2. Read the isolated phrase cards as a learner reviewing them without the conversation. Is each a complete usable unit? Does each Korean gloss say just what the visible words mean? Require revision if a card needs missing words to finish the construction or a placeholder to explain a cut-off phrase. Conventional ellipsis and complete idioms are fine.
 3. Cross-check the annotated dialogue against those judgments. Independently paraphrase the Korean situation back into the target language and compare actions, timing and intent with the transcript. Flag changes in intent even when the line translations are fluent. Allow natural Korean situational equivalents and contextually plausible details. Require changes only if a real learner could misunderstand. Check title, tags, translations, Japanese readings, card boundaries and coverage of key expressions. Distinguish errors that would teach a different meaning from equally valid paraphrases. Do not request cosmetic edits.
 
+Disambiguate each dictionary use independently. Read the original and compare the competing entries for that lemma, their definitions, examples and parts of speech. Select the closest sense for the actors, objects and action before comparing the proposed ID. A fluent Korean gloss can hide a wrong sense. Report incompatible senses under cards with the correct ID and definition, using study lookup if necessary. Allow genuinely synonymous senses.
+
 Return one JSON object with these nine required fields, in order:
 - quotedAudience: array of Korean role names addressed ONLY inside quoted speech, sample wording, or a document being discussed. Use [] when absent. These people are outside the conversation.
 - listeners: one array for EACH transcript line in order. Inside each, list the actual live recipient of EVERY spoken sentence in order using stable role names. Determine recipients from how each sentence is phrased and what action it asks of its listener. A speaker can answer one person and then address somebody else without a line break. Keep reported or quoted words within the enclosing speaker’s conversation.
@@ -80,8 +82,19 @@ Review data: `
 // The reviewer sees the candidate, not earlier decisions or instructions.
 func reviewPrompt(ctx context.Context, lex *sql.DB, p wire.Practice, recent []string) (string, error) {
 	entries := make(map[string]lexicon.UsageContext)
+	loaded := map[string]bool{}
 	for _, line := range p.Lines {
 		for _, use := range line.Uses {
+			if !loaded[use.Lemma] {
+				options, err := database.ReviewSenses(ctx, lex, p.Lang, use.Lemma)
+				if err != nil {
+					return "", fmt.Errorf("compare meanings of %q: %w", use.Lemma, err)
+				}
+				for _, option := range options {
+					entries[option.Target.ID] = option
+				}
+				loaded[use.Lemma] = true
+			}
 			entry, ok := entries[use.Sense]
 			if !ok {
 				var err error
@@ -119,10 +132,10 @@ func reviewPrompt(ctx context.Context, lex *sql.DB, p wire.Practice, recent []st
 		Transcript   []string                        `json:"transcript"`
 		Cards        []card                          `json:"cards"`
 		Lang         string                          `json:"lang"`
-		Dialogue     Content                         `json:"dialogue"`
 		Recent       []string                        `json:"recent,omitempty"`
 		Dictionary   map[string]lexicon.UsageContext `json:"dictionary"`
-	}{categories(), p.Situation, transcript, cards, p.Lang, contentFromPractice(p), recent, entries})
+		Dialogue     Content                         `json:"dialogue"`
+	}{categories(), p.Situation, transcript, cards, p.Lang, recent, entries, contentFromPractice(p)})
 	if err != nil {
 		return "", err
 	}

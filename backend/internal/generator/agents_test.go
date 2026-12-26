@@ -88,7 +88,7 @@ func TestReviewPromptUsesSelectedDictionarySense(t *testing.T) {
 		t.Fatal(raw)
 	}
 	hit := data.Dictionary["photo"]
-	if len(data.Dictionary) != 1 || hit.Target.Gloss != "to photograph" || hit.PartOfSpeech != "verb" || hit.SynsetExample != "写真を撮る" || hit.Target.Reading != "とる" {
+	if len(data.Dictionary) != 2 || data.Dictionary["film"].Target.Gloss != "to film" || hit.Target.Gloss != "to photograph" || hit.PartOfSpeech != "verb" || hit.SynsetExample != "写真を撮る" || hit.Target.Reading != "とる" {
 		t.Fatalf("missing independent dictionary evidence: %+v", hit)
 	}
 	if data.Lang != "ja" || len(data.Recent) != 1 || data.Recent[0] != "카메라 고르기" || len(data.Dialogue.Lines) != 2 {
