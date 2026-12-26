@@ -19,9 +19,10 @@ type draftRevision struct {
 	Suggested *curriculumSense `json:"suggested,omitempty"`
 	// A parser failure (e.g. bad offsets) can be solved without changing
 	// learner-facing text. A rejected reviewed draft cannot be resubmitted.
-	InvalidDraft  bool           `json:"invalidDraft,omitempty"`
-	PreviousLines jsontext.Value `json:"previousLines"`
-	Reason        string         `json:"reason"`
+	ReconsiderTask bool           `json:"reconsiderTask,omitempty"`
+	InvalidDraft   bool           `json:"invalidDraft,omitempty"`
+	PreviousLines  jsontext.Value `json:"previousLines"`
+	Reason         string         `json:"reason"`
 }
 
 func (r reviewSession) revise(p wire.Practice, reason string) {
@@ -33,6 +34,13 @@ func (r reviewSession) revise(p wire.Practice, reason string) {
 		return
 	}
 	r.revisions[r.assigned[p.ID].Category] = &draftRevision{PreviousLines: lines, Reason: fmt.Sprintf("%.800s", reason)}
+}
+
+func (r reviewSession) reviseScene(p wire.Practice, reason string) {
+	r.revise(p, reason)
+	if rev := r.revisions[r.assigned[p.ID].Category]; rev != nil {
+		rev.ReconsiderTask = true
+	}
 }
 
 func (r *draftRevision) unchanged(lines []wire.Line) bool {
@@ -64,6 +72,9 @@ func (g pendingGroup) queueRevisions(revisions map[string]*draftRevision, limit 
 	next := pendingGroup{RunID: rand.Text(), ParentRunID: g.RunID, Version: 2, Target: g.Target, Revisions: make(map[string]*draftRevision)}
 	for _, scene := range g.Scenes {
 		if revision := revisions[scene.Category]; revision != nil {
+			if revision.ReconsiderTask && g.Target != nil && !g.Rewritten {
+				next.Alternative = g.Alternative
+			}
 			next.Scenes = append(next.Scenes, scene)
 			next.Revisions[scene.Category] = revision
 			next.Count++

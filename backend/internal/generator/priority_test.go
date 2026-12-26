@@ -169,3 +169,49 @@ func TestCategoryReclassificationRemainsBounded(t *testing.T) {
 		})
 	}
 }
+
+func TestRejectedReviewTaskCanSwitchWithoutReplanning(t *testing.T) {
+	t.Setenv("STUDY_SCENE_PYTHON", "")
+	ctx, lex, db := t.Context(), lexicon(t), priorityStudyDB(t)
+	learner := strings.NewReplacer(`"mine":false`, `"mine":true`, `"mine":true`, `"mine":false`).Replace(draft)
+	a, alt := testSceneBrief("교통", "rail"), testSceneBrief("여행·숙박", "rail")
+	alt.Goal = "도착 후 분실물 신고하기"
+	plans, writes, edits := 0, 0, 0
+	src := StockSource{Planned: true, Request: func(_ context.Context, prompt string) (string, error) {
+		switch {
+		case strings.HasPrefix(prompt, "Plan "):
+			plans++
+			return sceneTestJSON(t, a, alt), nil
+		case strings.Contains(prompt, "Writing data:"):
+			writes++
+			if writes == 1 {
+				return plannedLines(t, learner), nil
+			}
+			if !strings.Contains(prompt, alt.Goal) || !strings.Contains(prompt, "과제 반복") {
+				t.Error("lost alternate plan or feedback")
+			}
+			return strings.NewReplacer(`"index":0`, `"index":1`, "Three.", "Four.").Replace(plannedLines(t, learner)), nil
+		case strings.Contains(prompt, "Editorial data:"):
+			edits++
+			if edits == 1 {
+				return `[{"index":0,"accepted":false,"reason":"과제 반복"}]`, nil
+			}
+			return batchEditorAccept(t, learner), nil
+		case strings.Contains(prompt, "Review data:"):
+			return `[{"index":0,"accepted":true,"reason":""}]`, nil
+		case strings.Contains(prompt, "Release data:"):
+			if !strings.Contains(prompt, alt.Goal) {
+				t.Error("wrong release plan")
+			}
+			return releaseApproval(1), nil
+		}
+		return "", errors.New("unexpected prompt")
+	}}
+	if err := src.RefillPriority(ctx, db, lex, "en", 4); err != nil {
+		t.Fatal(err)
+	}
+	var goal string
+	if err := db.QueryRow(`SELECT json_extract(payload,'$.goal') FROM generation_history WHERE stage='published_scene'`).Scan(&goal); err != nil || goal != alt.Goal || plans != 1 || writes != 2 || edits != 2 {
+		t.Fatalf("goal=%q plans=%d drafts=%d edits=%d err=%v", goal, plans, writes, edits, err)
+	}
+}

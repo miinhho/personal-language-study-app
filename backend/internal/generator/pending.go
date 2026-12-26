@@ -13,6 +13,7 @@ import (
 // Keep the original task constraints across restarts. Recent scenes, however,
 // are read again so editorial review sees the latest published inventory.
 type pendingGroup struct {
+	Alternative *sceneBrief               `json:",omitempty"`
 	ParentRunID string                    `json:",omitempty"`
 	Revisions   map[string]*draftRevision `json:",omitempty"`
 	Rewritten   bool                      `json:",omitempty"`
@@ -111,6 +112,13 @@ func (s StockSource) prepare(ctx context.Context, db, lex *sql.DB, lang, owner s
 		if group.needsRewrite() {
 			n = group.Count
 			request.revisions = group.Revisions
+			if group.Alternative != nil {
+				if request.Target == nil || group.Alternative.Sense != request.Target.Sense || !validCategory(group.Alternative.Category) {
+					return group, "", errors.New("invalid alternative for staged review")
+				}
+				group.Scenes = append(group.Scenes, *group.Alternative)
+				group.Alternative = nil
+			}
 			group.Rewritten = true
 			feedback = nil
 		} else {
@@ -123,7 +131,7 @@ func (s StockSource) prepare(ctx context.Context, db, lex *sql.DB, lang, owner s
 			if err != nil {
 				return group, "", err
 			}
-			group.Scenes, err = parseScenes(raw, request, n)
+			group.Scenes, err = request.writingOptions(raw, n)
 			if err != nil {
 				return group, "", rejectedDraft(err)
 			}
@@ -143,6 +151,13 @@ func (s StockSource) prepare(ctx context.Context, db, lex *sql.DB, lang, owner s
 	if err != nil {
 		return group, "", err
 	}
+	if len(group.Scenes) > n {
+		raw, err = group.selectOption(raw)
+		if err != nil {
+			return group, "", rejectedDraft(err)
+		}
+		group.nearby = nil
+	}
 	group.Count, group.Raw, group.Target = n, raw, request.Target
 	group.Interest, group.Unread, group.Seen, group.Deferred = request.Interest, request.UnreadByCategory, request.seen, request.deferred
 	encoded, err := json.Marshal(group)
@@ -157,4 +172,25 @@ func sameTarget(a, b *reviewTarget) bool {
 		return a == b
 	}
 	return a.Sense == b.Sense && a.Lemma == b.Lemma
+}
+
+// Keep the other validated option for a single task-level rewrite. A resume
+// at the review stage must see only the selected dialogue and its own plan.
+func (g *pendingGroup) selectOption(raw string) (string, error) {
+	normalized, chosen, err := selectDialogue(raw, g.Scenes)
+	if err != nil {
+		return "", err
+	}
+	original := g.Scenes[0]
+	if g.Rewritten {
+		g.Revisions = map[string]*draftRevision{chosen[0].Category: g.Revisions[original.Category]}
+	} else {
+		spare := g.Scenes[1]
+		if original.Goal != chosen[0].Goal {
+			spare = original
+		}
+		g.Alternative = &spare
+	}
+	g.Scenes = chosen
+	return normalized, nil
 }

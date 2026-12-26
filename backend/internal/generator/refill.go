@@ -326,7 +326,7 @@ func (run reviewSession) review(ctx context.Context, lex *sql.DB, lang string, r
 			if lexical != nil && lexical[i] != "" {
 				reason += " / " + lexical[i]
 			}
-			run.revise(drafts[i], reason)
+			run.reviseScene(drafts[i], reason)
 			rejected = errors.Join(rejected, fmt.Errorf("editor %q: %s", drafts[i].Title, reason))
 			continue
 		}
@@ -489,7 +489,7 @@ func (run reviewSession) release(ctx context.Context, request plan, accepted []w
 	ready := accepted[:0]
 	for i, reason := range results {
 		if reason != "" {
-			run.revise(accepted[i], reason)
+			run.reviseScene(accepted[i], reason)
 			rejected = errors.Join(rejected, fmt.Errorf("final review %q: %s", accepted[i].Title, reason))
 			continue
 		}

@@ -186,3 +186,78 @@ func TestTargetHistoryPreservesDecisionsAcrossCategories(t *testing.T) {
 		t.Fatalf("unexpected target context %v: %s", recent, prompt)
 	}
 }
+
+func TestWriterSelectsOneTransferTaskBeforeDraftCheckpoint(t *testing.T) {
+	p := plan{Target: &reviewTarget{Sense: "rail", Previous: []string{"지난 기차 찾기"}, Evidence: &curriculumSense{Sense: "rail"}}}
+	a := testSceneBrief(categories[0], "rail")
+	other := testSceneBrief(categories[1], "rail")
+	other.Goal = "대체 노선 결정"
+	raw := sceneTestJSON(t, a, other)
+	options, err := p.writingOptions(raw, 1)
+	if err != nil || len(options) != 2 {
+		t.Fatalf("options: %v %v", options, err)
+	}
+	prompt, err := p.writingPrompt("en", options, reviewHistory(p, options, nil))
+	if err != nil || !strings.Contains(prompt, "Choose ONE") || !strings.Contains(prompt, other.Goal) || !strings.Contains(prompt, p.Target.Previous[0]) {
+		t.Fatalf("missing comparison: %v %s", err, prompt)
+	}
+	const answer = `[{"index":1,"lines":[{"mine":true,"text":"Which train?"}]}]`
+	selected, scenes, err := selectDialogue(answer, options)
+	if err != nil || len(scenes) != 1 || scenes[0].Goal != other.Goal {
+		t.Fatal(err, scenes)
+	}
+	bound, err := bindDialogues(selected, "en", scenes)
+	if err != nil || len(bound) != 1 || !strings.Contains(string(bound[0]), other.Goal) || strings.Contains(string(bound[0]), a.Goal) {
+		t.Fatalf("bound %s %v", bound, err)
+	}
+	for _, bad := range []string{`[{"index":2,"lines":[]}]`, `[{"lines":[]}]`, `[{"index":1},{"index":0}]`, `[{"index":0,"note":"unknown"}]`} {
+		if _, _, err := selectDialogue(bad, options); err == nil {
+			t.Errorf("accepted choice %s", bad)
+		}
+	}
+	if _, err := (plan{}).writingOptions(raw, 1); err == nil {
+		t.Fatal("ordinary batch count changed")
+	}
+	other.Sense = "wrong"
+	options, err = p.writingOptions(sceneTestJSON(t, other, a), 1)
+	if err != nil || len(options) != 1 || options[0].Goal != a.Goal {
+		t.Fatal("lost valid option", err)
+	}
+	if _, err := p.writingOptions(sceneTestJSON(t, other), 1); err == nil {
+		t.Fatal("accepted wrong sense")
+	}
+}
+
+func TestReviewAlternativeSurvivesOnlyOneTaskRewrite(t *testing.T) {
+	for _, category := range []string{categories[0], categories[1]} {
+		first, second := testSceneBrief(categories[0], "rail"), testSceneBrief(category, "rail")
+		second.Goal = "도착 후 분실물 신고"
+		group := pendingGroup{RunID: "orig", Target: &reviewTarget{Sense: "rail"}, Scenes: []sceneBrief{first, second}}
+		const chooseSecond = `[{"index":1,"lines":[]}]`
+		if _, err := group.selectOption(chooseSecond); err != nil || group.Scenes[0].Goal != second.Goal || group.Alternative.Goal != first.Goal {
+			t.Fatal(group, err)
+		}
+		for _, task := range []bool{false, true} {
+			rev := &draftRevision{Reason: "기존 과제를 반복함", ReconsiderTask: task, PreviousLines: []byte("[]")}
+			payload, err := group.queueRevisions(map[string]*draftRevision{category: rev}, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var resumed pendingGroup
+			if err := json.Unmarshal([]byte(payload), &resumed); err != nil {
+				t.Fatal(err)
+			}
+			if (resumed.Alternative != nil) != task || resumed.Count != 1 {
+				t.Fatalf("wrong fallback %s", payload)
+			}
+			if task {
+				resumed.Scenes = append(resumed.Scenes, *resumed.Alternative)
+				resumed.Alternative = nil
+				resumed.Rewritten = true
+				if _, err := resumed.selectOption(chooseSecond); err != nil || resumed.Scenes[0].Goal != first.Goal || resumed.Alternative != nil || resumed.Revisions[first.Category] == nil || len(resumed.Revisions) != 1 {
+					t.Fatal(resumed, err)
+				}
+			}
+		}
+	}
+}
