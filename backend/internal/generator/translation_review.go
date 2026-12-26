@@ -11,8 +11,9 @@ import (
 )
 
 type sourceReading struct {
-	Rendering []string `json:"rendering,omitempty"`
-	Intent    string   `json:"intent,omitempty"`
+	Event     *sourceEvent `json:"event,omitempty"`
+	Rendering []string     `json:"rendering,omitempty"`
+	Intent    string       `json:"intent,omitempty"`
 }
 
 func readingText(s string, max int) bool {
@@ -41,7 +42,7 @@ func (r reviewSession) readSource(ctx context.Context, drafts []wire.Practice, r
 	}
 	var refs []sourceReading
 	if r.indexed {
-		prompt = sourceInstructions + prompt
+		prompt = eventInstructions + sourceInstructions + prompt
 		refs = make([]sourceReading, len(drafts))
 	}
 	var edited []wire.Practice
@@ -50,11 +51,21 @@ func (r reviewSession) readSource(ctx context.Context, drafts []wire.Practice, r
 		var err error
 		clear(refs)
 		edited, reasons, err = readEditorial(raw, drafts, refs)
-		return err
+		if err != nil {
+			return err
+		}
+		return checkSourceEvents(drafts, reasons, refs)
 	}
 	raw, err := r.checkpointAsk(ctx, "editor", prompt, decode)
 	if err == nil && edited == nil {
 		err = decode(raw)
+	}
+	if err == nil && r.events != nil {
+		for i, ref := range refs {
+			if reasons[i] == "" {
+				r.events[drafts[i].ID] = *ref.Event
+			}
+		}
 	}
 	return edited, reasons, refs, err
 }
@@ -64,9 +75,11 @@ func (r reviewSession) readSource(ctx context.Context, drafts []wire.Practice, r
 // Preserve the writer's alternative only as evidence for the lexical judge.
 func adoptReading(p *wire.Practice, src sourceReading) sourceReading {
 	lines := slices.Clone(p.Lines)
-	alternate := sourceReading{Intent: src.Intent, Rendering: make([]string, len(lines))}
+	alternate := sourceReading{Event: src.Event, Intent: src.Intent, Rendering: make([]string, len(lines))}
 	for i := range lines {
-		alternate.Rendering[i] = lines[i].Translation
+		if validCorrectionKorean(lines[i].Translation, 500) {
+			alternate.Rendering[i] = lines[i].Translation
+		}
 		lines[i].Translation = src.Rendering[i]
 		lines[i].Uses = slices.Clone(lines[i].Uses)
 	}

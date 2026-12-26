@@ -243,6 +243,7 @@ func (a *soakAdapter) request(t *testing.T, _ context.Context, prompt string) (s
 				rendering = append(rendering, line.Translation)
 			}
 			reports = append(reports, map[string]any{"index": i, "accepted": true, "reason": "", "title": p.Title, "intent": "승객이 탑승 정보를 확인한다.", "rendering": rendering,
+				"event":    map[string]any{"response": "verify", "line": 0, "support": 0, "quote": d.Turns[0].Text, "claim": d.Turns[0].Text, "alternative": "Another problem. 別の状況。"},
 				"category": p.Category, "situation": p.Situation, "tags": []string{}})
 		}
 		return soakJSON(t, reports), nil

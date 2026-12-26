@@ -36,7 +36,7 @@ func (a *pipelineAdapter) generate(_ context.Context, prompt string) (string, er
 		if a.failEditor.Swap(false) {
 			return "", errors.New("simulated transport failure")
 		}
-		return `[{"index":0,"accepted":true,"reason":"","title":"기차 승강장 확인","category":"교통","situation":"역에서 기차 승강장을 확인하는 상황","tags":[],"intent":"기차가 도착해서 승강장을 확인한다.","rendering":["기차 왔어!","가자!","몇 번 승강장이지?","삼 번이야."]}]`, nil
+		return `[{"index":0,"accepted":true,"reason":"","event":{"response":"identify","line":2,"claim":"A passenger asks where to board.","alternative":"A passenger asks when to board.","support":2,"quote":"Which platform?"},"title":"기차 승강장 확인","category":"교통","situation":"역에서 기차 승강장을 확인하는 상황","tags":[],"intent":"기차가 도착해서 승강장을 확인한다.","rendering":["기차 왔어!","가자!","몇 번 승강장이지?","삼 번이야."]}]`, nil
 	case strings.Contains(prompt, "Review data: "):
 		a.lexical.Add(1)
 		return mockLexical(prompt)

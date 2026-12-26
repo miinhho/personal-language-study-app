@@ -30,15 +30,16 @@ func releaseApproval(n int) string {
 func batchEditorAccept(t *testing.T, drafts ...string) string {
 	t.Helper()
 	type metadata struct {
-		Rendering []string `json:"rendering"`
-		Intent    string   `json:"intent"`
-		Index     int      `json:"index"`
-		Accepted  bool     `json:"accepted"`
-		Reason    string   `json:"reason"`
-		Title     string   `json:"title"`
-		Category  string   `json:"category"`
-		Situation string   `json:"situation"`
-		Tags      []string `json:"tags"`
+		Event     sourceEvent `json:"event"`
+		Rendering []string    `json:"rendering"`
+		Intent    string      `json:"intent"`
+		Index     int         `json:"index"`
+		Accepted  bool        `json:"accepted"`
+		Reason    string      `json:"reason"`
+		Title     string      `json:"title"`
+		Category  string      `json:"category"`
+		Situation string      `json:"situation"`
+		Tags      []string    `json:"tags"`
 	}
 	reports := make([]metadata, 0, len(drafts))
 	for i, raw := range drafts {
@@ -47,13 +48,16 @@ func batchEditorAccept(t *testing.T, drafts ...string) string {
 			t.Fatal(err)
 		}
 		var source struct {
-			Lines []struct{ Translation string }
+			Lines []struct{ Translation, Text string }
 		}
 		if err := json.Unmarshal([]byte(raw), &source); err != nil {
 			t.Fatal(err)
 		}
 		for _, line := range source.Lines {
 			p.Rendering = append(p.Rendering, line.Translation)
+		}
+		if len(source.Lines) > 0 {
+			p.Event = sourceEvent{Response: "acknowledge", Line: new(int), Claim: source.Lines[0].Text, Alternative: "A different situation. 別の状況。", Support: new(int), Quote: source.Lines[0].Text}
 		}
 		p.Intent = "상대방에게 물어 필요한 정보를 확인한다."
 		p.Index, p.Accepted = i, true

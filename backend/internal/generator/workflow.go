@@ -15,6 +15,7 @@ import (
 )
 
 type reviewSession struct {
+	events         map[string]sourceEvent
 	selection      selectionRules
 	slots          int
 	patches        map[string]string
@@ -61,7 +62,7 @@ func (r reviewSession) checkpointAsk(ctx context.Context, stage, prompt string, 
 }
 
 func (s StockSource) session(db *sql.DB, lang, id string) reviewSession {
-	return reviewSession{source: s, db: db, lang: lang, id: id, patches: make(map[string]string), performed: make(map[string]*performedTask), focus: make(map[string][]string), optional: make(map[string][]spanCandidate), assigned: make(map[string]sceneBrief)}
+	return reviewSession{events: make(map[string]sourceEvent), source: s, db: db, lang: lang, id: id, patches: make(map[string]string), performed: make(map[string]*performedTask), focus: make(map[string][]string), optional: make(map[string][]spanCandidate), assigned: make(map[string]sceneBrief)}
 }
 
 func (r reviewSession) ask(ctx context.Context, stage, prompt string) (string, error) {
