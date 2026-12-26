@@ -8,6 +8,7 @@ from time import perf_counter
 import faiss
 import numpy as np
 
+from study_pipeline.neighbors import DEFAULT_K
 from study_pipeline.sources import DATA
 from study_pipeline.validation import check_neighbors, matrix
 
@@ -19,11 +20,11 @@ def contrast(db, lang, term, cue, positive, negative):
     # A cue can itself be polysemous. The graph keeps only its highest
     # scoring sense for a given source, so compare the same maxima here.
     cue_rows = db.execute(
-        """SELECT vector FROM senses JOIN embeddings ON id=sense
+        """SELECT vector FROM senses LEFT JOIN embeddings ON id=sense
            WHERE lang=? AND lemma=?""",
         (lang, cue),
     ).fetchall()
-    if not cue_rows:
+    if not cue_rows or any(blob is None for (blob,) in cue_rows):
         raise ValueError(f"Missing {lang} cue: {cue}")
     contexts = matrix([row[0] for row in cue_rows])
     sources = []
@@ -122,8 +123,8 @@ def evaluate(db, lang, pairs, *, enforce=True):
         raise ValueError(f"{lang} contrasts do not beat the fixed-sense baseline")
 
 
-def check(db, expected_k=None):
-    check_neighbors(db, expected_k)
+def check(db):
+    check_neighbors(db, DEFAULT_K)
 
     for lang, pairs in PAIRS.items():
         check_graph(db, lang)
@@ -137,7 +138,7 @@ def check(db, expected_k=None):
             (lang,),
         ).fetchall()
         if len(rows) < 50:
-            raise ValueError("Build the study lexicon with everyday.txt first")
+            raise ValueError(f"Too few {lang} vectors for top-50 verification")
         vectors = matrix([row[0] for row in rows])
         index = faiss.IndexFlatIP(384)
         index.add(vectors)

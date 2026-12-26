@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from evaluation.contrasts import HELD_OUT, PAIRS
-from evaluation.quality import contrast, evaluate, ranks
+from evaluation.quality import check, contrast, evaluate, ranks
 from study_pipeline.lexicon import SCHEMA
 from study_pipeline.validation import check_neighbors, matrix
 
@@ -46,6 +46,9 @@ def test_rank_uses_the_best_sense_per_other_spelling(db):
     np.testing.assert_array_equal(
         ranks(db, "en", ["cold"] * 2, ["cough"] * 2, queries, scores), [2, 2]
     )
+    db.execute("DELETE FROM embeddings WHERE sense='d'")
+    with pytest.raises(ValueError, match="Missing en cue"):
+        contrast(db, "en", "cold", "cough", "illness", "temperature")
 
 
 def test_report_distinguishes_cosine_winners_from_truncated_edges(db, capsys):
@@ -90,7 +93,7 @@ def test_uniformly_truncated_graph_cannot_replace_a_full_build(db):
                'embedding',0.9 FROM embeddings""")
     check_neighbors(db, 1)
     with pytest.raises(ValueError, match="Unexpected en neighbor count"):
-        check_neighbors(db, 2)
+        check(db)
 
 
 def test_contrasts_cover_distinct_words_and_cues_in_each_language():

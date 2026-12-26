@@ -2,7 +2,9 @@
 
 import argparse
 import json
+import sqlite3
 import subprocess
+from contextlib import closing
 from pathlib import Path
 
 from study_pipeline.sources import DATA
@@ -39,7 +41,9 @@ def evaluate(binary, lang, pairs, *, strict=False):
                 raise ValueError(f"Expected one {term} sense for {keyword}, got {len(matches)}")
             target = matches[0]
             hits = lookup(binary, lang, term, cue)
-            if hits.keys() != baseline.keys() or "cueScore" not in hits[target]:
+            if hits.keys() != baseline.keys() or any(
+                item.get("cueScore") is None for item in hits.values()
+            ):
                 raise ValueError(f"Missing score or changed result set for {term} + {cue}")
             plain.append(list(baseline).index(target) + 1)
             ranked.append(list(hits).index(target) + 1)
@@ -65,6 +69,20 @@ def evaluate(binary, lang, pairs, *, strict=False):
         raise ValueError(f"{lang} cue MRR did not improve on plain lookup")
 
 
+def check(binary, *, strict=False):
+    # A partially embedded cue still produces a score, but over fewer meanings.
+    path = DATA / "lexicon.sqlite"
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+        if db.execute("""SELECT 1 FROM senses s LEFT JOIN embeddings e ON e.sense=s.id
+                         WHERE e.sense IS NULL LIMIT 1""").fetchone():
+            raise ValueError("Incomplete embeddings. Run python -m study_pipeline first.")
+    for lang, pairs in PAIRS.items():
+        print(lang, "reference")
+        evaluate(binary, lang, pairs, strict=strict)
+        print(lang, "held-out")
+        evaluate(binary, lang, HELD_OUT[lang])
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path, help="Path to the built Go service")
@@ -74,9 +92,4 @@ if __name__ == "__main__":
         help="Require higher per-language reference mean reciprocal rank with cues",
     )
     args = parser.parse_args()
-    binary = args.binary.resolve(strict=True)
-    for lang, pairs in PAIRS.items():
-        print(lang, "reference")
-        evaluate(binary, lang, pairs, strict=args.strict)
-        print(lang, "held-out")
-        evaluate(binary, lang, HELD_OUT[lang])
+    check(args.binary.resolve(strict=True), strict=args.strict)
