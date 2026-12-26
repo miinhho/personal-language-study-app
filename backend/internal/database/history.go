@@ -13,6 +13,15 @@ type GenerationHistory struct {
 	StockLemmas      []string
 	StockSenses      map[string]bool
 	UnreadByCategory map[string]int
+	RecentOpenings   []OpeningTurn
+}
+
+// OpeningTurn gives the writer concrete recent examples of who began a
+// conversation. Mine identifies the learner's voice.
+type OpeningTurn struct {
+	Mine     bool   `json:"mine"`
+	Text     string `json:"text"`
+	Category string `json:"category"`
 }
 
 // Older tasks without a focus list retain the original all-usage behavior.
@@ -86,6 +95,30 @@ func ExposureHistory(ctx context.Context, db *sql.DB, lang string) (GenerationHi
 		}
 	}
 	if err := rows.Err(); err != nil {
+		return h, err
+	}
+	// Include newly published dialogues even before they are opened. This also
+	// supplies the writer with same-day openings when a later slot is started.
+	rows, err = tx.QueryContext(ctx, `WITH recent AS (
+        SELECT id,situation,created_at FROM practices WHERE lang=? ORDER BY created_at DESC,id DESC LIMIT 12
+    ) SELECT u.mine,substr(u.original,1,250),s.category FROM recent r
+      JOIN utterances u ON u.practice=r.id AND u.line=0 JOIN situations s ON s.id=r.situation
+      ORDER BY r.created_at DESC,r.id DESC`, lang)
+	if err != nil {
+		return h, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var opening OpeningTurn
+		if err := rows.Scan(&opening.Mine, &opening.Text, &opening.Category); err != nil {
+			return h, err
+		}
+		h.RecentOpenings = append(h.RecentOpenings, opening)
+	}
+	if err := rows.Err(); err != nil {
+		return h, err
+	}
+	if err := rows.Close(); err != nil {
 		return h, err
 	}
 	rows, err = tx.QueryContext(ctx, "SELECT substr(title,1,100) FROM practices WHERE lang=? ORDER BY created_at DESC,id DESC LIMIT 12", lang)

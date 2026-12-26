@@ -327,6 +327,7 @@ func (s StockSource) Daily(ctx context.Context, db, lex *sql.DB, lang string) (e
 			}
 			j.Assignment.StockLemmas = h.StockLemmas[:min(20, len(h.StockLemmas))]
 			j.Assignment.RecentSituations = h.RecentSituations[:min(12, len(h.RecentSituations))]
+			j.Assignment.RecentOpenings = h.RecentOpenings
 			if plan.Failures > 0 {
 				j.Feedback = "The previous attempt was not published. Choose a different premise and conversational goal within this category."
 			}

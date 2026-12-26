@@ -53,6 +53,10 @@ func TestPlanLessonsVariesExperiencesAfterConsumption(t *testing.T) {
 		len(next[0].RecentSituations) == 0 || next[0].RecentSituations[0] != p.Situation {
 		t.Fatalf("after consumption: %+v, %v", next, err)
 	}
+	if len(next[0].RecentOpenings) != 1 || next[0].RecentOpenings[0].Mine != p.Lines[0].Mine ||
+		next[0].RecentOpenings[0].Text != p.Lines[0].Text {
+		t.Fatalf("missing actual opening: %+v", next[0].RecentOpenings)
+	}
 	// Ratings do not change exposure planning.
 	_, err = db.Exec(`INSERT INTO events(id,payload,received_at) VALUES('grade',
         '{"id":"grade","lang":"ja","kind":"grade","wordId":"hurry","at":1780000001000,"rating":1}',1)`)

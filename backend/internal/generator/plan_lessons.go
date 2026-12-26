@@ -16,6 +16,7 @@ type Assignment struct {
 	Category           string                  `json:"category"`
 	RecentSituations   []string                `json:"recentSituations,omitempty"`
 	CategorySituations []string                `json:"categorySituations,omitempty"`
+	RecentOpenings     []database.OpeningTurn  `json:"recentOpenings,omitempty"`
 	StockLemmas        []string                `json:"stockLemmas,omitempty"`
 	Learner            database.LearnerProfile `json:"learner"`
 	RelatedSenses      []PlanSense             `json:"relatedSenses,omitempty"`
@@ -102,6 +103,7 @@ func planLessons(ctx context.Context, db, lex *sql.DB, lang string, n int) ([]As
 		a := Assignment{Category: best, Learner: learner,
 			RecentSituations:   planScenes(history.RecentSituations, 12),
 			CategorySituations: planScenes(history.RecentByCategory[best], 4),
+			RecentOpenings:     history.RecentOpenings,
 			StockLemmas:        append([]string(nil), history.StockLemmas[:min(20, len(history.StockLemmas))]...)}
 		if len(related) > 0 {
 			a.RelatedSenses = append([]PlanSense(nil), related[:min(3, len(related))]...)
