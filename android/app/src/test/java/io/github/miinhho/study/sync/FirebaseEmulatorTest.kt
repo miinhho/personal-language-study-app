@@ -47,11 +47,13 @@ class FirebaseEmulatorTest {
     private var liveDatabase: File? = null
 
     // Run the same CLI a user runs, always against a disposable database on loopback.
-    private fun pc(vararg args: String): String {
+    private fun pc(vararg args: String): String = pcAt(liveDatabase ?: temp.root.resolve("pc.sqlite"), *args)
+
+    private fun pcAt(database: File, vararg args: String): String {
         val backend = File("../../backend").canonicalFile
         val exe = if (File.separatorChar == '\\') "bin/study.exe" else "bin/study"
         val command = ProcessBuilder(
-            backend.resolve(exe).absolutePath, "-db", (liveDatabase ?: temp.root.resolve("pc.sqlite")).absolutePath,
+            backend.resolve(exe).absolutePath, "-db", database.absolutePath,
             "-project", "demo-study", "-owner", "study-owner", *args,
         ).directory(backend).redirectErrorStream(true)
         command.environment()["FIRESTORE_EMULATOR_HOST"] = "127.0.0.1:8080"
@@ -115,17 +117,27 @@ class FirebaseEmulatorTest {
         check(!File("${target.path}-wal").exists() && !File("${target.path}-shm").exists()) {
             "Existing SQLite sidecars in $directory"
         }
-        check(target.createNewFile()) { "Refusing to overwrite $target" }
+        val base = System.getenv("STUDY_LIVE_BASE_DB")
+        if (base == null) {
+            check(target.createNewFile()) { "Refusing to overwrite $target" }
+        } else {
+            // The base already contains the follow-up practices and prior learning
+            // history. Snapshot it so this run cannot modify the original.
+            check(!target.exists()) { "Refusing to overwrite $target" }
+            pcAt(File(base).canonicalFile, "-backup", target.absolutePath)
+        }
         liveDatabase = target
         val context = RuntimeEnvironment.getApplication()
         val session = requireNotNull(FirebaseSession.create(context))
         val db = Room.inMemoryDatabaseBuilder(context, StudyDatabase::class.java).build()
         try {
             withTimeout(600_000L) {
-                for ((index, line) in lines.withIndex()) {
-                    val input = temp.newFile("live-$index.json")
-                    input.writeText(line, Charsets.UTF_8)
-                    pc("-import", input.absolutePath)
+                if (base == null) {
+                    for ((index, line) in lines.withIndex()) {
+                        val input = temp.newFile("live-$index.json")
+                        input.writeText(line, Charsets.UTF_8)
+                        pc("-import", input.absolutePath)
+                    }
                 }
                 pc("-sync")
                 assertStock(counts)
