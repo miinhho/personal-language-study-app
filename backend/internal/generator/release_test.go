@@ -283,3 +283,16 @@ func TestSurplusNeverConsumesTheLastReleaseCall(t *testing.T) {
 		t.Fatal(calls, decisions, err)
 	}
 }
+
+func TestSpeechCitationCasingIsLimitedToTheStartOfTheTurn(t *testing.T) {
+	for _, tc := range []struct {
+		quote string
+		valid bool
+	}{
+		{"The gallery", true}, {"the gallery", true}, {"at Noon", true}, {"at noon", false}, {"the Gallery", false}, {"the museum", false}, {"", false},
+	} {
+		if got := citesSpeech("The gallery opens at Noon.", tc.quote); got != tc.valid {
+			t.Errorf("%q: got %v", tc.quote, got)
+		}
+	}
+}

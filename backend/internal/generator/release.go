@@ -66,7 +66,7 @@ func coherentTurns(turns []turnReview, lines []wire.Line) (bool, error) {
 		// that was never established or available to this speaker.
 		switch turn.Prior {
 		case "supported":
-			if turn.Source == nil || *turn.Source < 0 || *turn.Source >= i || turn.Quote == nil || strings.TrimSpace(*turn.Quote) == "" || !strings.Contains(lines[*turn.Source].Text, *turn.Quote) {
+			if turn.Source == nil || *turn.Source < 0 || *turn.Source >= i || turn.Quote == nil || strings.TrimSpace(*turn.Quote) == "" || !citesSpeech(lines[*turn.Source].Text, *turn.Quote) {
 				return false, fmt.Errorf("invalid earlier source for line %d", i)
 			}
 		case "none", "unsupported", "unknown":
@@ -81,7 +81,7 @@ func coherentTurns(turns []turnReview, lines []wire.Line) (bool, error) {
 		}
 		switch turn.Effect {
 		case "confirm":
-			if turn.Prior != "supported" || turn.Trigger == nil || strings.TrimSpace(*turn.Trigger) == "" || !strings.Contains(lines[i].Text, *turn.Trigger) || *turn.Trigger == *turn.Quote {
+			if turn.Prior != "supported" || turn.Trigger == nil || strings.TrimSpace(*turn.Trigger) == "" || !citesSpeech(lines[i].Text, *turn.Trigger) || strings.EqualFold(*turn.Trigger, *turn.Quote) {
 				return false, fmt.Errorf("missing distinct confirmation evidence at line %d", i)
 			}
 		case "advance", "redundant":
@@ -337,4 +337,17 @@ func (r reviewSession) judge(ctx context.Context, practices []wire.Practice, rec
 		reasons[i] = fixed[j]
 	}
 	return reasons, nil
+}
+
+// A reviewer may lowercase the first letter of a sentence when quoting it
+// inside an explanation. Only review evidence gets this tolerance. Card text
+// and offsets must still point to the exact source spelling.
+func citesSpeech(line, quote string) bool {
+	if quote == "" {
+		return false
+	}
+	if strings.Contains(line, quote) {
+		return true
+	}
+	return len(quote) > 1 && len(line) >= len(quote) && line[0] >= 'A' && line[0] <= 'Z' && quote[0] == line[0]+('a'-'A') && strings.HasPrefix(line[1:], quote[1:])
 }
