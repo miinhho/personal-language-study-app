@@ -427,7 +427,14 @@ func (run reviewSession) validateDrafts(ctx context.Context, lex *sql.DB, lang s
 		if run.indexed {
 			kind = plannedDialogue
 		}
-		p, err := parse(ctx, lex, bytes.NewReader(item), lang, kind)
+		var p wire.Practice
+		var err error
+		var optional []spanCandidate
+		if run.indexed {
+			p, optional, err = focusDraft(ctx, lex, lang, item, run.scenes[i], request)
+		} else {
+			p, err = parse(ctx, lex, bytes.NewReader(item), lang, kind)
+		}
 		if ctx.Err() != nil {
 			return nil, nil, ctx.Err()
 		}
@@ -466,6 +473,9 @@ func (run reviewSession) validateDrafts(ctx context.Context, lex *sql.DB, lang s
 			continue
 		}
 		seen[key] = true
+		if run.optional != nil && len(optional) > 0 {
+			run.optional[p.ID] = optional
+		}
 		delete(allowed, p.Category)
 		drafts = append(drafts, p)
 	}

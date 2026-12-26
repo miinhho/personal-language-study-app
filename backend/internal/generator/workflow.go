@@ -18,6 +18,7 @@ type reviewSession struct {
 	performed      map[string]*performedTask
 	focus          map[string][]string
 	extras         suggestions
+	optional       map[string][]spanCandidate
 	previous       map[string]*draftRevision
 	revisions      map[string]*draftRevision
 	indexed        bool
@@ -58,7 +59,7 @@ func (r reviewSession) checkpointAsk(ctx context.Context, stage, prompt string, 
 }
 
 func (s StockSource) session(db *sql.DB, lang, id string) reviewSession {
-	return reviewSession{source: s, db: db, lang: lang, id: id, performed: make(map[string]*performedTask), focus: make(map[string][]string), extras: make(suggestions), assigned: make(map[string]sceneBrief)}
+	return reviewSession{source: s, db: db, lang: lang, id: id, performed: make(map[string]*performedTask), focus: make(map[string][]string), extras: make(suggestions), optional: make(map[string][]spanCandidate), assigned: make(map[string]sceneBrief)}
 }
 
 func (r reviewSession) ask(ctx context.Context, stage, prompt string) (string, error) {
@@ -171,8 +172,15 @@ func (r reviewSession) initialLexical(ctx context.Context, lex *sql.DB, drafts [
 			if err != nil {
 				return nil, err
 			}
-			if len(candidates) > 0 {
-				options[p.ID] = candidates
+			// Preserve dictionary-validated writer proposals before scanning for
+			// additional spans. Neither becomes an annotation without review.
+			for _, c := range append(r.optional[p.ID], candidates...) {
+				if slices.ContainsFunc(options[p.ID], func(v spanCandidate) bool {
+					return v.Line == c.Line && v.Usage.Start == c.Usage.Start && v.Usage.End == c.Usage.End && v.Usage.Sense == c.Usage.Sense
+				}) {
+					continue
+				}
+				options[p.ID] = append(options[p.ID], c)
 			}
 		}
 		prompt = options.prompt(drafts, false) + prompt
@@ -185,7 +193,7 @@ func (r reviewSession) initialLexical(ctx context.Context, lex *sql.DB, drafts [
 		return nil, err
 	}
 	reasons, err := CheckReview(raw, len(drafts))
-	if err == nil && len(options) > 0 {
+	if err == nil && r.indexed && r.extras != nil {
 		err = r.extras.propose(ctx, lex, drafts, options, raw)
 	}
 	return reasons, err

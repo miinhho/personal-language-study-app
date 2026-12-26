@@ -1,6 +1,7 @@
 package generator
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -12,6 +13,140 @@ import (
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
+
+// Separate the lesson's required annotation from optional writer suggestions.
+// Each candidate is parsed against the dictionary independently. The original
+// speech and display fields are unchanged, and optional candidates still need
+// the lexical and release judges' approval before attachment.
+func focusDraft(ctx context.Context, lex *sql.DB, lang string, raw jsontext.Value, scene sceneBrief, request plan) (wire.Practice, []spanCandidate, error) {
+	if len(raw) > 500_000 {
+		return wire.Practice{}, nil, errors.New("practice exceeds 500 KB")
+	}
+	var doc map[string]jsontext.Value
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return wire.Practice{}, nil, err
+	}
+	var lines []map[string]jsontext.Value
+	if err := json.Unmarshal(doc["lines"], &lines); err != nil {
+		return wire.Practice{}, nil, err
+	}
+	type candidate struct {
+		line  int
+		mine  bool
+		sense string
+		raw   jsontext.Value
+	}
+	var candidates []candidate
+	for i, line := range lines {
+		var mine bool
+		if err := json.Unmarshal(line["mine"], &mine); err != nil {
+			return wire.Practice{}, nil, err
+		}
+		var uses []jsontext.Value
+		if v := line["uses"]; v != nil {
+			if err := json.Unmarshal(v, &uses); err != nil {
+				return wire.Practice{}, nil, err
+			}
+		}
+		for _, u := range uses {
+			if len(candidates) >= 32 {
+				break
+			}
+			var header struct {
+				Sense string `json:"sense"`
+			}
+			if json.Unmarshal(u, &header) == nil {
+				candidates = append(candidates, candidate{i, mine, header.Sense, u})
+			}
+		}
+	}
+	// A learner occurrence is preferred for an unassigned novel expression.
+	// An assigned sense must never be replaced by a different expression.
+	slices.SortStableFunc(candidates, func(a, b candidate) int {
+		if scene.Sense != "" && (a.sense == scene.Sense) != (b.sense == scene.Sense) {
+			if a.sense == scene.Sense {
+				return -1
+			}
+			return 1
+		}
+		if a.mine != b.mine {
+			if a.mine {
+				return -1
+			}
+			return 1
+		}
+		return 0
+	})
+	var main wire.Practice
+	var optional []spanCandidate
+	var firstErr error
+	for _, c := range candidates {
+		if main.ID == "" && scene.Sense != "" && (c.sense != scene.Sense || (scene.Decision != nil && !c.mine)) {
+			continue
+		}
+		if main.ID == "" && (request.stockSenses[c.sense] || request.deferred[c.sense] >= maxTargetFailures) && request.Target == nil {
+			continue
+		}
+		if main.ID != "" && (len(optional) >= 8 || slices.ContainsFunc(optional, func(s spanCandidate) bool { return s.Usage.Sense == c.sense })) {
+			continue
+		}
+		for _, line := range lines {
+			line["uses"] = jsontext.Value(`[]`)
+		}
+		lines[c.line]["uses"], _ = json.Marshal([]jsontext.Value{c.raw})
+		doc["lines"], _ = json.Marshal(lines)
+		data, err := json.Marshal(doc)
+		if err != nil {
+			return wire.Practice{}, nil, err
+		}
+		p, err := parse(ctx, lex, bytes.NewReader(data), lang, plannedDialogue)
+		if err != nil {
+			if errors.Is(err, errLexicon) || ctx.Err() != nil {
+				return wire.Practice{}, nil, err
+			}
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		if main.ID == "" {
+			if !scene.matchesSpeaker(p) {
+				continue
+			}
+			if err := request.validate(p); err != nil {
+				if firstErr == nil {
+					firstErr = err
+				}
+				continue
+			}
+			main = p
+			continue
+		}
+		u := p.Lines[c.line].Uses[0]
+		if usesSense(main, u.Sense) || slices.ContainsFunc(main.Lines[c.line].Uses, func(v wire.Usage) bool { return u.Start < v.End && v.Start < u.End }) ||
+			slices.ContainsFunc(optional, func(v spanCandidate) bool { return v.Line == c.line && u.Start < v.Usage.End && v.Usage.Start < u.End }) {
+			continue
+		}
+		evidence, err := lessonEvidence(ctx, lex, lang, u.Sense)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return wire.Practice{}, nil, fmt.Errorf("%w: %w", errLexicon, err)
+		}
+		optional = append(optional, spanCandidate{c.line, u, evidence.Gloss, evidence.PartOfSpeech})
+	}
+	if main.ID == "" {
+		if firstErr != nil {
+			return wire.Practice{}, nil, firstErr
+		}
+		if request.Target != nil {
+			return wire.Practice{}, nil, fmt.Errorf("missing required review sense %q in the learner’s own turn (mine=true)", request.Target.Sense)
+		}
+		return wire.Practice{}, nil, fmt.Errorf("missing valid required or novel learner expression %q", scene.Sense)
+	}
+	return main, optional, nil
+}
 
 // The editor and lexical reviewer see compacted subsets. Join their decisions
 // back to the original task through its immutable practice ID.
