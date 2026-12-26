@@ -195,7 +195,7 @@ func TestLastOpenSlotChoosesOneFeasibleTask(t *testing.T) {
 		t.Fatal(err, prompt)
 	}
 	_, chosen, err := selectDialogue(`[{"index":1,"lines":[]}]`, opts)
-	if err != nil || len(chosen) != 1 || chosen[0].Goal != b.Goal {
+	if err != nil || chosen != 1 {
 		t.Fatal(chosen, err)
 	}
 	a.Decision = nil
@@ -205,5 +205,14 @@ func TestLastOpenSlotChoosesOneFeasibleTask(t *testing.T) {
 	}
 	if _, err := p.feasibleOptions(ctx, lex, "en", sceneTestJSON(t, a, b), 2); err == nil {
 		t.Fatal("lost a requested slot")
+	}
+}
+
+func TestSameGoalDoesNotAliasSpare(t *testing.T) {
+	a, b := testSceneBrief("교통", "rail"), testSceneBrief("교통", "rail")
+	b.Decision.Condition = "기차가 이미 떠남"
+	g := pendingGroup{Scenes: []sceneBrief{a, b}}
+	if _, err := g.selectOption(`[{"index":1,"lines":[]}]`); err != nil || g.Scenes[0].Decision != b.Decision || g.Alternative.Decision != a.Decision {
+		t.Fatal(g, err)
 	}
 }

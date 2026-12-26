@@ -171,7 +171,13 @@ func (s StockSource) prepare(ctx context.Context, db, lex *sql.DB, lang, owner s
 	if len(group.Scenes) > n {
 		raw, err = group.selectOption(raw)
 		if err != nil {
-			return group, "", rejectedDraft(err)
+			// The original reply is preserved in generation_history. No
+			// line can be attributed to either option. Stage an empty batch
+			// for the first validated assignment so normal review schedules
+			// a bounded writer-only retry, including across a restart.
+			group.Scenes = group.Scenes[:1]
+			group.Alternative = nil
+			raw = "[]"
 		}
 		if request.Target == nil {
 			group.Alternative = nil
@@ -203,14 +209,11 @@ func (g *pendingGroup) selectOption(raw string) (string, error) {
 	}
 	original := g.Scenes[0]
 	if g.Rewritten {
-		g.Revisions = map[string]*draftRevision{chosen[0].Category: g.Revisions[original.Category]}
+		g.Revisions = map[string]*draftRevision{g.Scenes[chosen].Category: g.Revisions[original.Category]}
 	} else {
-		spare := g.Scenes[1]
-		if original.Goal != chosen[0].Goal {
-			spare = original
-		}
+		spare := g.Scenes[1-chosen]
 		g.Alternative = &spare
 	}
-	g.Scenes = chosen
+	g.Scenes = []sceneBrief{g.Scenes[chosen]}
 	return normalized, nil
 }

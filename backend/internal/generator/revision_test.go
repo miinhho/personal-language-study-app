@@ -217,3 +217,53 @@ func TestUnreadableGroupPreservesPlanAcrossRestart(t *testing.T) {
 		}
 	}
 }
+
+func TestBadOptionRetriesWritingOnly(t *testing.T) {
+	t.Setenv("STUDY_SCENE_PYTHON", "")
+	ctx, lex := t.Context(), lexicon(t)
+	path := filepath.Join(t.TempDir(), "study.db")
+	db := studyDB(t, path)
+	a, b := testSceneBrief("교통", ""), testSceneBrief("일상", "")
+	b.Goal = "집 앞 소음 확인"
+	plans, writes := 0, 0
+	stop := errors.New("interrupt writer")
+	source := StockSource{Planned: true, Request: func(_ context.Context, prompt string) (string, error) {
+		switch {
+		case strings.HasPrefix(prompt, "Plan "):
+			plans++
+			return sceneTestJSON(t, a, b), nil
+		case strings.Contains(prompt, "Writing data:"):
+			writes++
+			if writes == 1 {
+				return `[{"index":7,"lines":[]}]`, nil
+			}
+			if !strings.Contains(prompt, a.Goal) || strings.Contains(prompt, b.Goal) {
+				return "", errors.New("missing assignment")
+			}
+			if writes == 2 {
+				return "", stop
+			}
+			return plannedLines(t, draft), nil
+		case strings.Contains(prompt, "Editorial data:"):
+			return batchEditorAccept(t, draft), nil
+		case strings.Contains(prompt, "Review data:"):
+			return `[{"index":0,"decision":"ok"}]`, nil
+		case strings.Contains(prompt, "Release data:"):
+			return releaseApproval(1), nil
+		}
+		return "", errors.New("unexpected request")
+	}}
+	if err := source.Refill(ctx, db, lex, "en", 1, 1); !errors.Is(err, stop) {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db = studyDB(t, path)
+	if err := source.Refill(ctx, db, lex, "en", 1, 1); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := database.Unread(ctx, db, "en"); err != nil || n != 1 || plans != 1 || writes != 3 {
+		t.Fatal(n, err, plans, writes)
+	}
+}

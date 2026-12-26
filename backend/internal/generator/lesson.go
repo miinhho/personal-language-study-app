@@ -159,19 +159,19 @@ func (a rejectedTasks) adjust(p *plan) {
 
 // RecordStage keeps the writer's original choice. Bind only that plan
 // with its draft, so a resumed review cannot drift to the alternative.
-func selectDialogue(raw string, options []sceneBrief) (string, []sceneBrief, error) {
+func selectDialogue(raw string, options []sceneBrief) (string, int, error) {
 	var items []struct {
 		Index *int           `json:"index"`
 		Lines jsontext.Value `json:"lines"`
 	}
 	if err := json.Unmarshal([]byte(raw), &items, json.RejectUnknownMembers(true)); err != nil {
-		return "", nil, err
+		return "", -1, err
 	}
 	if len(items) != 1 || items[0].Index == nil || *items[0].Index < 0 || *items[0].Index >= len(options) {
-		return "", nil, fmt.Errorf("expected one valid review option index")
+		return "", -1, fmt.Errorf("expected one valid review option index")
 	}
-	scene := options[*items[0].Index]
+	index := *items[0].Index
 	*items[0].Index = 0
 	encoded, err := json.Marshal(items)
-	return string(encoded), []sceneBrief{scene}, err
+	return string(encoded), index, err
 }

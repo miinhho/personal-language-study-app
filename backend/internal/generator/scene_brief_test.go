@@ -205,7 +205,11 @@ func TestWriterSelectsOneTransferTaskBeforeDraftCheckpoint(t *testing.T) {
 		t.Fatalf("missing comparison: %v %s", err, prompt)
 	}
 	const answer = `[{"index":1,"lines":[{"mine":true,"text":"Which train?"}]}]`
-	selected, scenes, err := selectDialogue(answer, options)
+	selected, index, err := selectDialogue(answer, options)
+	if err != nil || index != 1 {
+		t.Fatal(index, err)
+	}
+	scenes := []sceneBrief{options[index]}
 	if err != nil || len(scenes) != 1 || scenes[0].Goal != other.Goal {
 		t.Fatal(err, scenes)
 	}
