@@ -113,9 +113,12 @@ func (s StockSource) prepare(ctx context.Context, db, lex *sql.DB, lang, owner s
 		if s.Planned && s.Annotate != nil {
 			calls += 2
 		}
+		if s.Planned && s.Listen != nil {
+			calls++
+		}
 		if err := s.BeforeGroup(calls); err != nil {
-			// Five calls can complete selection even when seven are not
-			// available. Resume annotation on a later budget window.
+			// A five-call window can stage or resume the early review passes.
+			// Remaining passes use their own budget checks and checkpoints.
 			if !s.Planned || calls <= 5 {
 				return group, "", err
 			}

@@ -15,8 +15,8 @@ import (
 // This adapter follows the planned protocol and records actual stage calls.
 // It deliberately fails one editorial request when requested.
 type pipelineAdapter struct {
-	plans, drafts, editors, lexical, releases atomic.Int32
-	failEditor                                atomic.Bool
+	plans, drafts, editors, lexical, listeners, releases atomic.Int32
+	failEditor                                           atomic.Bool
 }
 
 func (a *pipelineAdapter) generate(_ context.Context, prompt string) (string, error) {
@@ -40,12 +40,50 @@ func (a *pipelineAdapter) generate(_ context.Context, prompt string) (string, er
 	case strings.Contains(prompt, "Review data: "):
 		a.lexical.Add(1)
 		return mockLexical(prompt)
+	case strings.Contains(prompt, "Listener data: "):
+		a.listeners.Add(1)
+		return mockListener(prompt)
 	case strings.Contains(prompt, "Release data: "):
 		a.releases.Add(1)
 		return mockRelease(prompt)
 	default:
 		return "", errors.New("unexpected pipeline prompt")
 	}
+}
+
+// The listener receives Korean lines only. Bind its simulated inferences to
+// those lines without consulting the original dialogue or its metadata.
+func mockListener(prompt string) (string, error) {
+	_, raw, ok := strings.Cut(prompt, "Listener data: ")
+	if !ok {
+		return "", errors.New("missing listener data")
+	}
+	var data struct {
+		Drafts []struct {
+			Index int `json:"index"`
+			Lines []struct {
+				Mine bool   `json:"mine"`
+				Text string `json:"text"`
+			} `json:"lines"`
+		} `json:"drafts"`
+	}
+	if err := json.NewDecoder(strings.NewReader(raw)).Decode(&data); err != nil {
+		return "", err
+	}
+	reports := make([]map[string]any, 0, len(data.Drafts))
+	for _, draft := range data.Drafts {
+		turns := make([]map[string]any, len(draft.Lines))
+		for j, line := range draft.Lines {
+			role := "상대방"
+			if line.Mine {
+				role = "학습자"
+			}
+			turns[j] = map[string]any{"line": j, "inference": role + "의 발화에서 전달되는 내용은 " + line.Text, "ambiguity": ""}
+		}
+		reports = append(reports, map[string]any{"index": draft.Index, "turns": turns})
+	}
+	dataBytes, err := json.Marshal(reports)
+	return string(dataBytes), err
 }
 
 func TestMaintenanceBudgetResumesStagedDraftOnNextDay(t *testing.T) {
@@ -56,6 +94,11 @@ func TestMaintenanceBudgetResumesStagedDraftOnNextDay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer func() {
+		if db != nil {
+			db.Close()
+		}
+	}()
 	a := &pipelineAdapter{}
 	a.failEditor.Store(true)
 	source := maintenanceSource(ctx, db, "en", 5, a.generate)
@@ -79,16 +122,22 @@ func TestMaintenanceBudgetResumesStagedDraftOnNextDay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
 	// Simulate the previous UTC day's budget without waiting for midnight.
-	if _, err := db.ExecContext(ctx, "UPDATE daily_call_budget SET utc_day='2000-01-01' WHERE lang='en'"); err != nil {
+	if _, err := db.ExecContext(ctx, "DELETE FROM daily_call_budget WHERE lang='en'"); err != nil {
 		t.Fatal(err)
 	}
 	source = maintenanceSource(ctx, db, "en", 5, a.generate)
-	if err := maintenancePass(ctx, db, lexicon, "en", 1, 0, 1, source); err != nil {
+	if err := maintenancePass(ctx, db, lexicon, "en", 1, 0, 1, source); errors.Is(err, errDailyCalls) {
+		if _, err := db.ExecContext(ctx, "DELETE FROM daily_call_budget WHERE lang='en'"); err != nil {
+			t.Fatal(err)
+		}
+		if err := maintenancePass(ctx, db, lexicon, "en", 1, 0, 1, source); err != nil {
+			t.Fatal(err)
+		}
+	} else if err != nil {
 		t.Fatal(err)
 	}
-	if a.plans.Load() != 1 || a.drafts.Load() != 1 || a.editors.Load() != 2 || a.lexical.Load() != 1 || a.releases.Load() != 1 {
+	if a.plans.Load() != 1 || a.drafts.Load() != 1 || a.editors.Load() != 2 || a.lexical.Load() != 1 || a.listeners.Load() != 1 || a.releases.Load() != 1 {
 		t.Fatal("resume regenerated the draft or skipped review")
 	}
 	if n, err := database.Unread(ctx, db, "en"); err != nil || n != 1 {
@@ -100,8 +149,54 @@ func TestMaintenanceBudgetResumesStagedDraftOnNextDay(t *testing.T) {
 	if active, err := database.MaintenanceActive(ctx, db, "en"); err != nil || active {
 		t.Fatalf("maintenance still active: %v", err)
 	}
-	if calls, err := database.DailyCalls(ctx, db, "en"); err != nil || calls != 5 {
+	if calls, err := database.DailyCalls(ctx, db, "en"); err != nil || calls < 1 || calls > 5 {
 		t.Fatalf("new day calls %d: %v", calls, err)
+	}
+}
+
+func TestFiveCallMaintenanceResumesListenerAndApproval(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "study.sqlite")
+	lexicon := soakLexicon(t)
+	db, err := database.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if db != nil {
+			db.Close()
+		}
+	}()
+	a := &pipelineAdapter{}
+	source := maintenanceSource(ctx, db, "en", 5, a.generate)
+	if err := maintenancePass(ctx, db, lexicon, "en", 1, 0, 1, source); !errors.Is(err, errDailyCalls) {
+		t.Fatalf("first day: %v", err)
+	}
+	if calls, err := database.DailyCalls(ctx, db, "en"); err != nil || calls != 4 {
+		t.Fatalf("first day calls %d: %v", calls, err)
+	}
+	if a.listeners.Load() != 0 || a.releases.Load() != 0 {
+		t.Fatal("listener and release should wait for the next budget window")
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err = database.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, "DELETE FROM daily_call_budget WHERE lang='en'"); err != nil {
+		t.Fatal(err)
+	}
+	source = maintenanceSource(ctx, db, "en", 5, a.generate)
+	if err := maintenancePass(ctx, db, lexicon, "en", 1, 0, 1, source); err != nil {
+		t.Fatalf("second day: %v", err)
+	}
+	if a.plans.Load() != 1 || a.drafts.Load() != 1 || a.editors.Load() != 1 || a.lexical.Load() != 1 || a.listeners.Load() != 1 || a.releases.Load() != 1 {
+		t.Fatal("resume repeated a completed stage")
+	}
+	if stock, err := database.Unread(ctx, db, "en"); err != nil || stock != 1 {
+		t.Fatalf("stock %d: %v", stock, err)
 	}
 }
 

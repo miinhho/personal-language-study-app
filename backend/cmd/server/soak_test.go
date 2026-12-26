@@ -220,6 +220,9 @@ func (a *soakAdapter) request(t *testing.T, _ context.Context, prompt string) (s
 	if strings.Contains(prompt, "Review data: ") {
 		return mockLexical(prompt)
 	}
+	if strings.Contains(prompt, "Listener data: ") {
+		return mockListener(prompt)
+	}
 	if strings.Contains(prompt, "Release data: ") {
 		raw, err := mockRelease(prompt)
 		if err != nil {
