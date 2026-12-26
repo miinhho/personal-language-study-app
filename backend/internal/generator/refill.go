@@ -544,6 +544,8 @@ func (run reviewSession) applyCorrections(ctx context.Context, lex *sql.DB, cand
 	for j, i := range indexes {
 		if ok[j] {
 			candidates[i], decisions[i] = fixed[j], ""
+		} else {
+			decisions[i] = reasons[j]
 		}
 	}
 

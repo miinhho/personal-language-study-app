@@ -155,6 +155,10 @@ func (r reviewSession) lexical(ctx context.Context, lex *sql.DB, items []wire.Pr
 	if err != nil {
 		return nil, err
 	}
+	if blind {
+		// A fresh reader checks the patched dialogue without the earlier verdict.
+		prompt = "Review for substantive mistakes, not preferred wording. Interpret discourse particles through both speakers’ turns. A natural sign of shared emotion, politeness or emphasis need not correspond to an explicit source word. For a rejection describe what a Korean listener would misunderstand, or the precise lexical/reading conflict.\n" + prompt
+	}
 	raw, err := r.ask(ctx, "lexical", prompt)
 	if err != nil {
 		return nil, err
@@ -302,6 +306,10 @@ func (r reviewSession) correctMany(ctx context.Context, lex *sql.DB, items []wir
 	for j, i := range indexes {
 		if strings.TrimSpace(decisions[j]) == "" {
 			fixed[i], ok[i] = valid[j], true
+		} else {
+			// Keep the new diagnosis alongside the rejected draft. The proposed
+			// patch must not replace its original text unless it passes review.
+			reasons[i] += " / 재심사: " + decisions[j]
 		}
 	}
 	return fixed, ok, nil

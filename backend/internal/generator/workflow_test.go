@@ -36,7 +36,11 @@ func TestCorrectManyValidatesAndRechecksEachDraft(t *testing.T) {
 			}
 		},
 	}}
-	fixed, ok, err := run.correctMany(ctx, lex, []wire.Practice{p, p, p}, []string{"교정: 번역", "교정: 번역", "교정: 번역"})
+	reasons := []string{"교정: 번역", "교정: 번역", "교정: 번역"}
+	fixed, ok, err := run.correctMany(ctx, lex, []wire.Practice{p, p, p}, reasons)
+	if !strings.Contains(reasons[1], "의미 오류") || reasons[0] != reasons[2] {
+		t.Fatal("lost or misplaced recheck", reasons)
+	}
 	if err != nil || calls != 2 || budget != 3 || !ok[0] || ok[1] || ok[2] {
 		t.Fatal(ok, calls, budget, err)
 	}
