@@ -16,11 +16,13 @@ import (
 func TestLocalizationUsesExistingRewriteAndAllJudges(t *testing.T) {
 	t.Setenv("STUDY_SCENE_PYTHON", "")
 	foreign := strings.NewReplacer("오늘 안에 낼 수 있을 것 같아요?", "今天可以提交吗？", "まにあいます。", "間に合います。", "제시간에 맞추다", "").Replace(newJapanese)
+	chinese := strings.NewReplacer("시간에 맞출 수 있어요?", "能赶上吗？", "몇 시쯤이에요?", "几点左右？", "세 시예요.", "三点。").Replace(foreign)
 	for _, tc := range []struct {
 		name, input string
 		localized   bool
 	}{
 		{"display fields only", foreign, true},
+		{"Chinese display throughout", chinese, true},
 		{"wrong dictionary identity", strings.Replace(foreign, "ja:arrive", "rail", 1), false},
 		{"wrong source language", strings.Replace(foreign, "何時ごろですか？", "What time?", 1), false},
 		{"wrong range", strings.Replace(foreign, `"end":6`, `"end":5`, 1), false},
@@ -28,7 +30,7 @@ func TestLocalizationUsesExistingRewriteAndAllJudges(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, lex := t.Context(), lexicon(t)
 			db := studyDB(t, filepath.Join(t.TempDir(), "stock.db"))
-			var requests, writes, translations atomic.Int32
+			var requests, writes, translations, corrections atomic.Int32
 			source := StockSource{Planned: true, Request: func(ctx context.Context, prompt string) (string, error) {
 				requests.Add(1)
 				switch {
@@ -47,6 +49,9 @@ func TestLocalizationUsesExistingRewriteAndAllJudges(t *testing.T) {
 					return `[{"index":2,"value":"제시간에 맞추다"},{"index":0,"value":"오늘 안에 낼 수 있을 것 같아요?"},{"index":1,"value":"まにあいます。"}]`, nil
 				case strings.Contains(prompt, "Editorial data:"):
 					return batchEditorAccept(t, newJapanese), nil
+				case strings.Contains(prompt, "Correction data:"):
+					corrections.Add(1)
+					return `{"edits":[{"line":1,"field":"reading","value":"まにあいます。"},{"line":1,"field":"meaning","use":0,"value":"제시간에 맞추다"}]}`, nil
 				case strings.Contains(prompt, "Review data:"):
 					return approvalForPrompt(t, prompt, ""), nil
 				case strings.Contains(prompt, "Release data:"):
@@ -57,8 +62,12 @@ func TestLocalizationUsesExistingRewriteAndAllJudges(t *testing.T) {
 			if err := source.Refill(ctx, db, lex, "ja", 1, 1); err != nil {
 				t.Fatal(err)
 			}
-			if requests.Load() != 6 || writes.Load()+translations.Load() != 2 || (translations.Load() == 1) != tc.localized {
-				t.Fatal(requests.Load(), writes.Load(), translations.Load())
+			if tc.localized {
+				if writes.Load() != 1 || translations.Load() != 0 || corrections.Load() != 1 {
+					t.Fatal(requests.Load(), writes.Load(), translations.Load(), corrections.Load())
+				}
+			} else if requests.Load() != 6 || writes.Load() != 2 || translations.Load() != 0 || corrections.Load() != 0 {
+				t.Fatal(requests.Load(), writes.Load(), translations.Load(), corrections.Load())
 			}
 			var raw string
 			if err := db.QueryRow("SELECT payload FROM outbox").Scan(&raw); err != nil {
@@ -106,8 +115,13 @@ func TestLocalizationRejectsInvalidEditsAndStaleTarget(t *testing.T) {
 		r.scenes = g.Scenes
 		r.indexed = true
 		ps, rejected, err := r.validateDrafts(ctx, lex, "ja", plan{}, 1, raw)
-		if err != nil || rejected == nil || len(ps) > 0 {
+		if err != nil || len(ps) == 0 && rejected == nil {
 			t.Fatal(ps, rejected, err)
+		}
+		for _, p := range ps {
+			if draftDisplayIssue(p) == "" || !strings.HasPrefix(requireDisplayCorrection(p, ""), "교정:") {
+				t.Fatal("invalid localized fields must require correction", p)
+			}
 		}
 	}
 }

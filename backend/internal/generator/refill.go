@@ -399,7 +399,7 @@ func (run reviewSession) review(ctx context.Context, lex *sql.DB, lang string, r
 		}
 		candidates = append(candidates, p)
 		if lexical != nil {
-			decisions = append(decisions, lexical[i])
+			decisions = append(decisions, requireDisplayCorrection(p, lexical[i]))
 		}
 	}
 	if len(candidates) == 0 {
@@ -410,6 +410,9 @@ func (run reviewSession) review(ctx context.Context, lex *sql.DB, lang string, r
 		if err != nil {
 			return nil, err
 		}
+		for i := range candidates {
+			decisions[i] = requireDisplayCorrection(candidates[i], decisions[i])
+		}
 	}
 	if run.source.Planned {
 		if err := run.applyCorrections(ctx, lex, candidates, decisions); err != nil {
@@ -418,8 +421,16 @@ func (run reviewSession) review(ctx context.Context, lex *sql.DB, lang string, r
 	}
 	var accepted []wire.Practice
 	for i, reason := range decisions {
+		if issue := draftDisplayIssue(candidates[i]); issue != "" {
+			reason = "invalid display fields after review: " + issue
+		}
 		if reason != "" {
 			run.revise(candidates[i], reason)
+			if draftDisplayIssue(candidates[i]) != "" {
+				if rev := run.revisions[run.assigned[candidates[i].ID].Category]; rev != nil {
+					rev.InvalidDraft = true
+				}
+			}
 			rejected = errors.Join(rejected, fmt.Errorf("review %q: %s", candidates[i].Title, reason))
 			continue
 		}
@@ -464,6 +475,14 @@ func (run reviewSession) validateDrafts(ctx context.Context, lex *sql.DB, lang s
 		allowed[label] = true
 	}
 	for i, item := range items {
+		if run.indexed && len(item) == 0 {
+			err := fmt.Errorf("draft %d has no unambiguous indexed dialogue", i)
+			rejected = errors.Join(rejected, err)
+			if run.revisions != nil {
+				run.revisions[run.scenes[i].Category] = &draftRevision{InvalidDraft: true, Reason: err.Error()}
+			}
+			continue
+		}
 		kind := legacyDraft
 		if run.indexed {
 			kind = plannedDialogue

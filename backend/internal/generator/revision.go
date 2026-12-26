@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
@@ -100,6 +101,13 @@ func focusDraft(ctx context.Context, lex *sql.DB, lang string, raw jsontext.Valu
 			return wire.Practice{}, nil, err
 		}
 		p, err := parse(ctx, lex, bytes.NewReader(data), lang, plannedDialogue)
+		if err != nil && !errors.Is(err, errLexicon) && ctx.Err() == nil {
+			// A source-only parse relaxes display fields alone. It still checks
+			// the speech, speaker, ranges and exact dictionary identity. The
+			// independent editor and correction checks must fix display fields
+			// before this draft can reach release.
+			p, err = parse(ctx, lex, bytes.NewReader(data), lang, localizationSource)
+		}
 		if err != nil {
 			if errors.Is(err, errLexicon) || ctx.Err() != nil {
 				return wire.Practice{}, nil, err
@@ -123,6 +131,9 @@ func focusDraft(ctx context.Context, lex *sql.DB, lang string, raw jsontext.Valu
 			continue
 		}
 		u := p.Lines[c.line].Uses[0]
+		if !validCorrectionKorean(u.Meaning, 120) {
+			continue
+		}
 		if usesSense(main, u.Sense) || slices.ContainsFunc(main.Lines[c.line].Uses, func(v wire.Usage) bool { return u.Start < v.End && v.Start < u.End }) ||
 			slices.ContainsFunc(optional, func(v spanCandidate) bool { return v.Line == c.line && u.Start < v.Usage.End && v.Usage.Start < u.End }) {
 			continue
@@ -146,6 +157,37 @@ func focusDraft(ctx context.Context, lex *sql.DB, lang string, raw jsontext.Valu
 		return wire.Practice{}, nil, fmt.Errorf("missing valid required or novel learner expression %q", scene.Sense)
 	}
 	return main, optional, nil
+}
+
+// This is a publication gate as well as a correction hint. Source-only
+// parsing never makes an untranslated or unverified display field eligible.
+func draftDisplayIssue(p wire.Practice) string {
+	var fields []string
+	for i, line := range p.Lines {
+		if !validCorrectionKorean(line.Translation, 500) {
+			fields = append(fields, fmt.Sprintf("%d번 발화 번역", i))
+		}
+		if p.Lang == "ja" && !validCorrectionReading(line.Reading) {
+			fields = append(fields, fmt.Sprintf("%d번 발화 독음", i))
+		}
+		for j, use := range line.Uses {
+			if !validCorrectionKorean(use.Meaning, 120) {
+				fields = append(fields, fmt.Sprintf("%d번 발화 %d번 용례 뜻", i, j))
+			}
+		}
+	}
+	return strings.Join(fields, ", ")
+}
+
+func requireDisplayCorrection(p wire.Practice, decision string) string {
+	issue := draftDisplayIssue(p)
+	if issue == "" || decision != "" && !strings.HasPrefix(decision, "교정:") {
+		return decision
+	}
+	if decision == "" {
+		decision = "교정:"
+	}
+	return decision + " " + issue + "을 한국어 또는 올바른 가나로 고쳐야 한다."
 }
 
 // The editor and lexical reviewer see compacted subsets. Join their decisions

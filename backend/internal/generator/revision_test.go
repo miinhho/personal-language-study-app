@@ -165,7 +165,7 @@ func TestRewriteNeverRelaxesReviewSense(t *testing.T) {
 
 func TestUnreadableGroupPreservesPlanAcrossRestart(t *testing.T) {
 	t.Setenv("STUDY_SCENE_PYTHON", "")
-	for _, broken := range []string{`[{"index":0,"lines":[]}]}`, `[{"index":0,"lines":[]},{"index":0,"lines":[]}]`} {
+	for _, broken := range []string{`[{"index":0,"lines":[]}] trailing`, `[{"index":0,"lines":[]},{"index":0,"lines":[]}]`} {
 		ctx, lex := t.Context(), lexicon(t)
 		path := filepath.Join(t.TempDir(), "study.db")
 		db := studyDB(t, path)

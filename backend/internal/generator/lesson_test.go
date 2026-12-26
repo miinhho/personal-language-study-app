@@ -29,11 +29,23 @@ func TestBindingUsesSceneIndexInsteadOfCategoryOrPosition(t *testing.T) {
 	if err != nil || !strings.Contains(string(items[0]), "first") || !strings.Contains(string(items[1]), b.Goal) {
 		t.Fatal(items, err)
 	}
-	for _, bad := range []string{
-		`[{"index":0,"lines":[]},{"index":0,"lines":[]}]`,
+	for _, partial := range []string{
 		`[{"index":0,"lines":[]},{"index":2,"lines":[]}]`,
 		`[{"index":0,"lines":[]},{"lines":[]}]`,
 		`[{"index":0,"lines":[]},{"index":1,"category":"교통","lines":[]}]`,
+		`[{"index":0,"lines":[]},{"index":1,"lines":[]}]}`,
+	} {
+		got, err := bindDialogues(partial, "en", scenes)
+		if err != nil || got[0] == nil || (strings.Contains(partial, `"index":1,"lines":[]`)) != (got[1] != nil) {
+			t.Fatal(partial, got, err)
+		}
+	}
+	for _, bad := range []string{
+		`[{"index":0,"lines":[]},{"index":0,"lines":[]}]`,
+		`[{"index":0,"index":1,"lines":[]},{"index":0,"lines":[]},{"index":1,"lines":[]}]`,
+		`[{"index":0,"lines":[]}] trailing`,
+		`[{"index":0,"lines":[]}] [{"index":1,"lines":[]}]`,
+		`[{"index":0,"lines":[]},`,
 	} {
 		if _, err := bindDialogues(bad, "en", scenes); err == nil {
 			t.Fatal(bad)
