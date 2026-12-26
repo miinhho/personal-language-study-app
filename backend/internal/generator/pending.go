@@ -164,7 +164,11 @@ func (s StockSource) prepare(ctx context.Context, db, lex *sql.DB, lang, owner s
 			prompt, err = localization.prompt()
 			run.source.Request = localization.writer(run.source.Request)
 		} else {
-			prompt, err = request.writeSlots(lang, group.Scenes, reviewHistory(request, group.Scenes, group.nearby), n)
+			var support map[string]senseSupport
+			support, err = writerSupport(ctx, lex, lang, group.Scenes)
+			if err == nil {
+				prompt, err = request.writeSlots(lang, group.Scenes, reviewHistory(request, group.Scenes, group.nearby), n, support)
+			}
 		}
 	} else {
 		prompt, err = request.prompt(lang, n)

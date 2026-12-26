@@ -29,6 +29,51 @@ type curriculumSense struct {
 	Score        float64 `json:"score,omitempty"`
 }
 
+// senseSupport contains evidence attached to one dictionary sense. Only
+// explicit synonym edges are included, never broader or merely related words.
+type senseSupport struct {
+	Example  string   `json:"synsetExample,omitempty"`
+	Synonyms []string `json:"synonyms,omitempty"`
+}
+
+func dictionarySupport(ctx context.Context, lex *sql.DB, lang string, sense string) (senseSupport, error) {
+	hit, err := database.SenseContext(ctx, lex, lang, sense)
+	if err != nil {
+		return senseSupport{}, err
+	}
+	return supportForSense(ctx, lex, lang, hit.Target.ID, hit.SynsetExample)
+}
+
+func supportForSense(ctx context.Context, lex *sql.DB, lang, sense, example string) (senseSupport, error) {
+	var support senseSupport
+	if utf8.RuneCountInString(example) <= 320 {
+		support.Example = example
+	}
+	var err error
+	support.Synonyms, err = database.SenseSynonyms(ctx, lex, lang, sense)
+	return support, err
+}
+
+// Fetch extra evidence only for the chosen writing tasks, keeping the planner's
+// candidate list and its size unchanged.
+func writerSupport(ctx context.Context, lex *sql.DB, lang string, scenes []sceneBrief) (map[string]senseSupport, error) {
+	result := make(map[string]senseSupport)
+	for _, scene := range scenes {
+		if scene.Sense == "" {
+			continue
+		}
+		if _, ok := result[scene.Sense]; ok {
+			continue
+		}
+		support, err := dictionarySupport(ctx, lex, lang, scene.Sense)
+		if err != nil {
+			return nil, err
+		}
+		result[scene.Sense] = support
+	}
+	return result, nil
+}
+
 // lessonEvidence supplies dictionary evidence for a selected sense.
 func lessonEvidence(ctx context.Context, lex *sql.DB, lang, sense string) (curriculumSense, error) {
 	hit, err := database.SenseContext(ctx, lex, lang, sense)

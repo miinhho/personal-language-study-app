@@ -142,6 +142,33 @@ func RelatedSenses(ctx context.Context, db *sql.DB, lang, id string, offset int)
  WHERE s.lang=?1 AND src.lang=?1 AND r.source=?2 ORDER BY r.score DESC,s.id,r.kind LIMIT 50 OFFSET ?3`, lang, id, offset))
 }
 
+// SenseSynonyms returns a small set of explicit same-language synonym lemmas
+// for one sense. Older dictionaries may omit the relations table.
+func SenseSynonyms(ctx context.Context, db *sql.DB, lang, id string) ([]string, error) {
+	var available bool
+	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='relations')`).Scan(&available)
+	if err != nil || !available {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, `SELECT DISTINCT s.lemma FROM relations r
+		JOIN senses s ON s.id=r.target JOIN senses src ON src.id=r.source
+		WHERE r.source=? AND r.kind='synonym' AND s.lang=? AND src.lang=? AND s.lemma<>src.lemma
+		ORDER BY s.lemma LIMIT 3`, id, lang, lang)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var result []string
+	for rows.Next() {
+		var lemma string
+		if err := rows.Scan(&lemma); err != nil {
+			return nil, err
+		}
+		result = append(result, lemma)
+	}
+	return result, rows.Err()
+}
+
 func LemmaSenses(ctx context.Context, db *sql.DB, lang, lemma string, offset int) ([]lexicon.Sense, error) {
 	matches, err := matchingSQL(ctx, db, lang)
 	if err != nil {
