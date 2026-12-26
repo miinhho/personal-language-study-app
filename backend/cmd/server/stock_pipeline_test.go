@@ -40,8 +40,6 @@ func (a *serverAdapter) generate(ctx context.Context, prompt string) (string, er
 			Lang       string `json:"lang"`
 			Assignment struct {
 				Category string `json:"category"`
-				Sense    string `json:"sense"`
-				Lemma    string `json:"lemma"`
 			} `json:"assignment"`
 			Feedback string `json:"feedback"`
 		}
@@ -58,7 +56,10 @@ func (a *serverAdapter) generate(ctx context.Context, prompt string) (string, er
 			a.revisions++
 		}
 		n := a.serial
-		word := soakWords[(n-1)%len(soakWords)]
+		word, ok := soakTopics[data.Assignment.Category]
+		if !ok {
+			return "", fmt.Errorf("no fixture for category %q", data.Assignment.Category)
+		}
 		lang := data.Lang
 		if lang == "" {
 			lang = a.lang
@@ -67,11 +68,8 @@ func (a *serverAdapter) generate(ctx context.Context, prompt string) (string, er
 		if lang == "ja" {
 			lemma = word.ja
 		}
-		if data.Assignment.Sense != "" {
-			sense = data.Assignment.Sense
-			lemma = data.Assignment.Lemma
-		}
-		use := map[string]any{"surface": lemma, "lemma": lemma, "sense": sense, "meaning": "교통편"}
+		meaning := soakKorean[word.en]
+		use := map[string]any{"surface": lemma, "lemma": lemma, "sense": sense, "meaning": meaning}
 		line := func(text, translation, reading string, mine bool, uses, chunks []any) map[string]any {
 			if uses == nil {
 				uses = []any{}
@@ -84,16 +82,16 @@ func (a *serverAdapter) generate(ctx context.Context, prompt string) (string, er
 		var lines []map[string]any
 		if lang == "ja" {
 			lines = []map[string]any{
-				line("どれで空港へ行きますか？", "어느 교통편으로 공항에 가나요?", "どれでくうこうへいきますか？", false, nil, nil),
-				line(fmt.Sprintf("この%sで空港へ行きましょう。案内番号は%dです。", lemma, n), "이 교통편으로 공항에 가요.", "この"+soakReading(lemma)+"でくうこうへいきましょう。あんないばんごうは"+soakKanaNumber(n)+"です。", true, []any{use}, []any{map[string]any{"surface": "空港へ行きましょう", "meaning": "공항으로 갑시다"}}),
+				line("どうしましたか？", "무슨 일이에요?", "どうしましたか？", false, nil, nil),
+				line(fmt.Sprintf("%sを確認してもらえますか？案内番号は%dです。", lemma, n), meaning+" 확인을 부탁드려도 될까요?", soakReading(lemma)+"をかくにんしてもらえますか？あんないばんごうは"+soakKanaNumber(n)+"です。", true, []any{use}, []any{map[string]any{"surface": "確認してもらえますか", "meaning": "확인해 주실 수 있나요"}}),
 			}
 		} else {
 			lines = []map[string]any{
-				line("How should we get to the airport?", "공항에 어떻게 갈까요?", "", false, nil, nil),
-				line(fmt.Sprintf("Let's take the %s. The reference number is %d.", lemma, n), "이 교통편을 타요.", "", true, []any{use}, []any{map[string]any{"surface": "Let's take", "meaning": "타자"}}),
+				line("What seems to be the problem?", "무슨 문제가 있나요?", "", false, nil, nil),
+				line(fmt.Sprintf("Could you check the %s? The reference number is %d.", lemma, n), meaning+" 확인을 부탁드려도 될까요?", "", true, []any{use}, []any{map[string]any{"surface": "Could you check", "meaning": "확인해 주시겠어요"}}),
 			}
 		}
-		out := map[string]any{"title": fmt.Sprintf("공항 이동 확인 %d", n), "category": data.Assignment.Category, "situation": fmt.Sprintf("공항으로 가는 교통편을 확인할 때 %d", n), "lines": lines}
+		out := map[string]any{"title": fmt.Sprintf("%s 확인 요청 %d", meaning, n), "category": data.Assignment.Category, "situation": fmt.Sprintf("%s 확인을 부탁할 때 %d", meaning, n), "lines": lines}
 		b, err := json.Marshal(out)
 		return string(b), err
 	}
@@ -118,9 +116,9 @@ func (a *serverAdapter) generate(ctx context.Context, prompt string) (string, er
 }
 
 func soakReading(lemma string) string {
-	for _, w := range soakWords {
-		if w.ja == lemma {
-			return w.kana
+	for _, word := range soakTopics {
+		if word.ja == lemma {
+			return word.kana
 		}
 	}
 	return lemma

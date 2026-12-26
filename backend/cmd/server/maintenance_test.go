@@ -38,8 +38,8 @@ func TestMaintenanceSkipsDictionaryAboveLowWatermark(t *testing.T) {
 	if _, err := db.ExecContext(ctx, `INSERT INTO pending_reviews(lang,payload) VALUES('ja','{}')`); err != nil {
 		t.Fatal(err)
 	}
-	if err := maintenancePass(ctx, db, missing, "ja", 3, 0, 1, generator.StockSource{Request: generate}); err == nil {
-		t.Fatal("pending review should resume above the low watermark")
+	if err := maintenancePass(ctx, db, missing, "ja", 3, 0, 1, generator.StockSource{Request: generate}); err != nil {
+		t.Fatalf("inactive pending work should wait for the low watermark: %v", err)
 	}
 	if err := maintenancePass(ctx, db, missing, "ja", 1, 0, 1, generator.StockSource{Request: generate}); err != nil {
 		t.Fatalf("target already reached: %v", err)
@@ -51,56 +51,38 @@ func TestMaintenanceSkipsDictionaryAboveLowWatermark(t *testing.T) {
 	}
 }
 
-func TestMaintenancePrioritizesDueOnlyWhenSpaceIsAvailable(t *testing.T) {
+func TestMaintenanceDoesNotRefillForGradesAboveLowWatermark(t *testing.T) {
 	ctx := t.Context()
 	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	lexPath := soakLexicon(t)
 	if _, err := db.Exec(`INSERT INTO situations VALUES(1,'교통','역에서'),(2,'일상','집에서');
         INSERT INTO practices VALUES('old','en','기차',1,1,'old'),('stock','en','집',2,2,'stock');
         INSERT INTO utterances VALUES('old',0,1,'train','기차','');
         INSERT INTO usages VALUES('old',0,0,5,'train','train','en:train','기차');
         INSERT INTO events VALUES
           ('open','{"kind":"open","lang":"en","practiceId":"old","at":1,"progress":{"line":0}}',1),
-          ('collect','{"kind":"collect","lang":"en","practiceId":"old","wordId":"w","at":2,"source":{"usage":{"sense":"en:train","lemma":"train"}}}',2);`); err != nil {
+          ('collect','{"kind":"collect","lang":"en","practiceId":"old","wordId":"w","at":2,"source":{"usage":{"sense":"en:train","lemma":"train"}}}',2),
+          ('grade','{"kind":"grade","lang":"en","wordId":"w","at":3,"rating":1,"memory":{"due":1}}',3);`); err != nil {
 		t.Fatal(err)
 	}
-	stop := errors.New("stop at production")
 	calls := 0
 	source := generator.StockSource{Request: func(context.Context, string) (string, error) {
 		calls++
-		return "", stop
+		return "", errors.New("unexpected generation")
 	}}
-	// An ungraded collection does not spend calls above the low watermark.
-	if err := maintenancePass(ctx, db, lexPath, "en", 3, 0, 1, source); err != nil || calls != 0 {
-		t.Fatalf("ungraded: calls=%d err=%v", calls, err)
-	}
-	if _, err := db.Exec(`INSERT INTO events VALUES
-        ('grade','{"kind":"grade","lang":"en","wordId":"w","at":3,"rating":1,"memory":{"due":9999999999999}}',3)`); err != nil {
+	// Neither a difficult grade nor a pending job starts a new refill.
+	if _, err := db.Exec(`INSERT INTO pending_reviews(lang,payload) VALUES('en','{}')`); err != nil {
 		t.Fatal(err)
 	}
-	if err := maintenancePass(ctx, db, lexPath, "en", 1, 0, 1, source); err != nil || calls != 0 {
-		t.Fatalf("full stock: calls=%d err=%v", calls, err)
-	}
-	if err := maintenancePass(ctx, db, lexPath, "en", 3, 0, 1, source); !errors.Is(err, stop) || calls != 1 {
-		t.Fatalf("priority: calls=%d err=%v", calls, err)
+	missing := filepath.Join(t.TempDir(), "missing.sqlite")
+	if err := maintenancePass(ctx, db, missing, "en", 3, 0, 1, source); err != nil || calls != 0 {
+		t.Fatalf("above low watermark: calls=%d err=%v", calls, err)
 	}
 	if active, err := database.MaintenanceActive(ctx, db, "en"); err != nil || active {
-		t.Fatalf("priority activated ordinary refill: %t %v", active, err)
-	}
-	a := &serverAdapter{lang: "en"}
-	bounded := maintenanceSource(ctx, db, "en", 40, a.generate)
-	if err := maintenancePass(ctx, db, lexPath, "en", 3, 0, 1, bounded); err != nil {
-		t.Fatal(err)
-	}
-	if a.productions != 1 || a.reviews != 1 {
-		t.Fatalf("priority production=%d review=%d", a.productions, a.reviews)
-	}
-	if err := maintenancePass(ctx, db, lexPath, "en", 3, 0, 1, bounded); err != nil || a.productions != 1 {
-		t.Fatalf("covered priority target repeated: %v", err)
+		t.Fatalf("unexpected active refill: %t %v", active, err)
 	}
 }
 

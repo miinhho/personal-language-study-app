@@ -19,34 +19,19 @@ import (
 // fixture rotates dictionary senses so stock diversity checks remain enabled.
 type soakWord struct{ en, ja, kana string }
 
-// The adapter assigns a distinct term to every candidate, including reserves
-// that never enter stock. Rotate after several full refill windows.
-var soakWords = func() []soakWord {
-	var words []soakWord
-	for _, base := range soakVehicles {
-		words = append(words, base, soakWord{"express " + base.en, "急行" + base.ja, "きゅうこう" + base.kana}, soakWord{"local " + base.en, "地域" + base.ja, "ちいき" + base.kana})
-	}
-	return words
-}()
+// Each category has a concrete vocabulary fixture for the simulated writer.
+var soakTopics = map[string]soakWord{
+	"일상": {"umbrella", "傘", "かさ"}, "교통": {"train", "電車", "でんしゃ"},
+	"여행·숙박": {"hotel", "ホテル", "ほてる"},
+	"카페·식당": {"coffee", "コーヒー", "こーひー"}, "친구·관계": {"birthday", "誕生日", "たんじょうび"},
+	"업무": {"report", "報告書", "ほうこくしょ"}, "쇼핑": {"receipt", "レシート", "れしーと"},
+	"학교·학습": {"dictionary", "辞書", "じしょ"}, "건강·진료": {"appointment", "予約", "よやく"},
+	"취미·여가": {"guitar", "ギター", "ぎたー"}, "생활 서비스": {"package", "荷物", "にもつ"},
+}
 
-var soakVehicles = []soakWord{
-	{"train", "電車", "でんしゃ"}, {"bus", "バス", "ばす"}, {"taxi", "タクシー", "たくしー"},
-	{"ferry", "フェリー", "ふぇりー"}, {"subway", "地下鉄", "ちかてつ"}, {"tram", "路面電車", "ろめんでんしゃ"},
-	{"bicycle", "自転車", "じてんしゃ"}, {"airplane", "飛行機", "ひこうき"}, {"boat", "ボート", "ぼーと"},
-	{"van", "バン", "ばん"}, {"truck", "トラック", "とらっく"}, {"car", "車", "くるま"},
-	{"scooter", "スクーター", "すくーたー"}, {"ship", "船", "ふね"},
-	{"helicopter", "ヘリコプター", "へりこぷたー"}, {"motorcycle", "オートバイ", "おーとばい"},
-	{"minibus", "マイクロバス", "まいくろばす"}, {"coach", "長距離バス", "ちょうきょりばす"},
-	{"jet", "ジェット機", "じぇっとき"}, {"plane", "旅客機", "りょかくき"},
-	{"shuttle", "シャトル", "しゃとる"}, {"limo", "リムジン", "りむじん"},
-	{"cab", "ハイヤー", "はいやー"}, {"moped", "モペッド", "もぺっど"},
-	{"kayak", "カヤック", "かやっく"}, {"canoe", "カヌー", "かぬー"},
-	{"yacht", "ヨット", "よっと"}, {"raft", "いかだ", "いかだ"},
-	{"cruiser", "巡洋艦", "じゅんようかん"}, {"glider", "グライダー", "ぐらいだー"},
-	{"airship", "飛行船", "ひこうせん"}, {"gondola", "ゴンドラ", "ごんどら"},
-	{"monorail", "モノレール", "ものれーる"}, {"cable car", "ケーブルカー", "けーぶるかー"},
-	{"funicular", "ケーブル鉄道", "けーぶるてつどう"}, {"minivan", "ミニバン", "みにばん"},
-	{"ambulance", "救急車", "きゅうきゅうしゃ"}, {"fire engine", "消防車", "しょうぼうしゃ"},
+var soakKorean = map[string]string{
+	"umbrella": "우산", "train": "기차", "hotel": "호텔", "coffee": "커피", "birthday": "생일",
+	"report": "보고서", "receipt": "영수증", "dictionary": "사전", "appointment": "예약", "guitar": "기타", "package": "소포",
 }
 
 func soakLexicon(t *testing.T) string {
@@ -64,7 +49,7 @@ func soakLexicon(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, word := range soakWords {
+	for _, word := range soakTopics {
 		for _, lang := range []string{"en", "ja"} {
 			lemma, reading := word.en, ""
 			if lang == "ja" {
@@ -78,14 +63,6 @@ func soakLexicon(t *testing.T) string {
 				t.Fatal(err)
 			}
 		}
-	}
-	// The learner's final turn includes this additional dictionary word,
-	// allowing the soak to exercise the independent card-link review.
-	if _, err := db.Exec(`INSERT INTO senses VALUES
-		('en:stop','en','stop','a place where a bus or train stops',''),
-		('ja:stop','ja','停留所','a place where a bus or train stops','ていりゅうじょ');
-		INSERT INTO usage_hints VALUES ('en:stop','noun','',''),('ja:stop','noun','','');`); err != nil {
-		t.Fatal(err)
 	}
 	return path
 }
@@ -261,6 +238,11 @@ func TestStockMaintenanceSoak(t *testing.T) {
 				}
 				if !provisioned && s.missing == 0 {
 					t.Fatalf("%s outage did not exhaust stock", lang)
+				}
+				var categories int
+				if err := db.QueryRowContext(ctx, `SELECT count(DISTINCT s.category) FROM practices p
+					JOIN situations s ON s.id=p.situation WHERE p.lang=?`, lang).Scan(&categories); err != nil || categories < 5 {
+					t.Fatalf("%s category variety=%d err=%v", lang, categories, err)
 				}
 				if a.reviews == 0 || a.productions < a.reviews {
 					t.Fatalf("%s review path not exercised", lang)

@@ -13,14 +13,11 @@ import (
 )
 
 const (
-	maintenanceInterval    = 5 * time.Minute
-	maintenanceBackoff     = 30 * time.Minute
-	priorityCheckInterval  = 30 * time.Minute
-	priorityFailureBackoff = 6 * time.Hour
+	maintenanceInterval = 5 * time.Minute
+	maintenanceBackoff  = 30 * time.Minute
 )
 
 var errDailyCalls = errors.New("daily ACP call limit reached")
-var errPriorityRefill = errors.New("priority refill failed")
 
 // The database counts calls per language and UTC day across restarts.
 type callBudget struct {
@@ -65,10 +62,6 @@ func targetStock(ctx context.Context, db, lex *sql.DB, lang string, target, batc
 // Open the dictionary only during a refill so it can be replaced on Windows
 // between passes. A single worker runs each pass to completion.
 func maintenancePass(ctx context.Context, db *sql.DB, lexicon, lang string, target, low, batch int, source generator.StockSource) (err error) {
-	return maintenancePassWithPriority(ctx, db, lexicon, lang, target, low, batch, source, true)
-}
-
-func maintenancePassWithPriority(ctx context.Context, db *sql.DB, lexicon, lang string, target, low, batch int, source generator.StockSource, checkPriority bool) (err error) {
 	stock, err := database.Unread(ctx, db, lang)
 	if err != nil {
 		return err
@@ -83,24 +76,10 @@ func maintenancePassWithPriority(ctx context.Context, db *sql.DB, lexicon, lang 
 		}
 		return nil
 	}
-	priority := !active && stock > low
-	if priority {
-		if !checkPriority {
-			return nil
-		}
-		pending, err := database.PendingReview(ctx, db, lang)
-		if err != nil {
-			return err
-		}
-		var collected bool
-		if err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM events WHERE lang=? AND kind='collect')", lang).Scan(&collected); err != nil {
-			return err
-		}
-		if !collected && pending == "" {
-			return nil
-		}
+	if !active && stock > low {
+		return nil
 	}
-	if !active && !priority {
+	if !active {
 		if err := database.SetMaintenanceActive(ctx, db, lang, true); err != nil {
 			return err
 		}
@@ -110,15 +89,7 @@ func maintenancePassWithPriority(ctx context.Context, db *sql.DB, lexicon, lang 
 		return fmt.Errorf("open dictionary: %w", err)
 	}
 	defer func() { err = errors.Join(err, lex.Close()) }()
-	var refillErr error
-	if priority {
-		refillErr = source.RefillPriority(ctx, db, lex, lang, target)
-		if refillErr != nil {
-			refillErr = errors.Join(errPriorityRefill, refillErr)
-		}
-	} else {
-		refillErr = source.Refill(ctx, db, lex, lang, target, batch)
-	}
+	refillErr := source.Refill(ctx, db, lex, lang, target, batch)
 	stock, err = database.Unread(ctx, db, lang)
 	if err == nil && stock >= target {
 		err = database.SetMaintenanceActive(ctx, db, lang, false)
@@ -128,26 +99,17 @@ func maintenancePassWithPriority(ctx context.Context, db *sql.DB, lexicon, lang 
 
 func maintainStock(ctx context.Context, db *sql.DB, lexicon, lang string, target, low, batch, dailyCalls int, generate generator.Generate) error {
 	bounded := maintenanceSource(ctx, db, lang, dailyCalls, generate)
-	var nextPriorityCheck time.Time
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		now := time.Now()
-		checkPriority := !now.Before(nextPriorityCheck)
-		if checkPriority {
-			nextPriorityCheck = now.Add(priorityCheckInterval)
-		}
-		err := maintenancePassWithPriority(ctx, db, lexicon, lang, target, low, batch, bounded, checkPriority)
+		err := maintenancePass(ctx, db, lexicon, lang, target, low, batch, bounded)
 		delay := maintenanceInterval
 		if err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
 			slog.Warn("stock maintenance failed", "language", lang, "error", err)
-			if errors.Is(err, errPriorityRefill) {
-				nextPriorityCheck = time.Now().Add(priorityFailureBackoff)
-			}
 			delay = maintenanceBackoff
 		}
 		timer := time.NewTimer(delay)
