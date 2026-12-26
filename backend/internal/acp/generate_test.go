@@ -154,3 +154,14 @@ func TestGenerate(t *testing.T) {
 		})
 	}
 }
+
+func TestJSONAnswer(t *testing.T) {
+	if got := jsonAnswer("표현을 확인하겠습니다.[{}]"); got != "[{}]" {
+		t.Fatal(got)
+	}
+	for _, raw := range []string{"{}[]", "note [invalid] []", "note [", "note [] more", "note {oops}"} {
+		if jsonAnswer(raw) != raw {
+			t.Fatalf("altered malformed response %q", raw)
+		}
+	}
+}

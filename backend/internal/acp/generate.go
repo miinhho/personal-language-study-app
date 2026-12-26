@@ -3,6 +3,7 @@ package acp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -141,5 +142,16 @@ func Generate(ctx context.Context, command []string, prompt, lexicon string) (st
 	if response.StopReason != acp1.StopReasonEndTurn {
 		return "", fmt.Errorf("incomplete ACP answer: %s", response.StopReason)
 	}
-	return strings.TrimSpace(answer), nil
+	return jsonAnswer(answer), nil
+}
+
+// Codex ACP may concatenate a progress sentence and the final answer. Accept
+// only a short plain-text preface. The caller still validates the entire suffix.
+func jsonAnswer(answer string) string {
+	answer = strings.TrimSpace(answer)
+	i := strings.IndexAny(answer, "[{")
+	if i > 0 && i <= 512 && !strings.ContainsAny(answer[:i], "\"]}`") && json.Valid([]byte(answer[i:])) {
+		return answer[i:]
+	}
+	return answer
 }
