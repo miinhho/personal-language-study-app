@@ -103,3 +103,52 @@ func TestAmbiguousCardRequiresDefinitionEvidence(t *testing.T) {
 		t.Fatal(c)
 	}
 }
+
+func TestOnlyFreshProofCanApproveMeaningRepair(t *testing.T) {
+	p := wire.Practice{ID: "p", Lang: "en", Lines: []wire.Line{{Text: "Come in.", Mine: true}}}
+	items := []wire.Practice{p}
+	const repair = `{"option":0,"line":0,"surface":"Come in","meaning":"들어오세요"}`
+	for _, tc := range []struct {
+		sense, fix string
+		ok         bool
+	}{
+		{"chunk:p:0:0:7", repair, true},
+		{"dict", repair, false},
+		{"chunk:p:0:0:7", strings.Replace(repair, "Come in", "Go out", 1), false},
+		{"chunk:p:0:0:7", repair + "," + repair, false},
+	} {
+		s := suggestions{"p": {{Line: 0, Usage: wire.Usage{Start: 0, End: 7, Surface: "Come in", Meaning: "나가세요", Sense: tc.sense}}}}
+		pending := s.confirm(items, `{"index":0,"keep":[],"repairs":[`+tc.fix+`]}`)
+		if len(s) != 0 || (len(pending) > 0) != tc.ok {
+			t.Fatal("unsafe repair", tc)
+		}
+		if tc.ok {
+			pending.confirm(items, `{"index":0,"keep":[`+repair+`]}`)
+			if len(pending["p"]) != 1 || pending["p"][0].Usage.Meaning != "들어오세요" {
+				t.Fatal(pending)
+			}
+		}
+	}
+}
+
+func TestDictionaryApprovalHasPriorityRegardlessOfOrder(t *testing.T) {
+	const word = `{"option":0,"line":0,"surface":"move on","meaning":"넘어가다"}`
+	const phrase = `{"option":1,"line":0,"surface":"move on","meaning":"다음으로 가다"}`
+	const other = `{"option":2,"line":0,"surface":"move on","meaning":"나아가다"}`
+	options := []spanCandidate{
+		{Usage: wire.Usage{End: 7, Surface: "move on", Sense: "dict", Meaning: "넘어가다"}},
+		{Usage: wire.Usage{End: 7, Surface: "move on", Sense: "chunk:p", Meaning: "다음으로 가다"}},
+		{Usage: wire.Usage{End: 7, Surface: "move on", Sense: "other", Meaning: "나아가다"}},
+	}
+	for _, order := range []string{word + "," + phrase, phrase + "," + word, word + "," + other + "," + phrase, phrase + "," + other + "," + word} {
+		s := suggestions{"p": options}
+		s.confirm([]wire.Practice{{ID: "p"}}, `{"index":0,"keep":[`+order+`]}`)
+		if strings.Contains(order, other) {
+			if len(s["p"]) != 0 {
+				t.Fatal(order)
+			}
+		} else if len(s["p"]) != 1 || s["p"][0].Usage.Sense != "dict" {
+			t.Fatal(order)
+		}
+	}
+}

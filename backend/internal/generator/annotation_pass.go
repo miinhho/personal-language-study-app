@@ -51,11 +51,12 @@ func annotationRows(raw string, dst *[]annotationRow) {
 }
 
 type annotationRow struct {
-	Index        *int            `json:"index"`
-	Translations map[int]*string `json:"translations,omitzero"`
-	Chunks       jsontext.Value  `json:"chunks,omitzero"`
-	Add          jsontext.Value  `json:"add,omitzero"`
-	Keep         jsontext.Value  `json:"keep,omitzero"`
+	Index        *int             `json:"index"`
+	Translations map[int]*string  `json:"translations,omitzero"`
+	Chunks       jsontext.Value   `json:"chunks,omitzero"`
+	Add          jsontext.Value   `json:"add,omitzero"`
+	Repairs      []annotationVote `json:"repairs,omitzero"`
+	Keep         jsontext.Value   `json:"keep,omitzero"`
 }
 
 func (r annotationRow) valid(p wire.Practice, proof bool) bool {
@@ -63,6 +64,11 @@ func (r annotationRow) valid(p wire.Practice, proof bool) bool {
 		var votes []*annotationVote
 		if r.Keep.Kind() != '[' || json.Unmarshal(r.Keep, &votes) != nil {
 			return false
+		}
+		for _, fix := range r.Repairs {
+			if fix.Option == nil || *fix.Option < 0 || fix.Line == nil || *fix.Line < 0 || *fix.Line >= len(p.Lines) || fix.Surface == "" || !releaseKorean(fix.Meaning) {
+				return false
+			}
 		}
 		for _, vote := range votes {
 			if vote == nil || vote.Line == nil || vote.Surface == "" || vote.Meaning == "" {
@@ -114,7 +120,19 @@ func (r reviewSession) collectAnnotations(ctx context.Context, items []wire.Prac
 	if proof {
 		stage = "annotations"
 	}
-	full := candidates.prompt(items, proof)
+	return r.annotationPass(ctx, items, candidates, stage)
+}
+
+func (r reviewSession) annotationPass(ctx context.Context, items []wire.Practice, candidates suggestions, stage string) (string, error) {
+	proof := stage != "coverage"
+	prompt := func(rows []wire.Practice) string {
+		data := candidates.prompt(rows, proof)
+		if data != "" && stage == "annotations" {
+			return "When an exact reusable contextual phrase has an inaccurate, unnatural or underspecified Korean gloss, omit it from keep and give a corrected translation in a separate repairs array on that same dialogue. For each repair copy the original option number, line, surface and provide a new meaning. Preserve speaker, time, question polarity, negation, and scope. Reject fragments and wrong dictionary senses outright; never repair them. Never omit a useful clause merely because a longer one includes it. Use [] when no repair is needed. " + data
+		}
+		return data
+	}
+	full := prompt(items)
 	if full == "" {
 		return "", nil
 	}
@@ -159,7 +177,7 @@ func (r reviewSession) collectAnnotations(ctx context.Context, items []wire.Prac
 				return "", err
 			}
 		}
-		raw, err := r.source.Annotate(ctx, candidates.prompt(subset, proof))
+		raw, err := r.source.Annotate(ctx, prompt(subset))
 		if err != nil {
 			return "", fmt.Errorf("%s: %w", stage, err)
 		}

@@ -204,7 +204,17 @@ func (r reviewSession) enrich(ctx context.Context, lex *sql.DB, items []wire.Pra
 	if err != nil {
 		return err
 	}
-	extras.confirm(items, raw)
+	repairs := extras.confirm(items, raw)
+	if len(repairs) > 0 {
+		evidence, err := r.annotationPass(proofCtx, items, repairs, "annotation_review")
+		if err != nil {
+			return err
+		}
+		repairs.confirm(items, evidence)
+		for id, verified := range repairs {
+			extras[id] = append(extras[id], verified...)
+		}
+	}
 	for i := range items {
 		extras.attach(&items[i])
 	}
@@ -241,7 +251,8 @@ func (v annotationVote) resolve(options []spanCandidate) int {
 	return match
 }
 
-func (s suggestions) confirm(items []wire.Practice, raw string) {
+func (s suggestions) confirm(items []wire.Practice, raw string) suggestions {
+	repairs := make(suggestions)
 	var reports []annotationRow
 	pending := maps.Clone(s)
 	clear(s)
@@ -255,6 +266,7 @@ func (s suggestions) confirm(items []wire.Practice, raw string) {
 		id := items[index].ID
 		if seen[index] {
 			delete(s, id)
+			delete(repairs, id)
 			continue
 		}
 		seen[index] = true
@@ -271,24 +283,54 @@ func (s suggestions) confirm(items []wire.Practice, raw string) {
 			}
 			c := pending[id][idx]
 			key := occurrence{c.Line, c.Usage.Start, c.Usage.End}
-			if prev, ok := picks[key]; ok && prev != idx {
-				// An independently verified dictionary sense takes precedence
-				// over a contextual paraphrase. Two rival senses are ambiguous.
-				if prev >= 0 && strings.HasPrefix(c.Usage.Sense, "chunk:") && !strings.HasPrefix(pending[id][prev].Usage.Sense, "chunk:") {
-					continue
-				}
-				picks[key] = -1
-			} else {
+			prev, exists := picks[key]
+			switch {
+			case !exists:
 				picks[key] = idx
+			case prev < 0 || prev == idx:
+				continue
+			default:
+				// A dictionary approval has priority over a contextual paraphrase,
+				// independently of vote order. Competing senses remain ambiguous.
+				prevPhrase := strings.HasPrefix(pending[id][prev].Usage.Sense, "chunk:")
+				newPhrase := strings.HasPrefix(c.Usage.Sense, "chunk:")
+				if prevPhrase == newPhrase {
+					picks[key] = -1
+				} else if prevPhrase {
+					picks[key] = idx
+				}
 			}
+		}
+		// A correction may change only the meaning of a rejected phrase.
+		// Never replace a verified option or infer a dictionary identity.
+		fixes := make(map[int]string)
+		for _, v := range report.Repairs {
+			if v.Option == nil || *v.Option < 0 || *v.Option >= len(pending[id]) || v.Line == nil || !releaseKorean(v.Meaning) || utf8.RuneCountInString(v.Meaning) > 80 {
+				continue
+			}
+			c := pending[id][*v.Option]
+			if !strings.HasPrefix(c.Usage.Sense, "chunk:") || c.Line != *v.Line || c.Usage.Surface != v.Surface || sameCardMeaning(c.Usage.Meaning, v.Meaning) {
+				continue
+			}
+			if _, duplicate := fixes[*v.Option]; duplicate {
+				fixes[*v.Option] = ""
+				continue
+			}
+			fixes[*v.Option] = v.Meaning
 		}
 		for i, c := range pending[id] {
 			key := occurrence{c.Line, c.Usage.Start, c.Usage.End}
-			if j, ok := picks[key]; ok && j == i {
-				s[id] = append(s[id], c)
+			if j, ok := picks[key]; ok {
+				if j == i {
+					s[id] = append(s[id], c)
+				}
+			} else if fix := fixes[i]; fix != "" {
+				c.Usage.Meaning = fix
+				repairs[id] = append(repairs[id], c)
 			}
 		}
 	}
+	return repairs
 }
 
 func (s suggestions) attach(p *wire.Practice) {
