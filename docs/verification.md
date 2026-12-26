@@ -41,6 +41,26 @@ Set-Location ../firebase
 
 실제 사전 의미에 연결한 영어·일본어 실습 각 72편을 여러 번에 걸쳐 전달하고 ACK 전 재수신과 학습 기록 반영을 확인한다. 대화는 테스트용으로 작성한 상황을 변형해 만들며 외부 모델을 호출하지 않는다. 별도 Room 검사에서는 730일치 합성 기록을 읽고 새 기록을 추가한다. 최초 조회는 전체 기록을 읽으므로 실기기에서 초기 로딩과 메모리도 확인한다. 끝나면 테스트용 PowerShell을 닫는다.
 
+### 실제 생성 자료의 왕복 확인
+
+[PC 생성 절차](../backend/README.md)에 따라 비공개 검증용 DB에 실습을 만든다. 학습자가 말할 차례, 번역, 읽기, 용례와 사전 뜻을 대조한다. 승인할 영어·일본어 실습을 각각 한 편 이상 골라 PC DB의 `outbox.payload` 원문을 한 줄에 하나씩 UTF-8 JSONL 파일로 저장한다. 합성 자료 검사와 별도 세션에서 진행한다.
+
+```powershell
+# 저장소 루트에서 시작한다. 위 절차에서 빌드한 PC 실행 파일과 사전이 필요하다.
+$env:STUDY_SDK_TEST = "1"
+$env:STUDY_PC_TEST = "1"
+$env:STUDY_BULK_TEST = "0"
+$env:STUDY_LIVE_FIXTURE = "1"
+$env:STUDY_LIVE_FIXTURE_PATH = (Resolve-Path data/deliver.jsonl).Path
+$env:STUDY_LIVE_RETURN_DIR = Join-Path $PWD data/first-round
+Set-Location firebase
+.\node_modules\.bin\firebase.cmd emulators:exec --project demo-study --only auth,firestore '..\android\gradlew.bat -p ..\android :app:testDebugUnitTest --tests "*FirebaseEmulatorTest"'
+```
+
+Android는 모든 실습을 열고 언어별 한 표현을 수집해 ‘어려움’으로 평가한다. 특정 의미를 지정하려면 실행 전에 `STUDY_LIVE_SENSE_EN`과 `STUDY_LIVE_SENSE_JA`를 설정한다. 전송 후 PC에 기록과 ACK가 반영됐는지 확인한다.
+
+돌아온 `study.sqlite`를 대상으로 언어별 재고를 한 편씩 보충한다. 같은 의미가 다른 상황에서 쓰였는지 확인하고 새로 생성한 실습만 별도 JSONL로 내보낸다. `STUDY_LIVE_BASE_DB`에 보충한 DB의 절대 경로를 설정하고 입력 파일과 출력 폴더를 바꾸어 같은 검사를 반복한다. 기존 DB를 덮어쓰지 않도록 매번 새 출력 폴더를 사용한다. 검증이 끝나면 PowerShell을 닫는다.
+
 ### 해석 범위
 
 - Android는 API 35 Robolectric에서 Room과 Compose를 검증한다. 기존 출시 DB가 없어 v1 마이그레이션은 Outbox가 없는 스키마로 재현한다.
