@@ -62,6 +62,24 @@ func StageReview(ctx context.Context, db *sql.DB, lang, owner, payload string) e
 // publishes accepted unique practices up to the current demand, even if the
 // target changed while review was in progress. An empty subset rejects all.
 func FinishReview(ctx context.Context, db *sql.DB, lang, owner, payload string, accepted []wire.Practice, target int) (int, error) {
+	return finishReview(ctx, db, lang, owner, payload, accepted, target, nil)
+}
+
+type scenePublication struct {
+	runID      string
+	byPractice map[string]string
+}
+
+// FinishReviewWithScenes records each saved practice's structured scene in the
+// same transaction. Skipped duplicates and excess practices leave no scene.
+func FinishReviewWithScenes(ctx context.Context, db *sql.DB, lang, owner, payload string, accepted []wire.Practice, target int, runID string, scenes map[string]string) (int, error) {
+	if runID == "" || len(runID) > 128 {
+		return 0, errors.New("invalid publication run")
+	}
+	return finishReview(ctx, db, lang, owner, payload, accepted, target, &scenePublication{runID, scenes})
+}
+
+func finishReview(ctx context.Context, db *sql.DB, lang, owner, payload string, accepted []wire.Practice, target int, scenes *scenePublication) (int, error) {
 	if !studyLanguage(lang) || owner == "" || target <= 0 || !json.Valid([]byte(payload)) {
 		return 0, errors.New("invalid review reservation, target or payload")
 	}
@@ -84,7 +102,7 @@ func FinishReview(ctx context.Context, db *sql.DB, lang, owner, payload string, 
 	if err != nil {
 		return 0, err
 	}
-	saved, err := saveBatch(ctx, tx, accepted, lang, owner, target)
+	saved, err := saveBatch(ctx, tx, accepted, lang, owner, target, scenes)
 	if err != nil {
 		return 0, err
 	}

@@ -131,6 +131,15 @@ func studySchema(ctx context.Context, db *sql.DB) error {
 		if err != nil {
 			return err
 		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+	}
+	if current >= 5 {
+		rows, err := db.QueryContext(ctx, `SELECT id,lang,run_id,stage,payload,truncated,created_at FROM generation_history LIMIT 0`)
+		if err != nil {
+			return err
+		}
 		return rows.Close()
 	}
 	return nil

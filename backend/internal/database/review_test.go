@@ -117,7 +117,7 @@ func TestReviewSnapshotAndMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Simulate a version 2 database and let Open apply migration 3.
-	if _, err := db.ExecContext(ctx, `DROP TABLE daily_call_budget; DROP TABLE maintenance_state;
+	if _, err := db.ExecContext(ctx, `DROP TABLE generation_history; DROP TABLE daily_call_budget; DROP TABLE maintenance_state;
         DROP TABLE pending_reviews; DELETE FROM goose_db_version WHERE version_id>=3`); err != nil {
 		t.Fatal(err)
 	}

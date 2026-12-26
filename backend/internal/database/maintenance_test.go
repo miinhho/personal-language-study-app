@@ -101,8 +101,8 @@ func TestMaintenanceSnapshotAndMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A version 3 database must acquire the new tables on restore.
-	if _, err := db.ExecContext(ctx, `DROP TABLE daily_call_budget; DROP TABLE maintenance_state;
-        DELETE FROM goose_db_version WHERE version_id=4`); err != nil {
+	if _, err := db.ExecContext(ctx, `DROP TABLE generation_history; DROP TABLE daily_call_budget; DROP TABLE maintenance_state;
+		DELETE FROM goose_db_version WHERE version_id>=4`); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {
@@ -120,9 +120,12 @@ func TestMaintenanceSnapshotAndMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	// Roll back only migration 004, then apply it again.
+	// Roll back migrations 005 and 004, then apply them again.
 	provider, err := goose.NewProvider(goose.DialectSQLite3, db, migrations)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.Down(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := provider.Down(ctx); err != nil {

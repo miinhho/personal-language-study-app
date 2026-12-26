@@ -74,7 +74,7 @@ func save(ctx context.Context, db *sql.DB, ps []wire.Practice, owner string, tar
 		return 0, err
 	}
 	defer tx.Rollback()
-	saved, err := saveBatch(ctx, tx, ps, ps[0].Lang, owner, target)
+	saved, err := saveBatch(ctx, tx, ps, ps[0].Lang, owner, target, nil)
 	if err != nil {
 		return 0, err
 	}
@@ -86,7 +86,7 @@ func save(ctx context.Context, db *sql.DB, ps []wire.Practice, owner string, tar
 
 // saveBatch shares the publication rules with review completion. Its caller
 // owns the transaction, including any pending-review changes.
-func saveBatch(ctx context.Context, tx *sql.Tx, ps []wire.Practice, lang, owner string, target int) (int, error) {
+func saveBatch(ctx context.Context, tx *sql.Tx, ps []wire.Practice, lang, owner string, target int, scenes *scenePublication) (int, error) {
 	var first preparedPractice
 	var err error
 	// Preserve single-practice validation even when stock is already full.
@@ -140,6 +140,15 @@ func saveBatch(ctx context.Context, tx *sql.Tx, ps []wire.Practice, lang, owner 
 		}
 		if err := insertPractice(ctx, tx, prepared); err != nil {
 			return 0, err
+		}
+		if scenes != nil {
+			payload, ok := scenes.byPractice[prepared.p.ID]
+			if !ok {
+				return 0, errors.New("missing published scene")
+			}
+			if err := recordStage(ctx, tx, lang, scenes.runID, "published_scene", payload); err != nil {
+				return 0, err
+			}
 		}
 		saved++
 	}
