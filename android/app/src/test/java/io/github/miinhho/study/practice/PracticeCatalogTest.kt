@@ -8,6 +8,7 @@ import io.github.miinhho.study.model.Progress
 import io.github.miinhho.study.model.StudyState
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -26,6 +27,18 @@ class PracticeCatalogTest {
     )
     private val word = Word("w", "en", "get up", "rise", "일어나다", 1, "2026-12-01", emptyList())
     private val state = StudyState(practices = listOf(morning, train), now = 100)
+
+    @Test
+    fun generatorCategoriesHaveDistinctCoversAndIcons() {
+        val categories = File("../../backend/internal/generator/categories.txt")
+            .readLines(Charsets.UTF_8).map(String::trim).filter(String::isNotEmpty)
+        assertEquals(11, categories.size)
+        assertEquals(categories.size, categories.toSet().size)
+        val motifs = categories.map { CoverMotif.match(it) }
+        assertTrue(motifs.none { it == CoverMotif.DIALOGUE })
+        assertEquals(categories.size, motifs.toSet().size)
+        assertEquals(categories.size, categories.map(::categoryIcon).toSet().size)
+    }
 
     @Test
     fun categoryFixesTheIllustrationAndLanguageSelectsThePalette() {

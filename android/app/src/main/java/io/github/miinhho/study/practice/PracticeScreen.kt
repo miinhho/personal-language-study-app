@@ -34,7 +34,9 @@ import androidx.compose.material.icons.outlined.DirectionsBus
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LocalHospital
+import androidx.compose.material.icons.outlined.LocalPostOffice
 import androidx.compose.material.icons.outlined.Luggage
+import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material.icons.outlined.School
@@ -71,7 +73,7 @@ import androidx.compose.ui.unit.sp
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.StudyState
 
-private fun categoryIcon(name: String): ImageVector = when (CoverMotif.match(name)) {
+internal fun categoryIcon(name: String): ImageVector = when (CoverMotif.match(name)) {
     CoverMotif.BUS -> Icons.Outlined.DirectionsBus
     CoverMotif.RAIL -> Icons.Outlined.Train
     CoverMotif.TRAVEL -> Icons.Outlined.Luggage
@@ -83,6 +85,8 @@ private fun categoryIcon(name: String): ImageVector = when (CoverMotif.match(nam
     CoverMotif.HEALTH -> Icons.Outlined.LocalHospital
     CoverMotif.HOME -> Icons.Outlined.Home
     CoverMotif.FRIENDS -> Icons.Outlined.People
+    CoverMotif.LEISURE -> Icons.Outlined.MusicNote
+    CoverMotif.SERVICES -> Icons.Outlined.LocalPostOffice
     CoverMotif.DIALOGUE -> Icons.Outlined.ChatBubbleOutline
 }
 
@@ -204,6 +208,8 @@ internal fun Cover(practice: Practice, suggestion: Suggestion, open: () -> Unit)
         CoverMotif.HOME, CoverMotif.FRIENDS -> Color(0xFFE0EADF) to Color(0xFF234F40)
         CoverMotif.COFFEE, CoverMotif.MEAL -> Color(0xFFEEE1C8) to Color(0xFF66512B)
         CoverMotif.WORK, CoverMotif.STUDY -> Color(0xFFDFE5F3) to Color(0xFF334B72)
+        CoverMotif.LEISURE -> Color(0xFFEAE1F1) to Color(0xFF604576)
+        CoverMotif.SERVICES -> Color(0xFFDCEBE8) to Color(0xFF315D58)
         else -> if (scene.japanese) Color(0xFFF6DFCE) to Color(0xFF6A3025) else Color(0xFFDCE9F7) to Color(0xFF17385E)
     }
     Surface(onClick = open, color = background, contentColor = ink, shape = RoundedCornerShape(23.dp)) {

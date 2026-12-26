@@ -47,6 +47,8 @@ private fun CoverScene.vector(ink: Color): ImageVector {
             CoverMotif.STUDY -> book(ink, accent)
             CoverMotif.HEALTH -> medicalCase(ink, accent)
             CoverMotif.FRIENDS -> friends(ink, accent)
+            CoverMotif.LEISURE -> music(ink, accent)
+            CoverMotif.SERVICES -> service(ink, accent)
             CoverMotif.DIALOGUE -> conversation(ink, accent)
         }
     }.build()
@@ -189,4 +191,26 @@ private fun ImageVector.Builder.conversation(ink: Color, accent: Color) {
     line(ink, 4f, "M69 79h55m-55 12h35")
     fill(accent, "M100 107Q100 96 112 96h58q12 0 12 11v21q0 11-12 11v15l-21-15h-37q-12 0-12-11Z")
     for (x in listOf(119, 137, 155)) fill(paper, "M$x 118a4 4 0 1 0 8 0a4 4 0 1 0 -8 0")
+}
+
+private fun ImageVector.Builder.music(ink: Color, accent: Color) {
+    fill(ink, "M56 111a37 37 0 1 0 74 0a37 37 0 1 0 -74 0")
+    line(paper, 2f, "M65 111a28 28 0 1 0 56 0a28 28 0 1 0 -56 0", .5f)
+    fill(accent, "M80 111a13 13 0 1 0 26 0a13 13 0 1 0 -26 0")
+    fill(paper, "M90 111a3 3 0 1 0 6 0a3 3 0 1 0 -6 0")
+    line(ink, 5f, "M139 112V68l31-8v42m-31-24 31-8")
+    fill(accent, "M123 115a10 7 -20 1 0 20-7a10 7 -20 1 0 -20 7")
+    fill(accent, "M154 105a10 7 -20 1 0 20-7a10 7 -20 1 0 -20 7")
+    line(gold, 3f, "M151 49v-9m13 13 7-6")
+}
+
+private fun ImageVector.Builder.service(ink: Color, accent: Color) {
+    fill(accent, "M62 109l27-14 35 13v34l-28 15-34-15Z")
+    fill(paper, "M62 109l27-14 35 13-28 15Z")
+    line(ink, 3f, "M96 123v34M76 102l34 14v13")
+    fill(ink, "M119 82h61v43h-61Z")
+    fill(paper, "M123 86h53v35h-53Z")
+    line(accent, 3f, "M124 87l26 20 25-20m-51 32 17-16m34 16-17-16")
+    fill(gold, "M143 73q0-13 10-13t10 13Z")
+    line(ink, 3f, "M140 75h26m-13-18v-5")
 }
