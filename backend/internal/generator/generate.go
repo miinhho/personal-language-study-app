@@ -61,10 +61,15 @@ const (
 	importedPractice inputKind = iota
 	legacyDraft
 	plannedDialogue
+	localizationSource // internal preflight only, never eligible for review or storage
 )
 
 func parse(ctx context.Context, lexicon *sql.DB, src io.Reader, requested string, kind inputKind) (wire.Practice, error) {
 	draftMode := kind != importedPractice
+	sourceOnly := kind == localizationSource
+	if sourceOnly {
+		kind = plannedDialogue
+	}
 	var p wire.Practice
 	const maxBytes = 500_000
 	data, err := io.ReadAll(io.LimitReader(src, maxBytes+1))
@@ -160,6 +165,21 @@ func parse(ctx context.Context, lexicon *sql.DB, src io.Reader, requested string
 	if retained == 0 && omitted != nil {
 		return p, omitted
 	}
+	if sourceOnly {
+		// Check the wire invariants even for missing display text. Blank fields
+		// receive an invalid marker only here, never in the corrected output.
+		for i := range p.Lines {
+			line := &p.Lines[i]
+			if strings.TrimSpace(line.Translation) == "" {
+				line.Translation = "-"
+			}
+			for j := range line.Uses {
+				if strings.TrimSpace(line.Uses[j].Meaning) == "" {
+					line.Uses[j].Meaning = "-"
+				}
+			}
+		}
+	}
 	if err := p.Validate(); err != nil {
 		return p, err
 	}
@@ -168,16 +188,16 @@ func parse(ctx context.Context, lexicon *sql.DB, src io.Reader, requested string
 		return p, errors.New("expected a Korean title and at most 20 lines")
 	}
 	for i, l := range p.Lines {
-		if !contains(l.Translation, unicode.Hangul) || (p.Lang == "en" && !contains(l.Text, unicode.Latin)) ||
-			(p.Lang == "ja" && (!contains(l.Text, unicode.Hiragana, unicode.Katakana, unicode.Han) ||
-				!kanaReading(l.Reading))) {
+		validSource := p.Lang == "en" && contains(l.Text, unicode.Latin) || p.Lang == "ja" && contains(l.Text, unicode.Hiragana, unicode.Katakana, unicode.Han)
+		validDisplay := contains(l.Translation, unicode.Hangul) && (p.Lang != "ja" || kanaReading(l.Reading))
+		if !validSource || (!sourceOnly && !validDisplay) {
 			return p, fmt.Errorf("line %d: check original, Korean translation and Japanese reading", i)
 		}
 		for _, u := range l.Uses {
 			if err := checkUsageBoundary(ctx, lexicon, p.Lang, l.Text, u); err != nil {
 				return p, fmt.Errorf("line %d: %w", i, err)
 			}
-			if !contains(u.Meaning, unicode.Hangul) {
+			if !sourceOnly && !contains(u.Meaning, unicode.Hangul) {
 				return p, fmt.Errorf("line %d: Korean meaning required", i)
 			}
 			valid, err := database.ValidSurface(ctx, lexicon, p.Lang, u.Sense, u.Lemma, u.Surface)

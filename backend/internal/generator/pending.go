@@ -114,8 +114,7 @@ func (s StockSource) prepare(ctx context.Context, db, lex *sql.DB, lang, owner s
 	}
 	run := s.session(db, lang, group.RunID)
 	var prompt string
- var localization *localizationBatch
- group.Version = 1
+	group.Version = 1
 	if s.Planned {
 		group.Version = 2
 		if group.needsRewrite() {
@@ -149,31 +148,23 @@ func (s StockSource) prepare(ctx context.Context, db, lex *sql.DB, lang, owner s
 		if err != nil {
 			return group, "", err
 		}
-		if group.Rewritten{
- localization,err=group.localization(ctx,lex,lang,request)
- if err!=nil{return group,"",err}
- }
- if localization!=nil {
- prompt,err=localization.prompt()
- }else{
- prompt, err = request.writingPrompt(lang, group.Scenes, reviewHistory(request, group.Scenes, group.nearby))
- }
+		localization, checkErr := group.localization(ctx, lex, lang, request)
+		if checkErr != nil {
+			return group, "", checkErr
+		}
+		if localization != nil {
+			prompt, err = localization.prompt()
+			run.source.Request = localization.writer(run.source.Request)
+		} else {
+			prompt, err = request.writingPrompt(lang, group.Scenes, reviewHistory(request, group.Scenes, group.nearby))
+		}
 	} else {
 		prompt, err = request.prompt(lang, n)
 	}
 	if err != nil {
 		return group, "", err
 	}
-	if localization!=nil {
- // Keep history, resume and review on the same indexed draft contract.
- ask:=run.source.Request
- run.source.Request=func(ctx context.Context,prompt string)(string,error){
- raw,err:=ask(ctx,prompt)
- if err!=nil{return "",err}
- return localization.apply(raw)
- }
- }
- raw, err := run.ask(ctx, "draft", repairPrompt(prompt, feedback))
+	raw, err := run.ask(ctx, "draft", repairPrompt(prompt, feedback))
 	if err != nil {
 		return group, "", err
 	}
