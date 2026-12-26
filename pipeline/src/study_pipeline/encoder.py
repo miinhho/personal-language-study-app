@@ -6,7 +6,6 @@ from itertools import batched
 
 import faiss
 import numpy as np
-import onnxruntime as ort
 from tokenizers import Tokenizer
 
 from .sources import DATA, EMBEDDER
@@ -18,6 +17,9 @@ BATCH = 32
 class Encoder:
     @cached_property
     def session(self):
+        # Device discovery belongs to inference, not CLI input validation.
+        import onnxruntime as ort
+
         options = ort.SessionOptions()
         options.intra_op_num_threads = 4
         return ort.InferenceSession(
