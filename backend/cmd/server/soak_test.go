@@ -397,14 +397,15 @@ func TestStockMaintenanceSoak(t *testing.T) {
 	lexicon := soakLexicon(t)
 	fulfillment := map[string]float64{}
 	for _, profile := range []struct {
-		name               string
-		target, low, batch int
-		legacy             bool
+		name                string
+		target, low, batch  int
+		legacy, provisioned bool
 	}{
-		{"legacy low watermark", 8, 3, 1, true},
-		{"durable activation", 8, 3, 1, false},
-		{"durable reserve batch 1", 28, 21, 1, false},
-		{"durable reserve", 28, 21, 3, false},
+		{"legacy low watermark", 8, 3, 1, true, false},
+		{"durable activation", 8, 3, 1, false, false},
+		{"durable reserve batch 1", 28, 21, 1, false, false},
+		{"durable reserve", 28, 21, 3, false, false},
+		{"pre-provisioned reserve", 28, 21, 3, false, true},
 	} {
 		t.Run(profile.name, func(t *testing.T) {
 			ctx := t.Context()
@@ -425,6 +426,42 @@ func TestStockMaintenanceSoak(t *testing.T) {
 			}
 			short := map[string]bool{}
 			warm := map[string]bool{}
+			if profile.provisioned {
+				// Provision before any learner opens a practice. Each attempt
+				// uses the production maintenance path and its persisted UTC
+				// budget, including interrupted pending groups.
+				for provisionDay := 0; ; provisionDay++ {
+					if provisionDay >= 10 {
+						t.Fatal("initial stock did not reach target")
+					}
+					if _, err := db.ExecContext(ctx, "DELETE FROM daily_call_budget"); err != nil {
+						t.Fatal(err)
+					}
+					for _, lang := range []string{"en", "ja"} {
+						adapter := adapters[lang]
+						adapter.day = -1
+						if !warm[lang] {
+							source := maintenanceSource(ctx, db, lang, 40, func(ctx context.Context, prompt string) (string, error) { return adapter.request(t, ctx, prompt) })
+							err := maintenancePass(ctx, db, lexicon, lang, profile.target, profile.low, profile.batch, source)
+							if err != nil && !errors.Is(err, errDailyCalls) {
+								t.Fatalf("provision %s: %v", lang, err)
+							}
+						}
+						stock, err := database.Unread(ctx, db, lang)
+						if err != nil {
+							t.Fatal(err)
+						}
+						used, err := database.DailyCalls(ctx, db, lang)
+						if err != nil || used > 40 {
+							t.Fatalf("provision %s used %d: %v", lang, used, err)
+						}
+						warm[lang] = stock == profile.target
+					}
+					if warm["en"] && warm["ja"] {
+						break
+					}
+				}
+			}
 			restartNext := false
 			for day := 0; day < 130; day++ {
 				// Each virtual day represents a new UTC budget period. Database
@@ -542,7 +579,10 @@ func TestStockMaintenanceSoak(t *testing.T) {
 				if s.Demand != s.Served+s.Shortages || opens != s.Served || published != s.Served+stock || outbox != published || leases != 0 {
 					t.Fatalf("%s inconsistent stats %+v, stock=%d outbox=%d opens=%d leases=%d", lang, s, stock, outbox, opens, leases)
 				}
-				if s.Shortages == 0 || s.Recoveries == 0 || s.Rejections == 0 || s.Rewrites == 0 || s.Resumes == 0 || s.Restarts == 0 {
+				if profile.provisioned && s.Shortages != 0 {
+					t.Fatalf("%s pre-provisioned reserve had shortages: %+v", lang, s)
+				}
+				if (!profile.provisioned && (s.Shortages == 0 || s.Recoveries == 0 || s.Rewrites == 0)) || s.Rejections == 0 || s.Resumes == 0 || s.Restarts == 0 {
 					t.Fatalf("%s did not exercise all scenarios: %+v", lang, s)
 				}
 				if profile.target == 28 && s.BudgetStops == 0 {
