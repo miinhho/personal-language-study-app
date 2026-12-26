@@ -171,7 +171,7 @@ func StartDay(ctx context.Context, db *sql.DB, lang, day, owner string, assignme
 
 // FinishSlot consumes the lease, staged job and attempt together with any
 // published practice. Transport or storage errors leave all three intact.
-func FinishSlot(ctx context.Context, db *sql.DB, lang, day, owner, payload string, slot int, p *wire.Practice, scene string) (bool, error) {
+func FinishSlot(ctx context.Context, db *sql.DB, lang, day, owner, payload string, slot int, p *wire.Practice, scene, replacement string) (bool, error) {
 	var job struct {
 		ID   string
 		Day  string `json:"day"`
@@ -219,6 +219,11 @@ func FinishSlot(ctx context.Context, db *sql.DB, lang, day, owner, payload strin
 		plan.Slot, plan.Failures = slot+1, 0
 	default:
 		plan.Failures = 1
+		if replacement != "" {
+			if _, err = tx.ExecContext(ctx, "INSERT INTO pending_reviews(lang,payload) VALUES(?,?)", lang, replacement); err != nil {
+				return false, err
+			}
+		}
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE daily_plans SET slot=?,published=published+?,failures=?
         WHERE lang=? AND day=?`, plan.Slot, n, plan.Failures, lang, day); err != nil {

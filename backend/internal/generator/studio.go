@@ -177,7 +177,21 @@ func (s StockSource) work(ctx context.Context, db, lex *sql.DB, lang, owner stri
 			}
 			scene = string(data)
 		}
-		return database.FinishSlot(ctx, db, lang, j.Day, owner, payload, j.Slot, p, scene)
+		// If this attempt fails, atomically stage a fresh job with only the
+		// failed premise and the reason. Never pass the discarded draft as an edit.
+		next := job{ID: rand.Text(), CreatedAt: s.now().UnixMilli(), Day: j.Day, Slot: j.Slot, Assignment: j.Assignment}
+		next.Feedback = "Choose a different premise and conversational goal in the assigned category."
+		if j.Draft != nil {
+			next.Feedback += " Discarded premise: " + j.Draft.Situation
+		}
+		if j.Feedback != "" {
+			next.Feedback += " Issue: " + j.Feedback
+		}
+		replacement, err := next.encode()
+		if err != nil {
+			return false, err
+		}
+		return database.FinishSlot(ctx, db, lang, j.Day, owner, payload, j.Slot, p, scene, replacement)
 	}
 	if payload == "" {
 		if err := checkpoint(); err != nil {
@@ -206,7 +220,9 @@ func (s StockSource) work(ctx context.Context, db, lex *sql.DB, lang, owner stri
 					return finish(nil)
 				}
 				j.Repaired = true
-				j.Feedback = "Return one complete JSON dialogue matching the contract. " + err.Error()
+				// A malformed edit did not replace the draft. Carry its original
+				// corrections across the format retry, including after restart.
+				j.Feedback = strings.TrimSpace(j.Feedback + "\nReturn one complete JSON dialogue matching the contract. " + err.Error())
 				if err = checkpoint(); err != nil {
 					return false, err
 				}
@@ -225,6 +241,7 @@ func (s StockSource) work(ctx context.Context, db, lex *sql.DB, lang, owner stri
 				return false, err
 			}
 			if j.Repaired {
+				j.Feedback = err.Error()
 				return finish(nil)
 			}
 			j.Repaired = true
@@ -263,13 +280,14 @@ func (s StockSource) work(ctx context.Context, db, lex *sql.DB, lang, owner stri
 			case "approve":
 				return finish(&p)
 			case "reject":
+				j.Feedback = decision.Feedback
 				return finish(nil)
 			case "revise":
+				j.Feedback = decision.Feedback
 				if j.Revised {
 					return finish(nil)
 				}
 				j.Revised = true
-				j.Feedback = decision.Feedback
 			}
 		}
 		if err := checkpoint(); err != nil {

@@ -215,3 +215,75 @@ func TestTechnicalRepairDoesNotConsumeEditorialRevision(t *testing.T) {
 		t.Fatal(calls, err)
 	}
 }
+
+func TestBrokenEditRetainsFeedbackWhenResuming(t *testing.T) {
+	db, lex := dailyTestDB(t)
+	calls := 0
+	offline := errors.New("offline")
+	source := StockSource{Request: func(_ context.Context, prompt string) (string, error) {
+		calls++
+		switch calls {
+		case 1, 7, 9:
+			return writeLesson(t, prompt, calls), nil
+		case 2:
+			return strings.Replace(approveLesson, `"setup":""`, `"setup":"Fix the timing"`, 1), nil
+		case 3:
+			return `{"lines":[`, nil
+		case 4, 5:
+			for _, key := range []string{"Fix the timing", "complete JSON", "도움 요청 1"} {
+				if !strings.Contains(prompt, key) {
+					t.Fatalf("missing %s on call %d", key, calls)
+				}
+			}
+			if calls == 4 {
+				return "", offline
+			}
+			return writeLesson(t, prompt, 1), nil
+		default:
+			return approveLesson, nil
+		}
+	}}
+	if err := source.Daily(t.Context(), db, lex, "en"); !errors.Is(err, offline) {
+		t.Fatal(err)
+	}
+	if err := source.Daily(t.Context(), db, lex, "en"); err != nil || calls != 10 {
+		t.Fatal(calls, err)
+	}
+}
+
+func TestReplacementAvoidsRejectedPremiseAfterRestart(t *testing.T) {
+	db, lex := dailyTestDB(t)
+	calls := 0
+	offline := errors.New("offline")
+	source := StockSource{Request: func(_ context.Context, prompt string) (string, error) {
+		calls++
+		if !strings.Contains(prompt, `"catalog":[`) {
+			t.Fatal("missing category context")
+		}
+		switch calls {
+		case 1, 6, 8:
+			if strings.Contains(prompt, "wrong category") {
+				t.Fatal("feedback leaked across slots")
+			}
+			return writeLesson(t, prompt, calls), nil
+		case 2:
+			return `{"literal":"At school","setup":"wrong category","cards":"","dialogue":"","replace":true}`, nil
+		case 3, 4:
+			if !strings.Contains(prompt, "wrong category") || !strings.Contains(prompt, "친구에게 도움을 부탁하는 상황") || strings.Contains(prompt, `"prior":`) {
+				t.Fatal(prompt)
+			}
+			if calls == 3 {
+				return "", offline
+			}
+			return writeLesson(t, prompt, 4), nil
+		default:
+			return approveLesson, nil
+		}
+	}}
+	if err := source.Daily(t.Context(), db, lex, "en"); !errors.Is(err, offline) {
+		t.Fatal(err)
+	}
+	if err := source.Daily(t.Context(), db, lex, "en"); err != nil || calls != 9 {
+		t.Fatal(calls, err)
+	}
+}

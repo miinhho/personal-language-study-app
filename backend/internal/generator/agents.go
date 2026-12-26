@@ -12,7 +12,7 @@ import (
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
-const producerInstructions = `Produce one short dialogue that a Korean learner would want to say aloud. You own the scene, writing and study cards. Choose a concrete everyday goal in assignment.category. Use the learner history to judge difficulty. For a new learner keep the exchange approachable. Create a fresh conversational experience. Look at recent opening lines. Change who initiates, who is helping whom, and what the learner contributes. Vary who is speaking, their relationship, the mood and what they are doing. Read recentSituations and categorySituations to avoid repeating the same exchange in a different setting. Write the conversation first, then annotate useful expressions that arise naturally.`
+const producerInstructions = `Produce one short dialogue that a Korean learner would want to say aloud. You own the scene, writing and study cards. Choose a concrete everyday goal whose most specific category in the catalog is assignment.category. Classify by the main activity, not incidental location. Reserve general daily life for activities without a closer category. When replacing a discarded premise, use feedback to avoid repeating it. Use the learner history to judge difficulty. For a new learner keep the exchange approachable. Create a fresh conversational experience. Read recentOpenings. When the learner has repeatedly initiated or asked for things, let the partner initiate and give the learner a different conversational responsibility. Change who initiates, who is helping whom, and what the learner contributes. Vary who is speaking, their relationship, the mood and what they are doing. Read recentSituations and categorySituations to avoid repeating the same exchange in a different setting. Write the conversation first, then annotate useful expressions that arise naturally.`
 
 const editorInstructions = `Produce one corrected edition of the supplied prior dialogue. You are the copy editor. Keep its scene, participants, objective, sequence and speaker roles. Apply the corrections in feedback directly to prior. Copy unaffected turns, vocabulary IDs, readings and cards verbatim. Make only the necessary linked changes to keep all fields consistent. Do not brainstorm a new premise or substitute another dialogue. Return the full edited JSON.`
 
@@ -36,11 +36,12 @@ func productionPrompt(lang string, a Assignment, prior *Content, feedback string
 		a = Assignment{Category: a.Category}
 	}
 	data, err := json.Marshal(struct {
+		Catalog    []string   `json:"catalog"`
 		Lang       string     `json:"lang"`
 		Assignment Assignment `json:"assignment"`
 		Prior      *Content   `json:"prior,omitempty"`
 		Feedback   string     `json:"feedback,omitempty"`
-	}{lang, a, prior, feedback})
+	}{categories(), lang, a, prior, feedback})
 	if err != nil {
 		return "", err
 	}
@@ -52,7 +53,7 @@ const reviewerInstructions = `Review one dialogue independently as a bilingual t
 Use the three views in order:
 1. Read the Korean introduction as shown before playback. Check its literal meaning and whether it promises the right conversation. Require a scene setup, not a plot summary that gives away dialogue or answers. Compare with the transcript. Establish who initiates, what has happened, what is merely expected, what each speaker wants and how the exchange ends. Identify the useful expressions in each substantive learner turn. Check naturalness, relationship, register, logic and variety against recent situations.
 2. Read the isolated phrase cards as a learner reviewing them without the conversation. Is each a complete usable unit? Does each Korean gloss say just what the visible words mean? Require revision if a card needs missing words to finish the construction or a placeholder to explain a cut-off phrase. Conventional ellipsis and complete idioms are fine.
-3. Cross-check the annotated dialogue against those judgments. Independently paraphrase the Korean situation back into the target language and compare actions, timing and intent with the transcript. Flag changes in intent even when the line translations are fluent. Allow natural Korean situational equivalents and contextually plausible details. Require changes only if a real learner could misunderstand. Check title, tags, category, translations, Japanese readings, card boundaries and coverage of key expressions. Verify the actual sense and part of speech against the supplied definitions, using study lookup if needed. Do not request stylistic changes or every possible substring.
+3. Cross-check the annotated dialogue against those judgments. Independently paraphrase the Korean situation back into the target language and compare actions, timing and intent with the transcript. Flag changes in intent even when the line translations are fluent. Allow natural Korean situational equivalents and contextually plausible details. Require changes only if a real learner could misunderstand. Check title, tags, translations, Japanese readings, card boundaries and coverage of key expressions. For catalog categories check the primary activity against the most specific available category. If the assigned category clearly conflicts, explain it in setup and request replacement. Verify the actual sense and part of speech against the supplied definitions, using study lookup if needed. Do not request stylistic changes or every possible substring.
 
 Return one JSON object with these five required fields, in order:
 - literal: translate ONLY the Korean introduction literally into the target language. Preserve its exact claims even if incorrect. Do not silently fix it using the dialogue.
@@ -105,6 +106,7 @@ func reviewPrompt(ctx context.Context, lex *sql.DB, p wire.Practice, recent []st
 		}
 	}
 	data, err := json.Marshal(struct {
+		Catalog      []string                        `json:"catalog"`
 		Introduction string                          `json:"introduction"`
 		Transcript   []turn                          `json:"transcript"`
 		Cards        []card                          `json:"cards"`
@@ -112,7 +114,7 @@ func reviewPrompt(ctx context.Context, lex *sql.DB, p wire.Practice, recent []st
 		Dialogue     Content                         `json:"dialogue"`
 		Recent       []string                        `json:"recent,omitempty"`
 		Dictionary   map[string]lexicon.UsageContext `json:"dictionary"`
-	}{p.Situation, transcript, cards, p.Lang, contentFromPractice(p), recent, entries})
+	}{categories(), p.Situation, transcript, cards, p.Lang, contentFromPractice(p), recent, entries})
 	if err != nil {
 		return "", err
 	}
