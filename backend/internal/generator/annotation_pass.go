@@ -7,6 +7,8 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
@@ -59,6 +61,30 @@ type annotationRow struct {
 	Keep         jsontext.Value   `json:"keep,omitzero"`
 }
 
+// A reviewer may supply a new phrase translation inside keep. It is
+// a proposal only: bind it to the exact card and send it to independent
+// review. Dictionary links and final votes can never change a gloss.
+func (r *annotationRow) separateRevisions(options []spanCandidate) {
+	var votes []*annotationVote
+	if r.Keep.Kind() != '[' || json.Unmarshal(r.Keep, &votes) != nil {
+		return
+	}
+	kept := votes[:0]
+	for _, v := range votes {
+		if v != nil && v.Option != nil && *v.Option >= 0 && *v.Option < len(options) && v.Line != nil {
+			c := options[*v.Option]
+			if c.Line == *v.Line && c.Usage.Surface == v.Surface && strings.HasPrefix(c.Usage.Sense, "chunk:") && !sameCardMeaning(c.Usage.Meaning, v.Meaning) {
+				r.Repairs = append(r.Repairs, *v)
+				continue
+			}
+		}
+		kept = append(kept, v)
+	}
+	if len(kept) != len(votes) {
+		r.Keep, _ = json.Marshal(kept)
+	}
+}
+
 func (r annotationRow) valid(p wire.Practice, stage string, options []spanCandidate) bool {
 	if stage != "coverage" {
 		var votes []*annotationVote
@@ -70,7 +96,7 @@ func (r annotationRow) valid(p wire.Practice, stage string, options []spanCandid
 				return false
 			}
 			c := options[*fix.Option]
-			if c.Line != *fix.Line || c.Usage.Surface != fix.Surface {
+			if stage != "annotations" || !strings.HasPrefix(c.Usage.Sense, "chunk:") || c.Line != *fix.Line || c.Usage.Surface != fix.Surface || utf8.RuneCountInString(fix.Meaning) > 80 || sameCardMeaning(c.Usage.Meaning, fix.Meaning) {
 				return false
 			}
 		}
@@ -206,6 +232,9 @@ func (r reviewSession) annotationPass(ctx context.Context, items []wire.Practice
 				continue
 			}
 			seen[i] = true
+			if stage == "annotations" {
+				row.separateRevisions(candidates[items[i].ID])
+			}
 			if row.valid(items[i], stage, candidates[items[i].ID]) {
 				row.Index = new(i)
 				accepted[i] = row

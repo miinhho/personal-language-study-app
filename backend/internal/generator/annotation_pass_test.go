@@ -169,3 +169,12 @@ func TestBilingualProofBindsEvidenceToOfferedCard(t *testing.T) {
 		t.Fatal("checkpointed a repair to a nonexistent card")
 	}
 }
+
+func TestRewordedVoteRequiresIndependentReview(t *testing.T) {
+	cards := []spanCandidate{{Usage: wire.Usage{Surface: "Take care", Meaning: "잘 가", Sense: "chunk:1"}}}
+	row := annotationRow{Keep: []byte(`[{"option":0,"line":0,"surface":"Take care","meaning":"몸조심해"}]`)}
+	row.separateRevisions(cards)
+	if string(row.Keep) != "[]" || len(row.Repairs) != 1 || !row.valid(wire.Practice{}, "annotations", cards) || row.valid(wire.Practice{}, "annotation_review", cards) {
+		t.Fatal(row)
+	}
+}
