@@ -1,4 +1,4 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.sync
 
 import android.app.Activity
 import android.content.Context
@@ -14,6 +14,8 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.MemoryCacheSettings
 import com.google.firebase.messaging.FirebaseMessaging
+import io.github.miinhho.study.BuildConfig
+import io.github.miinhho.study.R
 import java.util.Base64
 import kotlinx.coroutines.tasks.await
 

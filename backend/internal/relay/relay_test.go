@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -39,18 +40,28 @@ func testDB(t *testing.T) *sql.DB {
 	return db
 }
 
-func TestReplay(t *testing.T) {
+func TestAmbiguousOutboxRemainsPending(t *testing.T) {
+	ctx := t.Context()
 	db := testDB(t)
-	for range 2 {
-		check(t, storeEvent(t.Context(), db, "first", `{"kind":"open"}`))
+	var p wire.Practice
+	fixture(t, "contracts/practice.json", &p)
+	check(t, database.Save(ctx, db, p))
+	payload, err := jsonv2.Marshal(p)
+	check(t, err)
+	bad := strings.Replace(string(payload), `"title":`, `"Title":"other","title":`, 1)
+	_, err = db.Exec("UPDATE outbox SET payload=?", bad)
+	check(t, err)
+	r := relay{db: db}
+	if err := r.send(ctx, false); err == nil {
+		t.Fatal("accepted ambiguous practice")
 	}
-	if storeEvent(t.Context(), db, "first", `{"kind":"play"}`) == nil {
-		t.Fatal("conflicting event silently accepted")
-	}
-	var count int
-	check(t, db.QueryRow("SELECT count(*) FROM events WHERE id='first' AND kind='open'").Scan(&count))
-	if count != 1 {
-		t.Fatal(count)
+	now := time.Now()
+	due, err := database.NextDuePractice(ctx, db, now)
+	check(t, err)
+	pending, err := database.NextPendingPractice(ctx, db, "")
+	check(t, err)
+	if due != nil || pending == nil || pending.Attempts != 1 || pending.Payload != bad {
+		t.Fatal("failed attempt must back off and retain the original payload")
 	}
 }
 

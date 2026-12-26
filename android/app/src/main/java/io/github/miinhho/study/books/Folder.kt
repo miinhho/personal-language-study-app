@@ -1,4 +1,4 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.books
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -25,6 +25,15 @@ import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.miinhho.study.model.Folder
+import io.github.miinhho.study.model.Line
+import io.github.miinhho.study.model.StudyState
+import io.github.miinhho.study.model.Usage
+import io.github.miinhho.study.model.Word
+import io.github.miinhho.study.model.learnerExample
+import io.github.miinhho.study.model.dueWords
+import io.github.miinhho.study.model.isManual
+import io.github.miinhho.study.ui.TopBar
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -227,7 +236,7 @@ internal fun WordContent(
                         )
                         IconButton(onClick = close) { Icon(Icons.Default.Close, "닫기") }
                     }
-                    if (word.meaning.isNotBlank()) Text(word.meaning, fontSize = 17.sp)
+                    if (!word.isManual && word.meaning.isNotBlank()) Text(word.meaning, fontSize = 17.sp)
                     Spacer(Modifier.height(16.dp))
                 }
                 items(
@@ -246,6 +255,21 @@ internal fun WordContent(
                             contentPadding = PaddingValues(0.dp),
                         ) {
                             Text("원래 대화 보기")
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(16.dp))
+                        }
+                    }
+                }
+                val learnerExample = state.learnerExample(word, word.sources)
+                if (learnerExample != null) {
+                    item(key = "learnerExample", contentType = "action") {
+                        TextButton(
+                            onClick = {
+                                close()
+                                open(learnerExample.practiceId, learnerExample.line)
+                            },
+                            contentPadding = PaddingValues(0.dp),
+                        ) {
+                            Text("내 대사 보기")
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(16.dp))
                         }
                     }
@@ -284,7 +308,8 @@ fun WordExample(lang: String, line: Line, usage: Usage) {
             style = LocalTextStyle.current.copy(localeList = LocaleList(Locale(lang))),
         )
         Text(
-            line.translation, Modifier.padding(top = 7.dp),
+            if (usage.sense.startsWith("manual:")) "문장 뜻 · ${line.translation}" else line.translation,
+            Modifier.padding(top = 7.dp),
             fontSize = 13.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }

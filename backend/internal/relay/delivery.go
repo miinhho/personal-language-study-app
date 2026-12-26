@@ -2,11 +2,9 @@ package relay
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"log/slog"
 	"time"
 
 	"cloud.google.com/go/firestore"
@@ -38,17 +36,7 @@ func (r relay) receive(ctx context.Context, doc *firestore.DocumentSnapshot) err
 	if !ok || msg.Acked {
 		return fmt.Errorf("%w: invalid envelope", database.ErrInvalidEvent)
 	}
-	event, err := wire.DecodeEvent([]byte(msg.Payload))
-	if err != nil || event.ID != doc.Ref.ID {
-		return fmt.Errorf("%w: invalid payload or document ID", database.ErrInvalidEvent)
-	}
-	if err := database.ValidateEvent(ctx, r.db, event); err != nil {
-		if errors.Is(err, database.ErrInvalidEvent) {
-			return database.ErrInvalidEvent
-		}
-		return err
-	}
-	if err := storeEvent(ctx, r.db, event.ID, msg.Payload); err != nil {
+	if err := database.StoreEvent(ctx, r.db, doc.Ref.ID, msg.Payload); err != nil {
 		return err
 	}
 
@@ -56,28 +44,8 @@ func (r relay) receive(ctx context.Context, doc *firestore.DocumentSnapshot) err
 	// can be replayed safely, including after a failed ACK response.
 	ack, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	_, err = doc.Ref.Update(ack, []firestore.Update{{Path: "acked", Value: true}}, firestore.LastUpdateTime(doc.UpdateTime))
+	_, err := doc.Ref.Update(ack, []firestore.Update{{Path: "acked", Value: true}}, firestore.LastUpdateTime(doc.UpdateTime))
 	return err
-}
-
-func storeEvent(ctx context.Context, db *sql.DB, id, payload string) error {
-	res, err := db.ExecContext(ctx, `INSERT INTO events(id,payload,received_at) VALUES(?,?,?) ON CONFLICT(id) DO NOTHING`,
-		id, payload, time.Now().UnixMilli())
-	if err != nil {
-		return err
-	}
-	rows, err := res.RowsAffected()
-	if err != nil || rows == 1 {
-		return err
-	}
-	var previous string
-	if err := db.QueryRowContext(ctx, "SELECT payload FROM events WHERE id=?", id).Scan(&previous); err != nil {
-		return err
-	}
-	if previous != payload {
-		return fmt.Errorf("%w: ID reused with different payload", database.ErrInvalidEvent)
-	}
-	return nil
 }
 
 type delivery int
@@ -93,7 +61,7 @@ func (r relay) publish(ctx context.Context, id, payload string) (delivery, error
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	var p wire.Practice
-	if json.Unmarshal([]byte(payload), &p) != nil || p.ID != id || p.Validate() != nil {
+	if json.Unmarshal([]byte(payload), &p, json.RejectUnknownMembers(true)) != nil || p.ID != id || p.Validate() != nil {
 		return waiting, errors.New("invalid practice in outbox")
 	}
 	ref := r.user.Collection("practices").Doc(id)
@@ -118,58 +86,4 @@ func (r relay) publish(ctx context.Context, id, payload string) (delivery, error
 		return confirmed, nil
 	}
 	return waiting, nil
-}
-
-// Read one row at a time so the only SQLite connection is free during RPCs.
-// An explicit Sync ignores backoff and retries pending records immediately.
-func (r relay) send(ctx context.Context, manual bool) error {
-	var last string
-	var firstFailure error
-	var published bool
-	cutoff := time.Now().UnixMilli()
-	for n := 0; manual || n < batchSize; n++ {
-		var id, payload string
-		var attempts int
-		// The unsent index finds due work in order. Every attempted row moves
-		// past this fixed cutoff, so neither a broken record nor a stream of
-		// fresh imports can force an unbounded pass.
-		var row *sql.Row
-		if manual {
-			row = r.db.QueryRowContext(ctx, `SELECT id,payload,attempts FROM outbox
-				WHERE acked_at IS NULL AND id>? ORDER BY id LIMIT 1`, last)
-		} else {
-			row = r.db.QueryRowContext(ctx, `SELECT id,payload,attempts FROM outbox
-				WHERE acked_at IS NULL AND next_attempt<=? ORDER BY next_attempt LIMIT 1`, cutoff)
-		}
-		err := row.Scan(&id, &payload, &attempts)
-		if errors.Is(err, sql.ErrNoRows) {
-			break
-		}
-		if err != nil {
-			return err
-		}
-		last = id
-		state, sendErr := r.publish(ctx, id, payload)
-		if sendErr != nil {
-			if firstFailure == nil {
-				firstFailure = fmt.Errorf("publish %s: %w", id, sendErr)
-			}
-		} else if state == created {
-			published = true
-		}
-		now := time.Now()
-		delay := 30 * time.Second << min(attempts, 6)
-		_, err = r.db.ExecContext(ctx, `UPDATE outbox SET attempts=attempts+1,next_attempt=?,
-			acked_at=CASE WHEN ? THEN ? END WHERE id=? AND acked_at IS NULL`,
-			now.Add(delay).UnixMilli(), state == confirmed, now.UnixMilli(), id)
-		if err != nil {
-			return err
-		}
-	}
-	if published && r.notifyProject != "" {
-		if err := notify(ctx, r.notifyProject); err != nil {
-			slog.Warn("FCM hint failed; client will retry on schedule", "error", err)
-		}
-	}
-	return firstFailure
 }

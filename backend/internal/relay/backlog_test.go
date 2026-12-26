@@ -123,15 +123,6 @@ func TestBacklog(t *testing.T) {
 	_, err = tail.Update(ctx, []firestore.Update{{Path: "acked", Value: false}})
 	check(t, err)
 	waitACK(tail)
-	stop()
-	select {
-	case err := <-done:
-		if !errors.Is(err, context.Canceled) {
-			t.Fatal(err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("listener did not shut down after cancellation")
-	}
 	var count int
 	check(t, db.QueryRow("SELECT count(*) FROM events").Scan(&count))
 	if count != 2*batchSize+1 {
@@ -156,5 +147,16 @@ func TestBacklog(t *testing.T) {
 	}
 	if _, err := events.Doc("open-000").Get(ctx); err != nil || !cursors["events"].due.After(now) {
 		t.Fatal("retained document or next scheduled pass missing", err)
+	}
+	// The emulator can cancel concurrent writes as a listener disconnects.
+	// Finish cleanup with the pending-only subscription still active.
+	stop()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("listener did not shut down after cancellation")
 	}
 }

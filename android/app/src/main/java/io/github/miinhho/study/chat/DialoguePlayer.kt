@@ -1,5 +1,6 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.chat
 
+import io.github.miinhho.study.model.Line
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 

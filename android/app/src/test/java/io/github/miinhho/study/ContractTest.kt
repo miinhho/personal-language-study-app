@@ -1,5 +1,9 @@
 package io.github.miinhho.study
 
+import io.github.miinhho.study.model.Event
+import io.github.miinhho.study.model.Memory
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.validate
 import java.io.File
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*

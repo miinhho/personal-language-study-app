@@ -2,6 +2,8 @@ package io.github.miinhho.study
 
 import android.app.Application
 import dagger.hilt.android.HiltAndroidApp
+import io.github.miinhho.study.data.StudyRepository
+import io.github.miinhho.study.sync.Sync
 import javax.inject.Inject
 import javax.inject.Provider
 

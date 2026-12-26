@@ -1,6 +1,17 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.data
+
+import io.github.miinhho.study.model.expressions
 
 import androidx.room.withTransaction
+import io.github.miinhho.study.model.Event
+import io.github.miinhho.study.model.Folder
+import io.github.miinhho.study.model.Fsrs
+import io.github.miinhho.study.model.Memory
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Progress
+import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.StudyState
+import io.github.miinhho.study.model.validate
 import java.time.Instant
 import java.time.ZoneId
 import java.util.UUID
@@ -148,7 +159,7 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
         require(source.practiceId == id && source.line in lines.indices)
         val line = lines[source.line]
         val usage = source.usage
-        if (usage in line.uses) return
+        if (usage in line.expressions) return
         with(usage) {
             require(sense == "manual:$id:${source.line}:$start:$end")
             require(start >= 0 && start < end && end <= line.text.length)

@@ -1,4 +1,4 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.chat
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.SnackbarDuration
@@ -12,12 +12,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.miinhho.study.model.Event
+import io.github.miinhho.study.model.Settings
+import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.StudyState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -56,20 +62,29 @@ fun ChatScreen(
     val snackbar = remember(practiceId) { SnackbarHostState() }
     val savePosition by rememberUpdatedState(position)
     val record by rememberUpdatedState(log)
-    val player = remember(practiceId, initialLine) {
-        DialoguePlayer(
-            practice.lines,
-            initialLine ?: progress?.line ?: 0,
-            if (initialLine == null) progress?.offset ?: 0 else 0,
-            AndroidSpeech(context, practice.lang),
-            position = { line, offset -> savePosition(line, offset) },
-            heard = { line, repeat -> record(if (repeat) "repeat" else "play", line, null) },
-            unavailable = {
-                scope.launch {
-                    snackbar.showSnackbar("기기의 음성 설정에서 해당 언어의 오프라인 음성을 설치해 주세요.")
-                }
-            },
-        )
+    fun createPlayer(line: Int, offset: Int) = DialoguePlayer(
+        practice.lines,
+        line,
+        offset,
+        AndroidSpeech(context, practice.lang),
+        position = { index, start -> savePosition(index, start) },
+        heard = { index, repeat -> record(if (repeat) "repeat" else "play", index, null) },
+        unavailable = {
+            scope.launch {
+                snackbar.showSnackbar("재생하지 못했어요. 다시 시도하거나 기기 설정에서 오프라인 음성을 확인해 주세요.")
+            }
+        },
+    )
+    // The link chooses the entry point. On restoration use the last cursor, always paused.
+    val player = rememberSaveable(
+        practiceId, initialLine,
+        saver = Saver<DialoguePlayer, IntArray>(
+            save = { it.state.value.run { intArrayOf(line, offset) } },
+            restore = { createPlayer(it[0], it[1]) },
+        ),
+    ) {
+        if (initialLine != null) createPlayer(initialLine, 0)
+        else createPlayer(progress?.line ?: 0, progress?.offset ?: 0)
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(player, lifecycle) {

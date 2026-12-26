@@ -5,10 +5,54 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
+
+func TestStoreEventRequiresCoordinatesAndExactReplay(t *testing.T) {
+	ctx := t.Context()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	raw, err := os.ReadFile("../../../contracts/practice-ja.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p wire.Practice
+	if err := json.Unmarshal(raw, &p); err != nil {
+		t.Fatal(err)
+	}
+	if err := Save(ctx, db, p); err != nil {
+		t.Fatal(err)
+	}
+	const payload = `{"id":"look","lang":"ja","kind":"lookup","at":1780000001000,"day":"2026-05-28",
+		"practiceId":"ja-train","source":{"practiceId":"ja-train","line":0,
+		"usage":{"start":0,"end":2,"surface":"🚆","lemma":"🚆","sense":"manual:ja-train:0:0:2","meaning":"시간에 맞출 수 있어?"}}}`
+	for _, field := range []string{`"line":`, `"start":`} {
+		for _, replacement := range []string{"", field + "null,"} {
+			bad := strings.Replace(payload, field+"0,", replacement, 1)
+			if err := StoreEvent(ctx, db, "look", bad); !errors.Is(err, ErrInvalidEvent) {
+				t.Fatalf("accepted invalid %s: %v", field, err)
+			}
+		}
+	}
+	for range 2 {
+		if err := StoreEvent(ctx, db, "look", payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	changed := strings.Replace(payload, "1780000001000", "1780000001001", 1)
+	if err := StoreEvent(ctx, db, "look", changed); !errors.Is(err, ErrInvalidEvent) {
+		t.Fatalf("conflicting replay: %v", err)
+	}
+	if known, err := HasEvent(ctx, db, "look", payload); err != nil || !known {
+		t.Fatalf("original event lost: %v", err)
+	}
+}
 
 func TestEventAgainstPersistedPractice(t *testing.T) {
 	ctx := t.Context()

@@ -1,4 +1,4 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.practice
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -8,6 +8,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import io.github.miinhho.study.model.Line
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Progress
+import io.github.miinhho.study.model.StudyState
+import io.github.miinhho.study.model.Usage
+import io.github.miinhho.study.model.Word
+import io.github.miinhho.study.ui.HomeFrame
+import io.github.miinhho.study.ui.StudyTheme
+import io.github.miinhho.study.ui.TopBar
 
 private fun practiceSample(lang: String): StudyState {
     val now = 1_798_192_800_000L
@@ -24,15 +33,15 @@ private fun practiceSample(lang: String): StudyState {
         ),
     )
     val home = train.copy(
-        id = "morning", category = "일상", title = "늦잠을 잔 아침",
+        id = "morning", category = "일상", title = "늦잠을 잔 아침", situation = "집에서 준비하며",
         lines = listOf(Line(false, if (ja) "今起きた！" else "I just woke up!", "지금 일어났어!", emptyList())),
     )
     val coffee = train.copy(
-        id = "coffee", category = "카페·식당", title = "커피 한 잔의 여유",
+        id = "coffee", category = "카페·식당", title = "커피 한 잔의 여유", situation = "카페에서 주문하기",
         lines = listOf(Line(false, if (ja) "ご注文は？" else "What can I get you?", "무엇을 드릴까요?", emptyList())),
     )
     val airport = train.copy(
-        id = "airport", title = "공항 가는 버스",
+        id = "airport", title = "공항 가는 버스", situation = "정류장에서 행선지 확인",
         lines = listOf(Line(false, if (ja) "空港に行きますか？" else "Does this go to the airport?", "공항에 가나요?", emptyList())),
     )
     val ticket = train.copy(id = "ticket", title = "기차표를 예매할 때")
@@ -85,7 +94,7 @@ private fun PracticeResults() {
         Column {
             TopBar("검색", {})
             OutlinedTextField("공항", {}, Modifier.fillMaxWidth().padding(horizontal = 21.dp))
-            PracticeSearch(practiceSample("en"), "공항", {}, {})
+            PracticeSearch(practiceSample("en"), "공항", { _, _ -> }, {})
         }
     }
 }

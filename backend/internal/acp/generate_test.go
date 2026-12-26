@@ -1,10 +1,12 @@
 package acp
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,29 +18,46 @@ import (
 // The helper speaks raw JSON-RPC on the test binary's stdio. Check what the
 // agent actually receives, independently of the SDK's Go types.
 func TestAgentProcess(t *testing.T) {
-	mode := os.Getenv("STUDY_TEST_AGENT")
-	if mode == "" {
+	separator := slices.Index(os.Args, "--")
+	if separator < 0 || len(os.Args) != separator+3 {
 		return
 	}
-	if os.Getenv("GOOGLE_APPLICATION_CREDENTIALS") != "" {
-		t.Fatal("received relay credentials")
+	mode, path := os.Args[separator+1], os.Args[separator+2]
+	for _, key := range []string{"GOOGLE_APPLICATION_CREDENTIALS", "AWS_SECRET_ACCESS_KEY", "OPENAI_API_KEY"} {
+		if os.Getenv(key) != "" {
+			t.Fatalf("received %s", key)
+		}
 	}
-	in := json.NewDecoder(os.Stdin)
-	for _, method := range []string{"initialize", "session/new", "session/set_mode", "session/prompt"} {
+	if os.Getenv("CODEX_HOME") != "test-codex-home" {
+		t.Fatal("missing Codex home")
+	}
+	in := bufio.NewReader(os.Stdin)
+	// The SDK writes the JSON and its newline separately. Read whole frames
+	// and keep the adapter alive until the client closes its side of stdio.
+	shutdown := func() {
+		_, _ = io.Copy(io.Discard, in)
+		os.Exit(0)
+	}
+	for _, method := range []string{"initialize", "session/new", "session/prompt"} {
 		var req struct {
 			ID     json.RawMessage
 			Method string
 			Params struct {
-				ProtocolVersion        int
-				Cwd, SessionID, ModeID string
-				MCPServers             []struct {
+				ProtocolVersion int
+				Cwd, SessionID  string
+				ConfigOptions   []struct{ ConfigID, Value string }
+				MCPServers      []struct {
 					Name, Command string
 					Args, Env     []string
 				}
 				Prompt []struct{ Type, Text string }
 			}
 		}
-		if err := in.Decode(&req); err != nil || req.Method != method {
+		frame, err := in.ReadBytes('\n')
+		if err != nil {
+			t.Fatalf("reading %s: %v", method, err)
+		}
+		if err := json.Unmarshal(frame, &req); err != nil || req.Method != method {
 			t.Fatalf("expected %s, got %s (%v)", method, req.Method, err)
 		}
 		p := req.Params
@@ -55,17 +74,24 @@ func TestAgentProcess(t *testing.T) {
 			}
 			s := p.MCPServers[0]
 			if s.Name != "study" || !filepath.IsAbs(s.Command) || s.Env == nil ||
-				!slices.Equal(s.Args, []string{"tools", "-lexicon", os.Getenv("STUDY_TEST_PATH")}) {
+				!slices.Equal(s.Args, []string{"tools", "-lexicon", path}) {
 				t.Fatalf("unexpected MCP config: %+v", s)
 			}
-			result = `{"sessionId":"test"}`
-		case "session/set_mode":
-			if p.SessionID != "test" || p.ModeID != "read-only" {
-				t.Fatal("expected read-only mode")
+			requested := make(map[string]string)
+			for _, o := range p.ConfigOptions {
+				requested[o.ConfigID] = o.Value
 			}
-			if mode == "denied" {
-				fmt.Printf(`{"jsonrpc":"2.0","id":%s,"error":{"code":-32602,"message":"mode unavailable"}}`+"\n", req.ID)
-				os.Exit(0)
+			if requested["model"] != "gpt-6-luna" || requested["mode"] != "read-only" {
+				t.Fatal("missing model or sandbox selection")
+			}
+			result = `{"sessionId":"test","configOptions":[{"type":"select","id":"model","name":"Model","currentValue":"gpt-6-luna","options":[]},{"type":"select","id":"mode","name":"Mode","currentValue":"read-only","options":[]}]}`
+			switch mode {
+			case "denied":
+				result = strings.Replace(result, "read-only", "agent", 1)
+			case "fallback":
+				result = strings.Replace(result, "gpt-6-luna", "unrequested", 1)
+			case "missing":
+				result = `{"sessionId":"test"}`
 			}
 		case "session/prompt":
 			if p.SessionID != "test" || len(p.Prompt) != 1 || p.Prompt[0].Type != "text" || p.Prompt[0].Text != "일상" {
@@ -73,6 +99,13 @@ func TestAgentProcess(t *testing.T) {
 			}
 			if mode == "hang" {
 				time.Sleep(time.Minute)
+			}
+			if mode == "messages" {
+				for _, part := range []struct{ id, text string }{{"progress", "사전에서 `mention`을 조회할게요."}, {"final", "[{"}, {"final", "}]"}} {
+					fmt.Printf(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"test","update":{"sessionUpdate":"agent_message_chunk","messageId":%q,"content":{"type":"text","text":%q}}}}`+"\n", part.id, part.text)
+				}
+				result = `{"stopReason":"end_turn"}`
+				break
 			}
 			for _, chunk := range []struct{ kind, text string }{
 				{"agent_thought_chunk", "ignore"}, {"agent_message_chunk", "急い"}, {"agent_message_chunk", "で"},
@@ -83,17 +116,18 @@ func TestAgentProcess(t *testing.T) {
 		}
 		fmt.Printf(`{"jsonrpc":"2.0","id":%s,"result":%s}`+"\n", req.ID, result)
 	}
-	os.Exit(0)
+	shutdown()
 }
 
 func TestGenerate(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "개인 사전.sqlite")
-	t.Setenv("STUDY_TEST_PATH", path)
 	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "private-test-value")
-	cmd := []string{os.Args[0], "-test.run=^TestAgentProcess$"}
-	for _, mode := range []string{"end_turn", "max_tokens", "denied", "hang"} {
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "private-test-value")
+	t.Setenv("OPENAI_API_KEY", "private-test-value")
+	t.Setenv("CODEX_HOME", "test-codex-home")
+	for _, mode := range []string{"end_turn", "messages", "max_tokens", "denied", "fallback", "missing", "hang"} {
 		t.Run(mode, func(t *testing.T) {
-			t.Setenv("STUDY_TEST_AGENT", mode)
+			cmd := []string{os.Args[0], "-test.run=^TestAgentProcess$", "--", mode, path}
 			timeout := 10 * time.Second
 			if mode == "hang" {
 				timeout = time.Second
@@ -101,6 +135,12 @@ func TestGenerate(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), timeout)
 			defer cancel()
 			got, err := Generate(ctx, cmd, "일상", path)
+			if mode == "messages" {
+				if err != nil || got != "[{}]" {
+					t.Fatalf("message boundaries lost: %q: %v", got, err)
+				}
+				return
+			}
 			if mode == "end_turn" {
 				if got != "急いで" || err != nil {
 					t.Fatalf("answer %q, error %v", got, err)
@@ -119,11 +159,22 @@ func TestGenerate(t *testing.T) {
 				if !strings.Contains(err.Error(), "max_tokens") {
 					t.Fatal(err)
 				}
-			case "denied":
-				if !strings.Contains(err.Error(), "mode unavailable") {
+			case "denied", "fallback", "missing":
+				if !strings.Contains(err.Error(), "unexpected ACP option") && !strings.Contains(err.Error(), "did not confirm") {
 					t.Fatal(err)
 				}
 			}
 		})
+	}
+}
+
+func TestJSONAnswer(t *testing.T) {
+	if got := jsonAnswer("표현을 확인하겠습니다.[{}]"); got != "[{}]" {
+		t.Fatal(got)
+	}
+	for _, raw := range []string{"{}[]", "note [invalid] []", "note [", "note [] more", "note {oops}"} {
+		if jsonAnswer(raw) != raw {
+			t.Fatalf("altered malformed response %q", raw)
+		}
 	}
 }

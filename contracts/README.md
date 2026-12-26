@@ -6,6 +6,8 @@ Firestore 경로는 `users/{uid}/practices/{id}`와 `users/{uid}/events/{id}`다
 
 [영어](practice.json)와 [일본어](practice-ja.json)의 lines는 발화 순서다. line은 0부터 시작한다. text는 불변이며 변경 시 새 실습 ID를 부여한다. start와 end는 **정규화하지 않은 원문 UTF-16 코드 단위로 센 [start, end)** 다. 이모지 🚆는 두 단위다. reading과 translation은 별도로 표시한다. 범위는 서로 겹치지 않게 정렬하고 서로게이트 쌍을 나누지 않는다. surface는 범위와 정확히 일치해야 한다. 재생 offset도 같은 단위다. 사용자가 임의로 고른 표현에는 `manual:{practiceId}:{line}:{start}:{end}` 의미 ID를 붙인다.
 
+발화의 선택 필드 `chunks`는 해당 문맥에서 익힐 구절을 최대 두 개 담는다. 구절끼리는 범위순으로 정렬하고 겹치지 않는다. `uses`와는 겹칠 수 있지만 같은 범위를 중복 등록할 수 없다. 각 항목은 용례와 같은 필드를 사용하며 `lemma`는 원문 `surface`와 같다. `sense`는 `chunk:{practiceId}:{line}:{start}:{end}`로 구성하고 `meaning`에는 문맥에 맞는 한국어 뜻을 적는다. 구절 ID는 사전 의미 ID를 나타내지 않는다. 구절을 수집하거나 조회할 수 있지만 사전 기반 개인화와 복습 생성의 의미 대상으로 사용하지 않는다. 구형 실습은 `chunks`를 생략한다. 이 선택 필드를 사용하는 PC는 지원하는 모바일 앱 배포 후 활성화한다.
+
 [열람 이벤트](event.json)의 at과 모든 시각은 Unix 밀리초, day는 활동 시 기기에서 기록한 ISO 현지 날짜다. lang은 en 또는 ja다.
 
 | kind | 추가 내용 |
@@ -16,6 +18,6 @@ Firestore 경로는 `users/{uid}/practices/{id}`와 `users/{uid}/events/{id}`다
 | grade | wordId, memory, rating(1~4), direction, algorithm, parameters |
 | folder, deleteFolder | folder와 소속 wordIds |
 
-필드 정의는 [Kotlin](../android/app/src/main/java/io/github/miinhho/study/Models.kt), [기억 상태](../android/app/src/main/java/io/github/miinhho/study/review/Fsrs.kt), [Go](../backend/internal/wire/wire.go)에 있다. 필드 이름은 대소문자를 구분하고 중복하지 않는다. 선택 필드는 생략할 수 있다. 실습 태그와 폴더의 wordIds는 각각 중복 없이 보낸다.
+필드 정의는 [Kotlin](../android/app/src/main/java/io/github/miinhho/study/model/Models.kt), [기억 상태](../android/app/src/main/java/io/github/miinhho/study/model/Fsrs.kt), [Go](../backend/internal/wire/wire.go)에 있다. 필드 이름은 대소문자를 구분하고 중복하지 않는다. 선택 필드는 생략할 수 있다. 실습 태그와 폴더의 wordIds는 각각 중복 없이 보낸다.
 
 PC는 발화 번호와 재생 위치, 선택 범위와 의미를 원본 실습에 대조한다. 직접 선택한 표현은 원문 그대로를 기본형으로, 문장 번역을 뜻으로 보낸다. [일본어 수집 예시](collect-ja.json)처럼 첫 수집 시에는 기억 상태의 rating, stability, difficulty, due가 모두 0이고 lastReview는 없다. 다른 용례를 추가할 때는 기존 기억 상태를 보낸다. 수신 순서와 활동 순서가 다를 수 있으므로 복습 평가가 수집보다 먼저 도착해도 저장한다. 개인화에는 활동 시각을 사용한다.

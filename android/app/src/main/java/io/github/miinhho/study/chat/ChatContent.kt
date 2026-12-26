@@ -1,4 +1,4 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.chat
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -34,7 +34,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RepeatOne
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Settings as SettingsIcon
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Button
@@ -42,6 +42,7 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -64,8 +65,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -73,6 +74,12 @@ import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.miinhho.study.model.Line
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Settings
+import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.Usage
+import io.github.miinhho.study.ui.TopBar
 
 @Composable
 internal fun ChatContent(
@@ -105,7 +112,7 @@ internal fun ChatContent(
     }
     Column(Modifier.fillMaxSize().background(colors.background)) {
         TopBar(practice.title, { action(ChatAction.Back) }) {
-            IconButton({ action(ChatAction.Settings) }) { Icon(Icons.Default.Settings, "학습 설정") }
+            IconButton({ action(ChatAction.Settings) }) { Icon(Icons.Default.SettingsIcon, "학습 설정") }
         }
         BoxWithConstraints(Modifier.weight(1f)) {
             val sheetLimit = maxHeight * 0.63f
@@ -149,7 +156,10 @@ internal fun ChatContent(
                 if (selected == null) {
                     Controls(practice, settings.speed, playback, bookmarked, action)
                 } else {
-                    ExpressionSheet(selected.usage, collected, saving, Modifier.heightIn(max = sheetLimit), action)
+                    ExpressionSheet(
+                        practice.lang, selected.usage, practice.alternatives(selected),
+                        collected, saving, Modifier.heightIn(max = sheetLimit), action,
+                    )
                 }
             }
         }
@@ -348,7 +358,9 @@ private fun Controls(
 
 @Composable
 private fun ExpressionSheet(
+    lang: String,
     use: Usage,
+    alternatives: List<Source>,
     collected: Boolean,
     saving: Boolean,
     modifier: Modifier,
@@ -368,15 +380,24 @@ private fun ExpressionSheet(
                 Modifier.align(Alignment.CenterHorizontally).padding(bottom = 10.dp)
                     .size(36.dp, 4.dp).background(MaterialTheme.colorScheme.outlineVariant, CircleShape),
             )
+            val original = LocalTextStyle.current.copy(localeList = LocaleList(lang))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(use.lemma, Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 36.sp)
+                Text(use.lemma, Modifier.weight(1f), style = original, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 36.sp)
                 IconButton({ action(ChatAction.Select(null)) }) { Icon(Icons.Default.Close, "닫기") }
             }
             if (use.lemma != use.surface) {
-                Text(use.surface, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(use.surface, style = original, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             val context = if (use.sense.startsWith("manual:")) "문장 뜻 · " else ""
             Text(context + use.meaning, Modifier.padding(top = 8.dp, bottom = 20.dp), fontSize = 16.sp)
+            if (alternatives.isNotEmpty()) {
+                Text("겹치는 표현", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                alternatives.forEach { source ->
+                    TextButton({ action(ChatAction.Select(source)) }) {
+                        Text("${source.usage.surface} · ${source.usage.meaning}", style = original)
+                    }
+                }
+            }
             Button(
                 { action(ChatAction.Save) },
                 Modifier.fillMaxWidth().heightIn(min = 50.dp),

@@ -1,4 +1,4 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.practice
 
 import android.app.Application
 import androidx.compose.runtime.getValue
@@ -9,6 +9,12 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import io.github.miinhho.study.model.Line
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Progress
+import io.github.miinhho.study.model.StudyState
+import io.github.miinhho.study.model.Usage
+import io.github.miinhho.study.ui.StudyTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -46,6 +52,8 @@ class PracticeScreenTest {
             }
         }
         ui.onNodeWithText("첫 동기화 대기 중").assertIsDisplayed()
+        ui.onNodeWithText("상황별 실습").assertDoesNotExist()
+        ui.onNodeWithText("여행·이동").assertDoesNotExist()
         ui.onNodeWithText("동기화 설정 열기").performClick()
         ui.runOnIdle { assertEquals(true, settingsOpened) }
         ui.runOnIdle { state = state.copy(practices = listOf(train)) }
@@ -55,18 +63,35 @@ class PracticeScreenTest {
     }
 
     @Test
-    fun translatedQueryShowsMatchingJapaneseLineAndOpensItsDialogue() {
+    fun customCategoryRemainsBrowsableAfterItsLastPracticeIsSeen() {
+        val item = train.copy(category = "동네 모임")
+        val state = StudyState(
+            "ja", practices = listOf(item, train.copy(id = "other", lang = "en")),
+            progress = mapOf(item.id to Progress(item.id, firstAt = 3, lastAt = 3)),
+        )
         var opened: String? = null
+        ui.setContent {
+            StudyTheme("ja") { PracticeScreen(state, {}, {}) { name, _ -> opened = name } }
+        }
+        ui.onNodeWithText("여행·이동").assertDoesNotExist()
+        ui.onNodeWithText("새 실습 0").assertDoesNotExist()
+        ui.onNodeWithText("동네 모임").performClick()
+        ui.runOnIdle { assertEquals("동네 모임", opened) }
+    }
+
+    @Test
+    fun translatedQueryShowsMatchingJapaneseLineAndOpensItsDialogue() {
+        var opened: Pair<String, Int?>? = null
         ui.setContent {
             StudyTheme("ja") {
                 PracticeSearch(
                     StudyState("ja", practices = listOf(train)), "10분",
-                    open = { opened = it }, bookmark = {},
+                    open = { id, line -> opened = id to line }, bookmark = {},
                 )
             }
         }
         ui.onNodeWithText("あと十分。").performClick()
-        ui.runOnIdle { assertEquals(train.id, opened) }
+        ui.runOnIdle { assertEquals(train.id to 1, opened) }
     }
 
     @Test

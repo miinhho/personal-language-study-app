@@ -1,8 +1,20 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.sync
 
+import android.util.JsonReader
+import android.util.JsonToken
+import io.github.miinhho.study.data.StudyRepository
+import io.github.miinhho.study.model.Practice
+import java.io.IOException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 internal const val PAGE_SIZE = 25
+// Leave room for Firestore's document paths, field names and transaction metadata.
+private const val MAX_EVENT_BYTES = 1_047_000
+private const val MAX_BATCH_BYTES = 8_000_000
 
 internal data class Envelope(
     val id: String,
@@ -22,6 +34,49 @@ private val json = Json {
     explicitNulls = false
 }
 
+// The decoder overwrites duplicate fields and accepts quoted numbers and booleans.
+private fun JsonReader.checkPracticeJson(depth: Int = 0) {
+    require(depth <= 5) // practice → lines → line → uses → usage → scalar
+    when (peek()) {
+        JsonToken.BEGIN_OBJECT -> {
+            beginObject()
+            val names = mutableSetOf<String>()
+            while (hasNext()) {
+                val name = nextName()
+                require(names.add(name))
+                when (name) {
+                    "mine" -> require(peek() == JsonToken.BOOLEAN)
+                    "createdAt", "start", "end" -> require(peek() == JsonToken.NUMBER)
+                }
+                checkPracticeJson(depth + 1)
+            }
+            endObject()
+        }
+        JsonToken.BEGIN_ARRAY -> {
+            beginArray()
+            while (hasNext()) checkPracticeJson(depth + 1)
+            endArray()
+        }
+        else -> skipValue()
+    }
+}
+
+private fun decodePractice(payload: String): Practice {
+    try {
+        JsonReader(payload.reader()).use { it.checkPracticeJson() }
+    } catch (e: IOException) {
+        throw IllegalArgumentException("Invalid practice JSON", e)
+    }
+    // Android's JsonReader and the streaming Kotlin decoder both accept
+    // mixed-case booleans. Inspect the original literal before coercion.
+    val document = json.parseToJsonElement(payload)
+    for (line in requireNotNull(document.jsonObject["lines"]).jsonArray) {
+        val literal = requireNotNull(line.jsonObject["mine"]).jsonPrimitive.content
+        require(literal == "false" || literal == "true")
+    }
+    return json.decodeFromJsonElement(document)
+}
+
 // Bad documents remain unacknowledged. A poison message must not block later pages.
 internal suspend fun exchange(repository: StudyRepository, relay: Relay): Boolean {
     var valid = true
@@ -31,7 +86,7 @@ internal suspend fun exchange(repository: StudyRepository, relay: Relay): Boolea
         for (message in incoming) {
             try {
                 require(message.version == 1L && message.acked == false)
-                val practice = json.decodeFromString<Practice>(requireNotNull(message.payload))
+                val practice = decodePractice(requireNotNull(message.payload))
                 require(practice.id == message.id)
                 repository.receive(practice)
             } catch (_: IllegalArgumentException) {
@@ -45,11 +100,7 @@ internal suspend fun exchange(repository: StudyRepository, relay: Relay): Boolea
         after = incoming.last().id
     }
 
-    after = ""
-    while (true) {
-        val page = repository.pending(PAGE_SIZE, after)
-        if (page.isEmpty()) break
-        val sent = page.map { Envelope(it.id, 1, json.encodeToString(it), false) }
+    suspend fun publish(sent: List<Envelope>) {
         val existing = relay.publish(sent)
         val expected = sent.associateBy { it.id }
         for (remote in existing) {
@@ -59,6 +110,29 @@ internal suspend fun exchange(repository: StudyRepository, relay: Relay): Boolea
                 repository.acknowledge(remote.id)
             }
         }
+    }
+
+    after = ""
+    while (true) {
+        val page = repository.pending(PAGE_SIZE, after)
+        var batch = mutableListOf<Envelope>()
+        var bytes = 0
+        for (event in page) {
+            val payload = json.encodeToString(event)
+            val size = payload.encodeToByteArray().size
+            if (size > MAX_EVENT_BYTES) {
+                valid = false
+                continue
+            }
+            if (bytes + size > MAX_BATCH_BYTES) {
+                publish(batch)
+                batch = mutableListOf()
+                bytes = 0
+            }
+            batch.add(Envelope(event.id, 1, payload, false))
+            bytes += size
+        }
+        if (batch.isNotEmpty()) publish(batch)
         if (page.size < PAGE_SIZE) break
         after = page.last().id
     }

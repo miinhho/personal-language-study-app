@@ -1,9 +1,16 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.chat
 
+import io.github.miinhho.study.model.Line
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.Usage
+import io.github.miinhho.study.model.validate
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class DialogueTest {
@@ -16,6 +23,37 @@ class DialogueTest {
             Line(true, "🚆急いでね", "서둘러.", listOf(hurry), "いそいでね"),
         ),
     )
+
+    @Test
+    fun chunksOverlapWordsAndRoundTripWithoutBreakingLegacyLines() {
+        val word = Usage(4, 8, "make", "make", "make", "만들다")
+        val chunk = Usage(4, 11, "make it", "make it", "chunk:p:0:4:11", "해내다")
+        val sample = Practice(
+            "p", "en", "약속", "일상", "약속에 관해 말한다", 1,
+            listOf(Line(true, "Can make it!", "할 수 있어!", listOf(word), chunks = listOf(chunk)),
+                Line(false, "Yes.", "응.", emptyList())),
+        )
+        sample.validate()
+        assertEquals(sample, Json.decodeFromString<Practice>(Json.encodeToString(Practice.serializer(), sample)))
+        assertEquals(word, sample.tapSource(0, 5)?.usage)
+        assertEquals(chunk, sample.alternatives(Source("p", 0, word)).single().usage)
+        assertEquals(chunk, sample.rangeSource(0, 4, 11)?.usage)
+        assertEquals(word, sample.alternatives(Source("p", 0, chunk)).single().usage)
+        assertThrows(IllegalArgumentException::class.java) {
+            sample.copy(lines = listOf(sample.lines[0].copy(chunks = listOf(chunk.copy(sense = "wrong"))), sample.lines[1])).validate()
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            sample.copy(lines = listOf(sample.lines[0].copy(chunks = listOf(chunk, chunk)), sample.lines[1])).validate()
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            sample.copy(lines = listOf(
+                sample.lines[0].copy(uses = listOf(word.copy(sense = "chunk:p:0:4:8"))), sample.lines[1],
+            )).validate()
+        }
+        val legacy = Json.encodeToString(Practice.serializer(), sample.copy(lines = sample.lines.map { it.copy(chunks = emptyList()) }))
+        assertFalse(legacy.contains("chunks"))
+        assertTrue(Json.decodeFromString<Practice>(legacy).lines.all { it.chunks.isEmpty() })
+    }
 
     @Test
     fun tapUsesWholeExpressionAndRangeUsesOriginalUtf16() {

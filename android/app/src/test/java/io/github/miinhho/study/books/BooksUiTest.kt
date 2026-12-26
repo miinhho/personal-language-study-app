@@ -1,4 +1,4 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.books
 
 import android.app.Application
 import androidx.compose.foundation.layout.Box
@@ -20,6 +20,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
+import io.github.miinhho.study.model.Event
+import io.github.miinhho.study.model.Folder
+import io.github.miinhho.study.model.StudyState
+import io.github.miinhho.study.model.Word
+import io.github.miinhho.study.ui.StudyTheme
 import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.Assert.assertEquals

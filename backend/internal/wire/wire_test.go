@@ -59,6 +59,40 @@ func TestV1(t *testing.T) {
 	}
 }
 
+func TestContextualChunks(t *testing.T) {
+	var p Practice
+	fixture(t, "practice-chunks", &p)
+	if err := p.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, mutate := range []func(*Usage){
+		func(c *Usage) { c.Sense = "en:arrive" },
+		func(c *Usage) { c.Lemma = "make it" },
+		func(c *Usage) { c.Meaning = "can we make it" },
+		func(c *Usage) { c.Start = 1; c.Sense = "chunk:en-train:0:1:17" },
+		func(c *Usage) {
+			c.Start = 10
+			c.Surface = "make it"
+			c.Lemma = "make it"
+			c.Sense = "chunk:en-train:0:10:17"
+		},
+	} {
+		q := p
+		q.Lines = append([]Line(nil), p.Lines...)
+		q.Lines[0].Chunks = append([]Usage(nil), p.Lines[0].Chunks...)
+		mutate(&q.Lines[0].Chunks[0])
+		if q.Validate() == nil {
+			t.Fatalf("accepted invalid chunk: %+v", q.Lines[0].Chunks[0])
+		}
+	}
+	q := p
+	q.Lines = append([]Line(nil), p.Lines...)
+	q.Lines[0].Chunks = append(append([]Usage(nil), p.Lines[0].Chunks...), p.Lines[0].Chunks[0])
+	if q.Validate() == nil {
+		t.Fatal("accepted overlapping chunks")
+	}
+}
+
 func TestFirestoreDocumentIDs(t *testing.T) {
 	var p Practice
 	var e Event
@@ -95,6 +129,14 @@ func TestDecodeEventMatchesSQLiteFieldNames(t *testing.T) {
 		if _, err := DecodeEvent([]byte(strings.Replace(string(input), `"kind"`, bad, 1))); err == nil {
 			t.Fatalf("accepted ambiguous key %s", bad)
 		}
+	}
+}
+
+func TestProgressDefaultsToStart(t *testing.T) {
+	e, err := DecodeEvent([]byte(`{"id":"pos","kind":"position","lang":"en","at":1780000000000,
+		"day":"2026-05-28","practiceId":"train","progress":{"practiceId":"train"}}`))
+	if err != nil || e.Validate() != nil || e.Progress.Line != 0 || e.Progress.Offset != 0 {
+		t.Fatalf("invalid default playback position: %+v, %v", e.Progress, err)
 	}
 }
 

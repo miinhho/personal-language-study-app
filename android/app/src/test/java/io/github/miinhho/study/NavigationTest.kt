@@ -2,7 +2,12 @@ package io.github.miinhho.study
 
 import android.app.Application
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -10,15 +15,26 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.hasScrollToIndexAction
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.cancel
 import androidx.room.Room
+import io.github.miinhho.study.data.StudyDatabase
+import io.github.miinhho.study.data.StudyRepository
+import io.github.miinhho.study.model.Folder
+import io.github.miinhho.study.model.Line
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Settings
+import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.StudyState
+import io.github.miinhho.study.model.Usage
+import io.github.miinhho.study.ui.SearchScreen
+import io.github.miinhho.study.ui.SettingsScreen
+import io.github.miinhho.study.ui.StudyTheme
 import java.io.File
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.Rule
@@ -34,9 +50,33 @@ class NavigationTest {
     @get:Rule val ui = createComposeRule()
 
     @Test
+    fun practiceSearchOpensTheMatchingLine() {
+        val context = RuntimeEnvironment.getApplication()
+        val db = Room.inMemoryDatabaseBuilder(context, StudyDatabase::class.java).build()
+        val repo = StudyRepository(db)
+        val model = StudyViewModel(context, repo)
+        val practice = Json.decodeFromString<Practice>(File("../../contracts/practice-ja.json").readText())
+        try {
+            val state = runBlocking {
+                repo.receive(practice)
+                repo.observe("ja").first()
+            }
+            ui.setContent { StudyTheme("ja") { StudyApp(state, model) {} } }
+            ui.onNodeWithContentDescription("검색").performClick()
+            ui.onNode(hasSetTextAction()).performTextInput("急ぐ")
+            ui.onNodeWithText(practice.title).performClick()
+            ui.onNodeWithContentDescription("전체 2문장 중 2번째 문장").assertExists()
+            ui.onNodeWithText(practice.lines[1].text).assertExists()
+        } finally {
+            model.viewModelScope.cancel()
+            db.close()
+        }
+    }
+
+    @Test
     fun clearingBookSearchRestoresTheCollection() {
         val state = StudyState(folders = listOf(Folder("greetings", "첫인사")))
-        ui.setContent { StudyTheme("en") { SearchScreen(state, true, {}, {}, {}, {}, {}) } }
+        ui.setContent { StudyTheme("en") { SearchScreen(state, true, {}, { _, _ -> }, {}, {}, {}) } }
         ui.onNodeWithText("첫인사").assertExists()
         ui.onNode(hasSetTextAction()).performTextInput("기차")
         ui.onNodeWithText("검색 결과가 없어요.").assertExists()
@@ -66,7 +106,7 @@ class NavigationTest {
 
     @Test
     fun setupUidAppearsOnlyAfterIdentification() {
-        val uid = androidx.compose.runtime.mutableStateOf<String?>(null)
+        val uid = mutableStateOf<String?>(null)
         ui.setContent {
             StudyTheme("en") {
                 SettingsScreen("en", Settings(), "로그인", {}, {}, { uid.value = "local-test-owner" }, uid.value)
@@ -75,6 +115,69 @@ class NavigationTest {
         ui.onNodeWithText("local-test-owner").assertDoesNotExist()
         ui.onNodeWithText("동기화").performScrollTo().performClick()
         ui.onNodeWithText("local-test-owner").assertExists()
+    }
+
+    @Test
+    fun sourceLinkRestoresTheCursorUntilExplicitlyOpenedAgain() {
+        val context = RuntimeEnvironment.getApplication()
+        val db = Room.inMemoryDatabaseBuilder(context, StudyDatabase::class.java).build()
+        val repo = StudyRepository(db)
+        val model = StudyViewModel(context, repo)
+        val use = Usage(0, 4, "Wait", "wait", "pause", "기다리다")
+        val line = Line(false, "Wait here.", "여기서 기다려.", listOf(use))
+        val practice = Practice("p", "en", "약속", "일상", "역 앞", 1, listOf(line, Line(true, "OK.", "알았어.", emptyList())))
+        try {
+            val state = runBlocking {
+                repo.receive(practice)
+                repo.collect(Source(practice.id, 0, use))
+                repo.open(practice.id, 1)
+                repo.observe("en").first()
+            }
+            ui.setContent { StudyTheme(state.lang) { StudyApp(state, model) {} } }
+            ui.onNodeWithText("단어장").performClick()
+            ui.onNodeWithContentDescription("복습 1개").performClick()
+            ui.onNodeWithText("정답 보기").performClick()
+            ui.onNodeWithText("원문 보기").performScrollTo().performClick()
+            ui.onNodeWithContentDescription("전체 2문장 중 1번째 문장").assertExists()
+            ui.onNodeWithContentDescription("다음 문장").performClick()
+            ui.onNodeWithContentDescription("학습 설정").performClick()
+            ui.onNodeWithContentDescription("뒤로").performClick()
+            ui.onNodeWithContentDescription("전체 2문장 중 2번째 문장").assertExists()
+            ui.onNodeWithContentDescription("재생").assertExists()
+            ui.onNodeWithText(line.text).performSemanticsAction(SemanticsActions.SetSelection) { it(0, 4, true) }
+            ui.onNodeWithText("저장한 표현 보기").performScrollTo().performClick()
+            ui.onNodeWithText("원래 대화 보기").performScrollTo().performClick()
+            ui.onNodeWithContentDescription("전체 2문장 중 1번째 문장").assertExists()
+            ui.onNodeWithContentDescription("뒤로").performClick()
+            ui.onNodeWithText("원문 보기").assertExists()
+        } finally {
+            model.viewModelScope.cancel()
+            db.close()
+        }
+    }
+
+    @Test
+    fun recoveredLanguageLeavesTheFallbackDialogueAndShowsItsOwnHome() {
+        val context = RuntimeEnvironment.getApplication()
+        val db = Room.inMemoryDatabaseBuilder(context, StudyDatabase::class.java).build()
+        val repo = StudyRepository(db)
+        val model = StudyViewModel(context, repo)
+        val english = Json.decodeFromString<Practice>(File("../../contracts/practice.json").readText())
+        try {
+            runBlocking { repo.receive(english) }
+            val state = mutableStateOf(StudyState(lang = "en", practices = listOf(english)))
+            ui.setContent { StudyTheme(state.value.lang) { StudyApp(state.value, model) {} } }
+            ui.onNodeWithContentDescription("검색").performClick()
+            ui.onNodeWithText(english.title).performClick()
+            ui.onNodeWithText(english.lines.first().text).assertExists()
+
+            ui.runOnIdle { state.value = StudyState(lang = "ja") }
+            ui.onNodeWithText("JA").assertIsSelected()
+            ui.onNodeWithText("전체 탐색").assertExists()
+        } finally {
+            model.viewModelScope.cancel()
+            db.close()
+        }
     }
 
     @Test

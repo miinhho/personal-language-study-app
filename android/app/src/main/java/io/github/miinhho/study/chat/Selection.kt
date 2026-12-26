@@ -1,12 +1,16 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.chat
 
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.Usage
+import io.github.miinhho.study.model.expressions
 import java.text.BreakIterator
 import java.util.Locale
 
 internal fun Practice.tapSource(line: Int, offset: Int): Source? {
     val item = lines[line]
     if (offset !in item.text.indices) return null
-    item.uses.firstOrNull { offset in it.start until it.end }?.let { return Source(id, line, it) }
+    item.expressions.firstOrNull { offset in it.start until it.end }?.let { return Source(id, line, it) }
     val iterator = BreakIterator.getWordInstance(Locale.forLanguageTag(lang))
     iterator.setText(item.text)
     val end = iterator.following(offset)
@@ -23,7 +27,12 @@ internal fun Practice.rangeSource(line: Int, start: Int, end: Int): Source? {
     ) return null
     val form = item.text.substring(start, end)
     if (form.isBlank()) return null
-    val use = item.uses.firstOrNull { it.start == start && it.end == end }
+    val use = item.expressions.firstOrNull { it.start == start && it.end == end }
         ?: Usage(start, end, form, form, "manual:$id:$line:$start:$end", item.translation)
     return Source(id, line, use)
 }
+
+internal fun Practice.alternatives(source: Source): List<Source> =
+    lines[source.line].expressions.filter {
+        it != source.usage && it.start < source.usage.end && source.usage.start < it.end
+    }.map { Source(id, source.line, it) }

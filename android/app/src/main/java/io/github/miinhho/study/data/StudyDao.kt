@@ -1,4 +1,4 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.data
 
 import androidx.room.Dao
 import androidx.room.Embedded
@@ -8,6 +8,10 @@ import androidx.room.Query
 import androidx.room.Relation
 import androidx.room.Transaction
 import androidx.room.Upsert
+import io.github.miinhho.study.model.Folder
+import io.github.miinhho.study.model.Memory
+import io.github.miinhho.study.model.Progress
+import io.github.miinhho.study.model.Word
 import kotlinx.coroutines.flow.Flow
 
 internal data class CollectedWord(

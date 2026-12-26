@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -18,6 +19,8 @@ import (
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
 	"github.com/miinhho/personal-language-study-app/backend/internal/generator"
 	"github.com/miinhho/personal-language-study-app/backend/internal/relay"
+	"github.com/miinhho/personal-language-study-app/backend/internal/studytools"
+	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
 func main() {
@@ -43,6 +46,7 @@ func run(ctx context.Context, args []string) error {
 	path := flags.String("db", filepath.Join(dir, "language-study", "study.sqlite"), "local SQLite file")
 	lexicon := flags.String("lexicon", "../pipeline/data/lexicon.sqlite", "read-only dictionary")
 	check := flags.Bool("check", false, "verify database initialization and report unread stock")
+	qualityStats := flags.Bool("quality-stats", false, "report generation quality statistics for -lang from the local database")
 	backup := flags.String("backup", "", "write a consistent SQLite snapshot to a new file")
 	restore := flags.String("restore", "", "restore a snapshot into a new, explicitly named -db file")
 	project := flags.String("project", "demo-study", "Firestore project")
@@ -56,21 +60,40 @@ func run(ctx context.Context, args []string) error {
 	offset := flags.Int("offset", 0, "skip results for -lookup or -related (50 per page)")
 	file := flags.String("import", "", "validate and store a practice JSON file")
 	target := flags.Int("target", 0, "refill unread stock up to 1-50 items. Follow with -- and an ACP command")
+	maintain := flags.Int("maintain", 0, "continuously maintain unread stock up to 1-50 items. Follow with -- and an ACP command")
+	low := flags.Int("low", 5, "refill when unread stock is at or below this level with -maintain")
+	dailyCalls := flags.Int("daily-calls", 40, "maximum ACP calls per UTC day and language with -maintain (5-200)")
+	batch := flags.Int("batch", 1, "publish up to 1-5 dialogues per group (review up to 5 candidates) with -target or -maintain")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	actions := 0
-	for _, selected := range []bool{tools, *check, *backup != "", *restore != "", *serve, *sync, *lemma != "", *related != "", *file != "", *target != 0} {
+	for _, selected := range []bool{tools, *check, *qualityStats, *backup != "", *restore != "", *serve, *sync, *lemma != "", *related != "", *file != "", *target != 0, *maintain != 0} {
 		if selected {
 			actions++
 		}
 	}
-	if actions != 1 || *path == "" || (*lang != "en" && *lang != "ja") || *target < 0 || *target > 50 || (*target > 0) != (flags.NArg() > 0) {
+	if actions != 1 || *path == "" || (*lang != "en" && *lang != "ja") || *target < 0 || *target > 50 || *maintain < 0 || *maintain > 50 ||
+		((*target > 0 || *maintain > 0) && flags.NArg() == 0) || (flags.NArg() > 0 && *target == 0 && *maintain == 0 && *file == "") {
 		flags.Usage()
-		return errors.New("select exactly one operation, with an adapter command only for -target")
+		return errors.New("select exactly one operation, with an adapter command only for -target, -maintain or -import")
 	}
 	if *cue != "" && *lemma == "" {
 		return errors.New("-cue requires -lookup")
+	}
+	if *batch < 1 || *batch > 5 || (*batch != 1 && *target == 0 && *maintain == 0) {
+		return errors.New("-batch requires -target or -maintain and a value from 1 to 5")
+	}
+	var maintenanceOptions, explicitLow bool
+	flags.Visit(func(f *flag.Flag) {
+		maintenanceOptions = maintenanceOptions || f.Name == "low" || f.Name == "daily-calls"
+		explicitLow = explicitLow || f.Name == "low"
+	})
+	if *maintain > 0 && !explicitLow {
+		*low = min(*low, *maintain-1)
+	}
+	if (*maintain == 0 && maintenanceOptions) || (*maintain > 0 && (*low < 0 || *low >= *maintain || *dailyCalls < 5 || *dailyCalls > 200)) {
+		return errors.New("-low and -daily-calls require -maintain, with 0 <= low < target and 5 <= daily-calls <= 200")
 	}
 	if *offset < 0 || (*offset > 0 && *lemma == "" && *related == "") {
 		return errors.New("-offset must be nonnegative and used with -lookup or -related")
@@ -100,10 +123,10 @@ func run(ctx context.Context, args []string) error {
 		}
 		defer lex.Close()
 		if tools {
-			return generator.ServeTools(ctx, lex)
+			return studytools.ServeTools(ctx, lex)
 		}
 		if *lemma != "" || *related != "" {
-			senses, err := generator.Search(ctx, lex, generator.Lookup{
+			senses, err := studytools.Search(ctx, lex, studytools.Lookup{
 				Lang: *lang, Lemma: *lemma, RelatedTo: *related, Cue: *cue, Offset: *offset,
 			})
 			if err != nil {
@@ -118,6 +141,11 @@ func run(ctx context.Context, args []string) error {
 	}
 	defer db.Close()
 	switch {
+	case *maintain > 0:
+		return maintainStock(ctx, db, *lexicon, *lang, *maintain, *low, *batch, *dailyCalls,
+			func(ctx context.Context, prompt string) (string, error) {
+				return acp.Generate(ctx, flags.Args(), prompt, *lexicon)
+			})
 	case *serve:
 		return relay.Run(ctx, db, *project, *owner)
 	case *sync:
@@ -128,18 +156,23 @@ func run(ctx context.Context, args []string) error {
 			return err
 		}
 		defer src.Close()
-		p, err := generator.Parse(ctx, lex, src, "")
+		var review generator.Generate
+		if flags.NArg() > 0 {
+			review = func(ctx context.Context, prompt string) (string, error) {
+				return acp.Generate(ctx, flags.Args(), prompt, *lexicon)
+			}
+		}
+		return importPractice(ctx, db, lex, src, review)
+	case *target > 0:
+		return targetStock(ctx, db, lex, *lang, *target, *batch, func(ctx context.Context, prompt string) (string, error) {
+			return acp.Generate(ctx, flags.Args(), prompt, *lexicon)
+		})
+	case *qualityStats:
+		stats, err := database.StageStats(ctx, db, *lang)
 		if err != nil {
 			return err
 		}
-		if err := database.Save(ctx, db, p); err != nil {
-			return err
-		}
-		slog.Info("practice queued", "id", p.ID)
-	case *target > 0:
-		return generator.Refill(ctx, db, lex, *lang, *target, func(ctx context.Context, prompt string) (string, error) {
-			return acp.Generate(ctx, flags.Args(), prompt, *lexicon)
-		})
+		return json.NewEncoder(os.Stdout).Encode(stats)
 	case *check:
 		for _, language := range []string{"en", "ja"} {
 			n, err := database.Unread(ctx, db, language)
@@ -149,5 +182,51 @@ func run(ctx context.Context, args []string) error {
 			fmt.Printf("%s unread: %d\n", language, n)
 		}
 	}
+	return nil
+}
+
+// An adapter is optional for manual imports. When provided, its independent
+// review must succeed before the practice or its outbox entry can be saved.
+func importPractice(ctx context.Context, db, lex *sql.DB, src io.Reader, review generator.Generate) error {
+	p, err := generator.Parse(ctx, lex, src, "")
+	if err != nil {
+		return err
+	}
+	if review != nil {
+		prompt, err := generator.ReviewPrompt(ctx, lex, []wire.Practice{p})
+		if err != nil {
+			return err
+		}
+		report, err := review(ctx, prompt)
+		if err != nil {
+			return fmt.Errorf("review import: %w", err)
+		}
+		reasons, err := generator.CheckReview(report, 1)
+		if err != nil {
+			return fmt.Errorf("review import: %w", err)
+		}
+		if reasons[0] != "" {
+			return fmt.Errorf("review rejected import: %s", reasons[0])
+		}
+		prompt, err = generator.ReleasePrompt([]wire.Practice{p})
+		if err != nil {
+			return err
+		}
+		report, err = review(ctx, prompt)
+		if err != nil {
+			return fmt.Errorf("release review import: %w", err)
+		}
+		reasons, err = generator.CheckRelease(report, []wire.Practice{p})
+		if err != nil {
+			return fmt.Errorf("release review import: %w", err)
+		}
+		if reasons[0] != "" {
+			return fmt.Errorf("release review rejected import: %s", reasons[0])
+		}
+	}
+	if err := database.Save(ctx, db, p); err != nil {
+		return err
+	}
+	slog.Info("practice queued", "id", p.ID)
 	return nil
 }

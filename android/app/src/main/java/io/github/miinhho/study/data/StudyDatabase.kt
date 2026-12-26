@@ -1,4 +1,4 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.data
 
 import android.content.Context
 import androidx.room.Database

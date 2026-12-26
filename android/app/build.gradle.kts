@@ -34,7 +34,12 @@ android {
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 
 tasks.withType<Test>().configureEach {
+    providers.environmentVariable("ROBOLECTRIC_SDK_DIR").orNull?.let { sdkDir ->
+        inputs.dir(sdkDir)
+        systemProperty("robolectric.dependency.dir", sdkDir)
+    }
     inputs.dir(rootProject.file("../contracts"))
+    inputs.file(rootProject.file("../backend/internal/generator/categories.txt"))
     // Emulator and PC state can change independently of the Gradle inputs.
     val sdk = providers.environmentVariable("STUDY_SDK_TEST").orNull == "1"
     val pc = providers.environmentVariable("STUDY_PC_TEST").orNull == "1"

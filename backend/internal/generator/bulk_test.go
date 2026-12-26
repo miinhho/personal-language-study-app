@@ -13,6 +13,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/studytools"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
@@ -163,7 +164,7 @@ func (s bulkScene) practice(t *testing.T, lex *sql.DB, day bulkTurn, lang string
 	if lang == "ja" {
 		expr = s.ja
 	}
-	senses, err := Search(t.Context(), lex, Lookup{Lang: lang, Lemma: expr.lemma})
+	senses, err := studytools.Search(t.Context(), lex, studytools.Lookup{Lang: lang, Lemma: expr.lemma})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,4 +1,4 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.chat
 
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -28,6 +28,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.sp
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.Usage
+import io.github.miinhho.study.model.expressions
 
 @Composable
 internal fun OriginalText(
@@ -69,7 +73,7 @@ internal fun OriginalText(
             onTextLayout = { layout = it },
             modifier = Modifier
                 .semantics {
-                    customActions = line.uses.map {
+                    customActions = line.expressions.map {
                         CustomAccessibilityAction("${it.surface} 뜻 보기") {
                             select(Source(practice.id, index, it))
                             true

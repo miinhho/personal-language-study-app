@@ -1,0 +1,23 @@
+{
+  "id": "en-train",
+  "lang": "en",
+  "title": "막차에 늦을 것 같아",
+  "category": "여행·이동",
+  "situation": "역으로 가는 길",
+  "createdAt": 1780000000000,
+  "tags": ["약속"],
+  "lines": [
+    {
+      "mine": false,
+      "text": "🚆 Can we make it?",
+      "translation": "우리 제시간에 도착할 수 있을까?",
+      "uses": [
+        {"start": 10, "end": 17, "surface": "make it", "lemma": "make it", "sense": "en:arrive", "meaning": "제시간에 도착하다"}
+      ],
+      "chunks": [
+        {"start": 3, "end": 17, "surface": "Can we make it", "lemma": "Can we make it", "sense": "chunk:en-train:0:3:17", "meaning": "우리가 제시간에 갈 수 있을까"}
+      ]
+    },
+    {"mine": true, "text": "If we hurry.", "translation": "서두르면.", "uses": []}
+  ]
+}

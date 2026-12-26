@@ -1,7 +1,12 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.chat
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
+import io.github.miinhho.study.model.Line
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Settings
+import io.github.miinhho.study.model.Usage
+import io.github.miinhho.study.ui.StudyTheme
 
 private val train = Practice(
     "train", "en", "막차를 탈 수 있을까?", "여행·이동", "친구와 역으로 가는 길", 1,
@@ -41,6 +46,22 @@ fun ChatListeningPreview() {
 fun ChatSelectionPreview() {
     StudyTheme("ja") {
         ChatContent(station, Settings(), false, Playback(), station.tapSource(0, 1)) {}
+    }
+}
+
+@Preview(widthDp = 380, heightDp = 724)
+@Composable
+fun ChatChunkSelectionPreview() {
+    val sample = train.copy(
+        lines = train.lines.toMutableList().apply {
+            this[0] = this[0].copy(
+                uses = listOf(Usage(18, 22, "time", "time", "time", "시간")),
+                chunks = listOf(Usage(15, 22, "in time", "in time", "chunk:train:0:15:22", "제시간에")),
+            )
+        },
+    )
+    StudyTheme("en") {
+        ChatContent(sample, Settings(), false, Playback(), sample.rangeSource(0, 15, 22)) {}
     }
 }
 

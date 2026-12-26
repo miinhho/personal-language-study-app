@@ -112,6 +112,61 @@ func studySchema(ctx context.Context, db *sql.DB) error {
 		if err != nil {
 			return err
 		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+	}
+	if current >= 3 {
+		rows, err := db.QueryContext(ctx, "SELECT lang, payload FROM pending_reviews LIMIT 0")
+		if err != nil {
+			return err
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+	}
+	if current >= 4 {
+		rows, err := db.QueryContext(ctx, `SELECT m.lang, b.lang, b.utc_day, b.calls
+            FROM maintenance_state m, daily_call_budget b LIMIT 0`)
+		if err != nil {
+			return err
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+	}
+	if current >= 5 {
+		rows, err := db.QueryContext(ctx, `SELECT id,lang,run_id,stage,payload,truncated,created_at FROM generation_history LIMIT 0`)
+		if err != nil {
+			return err
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+	}
+	if current >= 6 {
+		rows, err := db.QueryContext(ctx, "SELECT lang,stage,digest,response FROM review_checkpoints LIMIT 0")
+		if err != nil {
+			return err
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+	}
+	if current >= 7 {
+		rows, err := db.QueryContext(ctx, "SELECT practice,payload FROM practice_tasks LIMIT 0")
+		if err != nil {
+			return err
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+	}
+	if current >= 8 {
+		rows, err := db.QueryContext(ctx, `SELECT practice,line,start_unit,end_unit,surface,lemma,sense,meaning FROM chunks LIMIT 0`)
+		if err != nil {
+			return err
+		}
 		return rows.Close()
 	}
 	return nil
@@ -128,6 +183,7 @@ func prepareSnapshot(ctx context.Context, path string, restore bool) error {
 			return err
 		}
 		// A lease belongs to a process using the source, never the new copy.
+		// Pending reviews remain available for a new lease holder to resume.
 		if _, err := db.ExecContext(ctx, "DELETE FROM refill_leases"); err != nil {
 			return err
 		}

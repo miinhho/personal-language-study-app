@@ -2,9 +2,11 @@
 package generator
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -21,9 +23,53 @@ func contains(text string, scripts ...*unicode.RangeTable) bool {
 	return strings.ContainsFunc(text, func(r rune) bool { return unicode.In(r, scripts...) })
 }
 
+func validCategory(category string) bool {
+	if category != strings.TrimSpace(category) || !contains(category, unicode.Hangul) {
+		return false
+	}
+	for _, r := range category {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune(" ·&/-", r) {
+			return false
+		}
+	}
+	return true
+}
+
+func kanaReading(reading string) bool {
+	kana := false
+	for _, r := range reading {
+		switch {
+		case unicode.In(r, unicode.Hiragana, unicode.Katakana):
+			kana = true
+		case unicode.IsPunct(r), unicode.IsSpace(r), strings.ContainsRune("ーｰﾞﾟ\u3099\u309a〜～", r):
+		default:
+			return false
+		}
+	}
+	return kana
+}
+
 // Parse accepts one practice. ACP supplies content only, while offline imports
 // may already have a stable ID and creation time.
 func Parse(ctx context.Context, lexicon *sql.DB, src io.Reader, requested string) (wire.Practice, error) {
+	return parse(ctx, lexicon, src, requested, importedPractice)
+}
+
+type inputKind int
+
+const (
+	importedPractice inputKind = iota
+	legacyDraft
+	plannedDialogue
+	localizationSource // internal preflight only, never eligible for review or storage
+)
+
+func parse(ctx context.Context, lexicon *sql.DB, src io.Reader, requested string, kind inputKind) (wire.Practice, error) {
+	draftMode := kind != importedPractice
+	sourceOnly := kind == localizationSource
+	if sourceOnly {
+		kind = plannedDialogue
+	}
 	var p wire.Practice
 	const maxBytes = 500_000
 	data, err := io.ReadAll(io.LimitReader(src, maxBytes+1))
@@ -36,11 +82,33 @@ func Parse(ctx context.Context, lexicon *sql.DB, src io.Reader, requested string
 	if err := json.Unmarshal(data, &p, json.RejectUnknownMembers(true)); err != nil {
 		return p, err
 	}
+	// Only the independently reviewed enrichment step can supply chunks.
+	if requested != "" {
+		for _, line := range p.Lines {
+			if len(line.Chunks) > 0 {
+				return p, errors.New("unreviewed chunks in draft")
+			}
+		}
+	}
 	if requested != "" && requested != p.Lang {
 		return p, errors.New("wrong requested language")
 	}
-	if requested != "" && (len(p.Lines) < 4 || len(p.Lines) > 8 || !contains(p.Situation, unicode.Hangul)) {
-		return p, errors.New("generated practice requires 4-8 lines and a Korean situation")
+	// A planned dialogue has a separate check of its spoken outcome. Once
+	// the goal is achieved, additional turns can force pointless restatement.
+	minLines := 4
+	if kind == plannedDialogue {
+		minLines = 2
+	}
+	if requested != "" && (len(p.Lines) < minLines || len(p.Lines) > 8) {
+		return p, fmt.Errorf("generated practice requires %d-8 lines", minLines)
+	}
+	// A planned draft uses a private working description until ApplyEditorial
+	// supplies and validates the actual learner-facing Korean situation.
+	if requested != "" && kind != plannedDialogue && !contains(p.Situation, unicode.Hangul) {
+		return p, errors.New("generated practice requires a Korean situation")
+	}
+	if requested != "" && !validCategory(p.Category) {
+		return p, errors.New("generated practice requires a Korean category label")
 	}
 	if requested != "" || p.ID == "" {
 		p.ID = rand.Text()
@@ -48,112 +116,117 @@ func Parse(ctx context.Context, lexicon *sql.DB, src io.Reader, requested string
 	if requested != "" || p.CreatedAt == 0 {
 		p.CreatedAt = time.Now().UnixMilli()
 	}
-	if err := p.Validate(); err != nil {
-		return p, err
-	}
-	if _, ok := situations[p.Category]; !ok || len(p.Lines) > 20 || !contains(p.Title, unicode.Hangul) {
-		return p, errors.New("expected a known category, Korean title and at most 20 lines")
-	}
-	// False and zero are valid values. A missing speaker or start offset
-	// otherwise looks identical to an explicit false or zero after decoding.
+	// False and zero are valid values, so distinguish missing fields from their
+	// decoded defaults. Only ACP drafts may omit both offsets.
 	var required struct {
 		Lines []struct {
-			Mine *bool `json:"mine"`
-			Uses []struct {
-				Start *int `json:"start"`
-			} `json:"uses"`
+			Mine *bool          `json:"mine"`
+			Uses jsontext.Value `json:"uses"`
 		} `json:"lines"`
 	}
 	if err := json.Unmarshal(data, &required); err != nil {
 		return p, err
 	}
+	var omitted error
+	retained := 0
 	for i, l := range p.Lines {
+		if kind == plannedDialogue && p.Lang == "en" {
+			// Kana readings are part of the Japanese projection only.
+			p.Lines[i].Reading = ""
+		}
 		if required.Lines[i].Mine == nil {
 			return p, fmt.Errorf("line %d: specify mine", i)
 		}
-		if !contains(l.Translation, unicode.Hangul) || (p.Lang == "en" && !contains(l.Text, unicode.Latin)) ||
-			(p.Lang == "ja" && (!contains(l.Text, unicode.Hiragana, unicode.Katakana, unicode.Han) ||
-				!contains(l.Reading, unicode.Hiragana, unicode.Katakana) || contains(l.Reading, unicode.Han, unicode.Hangul))) {
+		// The adapter sometimes omits the empty array on unannotated turns.
+		// Preserve explicit null as invalid and keep imported contracts strict.
+		rawUses := required.Lines[i].Uses
+		if draftMode && rawUses == nil {
+			p.Lines[i].Uses = []wire.Usage{}
+		}
+		if len(l.Uses) == 0 {
+			continue
+		}
+		var positions []struct {
+			Start jsontext.Value `json:"start"`
+			End   jsontext.Value `json:"end"`
+		}
+		if err := json.Unmarshal(rawUses, &positions); err != nil {
+			return p, err
+		}
+		resolved := l.Uses[:0]
+		for j, u := range l.Uses {
+			offsets := positions[j]
+			switch {
+			case offsets.Start == nil && offsets.End == nil && draftMode:
+				u, err = inferUsage(ctx, lexicon, p.Lang, l.Text, u, kind)
+				if err != nil {
+					failure := fmt.Errorf("line %d use %d: %w", i, j, err)
+					if kind != plannedDialogue || errors.Is(err, errLexicon) || ctx.Err() != nil {
+						return p, failure
+					}
+					// The planner and review target still require their exact senses.
+					// Discard only an inferred annotation, never the underlying speech.
+					if omitted == nil {
+						omitted = failure
+					}
+					continue
+				}
+			case offsets.Start == nil || offsets.End == nil:
+				return p, fmt.Errorf("line %d: specify both offsets for %q", i, u.Surface)
+			case bytes.Equal(bytes.TrimSpace(offsets.Start), []byte("null")) || bytes.Equal(bytes.TrimSpace(offsets.End), []byte("null")):
+				return p, fmt.Errorf("line %d: offsets cannot be null", i)
+			}
+			resolved = append(resolved, u)
+		}
+		p.Lines[i].Uses = resolved
+		retained += len(resolved)
+	}
+	if retained == 0 && omitted != nil {
+		return p, omitted
+	}
+	if sourceOnly {
+		// Check the wire invariants even for missing display text. Blank fields
+		// receive an invalid marker only here, never in the corrected output.
+		for i := range p.Lines {
+			line := &p.Lines[i]
+			if strings.TrimSpace(line.Translation) == "" {
+				line.Translation = "-"
+			}
+			for j := range line.Uses {
+				if strings.TrimSpace(line.Uses[j].Meaning) == "" {
+					line.Uses[j].Meaning = "-"
+				}
+			}
+		}
+	}
+	if err := p.Validate(); err != nil {
+		return p, err
+	}
+	// Draft titles are discarded before publication. Imports have no editorial pass.
+	if len(p.Lines) > 20 || (!draftMode && !contains(p.Title, unicode.Hangul)) {
+		return p, errors.New("expected a Korean title and at most 20 lines")
+	}
+	for i, l := range p.Lines {
+		validSource := p.Lang == "en" && contains(l.Text, unicode.Latin) || p.Lang == "ja" && contains(l.Text, unicode.Hiragana, unicode.Katakana, unicode.Han)
+		validDisplay := contains(l.Translation, unicode.Hangul) && (p.Lang != "ja" || kanaReading(l.Reading))
+		if !validSource || (!sourceOnly && !validDisplay) {
 			return p, fmt.Errorf("line %d: check original, Korean translation and Japanese reading", i)
 		}
-		for j, u := range l.Uses {
-			if required.Lines[i].Uses[j].Start == nil {
-				return p, fmt.Errorf("line %d: specify start for %q", i, u.Surface)
+		for _, u := range l.Uses {
+			if err := checkUsageBoundary(ctx, lexicon, p.Lang, l.Text, u); err != nil {
+				return p, fmt.Errorf("line %d: %w", i, err)
 			}
-			if !contains(u.Meaning, unicode.Hangul) {
+			if !sourceOnly && !contains(u.Meaning, unicode.Hangul) {
 				return p, fmt.Errorf("line %d: Korean meaning required", i)
 			}
-			var lemma string
-			err := lexicon.QueryRowContext(ctx, "SELECT lemma FROM senses WHERE id=? AND lang=?", u.Sense, p.Lang).Scan(&lemma)
+			valid, err := database.ValidSurface(ctx, lexicon, p.Lang, u.Sense, u.Lemma, u.Surface)
 			if err != nil {
-				return p, fmt.Errorf("line %d: sense %q: %w", i, u.Sense, err)
+				return p, fmt.Errorf("%w: line %d: sense %q: %w", errLexicon, i, u.Sense, err)
 			}
-			if lemma != u.Lemma {
-				return p, fmt.Errorf("line %d: unexpected dictionary lemma for %q", i, u.Sense)
+			if !valid {
+				return p, fmt.Errorf("line %d: dictionary cannot verify %q as %q for sense %q", i, u.Surface, u.Lemma, u.Sense)
 			}
 		}
 	}
 	return p, nil
-}
-
-type Generate func(ctx context.Context, prompt string) (string, error)
-
-// Refill makes at most one request per missing item. A failed generation stops
-// this pass, so repeated invalid responses cannot cause unbounded model calls.
-func Refill(ctx context.Context, db, lexicon *sql.DB, lang string, target int, generate Generate) (err error) {
-	if (lang != "en" && lang != "ja") || target < 1 || target > 50 {
-		return errors.New("expected en or ja and target 1-50")
-	}
-	stock, err := database.Unread(ctx, db, lang)
-	if err != nil || stock >= target {
-		return err
-	}
-	owner := rand.Text()
-	defer func() {
-		// SaveGenerated consumes the reservation on success. Cancellation or
-		// validation failure should also allow an immediate retry.
-		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		if _, releaseErr := db.ExecContext(cleanup, "DELETE FROM refill_leases WHERE lang=? AND owner=?", lang, owner); releaseErr != nil {
-			err = errors.Join(err, releaseErr)
-		}
-	}()
-	for i := stock; i < target; i++ {
-		// Reserve only one model call. Never hold a database transaction
-		// during generation. The ACP adapter times out after three minutes.
-		now := time.Now()
-		res, err := db.ExecContext(ctx, `INSERT INTO refill_leases(lang,owner,expires_at) VALUES(?,?,?)
-            ON CONFLICT(lang) DO UPDATE SET owner=excluded.owner,expires_at=excluded.expires_at
-            WHERE refill_leases.expires_at <= ?`, lang, owner, now.Add(5*time.Minute).UnixMilli(), now.UnixMilli())
-		if err != nil {
-			return err
-		}
-		n, err := res.RowsAffected()
-		if err != nil {
-			return err
-		}
-		if n == 0 {
-			return fmt.Errorf("refill already in progress for %s", lang)
-		}
-		// The stock may have changed between reading it and acquiring the slot.
-		if current, err := database.Unread(ctx, db, lang); err != nil || current >= target {
-			return err
-		}
-		prompt, err := buildPrompt(ctx, db, lang, time.Now().UnixMilli())
-		if err != nil {
-			return err
-		}
-		data, err := generate(ctx, prompt)
-		if err != nil {
-			return err
-		}
-		p, err := Parse(ctx, lexicon, strings.NewReader(data), lang)
-		if err != nil {
-			return fmt.Errorf("validate generated practice: %w", err)
-		}
-		if err := database.SaveGenerated(ctx, db, p, owner, target); err != nil {
-			return err
-		}
-	}
-	return nil
 }

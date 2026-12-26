@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
 )
@@ -31,6 +32,7 @@ type Line struct {
 	Text        string  `json:"text"`
 	Translation string  `json:"translation"`
 	Uses        []Usage `json:"uses"`
+	Chunks      []Usage `json:"chunks,omitempty"`
 	Reading     string  `json:"reading,omitempty"`
 }
 
@@ -150,11 +152,28 @@ func (p Practice) Validate() error {
 		units := utf16.Encode([]rune(l.Text))
 		cursor := 0
 		for _, u := range l.Uses {
-			if !u.valid() || u.Start < cursor || !u.Matches(units) {
+			if !u.valid() || strings.HasPrefix(u.Sense, "chunk:") || u.Start < cursor || !u.Matches(units) {
 				return fmt.Errorf("line %d: incorrect or overlapping UTF-16 range [%d,%d)", i, u.Start, u.End)
 			}
 			cursor = u.End
 			used = true
+		}
+		if len(l.Chunks) > 2 {
+			return fmt.Errorf("line %d: too many chunks", i)
+		}
+		cursor = 0
+		for _, c := range l.Chunks {
+			if !c.valid() || c.Start < cursor || !c.Matches(units) || c.Lemma != c.Surface ||
+				c.Sense != fmt.Sprintf("chunk:%s:%d:%d:%d", p.ID, i, c.Start, c.End) ||
+				!strings.ContainsFunc(c.Meaning, func(r rune) bool { return unicode.Is(unicode.Hangul, r) }) {
+				return fmt.Errorf("line %d: invalid chunk [%d,%d)", i, c.Start, c.End)
+			}
+			for _, u := range l.Uses {
+				if c.Start == u.Start && c.End == u.End {
+					return fmt.Errorf("line %d: chunk duplicates usage range", i)
+				}
+			}
+			cursor = c.End
 		}
 	}
 	if !mine || !other || !used {
@@ -167,8 +186,28 @@ func (p Practice) Validate() error {
 // differently in SQLite, which queries the sender's original payload.
 func DecodeEvent(data []byte) (Event, error) {
 	var e Event
-	err := json.Unmarshal(data, &e, json.RejectUnknownMembers(true))
-	return e, err
+	if err := json.Unmarshal(data, &e, json.RejectUnknownMembers(true)); err != nil {
+		return Event{}, err
+	}
+	if e.Source != nil {
+		// Unlike Progress, Source has no default coordinates. Both zeroes
+		// are meaningful, so checking the decoded integers is insufficient.
+		var required struct {
+			Source struct {
+				Line  *int `json:"line"`
+				Usage struct {
+					Start *int `json:"start"`
+				} `json:"usage"`
+			} `json:"source"`
+		}
+		if err := json.Unmarshal(data, &required); err != nil {
+			return Event{}, err
+		}
+		if required.Source.Line == nil || required.Source.Usage.Start == nil {
+			return Event{}, errors.New("missing source line or selection start")
+		}
+	}
+	return e, nil
 }
 
 func (m *Memory) valid(word string) bool {

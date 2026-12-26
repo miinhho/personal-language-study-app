@@ -5,14 +5,114 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/generator"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
+
+func TestImportReviewBeforeSave(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	lexPath := filepath.Join(dir, "lex.sqlite")
+	lex, err := sql.Open("sqlite3", lexPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lex.Exec(`CREATE TABLE senses(id,lang,lemma,gloss,reading); CREATE TABLE forms(lemma,sense);
+		INSERT INTO senses VALUES('en:arrive','en','make it','arrive in time','');`); err != nil {
+		t.Fatal(err)
+	}
+	if err := lex.Close(); err != nil {
+		t.Fatal(err)
+	}
+	lex, err = database.OpenLexicon(ctx, lexPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lex.Close()
+	data, err := os.ReadFile("../../../contracts/practice.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, report string
+		failure      bool
+		wantSave     bool
+	}{
+		{"structural only", "", false, true},
+		{"accepted", `[{"index":0,"accepted":true,"reason":""}]`, false, true},
+		{"rejected", `[{"index":0,"accepted":false,"reason":"번역 오류"}]`, false, false},
+		{"malformed", `[{"index":0,"reason":""}]`, false, false},
+		{"adapter failed", "", true, false},
+		{"release malformed", `[{"index":0,"accepted":true,"reason":""}]`, false, false},
+		{"release failed", `[{"index":0,"accepted":true,"reason":""}]`, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			var review generator.Generate
+			calls := 0
+			if tc.name != "structural only" {
+				review = func(_ context.Context, prompt string) (string, error) {
+					calls++
+					if strings.Contains(prompt, "Release data: ") {
+						if tc.name == "release failed" {
+							return "", errors.New("release failed")
+						}
+						if tc.name == "release malformed" {
+							return tc.report, nil
+						}
+						return mockRelease(prompt)
+					}
+					if !strings.Contains(prompt, "arrive in time") {
+						t.Fatal("missing dictionary evidence")
+					}
+					if tc.failure {
+						return "", fmt.Errorf("adapter failed")
+					}
+					return tc.report, nil
+				}
+			}
+			err = importPractice(ctx, db, lex, strings.NewReader(string(data)), review)
+			if (err == nil) != tc.wantSave {
+				t.Fatalf("unexpected result: %v", err)
+			}
+			if (tc.name == "accepted" || strings.HasPrefix(tc.name, "release ")) && calls != 2 {
+				t.Fatalf("expected lexical and release review, got %d calls", calls)
+			}
+			for _, table := range []string{"practices", "outbox"} {
+				var n int
+				if err := db.QueryRow("SELECT count(*) FROM " + table).Scan(&n); err != nil {
+					t.Fatal(err)
+				}
+				want := 0
+				if tc.wantSave {
+					want = 1
+				}
+				if n != want {
+					t.Fatalf("%s: got %d want %d", table, n, want)
+				}
+			}
+		})
+	}
+	// The CLI still accepts an import without an adapter.
+	if err := run(ctx, []string{"-db", filepath.Join(dir, "cli.sqlite"), "-lexicon", lexPath,
+		"-import", "../../../contracts/practice.json"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(ctx, []string{"-check", "--", "adapter"}); err == nil {
+		t.Fatal("accepted adapter for unrelated operation")
+	}
+}
 
 func TestMissingBackupSource(t *testing.T) {
 	dir := t.TempDir()
@@ -25,6 +125,52 @@ func TestMissingBackupSource(t *testing.T) {
 		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("unexpected backup artifact %q: %v", path, err)
 		}
+	}
+}
+
+func TestQualityStatsReportsOnlySelectedLanguageCounts(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "study.sqlite")
+	db, err := database.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []struct{ lang, payload string }{
+		{"en", `[{"accepted":true,"reason":"private learner content"},{"accepted":false}]`},
+		{"ja", `{"accepted":true}`},
+	} {
+		if err := database.RecordStage(ctx, db, row.lang, "run", "review", row.payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	output, err := os.Create(filepath.Join(dir, "stats.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout := os.Stdout
+	os.Stdout = output
+	err = run(ctx, []string{"-db", path, "-quality-stats", "-lang", "en"})
+	os.Stdout = stdout
+	if closeErr := output.Close(); err != nil || closeErr != nil {
+		t.Fatalf("quality stats: %v, close: %v", err, closeErr)
+	}
+	data, err := os.ReadFile(output.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "private") {
+		t.Fatal("quality stats exposed learner content")
+	}
+	var stats []database.StageStat
+	if err := json.Unmarshal(data, &stats); err != nil || len(stats) != 1 || stats[0] != (database.StageStat{Stage: "review", Outputs: 1, ValidJSON: 1, Accepted: 1, Rejected: 1}) {
+		t.Fatalf("unexpected stats %s: %v", data, err)
+	}
+	if err := run(ctx, []string{"-db", path, "-quality-stats", "-check"}); err == nil {
+		t.Fatal("accepted multiple operations")
 	}
 }
 
@@ -110,7 +256,7 @@ func TestSnapshot(t *testing.T) {
 }
 
 func TestSnapshotRejectsInvalidSource(t *testing.T) {
-	for _, kind := range []string{"garbage", "foreign", "future", "orphan", "incomplete", "attempts", "leases", "previous"} {
+	for _, kind := range []string{"garbage", "foreign", "future", "orphan", "incomplete", "attempts", "leases", "history", "chunks", "previous"} {
 		t.Run(kind, func(t *testing.T) {
 			dir := t.TempDir()
 			src := filepath.Join(t.TempDir(), "source.sqlite")
@@ -137,7 +283,9 @@ func TestSnapshotRejectsInvalidSource(t *testing.T) {
 					"incomplete": "DROP TABLE outbox",
 					"attempts":   "ALTER TABLE outbox DROP COLUMN attempts",
 					"leases":     "DROP TABLE refill_leases",
-					"previous":   "DROP TABLE refill_leases; DELETE FROM goose_db_version WHERE version_id=2",
+					"history":    "DROP TABLE generation_history",
+					"chunks":     "DROP TABLE chunks",
+					"previous":   "DROP TABLE chunks; DROP TABLE practice_tasks; DROP TABLE review_checkpoints; DROP TABLE generation_history; DROP TABLE daily_call_budget; DROP TABLE maintenance_state; DROP TABLE pending_reviews; DROP TABLE refill_leases; DELETE FROM goose_db_version WHERE version_id>=2",
 				}
 				if _, err := db.Exec(query[kind]); err != nil {
 					t.Fatal(err)

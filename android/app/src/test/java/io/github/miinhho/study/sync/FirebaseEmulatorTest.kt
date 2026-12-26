@@ -1,9 +1,16 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.sync
 
 import android.app.Application
 import androidx.room.Room
 import com.google.firebase.FirebaseApp
 import com.google.firebase.firestore.FirebaseFirestore
+import io.github.miinhho.study.BuildConfig
+import io.github.miinhho.study.data.StudyDatabase
+import io.github.miinhho.study.data.StudyRepository
+import io.github.miinhho.study.model.Event
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.expressions
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -37,19 +44,25 @@ class FirebaseEmulatorTest {
 
     private val usePc = System.getenv("STUDY_PC_TEST") == "1"
     private val bulk = System.getenv("STUDY_BULK_TEST") == "1"
+    private val live = System.getenv("STUDY_LIVE_FIXTURE") == "1"
+    private var liveDatabase: File? = null
 
     // Run the same CLI a user runs, always against a disposable database on loopback.
-    private fun pc(vararg args: String): String {
+    private fun pc(vararg args: String): String = pcAt(liveDatabase ?: temp.root.resolve("pc.sqlite"), *args)
+
+    private fun pcAt(database: File, vararg args: String): String {
         val backend = File("../../backend").canonicalFile
         val exe = if (File.separatorChar == '\\') "bin/study.exe" else "bin/study"
         val command = ProcessBuilder(
-            backend.resolve(exe).absolutePath, "-db", temp.root.resolve("pc.sqlite").absolutePath,
+            backend.resolve(exe).absolutePath, "-db", database.absolutePath,
             "-project", "demo-study", "-owner", "study-owner", *args,
         ).directory(backend).redirectErrorStream(true)
         command.environment()["FIRESTORE_EMULATOR_HOST"] = "127.0.0.1:8080"
+        command.environment().remove("GOOGLE_APPLICATION_CREDENTIALS")
+        command.environment().remove("STUDY_FCM")
         val process = command.start()
         try {
-            check(process.waitFor(if (bulk) 130 else 20, TimeUnit.SECONDS)) { "PC sync timed out" }
+            check(process.waitFor(if (bulk || live) 150 else 20, TimeUnit.SECONDS)) { "PC sync timed out" }
             val output = process.inputStream.bufferedReader().use { it.readText() }
             check(process.exitValue() == 0) { output }
             return output
@@ -78,9 +91,117 @@ class FirebaseEmulatorTest {
         for ((lang, count) in expected) assertTrue(lines.toString(), "$lang unread: $count" in lines)
     }
 
+    // Explicitly opt in to a fresh PC database. Follow-up runs can use a different
+    // fixture and return directory without overwriting the first run's history.
+    private suspend fun exchangeLiveDialogues() {
+        check(usePc) { "Live fixtures require STUDY_PC_TEST=1" }
+        check(BuildConfig.DEBUG) { "Live fixtures require a debug build" }
+        val fixture = File(System.getenv("STUDY_LIVE_FIXTURE_PATH") ?: "../../data/audit6/deliver.jsonl")
+        val lines = fixture.readLines(Charsets.UTF_8).filter { it.isNotBlank() }
+            .mapIndexed { index, line -> if (index == 0) line.removePrefix("\uFEFF") else line }
+        val practices = lines.map { Json.decodeFromString<Practice>(it) }
+        check(practices.map { it.id }.distinct().size == practices.size) { "Duplicate practice ID" }
+        val counts = practices.groupingBy { it.lang }.eachCount()
+        check(counts.keys == setOf("en", "ja")) { "Expected English and Japanese practices" }
+        val selections = listOf("en", "ja").flatMap { lang ->
+            val sense = System.getenv("STUDY_LIVE_SENSE_${lang.uppercase()}")
+            val all = practices.filter { it.lang == lang }
+            val ordinary = all.asSequence().flatMap { practice ->
+                practice.lines.asSequence().flatMapIndexed { index, line ->
+                    line.uses.asSequence().map { Source(practice.id, index, it) }
+                }
+            }.toList()
+            val chunks = all.flatMap { practice ->
+                practice.lines.flatMapIndexed { index, line ->
+                    line.chunks.map { Source(practice.id, index, it) }
+                }
+            }
+            val chosen = ordinary.firstOrNull { sense == null || it.usage.sense == sense }
+                ?: error("No matching $lang sense in fixture: $sense")
+            val overlap = chunks.firstNotNullOfOrNull { chunk ->
+                ordinary.firstOrNull { word ->
+                    word.practiceId == chunk.practiceId && word.line == chunk.line &&
+                        word.usage.start < chunk.usage.end && chunk.usage.start < word.usage.end
+                }?.let { listOf(it, chunk) }
+            }
+            ((overlap ?: chunks.take(1)) + chosen).distinctBy { it.usage.sense }
+        }
+        val directory = File(System.getenv("STUDY_LIVE_RETURN_DIR") ?: "../../data/audit6/return").canonicalFile
+        check(directory.isDirectory || directory.mkdirs()) { "Cannot create $directory" }
+        val target = directory.resolve("study.sqlite")
+        check(!File("${target.path}-wal").exists() && !File("${target.path}-shm").exists()) {
+            "Existing SQLite sidecars in $directory"
+        }
+        val base = System.getenv("STUDY_LIVE_BASE_DB")
+        if (base == null) {
+            check(target.createNewFile()) { "Refusing to overwrite $target" }
+        } else {
+            // The base already contains the follow-up practices and prior learning
+            // history. Snapshot it so this run cannot modify the original.
+            check(!target.exists()) { "Refusing to overwrite $target" }
+            pcAt(File(base).canonicalFile, "-backup", target.absolutePath)
+        }
+        liveDatabase = target
+        val context = RuntimeEnvironment.getApplication()
+        val session = requireNotNull(FirebaseSession.create(context))
+        val db = Room.inMemoryDatabaseBuilder(context, StudyDatabase::class.java).build()
+        try {
+            withTimeout(600_000L) {
+                if (base == null) {
+                    for ((index, line) in lines.withIndex()) {
+                        val input = temp.newFile("live-$index.json")
+                        input.writeText(line, Charsets.UTF_8)
+                        val lexicon = System.getenv("STUDY_LIVE_LEXICON")
+                        if (lexicon == null) pc("-import", input.absolutePath)
+                        else pc("-lexicon", File(lexicon).canonicalPath, "-import", input.absolutePath)
+                    }
+                }
+                pc("-sync")
+                assertStock(counts)
+                val local = StudyRepository(db)
+                val relay = session.relay()
+                assertTrue(exchange(local, relay))
+                val stored = counts.keys.flatMap { local.observe(it).first().practices }.associateBy { it.id }
+                for (practice in practices) {
+                    assertEquals(practice, stored[practice.id])
+                    assertTrue(read("practices/${practice.id}").getJSONObject("acked").getBoolean("booleanValue"))
+                    local.open(practice.id)
+                }
+                for (source in selections) {
+                    val word = local.collect(source)
+                    local.grade(word, 2) // Hard
+                    val state = local.observe(practices.first { it.id == source.practiceId }.lang).first()
+                    assertTrue(state.words.any { it.id == word && source in it.sources && it.memory?.rating == 2 })
+                }
+                assertTrue(exchange(local, relay))
+                val events = local.pending(limit = practices.size + selections.size * 2 + 1)
+                assertEquals(practices.size + selections.size * 2, events.size)
+                assertEquals(setOf("en", "ja"), events.filter { it.kind == "grade" && it.rating == 2 }.map { it.lang }.toSet())
+                for (event in events) {
+                    val payload = read("events/${event.id}").getJSONObject("payload").getString("stringValue")
+                    assertEquals(event, Json.decodeFromString<Event>(payload))
+                }
+                pc("-sync")
+                pc("-sync")
+                assertStock(counts.mapValues { 0 })
+                assertTrue(exchange(local, relay))
+                assertTrue(local.pending().isEmpty())
+            }
+        } finally {
+            db.close()
+            FirebaseFirestore.getInstance().terminate().await()
+            FirebaseApp.getInstance().delete()
+            liveDatabase = null
+        }
+    }
+
     @Test
     fun exchangeWithAndroidSdk() = runBlocking {
         assumeTrue(BuildConfig.DEBUG && System.getenv("STUDY_SDK_TEST") == "1")
+        if (live) {
+            exchangeLiveDialogues()
+            return@runBlocking
+        }
         val context = RuntimeEnvironment.getApplication()
         val session = requireNotNull(FirebaseSession.create(context))
         val db = Room.inMemoryDatabaseBuilder(context, StudyDatabase::class.java).build()

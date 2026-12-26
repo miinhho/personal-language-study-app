@@ -1,22 +1,41 @@
 package io.github.miinhho.study
 
 import android.content.Context
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import io.github.miinhho.study.data.StudyRepository
+import io.github.miinhho.study.model.Settings
+import io.github.miinhho.study.model.Source
 import java.io.IOException
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
 private val Context.preferences by preferencesDataStore("study")
+
+internal fun Flow<Preferences>.retryReads(): Flow<Preferences> = flow {
+    var initialized = false
+    this@retryReads.retryWhen { cause, attempt ->
+        if (cause !is IOException) return@retryWhen false
+        if (!initialized) emit(emptyPreferences())
+        delay(1_000L shl attempt.coerceAtMost(5).toInt())
+        true
+    }.collect {
+        initialized = true
+        emit(it)
+    }
+}
 
 @HiltViewModel
 class StudyViewModel @Inject constructor(
@@ -29,10 +48,9 @@ class StudyViewModel @Inject constructor(
     private val errors = MutableSharedFlow<String>(extraBufferCapacity = 1)
     val messages = errors.asSharedFlow()
 
-    private val preferences = store.data.catch {
-        if (it !is IOException) throw it
-        emit(androidx.datastore.preferences.core.emptyPreferences())
-    }
+    // Keep the last successful read across stops so a retry cannot reset the language.
+    private val preferences = store.data.retryReads()
+        .shareIn(viewModelScope, SharingStarted.Lazily, replay = 1)
     private val clock = MutableStateFlow(System.currentTimeMillis())
 
     private fun settings(raw: String?): Settings = try {
@@ -59,7 +77,7 @@ class StudyViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                errors.emit("저장하지 못했어요. 저장 공간을 확인하고 다시 시도해 주세요.")
+                errors.emit("저장하지 못했어요. 다시 시도해 주세요.")
             }
         }
     }

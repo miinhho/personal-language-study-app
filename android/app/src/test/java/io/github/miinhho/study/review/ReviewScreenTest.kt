@@ -1,4 +1,4 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.review
 
 import android.app.Application
 import androidx.compose.runtime.getValue
@@ -7,6 +7,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import io.github.miinhho.study.chat.rangeSource
+import io.github.miinhho.study.model.Folder
+import io.github.miinhho.study.model.Fsrs
+import io.github.miinhho.study.model.Line
+import io.github.miinhho.study.model.Memory
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Progress
+import io.github.miinhho.study.model.Settings
+import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.StudyState
+import io.github.miinhho.study.model.Usage
+import io.github.miinhho.study.model.Word
+import io.github.miinhho.study.ui.StudyTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -19,6 +33,28 @@ import org.robolectric.annotation.Config
 class ReviewScreenTest {
     @get:Rule
     val ui = createComposeRule()
+
+    @Test
+    fun learnerExampleOpensExactLineWithoutGrading() {
+        val usage = Usage(0, 4, "Wait", "wait", "pause", "기다리다")
+        val line = Line(true, "Wait here.", "여기서 기다려.", listOf(usage))
+        val original = Practice("original", "en", "원문", "일상", "기다리기", 1L, listOf(line.copy(mine = false)))
+        val other = original.copy(id = "other", lines = listOf(line.copy(mine = false), line))
+        val word = Word("w", "en", "wait", "pause", "기다리다", 1L, "1970-01-01", listOf(Source("original", 0, usage)))
+        val state = StudyState(
+            "en", listOf(original, other), mapOf("other" to Progress("other", firstAt = 2L)), listOf(word), now = 100L,
+        )
+        val actions = mutableListOf<String>()
+        ui.setContent {
+            StudyTheme("en") {
+                ReviewScreen(state, null, {}, {}, { id, index -> actions.add("open $id $index") }, { _, _ -> actions.add("grade") })
+            }
+        }
+        ui.onNodeWithText("내 대사 보기").assertDoesNotExist()
+        ui.onNodeWithText("정답 보기").performClick()
+        ui.onNodeWithText("내 대사 보기").performScrollTo().performClick()
+        ui.runOnIdle { assertEquals(listOf("open other 1"), actions) }
+    }
 
     @Test
     fun newCollectionDoesNotDisplaceAnOverdueReviewAndFolderChangesDoNotCountAsGrades() {
@@ -46,6 +82,22 @@ class ReviewScreenTest {
         ui.runOnIdle { state = state.copy(folders = emptyList()) }
         ui.onNodeWithText("지금 복습할 표현이 없어요.").assertExists()
         ui.onNodeWithText("복습 완료").assertDoesNotExist()
+    }
+
+    @Test
+    fun manualRangeRevealsOnlyTheLabeledSentenceTranslation() {
+        val line = Line(false, "Which platform?", "몇 번 승강장이야?", emptyList())
+        val practice = Practice("p", "en", "승강장", "여행", "역", 1L, listOf(line))
+        val source = requireNotNull(practice.rangeSource(0, 6, 14))
+        val word = Word("w", "en", "platform", source.usage.sense, line.translation, 1L, "1970-01-01", listOf(source))
+        val state = StudyState(practices = listOf(practice), words = listOf(word))
+        ui.setContent {
+            StudyTheme("en") { ReviewScreen(state, null, {}, {}, { _, _ -> }, { _, _ -> }) }
+        }
+        ui.onNodeWithText("정답 보기").performClick()
+        ui.onNodeWithText("문장 뜻 · ${line.translation}").assertExists()
+        ui.onNodeWithText(line.translation).assertDoesNotExist()
+        ui.onNodeWithText(line.text).assertExists()
     }
 
     @Test

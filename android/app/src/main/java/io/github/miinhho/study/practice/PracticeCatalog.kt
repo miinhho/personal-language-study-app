@@ -1,5 +1,10 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.practice
 
+import io.github.miinhho.study.model.expressions
+
+import io.github.miinhho.study.model.Line
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.StudyState
 import java.text.Collator
 import java.time.Instant
 import java.time.ZoneId
@@ -10,11 +15,13 @@ internal data class Suggestion(
     val reason: String,
     val example: Line,
     val keyword: String?,
+    val learnerSpeech: Boolean = false,
+    val hardLearner: Boolean = false,
 ) {
-    val exampleKeyword get() = keyword ?: example.uses.firstOrNull()?.lemma
+    val exampleKeyword get() = keyword ?: example.expressions.firstOrNull()?.lemma
 }
 
-internal data class PracticeMatch(val practice: Practice, val line: Line)
+internal data class PracticeMatch(val practice: Practice, val line: Line, val lineIndex: Int? = null)
 
 internal enum class PracticeOrder(val title: String) {
     DEFAULT("추천순"),
@@ -50,19 +57,25 @@ internal class PracticeCatalog(private val state: StudyState, category: String? 
     private fun suggest(practice: Practice, topics: Set<String>): Suggestion {
         val related = practice.category in topics || practice.tags.any { it in topics }
         var score = 0
-        var example = practice.lines.firstOrNull { it.uses.isNotEmpty() } ?: practice.lines.first()
+        var example = practice.lines.firstOrNull { it.expressions.isNotEmpty() } ?: practice.lines.first()
         var keyword: String? = null
+        var learnerSpeech = false
+        var hardLearner = false
         for (line in practice.lines) {
-            for (usage in line.uses) {
+            for (usage in line.expressions) {
                 val word = words[usage.lemma to usage.sense] ?: continue
                 val memory = word.memory
                 val due = memory == null || memory.due <= state.now
                 val difficult = memory?.rating == 1 || memory?.rating == 2
                 val weight = (if (due) 4 else 0) + (if (difficult) 2 else 0)
-                if (weight > score) {
+                val hardLearnerMatch = difficult && line.mine
+                if ((hardLearnerMatch && !hardLearner) || (hardLearnerMatch == hardLearner &&
+                    (weight > score || (weight > 0 && weight == score && line.mine && !learnerSpeech)))) {
                     score = weight
                     keyword = usage.lemma
                     example = line
+                    learnerSpeech = line.mine
+                    hardLearner = hardLearnerMatch
                 }
             }
         }
@@ -72,7 +85,7 @@ internal class PracticeCatalog(private val state: StudyState, category: String? 
             related -> "관심 있는 주제의 대화"
             else -> "새로 도착한 대화"
         }
-        return Suggestion(score + if (related) 1 else 0, reason, example, keyword)
+        return Suggestion(score + if (related) 1 else 0, reason, example, keyword, learnerSpeech, hardLearner)
     }
 
     private val latest = compareByDescending<Practice> { it.createdAt }.thenBy { it.id }
@@ -87,7 +100,9 @@ internal class PracticeCatalog(private val state: StudyState, category: String? 
             PracticeOrder.DEFAULT -> when (filter) {
                 1 -> compareByDescending<Practice> { state.progress[it.id]?.lastAt }
                 2 -> compareByDescending<Practice> { state.progress[it.id]?.savedAt }
-                else -> compareByDescending<Practice> { suggestions.getValue(it.id).score }
+                else -> compareByDescending<Practice> { suggestions.getValue(it.id).hardLearner }
+                    .thenByDescending { suggestions.getValue(it.id).score }
+                    .thenByDescending { suggestions.getValue(it.id).learnerSpeech }
             }
             PracticeOrder.NAME -> compareBy<Practice, String>(Collator.getInstance(Locale.KOREAN)) { it.title }
             PracticeOrder.NEWEST -> latest
@@ -99,12 +114,12 @@ internal class PracticeCatalog(private val state: StudyState, category: String? 
         val key = query.trim()
         fun String.matchesQuery() = contains(key, ignoreCase = true)
         return all.mapNotNull { p ->
-            val match = p.lines.firstOrNull { line ->
+            val match = if (key.isEmpty()) -1 else p.lines.indexOfFirst { line ->
                 line.text.matchesQuery() || line.translation.matchesQuery() || line.reading.matchesQuery() ||
-                    line.uses.any { it.lemma.matchesQuery() || it.meaning.matchesQuery() }
+                    line.expressions.any { it.lemma.matchesQuery() || it.meaning.matchesQuery() }
             }
             when {
-                match != null -> PracticeMatch(p, match)
+                match >= 0 -> PracticeMatch(p, p.lines[match], match)
                 p.title.matchesQuery() || p.situation.matchesQuery() || p.category.matchesQuery() ||
                     p.tags.any { it.matchesQuery() } -> PracticeMatch(p, p.lines.first())
                 else -> null
