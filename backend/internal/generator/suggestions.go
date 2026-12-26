@@ -472,6 +472,9 @@ func sameCardMeaning(left, right string) bool {
 // A matching word alone is insufficient when the dictionary has alternatives.
 func resolveDefinition(options []spanCandidate, line int, surface, quote string) (spanCandidate, bool) {
 	quote = strings.TrimSpace(quote)
+	if !strings.ContainsFunc(quote, unicode.IsLetter) && !strings.ContainsFunc(quote, unicode.IsDigit) {
+		return spanCandidate{}, false
+	}
 	var result spanCandidate
 	found := false
 	for _, c := range options {

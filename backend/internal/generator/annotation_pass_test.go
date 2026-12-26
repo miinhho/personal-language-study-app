@@ -94,6 +94,9 @@ func TestAmbiguousCardRequiresDefinitionEvidence(t *testing.T) {
 		{Line: 0, Usage: wire.Usage{Surface: "pitch", Sense: "one"}, Gloss: "a playing field"},
 		{Line: 0, Usage: wire.Usage{Surface: "pitch", Sense: "two"}, Gloss: "a brief persuasive presentation"},
 	}
+	if _, ok := resolveDefinition(options[:1], 0, "pitch", ""); ok {
+		t.Fatal("missing definition evidence for a single option")
+	}
 	for _, quote := range []string{"", "a ", "unrelated"} {
 		if _, ok := resolveDefinition(options, 0, "pitch", quote); ok {
 			t.Fatal(quote)

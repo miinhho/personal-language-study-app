@@ -12,7 +12,7 @@ import (
 
 func TestOnlyConfirmedSpansReachThePublishedDialogue(t *testing.T) {
 	ctx, lex := t.Context(), lexicon(t)
-	const add = `[{"line":2,"surface":"Tram","meaning":"노면전차"}]`
+	const add = `[{"line":2,"definition":"streetcar","surface":"Tram","meaning":"노면전차"}]`
 	const vote = `{"option":0,"line":2,"surface":"Tram","meaning":"노면전차"}`
 	const keep = "[" + vote + "]"
 	for _, tc := range []struct {
