@@ -124,6 +124,9 @@ func TestOnlyFreshProofCanApproveMeaningRepair(t *testing.T) {
 			t.Fatal("unsafe repair", tc)
 		}
 		if tc.ok {
+			if len(pending["p"]) != 2 || pending["p"][1].Usage.Meaning != "나가세요" {
+				t.Fatal("review must compare the original translation with the revision")
+			}
 			pending.confirm(items, `{"index":0,"keep":[`+repair+`]}`)
 			if len(pending["p"]) != 1 || pending["p"][0].Usage.Meaning != "들어오세요" {
 				t.Fatal(pending)
