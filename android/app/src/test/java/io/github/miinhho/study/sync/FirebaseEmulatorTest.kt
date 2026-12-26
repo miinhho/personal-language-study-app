@@ -151,7 +151,9 @@ class FirebaseEmulatorTest {
                     for ((index, line) in lines.withIndex()) {
                         val input = temp.newFile("live-$index.json")
                         input.writeText(line, Charsets.UTF_8)
-                        pc("-import", input.absolutePath)
+                        val lexicon = System.getenv("STUDY_LIVE_LEXICON")
+                        if (lexicon == null) pc("-import", input.absolutePath)
+                        else pc("-lexicon", File(lexicon).canonicalPath, "-import", input.absolutePath)
                     }
                 }
                 pc("-sync")
@@ -172,7 +174,7 @@ class FirebaseEmulatorTest {
                     assertTrue(state.words.any { it.id == word && source in it.sources && it.memory?.rating == 2 })
                 }
                 assertTrue(exchange(local, relay))
-                val events = local.pending(limit = practices.size + 5)
+                val events = local.pending(limit = practices.size + selections.size * 2 + 1)
                 assertEquals(practices.size + selections.size * 2, events.size)
                 assertEquals(setOf("en", "ja"), events.filter { it.kind == "grade" && it.rating == 2 }.map { it.lang }.toSet())
                 for (event in events) {

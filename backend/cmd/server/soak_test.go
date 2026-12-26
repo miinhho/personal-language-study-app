@@ -259,6 +259,11 @@ func (a *soakAdapter) request(t *testing.T, _ context.Context, prompt string) (s
 		} `json:"tasks"`
 	}
 	soakDecode(t, prompt, "Writing data: ", &tasks)
+	// Two validated options may compete for one open slot. The writer
+	// produces a single draft and consumes one serial in this case.
+	if strings.Contains(prompt, "Write exactly 1 short") && len(tasks.Tasks) == 2 {
+		tasks.Tasks = tasks.Tasks[:1]
+	}
 	var output []map[string]any
 	for i, task := range tasks.Tasks {
 		if task.Index != i {

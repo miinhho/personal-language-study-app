@@ -256,7 +256,7 @@ func TestSnapshot(t *testing.T) {
 }
 
 func TestSnapshotRejectsInvalidSource(t *testing.T) {
-	for _, kind := range []string{"garbage", "foreign", "future", "orphan", "incomplete", "attempts", "leases", "history", "previous"} {
+	for _, kind := range []string{"garbage", "foreign", "future", "orphan", "incomplete", "attempts", "leases", "history", "chunks", "previous"} {
 		t.Run(kind, func(t *testing.T) {
 			dir := t.TempDir()
 			src := filepath.Join(t.TempDir(), "source.sqlite")
@@ -284,7 +284,8 @@ func TestSnapshotRejectsInvalidSource(t *testing.T) {
 					"attempts":   "ALTER TABLE outbox DROP COLUMN attempts",
 					"leases":     "DROP TABLE refill_leases",
 					"history":    "DROP TABLE generation_history",
-					"previous":   "DROP TABLE practice_tasks; DROP TABLE review_checkpoints; DROP TABLE generation_history; DROP TABLE daily_call_budget; DROP TABLE maintenance_state; DROP TABLE pending_reviews; DROP TABLE refill_leases; DELETE FROM goose_db_version WHERE version_id>=2",
+					"chunks":     "DROP TABLE chunks",
+					"previous":   "DROP TABLE chunks; DROP TABLE practice_tasks; DROP TABLE review_checkpoints; DROP TABLE generation_history; DROP TABLE daily_call_budget; DROP TABLE maintenance_state; DROP TABLE pending_reviews; DROP TABLE refill_leases; DELETE FROM goose_db_version WHERE version_id>=2",
 				}
 				if _, err := db.Exec(query[kind]); err != nil {
 					t.Fatal(err)
