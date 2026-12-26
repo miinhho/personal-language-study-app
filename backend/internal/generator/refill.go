@@ -222,24 +222,55 @@ func (source StockSource) Refill(ctx context.Context, db, lexicon *sql.DB, lang 
 		}
 		run.payload, run.owner = payload, owner
 		run.nearby = group.nearby
-		accepted, rejected := run.review(ctx, lexicon, lang, plan, group.Count, group.Raw)
+		var approval *approvedReview
+		if source.Planned {
+			approval, err = loadApproval(ctx, db, lang, owner, payload)
+			if err != nil {
+				return err
+			}
+		}
+		var accepted []wire.Practice
+		var rejected error
+		if approval != nil {
+			accepted, rejected = run.restoreApproval(approval)
+		} else {
+			accepted, rejected = run.review(ctx, lexicon, lang, plan, group.Count, group.Raw)
+		}
 		var rejection *draftRejection
 		if rejected != nil && !errors.As(rejected, &rejection) {
 			return rejected
 		}
-		if source.Planned {
+		if source.Planned && approval == nil {
 			if err := run.recordSelection(ctx, group, len(accepted), rejected); err != nil {
 				return err
 			}
-		}
-		if len(accepted) > 0 && plan.Target != nil {
-			current, err := source.refillPlan(ctx, db, lexicon, lang, time.Now().UnixMilli(), plan.deferred)
-			if err != nil {
-				return err
+			if len(accepted) > 0 {
+				if err := run.saveApproval(ctx, accepted, rejected); err != nil {
+					return err
+				}
 			}
-			if !sameTarget(plan.Target, current.Target) || current.seen[situationKey(accepted[0].Situation)] {
-				accepted = nil
-				rejected = rejectedDraft(errors.New("review demand changed during evaluation"))
+		}
+		validate := func() error {
+			valid, check := source.revalidateApproval(ctx, db, lexicon, lang, plan, n, accepted)
+			var invalid *draftRejection
+			if check != nil && !errors.As(check, &invalid) {
+				return check
+			}
+			accepted = valid
+			if check != nil {
+				rejected = errors.Join(rejected, check)
+			}
+			return nil
+		}
+		if err := validate(); err != nil {
+			return err
+		}
+		if err := run.enrich(ctx, lexicon, accepted); err != nil {
+			return err
+		}
+		if source.Annotate != nil {
+			if err := validate(); err != nil {
+				return err
 			}
 		}
 		var saved int
@@ -299,7 +330,6 @@ func reviewGroup(ctx context.Context, lex *sql.DB, lang string, request plan, n 
 }
 
 func (run reviewSession) review(ctx context.Context, lex *sql.DB, lang string, request plan, n int, raw string) ([]wire.Practice, error) {
-	run.lexicon = lex
 	run.selection = selectionRules{request.stockSenses, request.Target != nil}
 	drafts, rejected, err := run.validateDrafts(ctx, lex, lang, request, n, raw)
 	if err != nil {
@@ -544,9 +574,6 @@ func (run reviewSession) release(ctx context.Context, request plan, accepted []w
 		if run.slots > 0 && len(ready) == run.slots {
 			break
 		}
-	}
-	if err := run.enrich(ctx, run.lexicon, ready); err != nil {
-		return nil, err
 	}
 	if rejected != nil {
 		return ready, rejectedDraft(rejected)

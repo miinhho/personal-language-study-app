@@ -88,6 +88,17 @@ func (s StockSource) prepare(ctx context.Context, db, lex *sql.DB, lang, owner s
 				return group, payload, nil
 			}
 		}
+		// A selected transcript only needs annotation and publication. Its
+		// remaining call budget is checked by the annotation stage itself.
+		if !group.needsRewrite() && s.Planned {
+			approved, err := loadApproval(ctx, db, lang, owner, payload)
+			if err != nil {
+				return group, "", err
+			}
+			if approved != nil {
+				return group, payload, nil
+			}
+		}
 	}
 	if s.BeforeGroup != nil {
 		calls := 3
@@ -99,8 +110,18 @@ func (s StockSource) prepare(ctx context.Context, db, lex *sql.DB, lang, owner s
 				calls++
 			}
 		}
+		if s.Planned && s.Annotate != nil {
+			calls += 2
+		}
 		if err := s.BeforeGroup(calls); err != nil {
-			return group, "", err
+			// Five calls can complete selection even when seven are not
+			// available. Resume annotation on a later budget window.
+			if !s.Planned || calls <= 5 {
+				return group, "", err
+			}
+			if fallback := s.BeforeGroup(5); fallback != nil {
+				return group, "", err
+			}
 		}
 	}
 	if payload != "" && !group.needsRewrite() {

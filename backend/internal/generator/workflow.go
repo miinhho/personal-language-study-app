@@ -15,13 +15,11 @@ import (
 )
 
 type reviewSession struct {
-	lexicon        *sql.DB
 	selection      selectionRules
 	slots          int
 	patches        map[string]string
 	performed      map[string]*performedTask
 	focus          map[string][]string
-	extras         suggestions
 	optional       map[string][]spanCandidate
 	previous       map[string]*draftRevision
 	revisions      map[string]*draftRevision
@@ -63,7 +61,7 @@ func (r reviewSession) checkpointAsk(ctx context.Context, stage, prompt string, 
 }
 
 func (s StockSource) session(db *sql.DB, lang, id string) reviewSession {
-	return reviewSession{source: s, db: db, lang: lang, id: id, patches: make(map[string]string), performed: make(map[string]*performedTask), focus: make(map[string][]string), extras: make(suggestions), optional: make(map[string][]spanCandidate), assigned: make(map[string]sceneBrief)}
+	return reviewSession{source: s, db: db, lang: lang, id: id, patches: make(map[string]string), performed: make(map[string]*performedTask), focus: make(map[string][]string), optional: make(map[string][]spanCandidate), assigned: make(map[string]sceneBrief)}
 }
 
 func (r reviewSession) ask(ctx context.Context, stage, prompt string) (string, error) {
@@ -165,28 +163,26 @@ func (r reviewSession) lexical(ctx context.Context, lex *sql.DB, items []wire.Pr
 }
 
 func (r reviewSession) initialLexical(ctx context.Context, lex *sql.DB, drafts []wire.Practice, refs ...sourceReading) ([]string, error) {
-	prompt, err := reviewPrompt(ctx, lex, drafts, true)
+	prompt, err := reviewWithReadings(ctx, lex, drafts, true, refs)
 	if err != nil {
 		return nil, err
+	}
+	var evidence []wire.Practice
+	if len(refs) > 0 {
+		evidence = drafts
 	}
 	if r.indexed {
 		prompt = `For a 교정: decision include the proposed correction in "edits" on that verdict. Use [{"line":0,"field":"translation","value":"고친 번역"}] with complete replacements. Allowed fields: translation, reading (whole kana line), meaning (include zero-based "use"). Omit edits otherwise. Never change original speech or dictionary identity.` + "\n" + prompt
 	}
-	if len(refs) > 0 {
-		prompt, err = compareReadings(prompt, refs)
-		if err != nil {
-			return nil, err
-		}
-	}
 	raw, err := r.checkpointAsk(ctx, "lexical", prompt, func(raw string) error {
-		_, err := decodeReview(raw, len(drafts), nil, refs...)
+		_, err := decodeReview(raw, len(drafts), nil, evidence...)
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 	patches := make(map[int]string)
-	reasons, err := decodeReview(raw, len(drafts), patches, refs...)
+	reasons, err := decodeReview(raw, len(drafts), patches, evidence...)
 	if err == nil && r.patches != nil {
 		for i, patch := range patches {
 			r.patches[drafts[i].ID] = patch
