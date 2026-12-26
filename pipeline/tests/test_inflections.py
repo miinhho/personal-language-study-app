@@ -5,8 +5,9 @@ from io import BytesIO
 
 import pytest
 
-from lexicon import SCHEMA, english, japanese, japanese_forms, verb_aliases, verb_forms
-from neighbors import candidates
+from study_pipeline.english import english, verb_aliases, verb_forms
+from study_pipeline.japanese import japanese, japanese_forms
+from study_pipeline.lexicon import SCHEMA
 
 
 @pytest.mark.parametrize(
@@ -55,7 +56,7 @@ def test_irregular_participles_do_not_hide_regular_past_or_duplicate_particles()
     }
 
 
-def test_english_inflections_link_to_verbs_only_and_do_not_expand_embeddings():
+def test_english_inflections_link_to_verbs_only():
     # The phrasal entry may precede the head verb in the source.
     with closing(sqlite3.connect(":memory:")) as db:
         db.executescript(SCHEMA)
@@ -83,12 +84,16 @@ def test_english_inflections_link_to_verbs_only_and_do_not_expand_embeddings():
             ("took", "accept"),
             ("took off", "depart"),
         ]
-        assert candidates(db, "en", ["took"]) == []
 
 
 @pytest.mark.parametrize(
     ("lemma", "tag", "expected", "wrong"),
     [
+        ("会う", "v5u", "会おう", "会よう"),
+        ("食べる", "v1", "食べよう", "食べおう"),
+        ("来る", "vk", "来よう", "来ろう"),
+        ("くる", "vk", "こよう", "くよう"),
+        ("予約", "vs", "予約しよう", "予約よう"),
         ("急ぐ", "v5g", "急いで", "急いて"),
         ("行く", "v5k-s", "行った", "行いた"),
         ("予約", "vs", "予約しました", "予約したた"),
@@ -133,3 +138,11 @@ def test_japanese_reading_and_verb_restrictions_survive_lookup_expansion():
             SELECT f.lemma,s.gloss FROM forms f JOIN senses s ON f.sense=s.id
             WHERE f.ordinal=0 ORDER BY f.lemma
         """).fetchall() == [("にんき", "popularity"), ("ひとけ", "presence")]
+
+
+def test_american_cancel_forms_and_quiz_doubling():
+    assert {"cancelled", "canceled", "cancelling", "canceling"} <= set(
+        verb_forms("cancel", {"cancel": {"cancelled", "cancelling"}})
+    )
+    forms = set(verb_forms("quiz", {"quiz": {"quizzed", "quizzing"}}))
+    assert "quizzes" in forms and "quizes" not in forms

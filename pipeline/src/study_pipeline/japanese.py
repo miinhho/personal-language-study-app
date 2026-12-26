@@ -1,0 +1,126 @@
+"""Import JMdict senses, restricted readings, lookup forms and references."""
+
+import sqlite3
+
+import ijson
+
+from .lexicon import ALIAS, EDGE, clean, key
+
+
+def variants(word, sense):
+    def allows(restrictions, text):
+        return "*" in restrictions or text in restrictions
+
+    for kana in word["kana"]:
+        reading = kana["text"]
+        if not allows(sense["appliesToKana"], reading):
+            continue
+        if not word["kanji"] or not kana["appliesToKanji"]:
+            # A no-kanji reading can stand alone even when the sense also
+            # permits a particular spelling (e.g. JMdict entry 1339160).
+            yield clean(reading), clean(reading)
+        for kanji in word["kanji"]:
+            lemma = kanji["text"]
+            if allows(sense["appliesToKanji"], lemma) and allows(kana["appliesToKanji"], lemma):
+                yield clean(lemma), clean(reading)
+
+
+# Dictionary ending, polite stem, negative stem, te-form ending, volitional ending.
+GODAN = {
+    "v5u": ("う", "い", "わ", "って", "おう"),
+    "v5k": ("く", "き", "か", "いて", "こう"),
+    "v5k-s": ("く", "き", "か", "って", "こう"),
+    "v5g": ("ぐ", "ぎ", "が", "いで", "ごう"),
+    "v5s": ("す", "し", "さ", "して", "そう"),
+    "v5t": ("つ", "ち", "た", "って", "とう"),
+    "v5n": ("ぬ", "に", "な", "んで", "のう"),
+    "v5b": ("ぶ", "び", "ば", "んで", "ぼう"),
+    "v5m": ("む", "み", "ま", "んで", "もう"),
+    "v5r": ("る", "り", "ら", "って", "ろう"),
+}
+
+
+def japanese_forms(word, tags):
+    for tag in tags:
+        if tag in GODAN:
+            ending, polite, negative, te, wish = GODAN[tag]
+            if not word.endswith(ending):
+                continue
+            stem = word[:-1]
+        elif tag in {"v1", "v1-s"} and word.endswith("る"):
+            stem, polite, negative, te, wish = word[:-1], "", "", "て", "よう"
+        elif tag == "vs":
+            yield word + "する"
+            stem, polite, negative, te, wish = word, "し", "し", "して", "しよう"
+        elif tag == "vs-i" and word.endswith("する"):
+            stem, polite, negative, te, wish = word[:-2], "し", "し", "して", "しよう"
+        elif tag == "vk" and word.endswith("来る"):
+            stem, polite, negative, te, wish = word[:-1], "", "", "て", "よう"
+        elif tag == "vk" and word.endswith("くる"):
+            stem, polite, negative, te, wish = word[:-2], "き", "こ", "きて", "こよう"
+        elif tag == "adj-i" and word.endswith("い") and word != "いい":
+            for ending in ("かった", "くて", "くない", "くなかった"):
+                yield word[:-1] + ending
+            continue
+        else:
+            continue
+        yield stem + wish
+        yield stem + te
+        yield stem + te[:-1] + ("だ" if te.endswith("で") else "た")
+        if word not in {"ある", "有る", "在る"}:
+            yield stem + negative + "ない"
+            yield stem + negative + "なかった"
+        for ending in ("ます", "ました", "ません", "ませんでした"):
+            yield stem + polite + ending
+
+
+def japanese(db: sqlite3.Connection, stream, labels: dict[str, str]):
+    count = 0
+    links = []
+    for word in ijson.items(stream, "words.item"):
+        count += len(word["sense"])
+        for number, sense in enumerate(word["sense"], 1):
+            forms = list(variants(word, sense))
+            if not forms:
+                raise ValueError(f"No valid reading for {word['id']} sense {number}")
+            lemma, reading = forms[0]
+            gloss = "; ".join(clean(g["text"]) for g in sense["gloss"] if g["lang"] == "eng")
+            sid = key("ja", f"{word['id']}:{number}:{gloss}")
+            if "uk" in sense["misc"] and not any(k["common"] for k in word["kanji"]):
+                # Common loanwords may have only a rare ateji as their written form.
+                lemma = reading
+                forms.append((lemma, reading))
+            if sense["field"]:
+                domain = ", ".join(labels[tag] for tag in sense["field"])
+                gloss = f"[{domain}] {gloss}"
+            db.execute("INSERT INTO senses VALUES(?,'ja',?,?,?)", (sid, lemma, gloss, reading))
+            db.executemany(
+                "INSERT OR IGNORE INTO forms VALUES(?,?,?,?)",
+                [(form, r, sid, number) for form, r in forms],
+            )
+            tags = sense.get("partOfSpeech", ())
+            aliases = {r for form, r in forms if r != form}
+            for form, reading in forms:
+                aliases.update(japanese_forms(form, tags))
+                if reading != form:
+                    aliases.update(japanese_forms(reading, tags))
+            db.executemany(ALIAS, ((form, sid) for form in sorted(aliases)))
+            for kind in ("related", "antonym"):
+                for ref in sense[kind]:
+                    ordinal = ref[-1] if isinstance(ref[-1], int) else None
+                    spelling = clean(ref[0])
+                    kana = clean(ref[1]) if len(ref) > 1 and isinstance(ref[1], str) else None
+                    links.append((sid, kind, spelling, kana, ordinal))
+
+    # Never attach ambiguous cross-references to an arbitrary sense.
+    for sid, kind, spelling, kana, ordinal in links:
+        targets = db.execute(
+            """
+            SELECT DISTINCT sense FROM forms WHERE lemma=? AND ordinal>0
+                AND (? IS NULL OR reading=?) AND (? IS NULL OR ordinal=?) LIMIT 2
+        """,
+            (spelling, kana, kana, ordinal, ordinal),
+        ).fetchall()
+        if len(targets) == 1 and targets[0][0] != sid:
+            db.execute(EDGE, (sid, targets[0][0], kind))
+    return count

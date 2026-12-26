@@ -1,0 +1,138 @@
+import sqlite3
+from contextlib import closing
+from hashlib import sha256
+
+import numpy as np
+import pytest
+
+from study_pipeline import build
+from study_pipeline.encoder import cache_key, encode
+from study_pipeline.sources import EMBEDDER
+from study_pipeline.validation import check_sample, validate
+
+
+class FakeEncoder:
+    def __init__(self):
+        self.calls = []
+
+    def embed(self, texts):
+        self.calls.extend(texts)
+        return np.eye(384, dtype=np.float32)[[int(t.split(":")[0][-1]) for t in texts]]
+
+
+@pytest.fixture
+def dictionary(tmp_path, monkeypatch):
+    def load(db):
+        db.executemany(
+            "INSERT INTO senses VALUES(?,?,?,'definition','')",
+            [(f"{lang}{i}", lang, f"term{i}") for lang in ("en", "ja") for i in range(3)],
+        )
+
+        return {"en": 3, "ja": 3}
+
+    fake = FakeEncoder()
+    monkeypatch.setattr(build, "prepare", lambda files: None)
+    monkeypatch.setattr(build, "Encoder", lambda: fake)
+    monkeypatch.setattr(build, "import_sources", load)
+    return tmp_path / "lexicon.sqlite", fake
+
+
+def test_full_rebuild_reuses_identical_inputs_across_languages_and_restarts(dictionary):
+    path, model = dictionary
+    build.rebuild(path)
+    build.rebuild(path)
+    assert model.calls == [f"term{i}: definition" for i in range(3)]
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT count(*) FROM embeddings").fetchone() == (6,)
+        assert db.execute("SELECT count(*) FROM relations").fetchone() == (12,)
+        assert db.execute("SELECT count(*) FROM provenance").fetchone() == (4,)
+        # A dictionary-only sense must fail even if no edges refer to it.
+        db.execute("INSERT INTO senses VALUES('extra','en','term9','new','')")
+        with pytest.raises(ValueError, match="Incomplete embeddings"):
+            validate(db, 20)
+
+
+def test_existing_sense_cannot_silently_change_or_disappear(dictionary):
+    path, _ = dictionary
+    build.rebuild(path)
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE senses SET gloss='different' WHERE id='ja0'")
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match="changed existing sense: ja0"):
+        build.rebuild(path)
+    assert path.read_bytes() == before
+
+
+def test_failed_publish_leaves_previous_file_and_valid_checkpoint(dictionary, monkeypatch):
+    path, model = dictionary
+    build.rebuild(path)
+    before = path.read_bytes()
+
+    def fail(db, k):
+        db.execute("UPDATE embeddings SET vector=x'00' WHERE sense='ja2'")
+        validate(db, k)
+
+    with monkeypatch.context() as m:
+        m.setattr(build, "validate", fail)
+        with pytest.raises(ValueError, match="384"):
+            build.rebuild(path)
+    assert path.read_bytes() == before
+    build.rebuild(path)
+    assert len(model.calls) == 3
+
+
+def test_cache_is_input_and_model_specific_and_repairs_only_damaged_rows(dictionary):
+    path, model = dictionary
+    build.rebuild(path)
+    key = sha256(
+        (
+            "query-v1:"
+            + EMBEDDER["model.onnx"][1]
+            + EMBEDDER["tokenizer.json"][1]
+            + "term1: definition"
+        ).encode()
+    ).hexdigest()
+    with closing(sqlite3.connect(path.parent / "encoder-cache.sqlite")) as cache, cache:
+        assert (
+            cache.execute("UPDATE vectors SET vector=zeroblob(1536) WHERE key=?", (key,)).rowcount
+            == 1
+        )
+    model.calls.clear()
+    build.rebuild(path)
+    build.rebuild(path)
+    assert model.calls == ["term1: definition"]
+
+
+def test_interrupted_batch_is_resumed_from_committed_checkpoint(tmp_path):
+    class Interrupted(FakeEncoder):
+        def embed(self, texts):
+            if len(self.calls) >= 512:
+                raise RuntimeError("cancel")
+            return super().embed(texts)
+
+    rows = [(str(i), f"term{i:03}", "sample") for i in range(513)]
+    path = tmp_path / "cache.sqlite"
+    with closing(sqlite3.connect(path)) as db, pytest.raises(RuntimeError, match="cancel"):
+        encode(db, Interrupted(), rows)
+    model = FakeEncoder()
+    with closing(sqlite3.connect(path)) as db:
+        result = encode(db, model, rows)
+        assert model.calls == ["term512: sample"]
+        assert result[512, 2] == 1
+        assert db.execute("SELECT count(*) FROM vectors").fetchone() == (513,)
+        encode(db, model, [("new", "term512", "changed")])
+        assert model.calls[-1] == "term512: changed"
+        assert cache_key("term512: sample") != cache_key("term512: changed")
+
+
+def test_stored_score_and_better_distinct_spelling_are_checked():
+    rows = [("a", "one", ""), ("b", "two", ""), ("c", "three", "")]
+    vectors = np.array([[1.0, 0.0], [0.8, 0.6], [0.0, 1.0]], dtype=np.float32)
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute("CREATE TABLE relations(source,target,kind,score)")
+        db.execute("INSERT INTO relations VALUES('a','c','embedding',0.9)")
+        with pytest.raises(ValueError, match="Stale"):
+            check_sample(db, rows, vectors)
+        db.execute("UPDATE relations SET score=0")
+        with pytest.raises(ValueError, match="Missing better"):
+            check_sample(db, rows, vectors)

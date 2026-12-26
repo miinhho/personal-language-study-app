@@ -4,9 +4,9 @@ from contextlib import closing
 import numpy as np
 import pytest
 
-from lexicon import SCHEMA
-from neighbors import candidates, edges, enrich
-from quality import check_neighbors
+from study_pipeline.lexicon import SCHEMA
+from study_pipeline.neighbors import edges
+from study_pipeline.validation import check_neighbors
 
 
 def test_cosine_neighbors_ignore_self_and_duplicated_spellings():
@@ -62,35 +62,3 @@ def test_quality_detects_an_embedding_missing_all_neighbors():
             check_neighbors(db)
         db.execute("INSERT INTO relations VALUES('b','a','embedding',0.8)")
         check_neighbors(db)
-
-
-def test_alternate_spelling_selects_only_matching_senses_in_the_requested_language():
-    with closing(sqlite3.connect(":memory:")) as db:
-        db.executescript(SCHEMA)
-        db.executescript("""
-            INSERT INTO senses VALUES
-                ('a','ja','早い','quick','はやい'),
-                ('b','ja','早い','early','はやい');
-            INSERT INTO forms VALUES('速い','はやい','a',1);
-        """)
-        assert candidates(db, "ja", ["速い"]) == [("a", "早い", "quick")]
-        assert candidates(db, "en", ["速い"]) == []
-
-
-def test_only_dictionary_edges_expand_candidates_and_failed_update_rolls_back():
-    with closing(sqlite3.connect(":memory:")) as db:
-        db.executescript(SCHEMA)
-        with db:
-            db.executemany(
-                "INSERT INTO senses VALUES(?,'en',?,'example','')", [(n, n) for n in "abcd"]
-            )
-            db.executemany(
-                "INSERT INTO relations VALUES(?,?,?,1.0)",
-                [("a", "b", "synonym"), ("a", "c", "embedding"), ("b", "d", "hypernym")],
-            )
-            assert [row[0] for row in candidates(db, "en", ["a"])] == ["a", "b"]
-        with pytest.raises(ValueError, match="No matching"), db:
-            enrich(db, None, ["not found"], 3)
-        assert db.execute("SELECT count(*) FROM relations WHERE kind='embedding'").fetchone() == (
-            1,
-        )

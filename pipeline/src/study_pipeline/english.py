@@ -1,0 +1,150 @@
+"""Import OEWN senses and relations, with sense-specific lookup forms."""
+
+import sqlite3
+from collections import defaultdict
+from itertools import permutations, product
+from xml.etree.ElementTree import iterparse
+
+from .lexicon import ALIAS, EDGE, clean, key
+
+UNCHANGED_PAST = frozenset(
+    "beset broadcast burst cast cost crosscut cut hit hurt inset let offset put read reset set "
+    "shut slit split spread sublet typeset underbid undercut upset".split()
+)
+# The pinned OEWN attaches principal parts to the entry. These senses instead
+# have a regular past. Key by source ID so unrelated phrasal verbs stay intact.
+SENSE_PAST = {
+    "oewn-lie__2.32.00..": ({"lay", "lain"}, "lied"),
+    "oewn-hang__2.41.00..": ({"hung"}, "hanged"),
+    "oewn-ring__2.35.00..": ({"rang", "rung"}, "ringed"),
+    "oewn-ring__2.35.03..": ({"rang", "rung"}, "ringed"),
+    "oewn-shine__2.35.00..": ({"shone"}, "shined"),
+    "oewn-fly__2.35.01..": ({"flew", "flown"}, "flied"),
+}
+
+
+def verb_forms(lemma, irregular):
+    # OEWN records irregulars on the head verb, e.g. took → take → take off.
+    head, space, tail = lemma.partition(" ")
+    if not head.isascii() or not head.isalpha():
+        return
+    if tail:
+        # A dictionary-supplied multi-word form already contains its particle.
+        yield from sorted(irregular.get(lemma, ()))
+    forms = set(irregular.get(head, ()))
+    # The pinned OEWN lists "singing" for both sing and singe.
+    if head == "singe":
+        forms.discard("singing")
+        forms.add("singeing")
+    if head == "taxi":
+        forms.add("taxiing")
+    if head in {"travel", "cancel"}:
+        forms.add(head + "ing")
+    if head == "be":
+        forms.add("being")
+    else:
+        consonant_y = len(head) > 1 and head.endswith("y") and head[-2] not in "aeiou"
+        if head != "have":
+            if consonant_y:
+                forms.add(head[:-1] + "ies")
+            elif head == "quiz":
+                forms.add("quizzes")
+            elif head.endswith(("ch", "sh", "s", "x", "z")) or head in {"do", "go"}:
+                forms.add(head + "es")
+            else:
+                forms.add(head + "s")
+        if not any(f.endswith("ing") for f in forms):
+            drop_e = head.endswith("e") and not head.endswith(("ee", "oe", "ye"))
+            forms.add((head[:-1] if drop_e else head) + "ing")
+        # OEWN can supply only a participle (die → dying) or only an alternate
+        # past (show → shown). Some verbs have no distinct past form at all.
+        has_past = any(not form.endswith("ing") for form in irregular.get(head, ()))
+        if head in {"sled", "bulldog"}:
+            forms.add(head + head[-1] + "ed")
+        elif (not has_past and head not in UNCHANGED_PAST) or head in {
+            "burn",
+            "cancel",
+            "dream",
+            "learn",
+            "light",
+            "saw",
+            "show",
+            "spell",
+            "travel",
+        }:
+            forms.add(head[:-1] + "ied" if consonant_y else head.removesuffix("e") + "ed")
+    for form in sorted(forms):
+        yield form + space + tail
+
+
+def verb_aliases(verbs, irregular):
+    for lemma, senses in verbs.items():
+        forms = set(verb_forms(lemma, irregular))
+        for source, sid in senses:
+            applicable = forms
+            if source in SENSE_PAST:
+                remove, past = SENSE_PAST[source]
+                applicable = (forms - remove) | {past}
+            for form in sorted(applicable):
+                yield form, sid
+
+
+def english(db: sqlite3.Connection, stream):
+    count = 0
+    members = defaultdict(list)
+    definitions = {}
+    links = []
+    verbs = defaultdict(list)
+    irregular = defaultdict(set)
+    for _, element in iterparse(stream):
+        if element.tag == "LexicalEntry":
+            attrs = element.find("Lemma").attrib
+            lemma = clean(attrs["writtenForm"])
+            is_verb = attrs.get("partOfSpeech") == "v"
+            if is_verb:
+                for form in element.findall("Form"):
+                    irregular[lemma].add(clean(form.attrib["writtenForm"]))
+            for sense in element.findall("Sense"):
+                count += 1
+                sid = key("en", sense.attrib["id"])
+                members[sense.attrib["synset"]].append((sid, lemma))
+                if is_verb:
+                    verbs[lemma].append((sense.attrib["id"], sid))
+        elif element.tag == "Synset":
+            group = element.attrib["id"]
+            definitions[group] = clean(element.findtext("Definition"))
+            for link in element.findall("SynsetRelation"):
+                kind = link.attrib["relType"]
+                if kind in {"hypernym", "similar", "also"}:
+                    links.append((group, link.attrib["target"], kind))
+        else:
+            continue
+        element.clear()
+
+    db.executemany(
+        "INSERT INTO senses VALUES(?,'en',?,?,'')",
+        (
+            (sid, lemma, definitions[group])
+            for group, items in members.items()
+            for sid, lemma in items
+        ),
+    )
+    db.executemany(ALIAS, verb_aliases(verbs, irregular))
+    db.executemany(
+        EDGE,
+        (
+            (a, b, "synonym")
+            for items in members.values()
+            for (a, _), (b, _) in permutations(items, 2)
+        ),
+    )
+    db.executemany(
+        EDGE,
+        (
+            (a, b, kind)
+            for group, target, kind in links
+            for (a, _), (b, _) in product(members[group], members[target])
+            if a != b
+        ),
+    )
+    return count

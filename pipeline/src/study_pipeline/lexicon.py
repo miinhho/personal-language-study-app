@@ -1,0 +1,37 @@
+"""Shared dictionary schema, normalization and stable pinned-edition identifiers."""
+
+from hashlib import sha256
+from unicodedata import normalize
+
+SCHEMA = """
+CREATE TABLE senses(
+    id TEXT PRIMARY KEY, lang TEXT NOT NULL CHECK(lang IN ('en','ja')),
+    lemma TEXT NOT NULL CHECK(length(lemma)>0), gloss TEXT NOT NULL CHECK(length(gloss)>0),
+    reading TEXT NOT NULL
+);
+CREATE TABLE relations(
+    source TEXT NOT NULL REFERENCES senses(id),
+    target TEXT NOT NULL REFERENCES senses(id) CHECK(target<>source),
+    kind TEXT NOT NULL, score REAL NOT NULL CHECK(score BETWEEN -1 AND 1),
+    PRIMARY KEY(source,kind,target)
+) WITHOUT ROWID;
+CREATE TABLE provenance(name TEXT PRIMARY KEY, url TEXT NOT NULL, sha256 TEXT NOT NULL);
+CREATE TABLE forms(
+    lemma TEXT NOT NULL, reading TEXT NOT NULL, sense TEXT NOT NULL REFERENCES senses(id),
+    ordinal INTEGER NOT NULL, PRIMARY KEY(lemma,reading,sense)
+) WITHOUT ROWID;
+"""
+EDGE = "INSERT OR IGNORE INTO relations VALUES(?,?,?,1.0)"
+
+
+def clean(value: str) -> str:
+    return normalize("NFC", " ".join(value.split()))
+
+
+def key(lang: str, source: str) -> str:
+    return lang + "-" + sha256(source.encode()).hexdigest()[:24]
+
+
+# Ordinal zero denotes a search alias, never an authored JMdict spelling.
+# Don't resolve dictionary cross-references through aliases.
+ALIAS = "INSERT OR IGNORE INTO forms VALUES(?, '', ?, 0)"

@@ -1,0 +1,91 @@
+"""Stage, validate and publish the complete dictionary on the same filesystem."""
+
+import gzip
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from time import perf_counter
+from zipfile import ZipFile
+
+import ijson
+
+from .encoder import Encoder, encode
+from .english import english
+from .japanese import japanese
+from .lexicon import SCHEMA
+from .neighbors import DEFAULT_K, edges
+from .sources import DATA, DICTIONARIES, EMBEDDER, prepare
+from .validation import check_sample, validate
+
+
+def import_sources(db):
+    with gzip.open(DATA / "oewn.xml.gz") as stream:
+        en = english(db, stream)
+    with ZipFile(DATA / "jmdict.zip") as archive:
+        name = "jmdict-eng-3.6.2.json"
+        with archive.open(name) as stream:
+            labels = next(ijson.items(stream, "tags"))
+        with archive.open(name) as stream:
+            ja = japanese(db, stream, labels)
+    return {"en": en, "ja": ja}
+
+
+def check_identity(db, destination: Path, expected):
+    counts = dict(db.execute("SELECT lang,count(*) FROM senses GROUP BY lang"))
+    if counts != expected:
+        raise ValueError(f"Incomplete dictionary: {counts}, expected {expected}")
+    if destination.exists():
+        db.execute("ATTACH DATABASE ? AS old", (destination.resolve().as_uri() + "?mode=ro",))
+        missing = db.execute("""SELECT p.id FROM old.senses p LEFT JOIN main.senses s ON s.id=p.id
+                             WHERE s.id IS NULL OR (s.lang,s.lemma,s.reading,s.gloss) <>
+                             (p.lang,p.lemma,p.reading,p.gloss) LIMIT 1""").fetchone()
+        db.execute("DETACH DATABASE old")
+        if missing:
+            raise ValueError(f"Missing or changed existing sense: {missing[0]}")
+
+
+def add_language(db, cache, model, lang):
+    rows = db.execute(
+        "SELECT id,lemma,gloss FROM senses WHERE lang=? ORDER BY id", (lang,)
+    ).fetchall()
+    start = perf_counter()
+    vectors = encode(cache, model, rows)
+    print(lang, len(rows), "vectors in seconds", round(perf_counter() - start, 2), flush=True)
+    db.executemany(
+        "INSERT INTO embeddings VALUES(?,?)",
+        ((row[0], v.tobytes()) for row, v in zip(rows, vectors, strict=True)),
+    )
+    start = perf_counter()
+    n = db.executemany(
+        "INSERT INTO relations VALUES(?,?,'embedding',?)", edges(rows, vectors, DEFAULT_K)
+    ).rowcount
+    print(lang, n, "edges in seconds", round(perf_counter() - start, 2), flush=True)
+    check_sample(db, rows, vectors)
+
+
+def rebuild(destination: Path):
+    files = DICTIONARIES | EMBEDDER
+    prepare(files)
+    with TemporaryDirectory(dir=destination.parent) as folder:
+        staged = Path(folder) / "next.sqlite"
+        with closing(sqlite3.connect(staged.as_uri(), uri=True)) as db:
+            db.execute("PRAGMA cache_size=-131072")
+            db.executescript(SCHEMA)
+            with db:
+                db.execute("""CREATE TABLE embeddings(
+                   sense TEXT PRIMARY KEY REFERENCES senses(id),vector BLOB NOT NULL)""")
+                db.executemany(
+                    "INSERT INTO provenance VALUES(?,?,?)", [(k, *v) for k, v in files.items()]
+                )
+                expected = import_sources(db)
+                db.execute("CREATE INDEX by_lemma ON senses(lang,lemma)")
+            check_identity(db, destination, expected)
+            model = Encoder()
+            with closing(sqlite3.connect(destination.parent / "encoder-cache.sqlite")) as cache:
+                for lang in expected:
+                    with db:
+                        add_language(db, cache, model, lang)
+            db.execute("CREATE INDEX by_similarity ON relations(source,score DESC)")
+            validate(db, DEFAULT_K)
+        staged.replace(destination)

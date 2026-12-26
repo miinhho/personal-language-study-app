@@ -5,8 +5,10 @@ from io import BytesIO
 
 import pytest
 
-import sources
-from lexicon import SCHEMA, english, japanese
+from study_pipeline import sources
+from study_pipeline.english import english
+from study_pipeline.japanese import japanese
+from study_pipeline.lexicon import SCHEMA
 
 
 @pytest.fixture
