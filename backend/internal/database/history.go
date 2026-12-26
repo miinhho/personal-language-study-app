@@ -15,6 +15,7 @@ type ReviewHistory struct {
 type GenerationHistory struct {
 	Interest         string
 	RecentTitles     []string
+	RecentByCategory map[string][]string
 	StockLemmas      []string
 	UnreadByCategory map[string]int
 	Reviews          []ReviewHistory
@@ -88,6 +89,29 @@ func HistoryForGeneration(ctx context.Context, db *sql.DB, lang string, now int6
 			return h, err
 		}
 		h.UnreadByCategory[name] = count
+	}
+	if err := rows.Err(); err != nil {
+		return h, err
+	}
+	// Compare only recent material. Bound the input before ranking by category
+	// so an old library cannot make review cost grow with the entire history.
+	rows, err = tx.QueryContext(ctx, `WITH recent AS (
+        SELECT situation,created_at,id FROM practices WHERE lang=? ORDER BY created_at DESC,id DESC LIMIT 100
+    ) SELECT s.category,substr(s.description,1,120) FROM recent r
+      JOIN situations s ON s.id=r.situation ORDER BY r.created_at DESC,r.id DESC`, lang)
+	if err != nil {
+		return h, err
+	}
+	defer rows.Close()
+	h.RecentByCategory = make(map[string][]string)
+	for rows.Next() {
+		var label, description string
+		if err := rows.Scan(&label, &description); err != nil {
+			return h, err
+		}
+		if len(h.RecentByCategory[label]) < 4 {
+			h.RecentByCategory[label] = append(h.RecentByCategory[label], description)
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return h, err

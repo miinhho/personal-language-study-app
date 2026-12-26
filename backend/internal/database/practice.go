@@ -16,6 +16,9 @@ import (
 // Leave room for the Firestore document name, field names and envelope under 1 MiB.
 const maxPracticeBytes = 1_000_000
 
+// ErrDuplicatePractice identifies a repeated dialogue, not a storage failure.
+var ErrDuplicatePractice = errors.New("duplicate dialogue")
+
 // Save publishes an immutable practice and its delivery record in one transaction.
 func Save(ctx context.Context, db *sql.DB, p wire.Practice) error {
 	return save(ctx, db, []wire.Practice{p}, "", 0)
@@ -117,10 +120,16 @@ func insertPractice(ctx context.Context, tx *sql.Tx, prepared preparedPractice) 
 	if _, err = tx.ExecContext(ctx, "INSERT INTO situations(category,description) VALUES(?,?) ON CONFLICT DO NOTHING", p.Category, p.Situation); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO practices(id,lang,title,situation,created_at,fingerprint)
-        VALUES(?,?,?,(SELECT id FROM situations WHERE category=? AND description=?),?,?)`,
-		p.ID, p.Lang, p.Title, p.Category, p.Situation, p.CreatedAt, prepared.fingerprint); err != nil {
+	result, err := tx.ExecContext(ctx, `INSERT INTO practices(id,lang,title,situation,created_at,fingerprint)
+        VALUES(?,?,?,(SELECT id FROM situations WHERE category=? AND description=?),?,?) ON CONFLICT(fingerprint) DO NOTHING`,
+		p.ID, p.Lang, p.Title, p.Category, p.Situation, p.CreatedAt, prepared.fingerprint)
+	if err != nil {
 		return err
+	}
+	if n, err := result.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return ErrDuplicatePractice
 	}
 	for _, tag := range p.Tags {
 		if _, err = tx.ExecContext(ctx, "INSERT INTO tags VALUES(?,?)", p.ID, tag); err != nil {

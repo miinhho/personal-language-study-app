@@ -2,6 +2,7 @@ package database
 
 import (
 	"encoding/json/v2"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -84,9 +85,13 @@ func TestAtomicPublicationAndUnread(t *testing.T) {
 	if err := Save(ctx, db, p); err != nil {
 		t.Fatal(err)
 	}
+	h, err := HistoryForGeneration(ctx, db, "en", 1)
+	if err != nil || len(h.RecentByCategory[p.Category]) != 1 || h.RecentByCategory[p.Category][0] != p.Situation {
+		t.Fatalf("missing scene for editorial review: %v, %v", h, err)
+	}
 	p.ID = "b"
-	if err := Save(ctx, db, p); err == nil {
-		t.Fatal("duplicate dialogue accepted under new ID")
+	if err := Save(ctx, db, p); !errors.Is(err, ErrDuplicatePractice) {
+		t.Fatalf("duplicate returned %v", err)
 	}
 	exec(`UPDATE outbox SET acked_at=41;
     INSERT INTO events VALUES('b','{"kind":"bookmark","lang":"en","practiceId":"a"}',45)`)
