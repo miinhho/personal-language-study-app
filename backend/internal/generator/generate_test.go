@@ -163,7 +163,7 @@ func TestJapaneseReadingAndInflection(t *testing.T) {
 	}
 }
 
-func TestRefillStopsAtFirstInvalidAnswerAndResumesFromSavedStock(t *testing.T) {
+func TestRefillBoundsInvalidAnswersAndResumesFromSavedStock(t *testing.T) {
 	ctx, lex := t.Context(), lexicon(t)
 	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.db"))
 	if err != nil {
@@ -178,8 +178,8 @@ func TestRefillStopsAtFirstInvalidAnswerAndResumesFromSavedStock(t *testing.T) {
 		}
 		return strings.Replace(draft, "기차를 기다리며", "At the station", 1), nil
 	})
-	if err == nil || !strings.Contains(err.Error(), "Korean situation") || calls != 2 {
-		t.Fatalf("expected stop on second generation: calls=%d, err=%v", calls, err)
+	if err == nil || !strings.Contains(err.Error(), "Korean situation") || calls != 6 {
+		t.Fatalf("expected bounded repairs after second generation: calls=%d, err=%v", calls, err)
 	}
 	err = refillFixture(ctx, db, lex, "en", 2, func(_ context.Context, prompt string) (string, error) {
 		calls++
@@ -188,7 +188,7 @@ func TestRefillStopsAtFirstInvalidAnswerAndResumesFromSavedStock(t *testing.T) {
 		}
 		return strings.Replace(draft, "Our train!", "Our train is late.", 1), nil
 	})
-	if err != nil || calls != 3 {
+	if err != nil || calls != 7 {
 		t.Fatalf("expected one more generation: calls=%d, err=%v", calls, err)
 	}
 }

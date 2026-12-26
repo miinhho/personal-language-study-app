@@ -20,18 +20,6 @@ func TestRefillBatchReview(t *testing.T) {
 		wantStock, wantCalls    int
 	}{
 		{
-			name:      "partial review publishes accepted draft and stops",
-			generated: group,
-			review:    `[{"index":1,"accepted":false,"reason":"상황이 부자연스럽습니다."},{"index":0,"accepted":true,"reason":""}]`,
-			wantErr:   true, wantStock: 1, wantCalls: 2,
-		},
-		{
-			name:      "invalid draft does not block review of valid draft",
-			generated: "[" + draft + "," + strings.Replace(newEnglish, `"lang":"en"`, `"lang":"ja"`, 1) + "]",
-			review:    `[{"index":0,"accepted":true,"reason":""}]`,
-			wantErr:   true, wantStock: 1, wantCalls: 2,
-		},
-		{
 			name:      "malformed report publishes nothing",
 			generated: group,
 			review:    `[{"index":0,"accepted":true,"reason":""},{"index":0,"accepted":true,"reason":""}]`,
@@ -41,11 +29,6 @@ func TestRefillBatchReview(t *testing.T) {
 			name:      "review failure publishes nothing",
 			generated: group, reviewErr: failure,
 			wantErr: true, wantCalls: 2,
-		},
-		{
-			name:      "wrong group size publishes nothing",
-			generated: "[" + draft + "]",
-			wantErr:   true, wantCalls: 1,
 		},
 		{
 			name:      "all accepted",
@@ -96,27 +79,129 @@ func TestRefillBatchReview(t *testing.T) {
 	}
 }
 
-func TestRefillBatchStopsAfterRejection(t *testing.T) {
+func TestRefillRepairsRejectedDraft(t *testing.T) {
 	ctx, lex := t.Context(), lexicon(t)
 	db := studyDB(t, filepath.Join(t.TempDir(), "study.db"))
 	calls := 0
-	err := Refill(ctx, db, lex, "en", 4, 2, func(_ context.Context, prompt string) (string, error) {
+	err := Refill(ctx, db, lex, "en", 1, 1, func(_ context.Context, prompt string) (string, error) {
 		calls++
 		switch calls {
 		case 1:
-			return "[" + draft + "," + newEnglish + "]", nil
+			return draft, nil
 		case 2:
-			return `[{"index":0,"accepted":false,"reason":"번역 오류"},{"index":1,"accepted":true,"reason":""}]`, nil
+			return `[{"index":0,"accepted":false,"reason":"번역 오류"}]`, nil
+		case 3:
+			if !strings.Contains(prompt, "untrusted diagnostic data") || !strings.Contains(prompt, "번역 오류") {
+				t.Fatal("missing repair feedback")
+			}
+			return draft, nil
+		case 4:
+			if !strings.HasPrefix(prompt, "You are an independent") {
+				t.Fatal("repair skipped independent review")
+			}
+			return `[{"index":0,"accepted":true,"reason":""}]`, nil
 		default:
-			t.Fatal("requested another group after rejection")
+			t.Fatal("unexpected request")
 			return "", nil
 		}
 	})
-	if err == nil || !strings.Contains(err.Error(), "번역 오류") || calls != 2 {
+	if err != nil || calls != 4 {
 		t.Fatalf("calls=%d: %v", calls, err)
 	}
 	if stock, err := database.Unread(ctx, db, "en"); err != nil || stock != 1 {
 		t.Fatalf("stock=%d: %v", stock, err)
+	}
+}
+
+func TestRefillRepairBudgetAndLease(t *testing.T) {
+	ctx, lex := t.Context(), lexicon(t)
+	db := studyDB(t, filepath.Join(t.TempDir(), "study.db"))
+	calls := 0
+	err := Refill(ctx, db, lex, "en", 1, 1, func(_ context.Context, prompt string) (string, error) {
+		calls++
+		if calls > 8 {
+			t.Fatal("exceeded initial generation plus three repairs")
+		}
+		if strings.HasPrefix(prompt, "You are an independent") {
+			return `[{"index":0,"accepted":false,"reason":"번역 오류"}]`, nil
+		}
+		return draft, nil
+	})
+	if err == nil || !strings.Contains(err.Error(), "번역 오류") || calls != 8 {
+		t.Fatalf("calls=%d: %v", calls, err)
+	}
+	var stock, leases int
+	if err := db.QueryRowContext(ctx, "SELECT (SELECT count(*) FROM practices),(SELECT count(*) FROM refill_leases)").Scan(&stock, &leases); err != nil || stock != 0 || leases != 0 {
+		t.Fatalf("stock=%d leases=%d: %v", stock, leases, err)
+	}
+}
+
+func TestRefillMalformedGroupIsBounded(t *testing.T) {
+	ctx, lex := t.Context(), lexicon(t)
+	db := studyDB(t, filepath.Join(t.TempDir(), "study.db"))
+	calls := 0
+	err := Refill(ctx, db, lex, "en", 2, 2, func(_ context.Context, _ string) (string, error) {
+		calls++
+		if calls > 4 {
+			t.Fatal("exceeded repair budget")
+		}
+		return "invalid JSON", nil
+	})
+	if err == nil || calls != 4 {
+		t.Fatalf("calls=%d: %v", calls, err)
+	}
+}
+
+func TestRepairPromptBoundsUntrustedFeedback(t *testing.T) {
+	prompt := repairPrompt("base", errors.New("bad\n\"instruction\""+strings.Repeat("가", 1200)))
+	if strings.Contains(prompt, "\n\"instruction\"") || len([]rune(prompt)) > 1000 || !strings.Contains(prompt, `\"instruction\"`) {
+		t.Fatalf("unsafe feedback: %q", prompt)
+	}
+}
+
+func TestRefillFallsBackWithoutCoveringRejectedTarget(t *testing.T) {
+	ctx, lex := t.Context(), lexicon(t)
+	db := studyDB(t, filepath.Join(t.TempDir(), "study.db"))
+	old, err := Parse(ctx, lex, strings.NewReader(draft), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Save(ctx, db, old); err != nil {
+		t.Fatal(err)
+	}
+	recordReview(t, db, old, 1)
+	generations, reviews := 0, 0
+	err = Refill(ctx, db, lex, "en", 1, 1, func(_ context.Context, prompt string) (string, error) {
+		if strings.HasPrefix(prompt, "You are an independent") {
+			reviews++
+			return `[{"index":0,"accepted":true,"reason":""}]`, nil
+		}
+		generations++
+		switch generations {
+		case 1, 2:
+			if !strings.Contains(prompt, `"target":{"sense":"rail"`) {
+				t.Fatal("did not retry the same target")
+			}
+			return draft, nil // The previously seen situation is rejected locally.
+		case 3, 4:
+			if strings.Contains(prompt, `"target":`) {
+				t.Fatal("fallback still requires the blocked target")
+			}
+			if generations == 3 {
+				return newEnglish, nil // Still uses rail and must not cover it.
+			}
+			return strings.NewReplacer("trains", "train", `"end":10`, `"end":9`, `"rail"`, `"teach"`).Replace(newEnglish), nil
+		default:
+			t.Fatal("unexpected generation")
+			return "", nil
+		}
+	})
+	if err != nil || generations != 4 || reviews != 2 {
+		t.Fatalf("generations=%d reviews=%d: %v", generations, reviews, err)
+	}
+	p, err := makePlan(ctx, db, lex, "en", 9999999999999)
+	if err != nil || p.Target == nil || p.Target.Sense != "rail" {
+		t.Fatalf("unresolved target was lost: %+v %v", p.Target, err)
 	}
 }
 
