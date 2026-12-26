@@ -98,6 +98,7 @@ func reviewHistory(p plan, scenes []sceneBrief, neighbors []string) []string {
 	var result []string
 	if p.Target != nil {
 		result = append(result, p.Target.Previous...)
+		result = append(result, p.Target.PriorTasks...)
 	}
 	for _, scene := range scenes {
 		result = append(result, p.RecentByCategory[scene.Category]...)

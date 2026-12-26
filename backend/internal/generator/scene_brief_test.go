@@ -169,3 +169,20 @@ func TestPlanningBindsFixedCategoriesOnly(t *testing.T) {
 		t.Fatal("missing category with multiple choices")
 	}
 }
+
+func TestTargetHistoryPreservesDecisionsAcrossCategories(t *testing.T) {
+	p := plan{Target: &reviewTarget{Sense: "rail"}}
+	p.includeTargetTasks([]string{
+		`{"sense":"teach","progression":["unrelated"]}`,
+		`{"sense":"rail","goal":"탑승","grammarFocus":"which","progression":["노선 선택","환승 결정"],"practiceId":"private"}`,
+		`{"sense":"rail","progression":["2"]}`, `{"sense":"rail","progression":["3"]}`, `{"sense":"rail","progression":["4"]}`,
+	})
+	prompt, err := scenePrompt(p, "en", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recent := reviewHistory(p, nil, nil)
+	if len(recent) != 3 || !strings.Contains(recent[0], "환승 결정") || !strings.Contains(prompt, "환승 결정") || strings.Contains(prompt, "unrelated") || strings.Contains(prompt, "private") {
+		t.Fatalf("unexpected target context %v: %s", recent, prompt)
+	}
+}

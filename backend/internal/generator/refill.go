@@ -167,6 +167,7 @@ func (source StockSource) Refill(ctx context.Context, db, lexicon *sql.DB, lang 
 			if err != nil {
 				return err
 			}
+			plan.includeTargetTasks(rawScenes)
 			plan.PriorScenes = historyGoals(rawScenes, plan.PriorScenes)
 			attempts.adjust(&plan)
 		}
@@ -299,7 +300,10 @@ func (run reviewSession) review(ctx context.Context, lex *sql.DB, lang string, r
 			recent = append(recent, request.RecentByCategory[p.Category]...)
 		}
 	}
-	edited, reasons, lexical, err := run.assess(ctx, lex, drafts, recent)
+	// Priority requests fill one slot for a particular learner sense. Its
+	// category can follow the dialogue without affecting batch category quotas.
+	reclassify := run.indexed && n == 1 && len(run.scenes) == 1 && request.Target != nil && request.Target.Priority
+	edited, reasons, lexical, err := run.assess(ctx, lex, drafts, recent, reclassify)
 	if err != nil {
 		return nil, err
 	}
@@ -313,7 +317,7 @@ func (run reviewSession) review(ctx context.Context, lex *sql.DB, lang string, r
 	var decisions []string
 	for i, p := range edited {
 		reason := reasons[i]
-		if reason == "" && run.indexed && p.Category != run.assigned[p.ID].Category {
+		if reason == "" && run.indexed && !reclassify && p.Category != run.assigned[p.ID].Category {
 			reason = fmt.Sprintf("editor inferred %q instead of assigned %q. Make the assigned purpose evident in the spoken lines.", p.Category, run.assigned[p.ID].Category)
 		}
 		if reason != "" {
@@ -330,7 +334,7 @@ func (run reviewSession) review(ctx context.Context, lex *sql.DB, lang string, r
 			rejected = errors.Join(rejected, err)
 			continue
 		}
-		if !allowed[p.Category] {
+		if !reclassify && !allowed[p.Category] {
 			rejected = errors.Join(rejected, fmt.Errorf("unrequested or repeated edited category %q", p.Category))
 			continue
 		}

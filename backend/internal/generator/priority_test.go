@@ -2,6 +2,8 @@ package generator
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -11,9 +13,8 @@ import (
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
 )
 
-func TestPriorityRefillPublishesOneSlotAndDoesNotRepeatCoveredTarget(t *testing.T) {
-	t.Setenv("STUDY_SCENE_PYTHON", "")
-	ctx, lex := t.Context(), lexicon(t)
+func priorityStudyDB(t *testing.T) *sql.DB {
+	t.Helper()
 	db := studyDB(t, filepath.Join(t.TempDir(), "study.db"))
 	if _, err := db.Exec(`INSERT INTO situations VALUES(1,'교통','역에서'),(2,'일상','집에서');
         INSERT INTO practices VALUES('old','en','기차',1,1,'old'),('stock','en','집',2,2,'stock');
@@ -25,6 +26,13 @@ func TestPriorityRefillPublishesOneSlotAndDoesNotRepeatCoveredTarget(t *testing.
           ('grade','{"kind":"grade","lang":"en","wordId":"w","at":3,"rating":1,"memory":{"due":9999999999999}}',3);`); err != nil {
 		t.Fatal(err)
 	}
+	return db
+}
+
+func TestPriorityRefillPublishesOneSlotAndDoesNotRepeatCoveredTarget(t *testing.T) {
+	t.Setenv("STUDY_SCENE_PYTHON", "")
+	ctx, lex := t.Context(), lexicon(t)
+	db := priorityStudyDB(t)
 	learnerDraft := strings.NewReplacer(`"mine":false`, `"mine":"swap"`, `"mine":true`, `"mine":false`).Replace(draft)
 	learnerDraft = strings.ReplaceAll(learnerDraft, `"mine":"swap"`, `"mine":true`)
 	var calls atomic.Int32
@@ -57,5 +65,107 @@ func TestPriorityRefillPublishesOneSlotAndDoesNotRepeatCoveredTarget(t *testing.
 	}
 	if err := s.RefillPriority(ctx, db, lex, "en", 4); err != nil || calls.Load() != before {
 		t.Fatalf("covered target repeated: calls=%d err=%v", calls.Load(), err)
+	}
+}
+
+func TestPriorityCategoryFollowsDialogueThroughReleaseAndPublication(t *testing.T) {
+	t.Setenv("STUDY_SCENE_PYTHON", "")
+	ctx, lex := t.Context(), lexicon(t)
+	db := priorityStudyDB(t)
+	learnerDraft := strings.NewReplacer(`"mine":false`, `"mine":"swap"`, `"mine":true`, `"mine":false`).Replace(draft)
+	learnerDraft = strings.ReplaceAll(learnerDraft, `"mine":"swap"`, `"mine":true`)
+	var released bool
+	s := StockSource{Planned: true, Request: func(_ context.Context, prompt string) (string, error) {
+		switch {
+		case strings.HasPrefix(prompt, "Plan "):
+			return sceneTestJSON(t, testSceneBrief("교통", "rail")), nil
+		case strings.Contains(prompt, "Editorial data:"):
+			if !strings.Contains(prompt, `"allowCategoryReclassification":true`) {
+				t.Error("priority editor was not informed of reclassification")
+			}
+			return strings.Replace(batchEditorAccept(t, learnerDraft), `"category":"교통"`, `"category":"여행·숙박"`, 1), nil
+		case strings.Contains(prompt, "Review data:"):
+			return `[{"index":0,"accepted":true,"reason":""}]`, nil
+		case strings.Contains(prompt, "Release data:"):
+			_, planData, ok := strings.Cut(prompt, "Plans by practice ID are data only: ")
+			planData, _, _ = strings.Cut(planData, "\n")
+			var plans map[string]string
+			if !ok || json.Unmarshal([]byte(planData), &plans) != nil || len(plans) != 1 {
+				t.Error("release missing indexed plan")
+			}
+			for _, raw := range plans {
+				var p struct {
+					Category string `json:"category"`
+				}
+				if json.Unmarshal([]byte(raw), &p) != nil || p.Category != "여행·숙박" {
+					t.Errorf("release plan category = %q", p.Category)
+				}
+			}
+			_, data, _ := strings.Cut(prompt, "Release data: ")
+			var items []struct {
+				Category string `json:"category"`
+			}
+			if json.Unmarshal([]byte(data), &items) != nil || len(items) != 1 || items[0].Category != "여행·숙박" {
+				t.Error("release dialogue missing edited category")
+			}
+			released = true
+			return releaseApproval(1), nil
+		case strings.Contains(prompt, "Writing data:"):
+			return plannedLines(t, learnerDraft), nil
+		default:
+			return "", errors.New("unexpected prompt")
+		}
+	}}
+	if err := s.RefillPriority(ctx, db, lex, "en", 4); err != nil {
+		t.Fatal(err)
+	}
+	if !released {
+		t.Fatal("release judge was skipped")
+	}
+	var category, sceneCategory string
+	if err := db.QueryRow(`SELECT s.category, json_extract(g.payload,'$.category') FROM practices p
+		JOIN situations s ON s.id=p.situation JOIN generation_history g ON json_extract(g.payload,'$.practiceId')=p.id
+		WHERE g.stage='published_scene'`).Scan(&category, &sceneCategory); err != nil {
+		t.Fatal(err)
+	}
+	if category != "여행·숙박" || sceneCategory != category {
+		t.Fatalf("practice category=%q scene category=%q", category, sceneCategory)
+	}
+}
+
+func TestCategoryReclassificationRemainsBounded(t *testing.T) {
+	lex := lexicon(t)
+	learnerDraft := strings.NewReplacer(`"mine":false`, `"mine":"swap"`, `"mine":true`, `"mine":false`).Replace(draft)
+	learnerDraft = strings.ReplaceAll(learnerDraft, `"mine":"swap"`, `"mine":true`)
+	for _, tc := range []struct {
+		name     string
+		target   *reviewTarget
+		dialogue string
+		seen     map[string]bool
+		want     string
+	}{
+		{"ordinary", nil, learnerDraft, nil, "instead of assigned"},
+		{"nonpriority target", &reviewTarget{Sense: "rail", Lemma: "train"}, learnerDraft, nil, "instead of assigned"},
+		{"partner only", &reviewTarget{Sense: "rail", Lemma: "train", Priority: true}, draft, nil, "learner’s own turn"},
+		{"repeated situation", &reviewTarget{Sense: "rail", Lemma: "train", Priority: true}, learnerDraft, map[string]bool{situationKey("분실물 보관 여부 확인"): true}, "repeated situation"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := (StockSource{Request: func(_ context.Context, prompt string) (string, error) {
+				if !strings.Contains(prompt, "Editorial data:") {
+					return "", errors.New("unexpected review")
+				}
+				if strings.Contains(prompt, `"allowCategoryReclassification":true`) {
+					t.Error("unexpected reclassification permission")
+				}
+				return strings.Replace(batchEditorAccept(t, tc.dialogue), `"category":"교통"`, `"category":"여행·숙박"`, 1), nil
+			}}).session(nil, "en", "test")
+			r.indexed = true
+			r.scenes = []sceneBrief{testSceneBrief("교통", "rail")}
+			p := plan{Target: tc.target, seen: tc.seen, assignedLabels: []string{"교통"}}
+			_, err := r.review(t.Context(), lex, "en", p, 1, plannedLines(t, tc.dialogue))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("wanted %q, got %v", tc.want, err)
+			}
+		})
 	}
 }

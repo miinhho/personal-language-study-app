@@ -149,8 +149,8 @@ func (r reviewSession) initialLexical(ctx context.Context, lex *sql.DB, drafts [
 
 // An independent lexical pass needs the original lines and dictionary entries,
 // not the new framing. Join both calls before returning or releasing the lease.
-func (r reviewSession) assess(ctx context.Context, lex *sql.DB, drafts []wire.Practice, recent []string) ([]wire.Practice, []string, []string, error) {
-	prompt, err := editorialPrompt(drafts, recent, r.assigned)
+func (r reviewSession) assess(ctx context.Context, lex *sql.DB, drafts []wire.Practice, recent []string, reclassify bool) ([]wire.Practice, []string, []string, error) {
+	prompt, err := editorialPrompt(drafts, recent, r.assigned, reclassify)
 	if err != nil {
 		return nil, nil, nil, err
 	}
