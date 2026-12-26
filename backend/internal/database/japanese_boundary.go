@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"strings"
 	"unicode/utf8"
 )
 
@@ -43,16 +42,5 @@ func JapaneseVerbContinuation(ctx context.Context, db *sql.DB, surface, followin
           AND (lower(h.part_of_speech) LIKE '% verb%' OR lower(h.part_of_speech) LIKE 'verb%')
           AND EXISTS(SELECT 1 FROM forms stem WHERE stem.lemma=? AND stem.sense=f.sense AND stem.ordinal=0)
     )`, string(encoded), surface+"ます").Scan(&found)
-	if err != nil || found || !strings.HasPrefix(following, "れば") {
-		return found, err
-	}
-	// JMdict's generated aliases do not include the ichidan conditional.
-	// Derive it only when both the dictionary form and polite form identify
-	// the same registered ichidan verb.
-	err = db.QueryRowContext(ctx, `SELECT EXISTS(
-        SELECT 1 FROM forms base JOIN senses s ON s.id=base.sense JOIN usage_hints h ON h.sense=base.sense
-        WHERE base.lemma=? AND s.lang='ja' AND lower(h.part_of_speech) LIKE '%ichidan verb%'
-          AND EXISTS(SELECT 1 FROM forms stem WHERE stem.lemma=? AND stem.sense=base.sense AND stem.ordinal=0)
-    )`, surface+"る", surface+"ます").Scan(&found)
 	return found, err
 }

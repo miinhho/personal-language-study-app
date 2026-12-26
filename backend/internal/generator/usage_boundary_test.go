@@ -28,7 +28,7 @@ func japaneseBoundaryLexicon(t *testing.T) *sql.DB {
         INSERT INTO usage_hints VALUES ('noun','noun (common), noun or participle which takes the aux. verb suru'),
           ('verb','Ichidan verb, transitive verb'),('study','noun (common), noun or participle which takes the aux. verb suru'),
           ('other','noun');
-        INSERT INTO forms VALUES ('乗り換えます','verb',0),('乗り換えた','verb',0),('乗り換える','verb',1),
+        INSERT INTO forms VALUES ('乗り換えます','verb',0),('乗り換えた','verb',0),('乗り換える','verb',1),('乗り換えれば','verb',0),
           ('乗り換えて','verb',0),('勉強します','study',0),('別ます','other',0),('別た','other',0);`)
 	if err != nil {
 		t.Fatal(err)

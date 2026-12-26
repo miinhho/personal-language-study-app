@@ -233,6 +233,31 @@ def test_japanese_conditionals_follow_confirmed_past(lemma, tag, expected, exclu
     assert not excluded & forms
 
 
+@pytest.mark.parametrize(
+    ("lemma", "tag", "expected", "wrong"),
+    [
+        ("会う", "v5u", "会えば", "会うれば"),
+        ("急ぐ", "v5g", "急げば", "急ぎれば"),
+        ("行く", "v5k-s", "行けば", "行きれば"),
+        ("帰る", "v5r", "帰れば", "帰りれば"),
+        ("乗り換える", "v1", "乗り換えれば", "乗り換えればば"),
+        ("食べる", "v1-s", "食べれば", "食べるば"),
+        ("予約", "vs", "予約すれば", "予約しれば"),
+        ("来る", "vk", "来れば", "来ればば"),
+        ("くる", "vk", "くれば", "きれば"),
+        ("早い", "adj-i", "早ければ", "早いれば"),
+        ("乗り換え", "n", "乗り換え", "乗り換えれば"),
+    ],
+)
+def test_japanese_affirmative_conditionals_follow_part_of_speech(lemma, tag, expected, wrong):
+    forms = set(japanese_forms(lemma, [tag]))
+    if tag == "n":
+        assert not forms
+    else:
+        assert expected in forms
+    assert wrong not in forms
+
+
 def test_japanese_constructions_are_linked_to_the_original_sense():
     words = []
     for word, tag in (("ある", "v5r-i"), ("くださる", "v5aru"), ("食べる", "v1")):
@@ -261,13 +286,17 @@ def test_japanese_constructions_are_linked_to_the_original_sense():
         assert set(
             db.execute("""
             SELECT f.lemma,s.lemma FROM forms f JOIN senses s ON s.id=f.sense
-            WHERE f.lemma IN ('ありません','くださいます','食べたい','食べている','くださります')
+            WHERE f.lemma IN ('ありません','くださいます','食べたい','食べている','くださります',
+                              'あれば','くだされば','食べれば')
         """)
         ) == {
             ("ありません", "ある"),
             ("くださいます", "くださる"),
             ("食べたい", "食べる"),
             ("食べている", "食べる"),
+            ("あれば", "ある"),
+            ("くだされば", "くださる"),
+            ("食べれば", "食べる"),
         }
 
 

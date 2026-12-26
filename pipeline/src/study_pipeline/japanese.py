@@ -39,6 +39,9 @@ GODAN = {
     "v5r": ("る", "り", "ら", "って", "ろう"),
 }
 
+# The e-row stem takes ば in the affirmative conditional.
+GODAN_CONDITIONAL = dict(zip("うくぐすつぬぶむる", "えけげせてねべめれ", strict=True))
+
 
 def japanese_forms(word, tags):
     for tag in tags:
@@ -47,22 +50,27 @@ def japanese_forms(word, tags):
             if not word.endswith(ending):
                 continue
             stem = word[:-1]
+            conditional = stem + GODAN_CONDITIONAL[ending] + "ば"
         elif tag in {"v5r-i", "v5aru"} and word.endswith("る"):
             stem = word[:-1]
             # ある has regular godan te/volitional forms but an irregular
             # negative. Honorific -aru verbs use -i before ます.
             polite = "い" if tag == "v5aru" else "り"
             negative, te, wish = "ら", "って", "ろう"
+            conditional = stem + "れば"
         elif tag in {"v1", "v1-s"} and word.endswith("る"):
             stem, polite, negative, te, wish = word[:-1], "", "", "て", "よう"
+            conditional = stem + "れば"
         elif tag == "vs":
             yield word + "する"
             stem, polite, negative, te, wish = word, "し", "し", "して", "しよう"
+            conditional = stem + "すれば"
         elif tag in {"vs-i", "vs-s"} and word.endswith("する"):
             # Special suru verbs can mix suru and godan negative forms.
             # Generate their shared forms without guessing the negative.
             negative = None if tag == "vs-s" else "し"
             stem, polite, te, wish = word[:-2], "し", "して", "しよう"
+            conditional = stem + "すれば"
         elif tag == "vs-i" and word in {"為る", "爲る"}:
             # The traditional spelling retains 為 in polite forms. The kana
             # reading supplies the ordinary する conjugations separately.
@@ -71,10 +79,12 @@ def japanese_forms(word, tags):
             continue
         elif tag == "vk" and word.endswith("来る"):
             stem, polite, negative, te, wish = word[:-1], "", "", "て", "よう"
+            conditional = stem + "れば"
         elif tag == "vk" and word.endswith("くる"):
             stem, polite, negative, te, wish = word[:-2], "き", "こ", "きて", "こよう"
+            conditional = stem + "くれば"
         elif tag == "adj-i" and word.endswith("い") and word != "いい":
-            for ending in ("かった", "くて", "くない", "くなかった"):
+            for ending in ("かった", "くて", "くない", "くなかった", "ければ"):
                 yield word[:-1] + ending
             for past in ("かった", "くなかった"):
                 yield word[:-1] + past + "ら"
@@ -83,6 +93,7 @@ def japanese_forms(word, tags):
             continue
         yield stem + wish
         yield stem + te
+        yield conditional
         # たら attaches to the established past, including the voiced だ
         # ending of the corresponding て/で form.
         past = stem + te[:-1] + ("だ" if te.endswith("で") else "た")
