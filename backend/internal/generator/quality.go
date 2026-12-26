@@ -202,10 +202,15 @@ func editorialKorean(s string, max int) bool {
 // ApplyEditorial validates the complete editor response before applying any
 // metadata. Rejected entries retain their original draft and receive a reason.
 func ApplyEditorial(raw string, drafts []wire.Practice) ([]wire.Practice, []string, error) {
+	return readEditorial(raw, drafts, nil)
+}
+
+func readEditorial(raw string, drafts []wire.Practice, refs []sourceReading) ([]wire.Practice, []string, error) {
 	if len(raw) > 500_000 {
 		return nil, nil, fmt.Errorf("editorial response exceeds 500 KB")
 	}
 	var reports []struct {
+		sourceReading
 		Index     *int           `json:"index"`
 		Accepted  *bool          `json:"accepted"`
 		Reason    *string        `json:"reason"`
@@ -242,6 +247,12 @@ func ApplyEditorial(raw string, drafts []wire.Practice) ([]wire.Practice, []stri
 		}
 		if *r.Reason != "" {
 			return nil, nil, fmt.Errorf("accepted editorial entry %d has a reason", i)
+		}
+		if refs != nil {
+			if !r.sourceReading.valid(len(drafts[i].Lines)) {
+				return nil, nil, fmt.Errorf("editorial entry %d lacks a complete source reading", i)
+			}
+			refs[i] = r.sourceReading
 		}
 		var title, situation, category string
 		for _, field := range []struct {
@@ -293,11 +304,12 @@ func ApplyEditorial(raw string, drafts []wire.Practice) ([]wire.Practice, []stri
 func CheckReview(raw string, count int) ([]string, error) {
 	return decodeReview(raw, count, nil)
 }
-func decodeReview(raw string, count int, patches map[int]string) ([]string, error) {
-	if count < 0 {
-		return nil, fmt.Errorf("negative draft count")
+func decodeReview(raw string, count int, patches map[int]string, refs ...sourceReading) ([]string, error) {
+	if count < 0 || len(refs) != 0 && len(refs) != count {
+		return nil, fmt.Errorf("invalid draft or reference count")
 	}
 	var reports []struct {
+		Contrast string          `json:"contrast,omitempty"`
 		Edits    json.RawMessage `json:"edits,omitempty"`
 		Chunks   json.RawMessage `json:"chunks,omitempty"`
 		Add      json.RawMessage `json:"add,omitempty"`
@@ -340,6 +352,9 @@ func decodeReview(raw string, count int, patches map[int]string) ([]string, erro
 			return nil, fmt.Errorf("invalid or duplicate review index %d", i)
 		}
 		seen[i] = true
+		if *report.Accepted && len(refs) > 0 && len(refs[i].Rendering) > 0 && !readingText(report.Contrast, 500) {
+			return nil, fmt.Errorf("missing translation comparison for draft %d", i)
+		}
 		if *report.Accepted && strings.TrimSpace(*report.Reason) != "" {
 			return nil, fmt.Errorf("accepted draft %d has a rejection reason", i)
 		}

@@ -36,10 +36,10 @@ func (a *pipelineAdapter) generate(_ context.Context, prompt string) (string, er
 		if a.failEditor.Swap(false) {
 			return "", errors.New("simulated transport failure")
 		}
-		return `[{"index":0,"accepted":true,"reason":"","title":"기차 승강장 확인","category":"교통","situation":"역에서 기차 승강장을 확인하는 상황","tags":[]}]`, nil
+		return `[{"index":0,"accepted":true,"reason":"","title":"기차 승강장 확인","category":"교통","situation":"역에서 기차 승강장을 확인하는 상황","tags":[],"intent":"기차가 도착해서 승강장을 확인한다.","rendering":["기차 왔어!","가자!","몇 번 승강장이지?","삼 번이야."]}]`, nil
 	case strings.Contains(prompt, "Review data: "):
 		a.lexical.Add(1)
-		return `[{"index":0,"accepted":true,"reason":""}]`, nil
+		return `[{"index":0,"accepted":true,"reason":"","contrast":"두 대화에서 화자와 시점이 일치한다."}]`, nil
 	case strings.Contains(prompt, "Release data: "):
 		a.releases.Add(1)
 		return mockRelease(prompt)
@@ -66,7 +66,7 @@ func TestMaintenanceBudgetResumesStagedDraftOnNextDay(t *testing.T) {
 	if pending, err := database.PendingReview(ctx, db, "en"); err != nil || pending == "" {
 		t.Fatalf("draft not staged: %v", err)
 	}
-	if a.plans.Load() != 1 || a.drafts.Load() != 1 || a.editors.Load() != 1 || a.lexical.Load() != 1 {
+	if a.plans.Load() != 1 || a.drafts.Load() != 1 || a.editors.Load() != 1 || a.lexical.Load() != 0 {
 		t.Fatal("planned review stages did not run")
 	}
 	if err := maintenancePass(ctx, db, lexicon, "en", 1, 0, 1, source); !errors.Is(err, errDailyCalls) {
@@ -100,7 +100,7 @@ func TestMaintenanceBudgetResumesStagedDraftOnNextDay(t *testing.T) {
 	if active, err := database.MaintenanceActive(ctx, db, "en"); err != nil || active {
 		t.Fatalf("maintenance still active: %v", err)
 	}
-	if calls, err := database.DailyCalls(ctx, db, "en"); err != nil || calls != 4 {
+	if calls, err := database.DailyCalls(ctx, db, "en"); err != nil || calls != 5 {
 		t.Fatalf("new day calls %d: %v", calls, err)
 	}
 }

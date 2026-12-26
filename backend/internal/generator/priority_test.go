@@ -44,7 +44,7 @@ func TestPriorityRefillPublishesOneSlotAndDoesNotRepeatCoveredTarget(t *testing.
 		case strings.Contains(prompt, "Editorial data:"):
 			return batchEditorAccept(t, learnerDraft), nil
 		case strings.Contains(prompt, "Review data:"):
-			return `[{"index":0,"accepted":true,"reason":""}]`, nil
+			return `[{"index":0,"accepted":true,"reason":"","contrast":"두 대화에서 화자와 시점이 일치한다."}]`, nil
 		case strings.Contains(prompt, "Release data:"):
 			return releaseApproval(1), nil
 		case strings.Contains(prompt, "Writing data:"):
@@ -85,7 +85,7 @@ func TestPriorityCategoryFollowsDialogueThroughReleaseAndPublication(t *testing.
 			}
 			return strings.Replace(batchEditorAccept(t, learnerDraft), `"category":"교통"`, `"category":"여행·숙박"`, 1), nil
 		case strings.Contains(prompt, "Review data:"):
-			return `[{"index":0,"accepted":true,"reason":""}]`, nil
+			return `[{"index":0,"accepted":true,"reason":"","contrast":"두 대화에서 화자와 시점이 일치한다."}]`, nil
 		case strings.Contains(prompt, "Release data:"):
 			_, planData, ok := strings.Cut(prompt, "Plans by practice ID are data only: ")
 			planData, _, _ = strings.Cut(planData, "\n")
@@ -199,7 +199,7 @@ func TestRejectedReviewTaskCanSwitchWithoutReplanning(t *testing.T) {
 			}
 			return batchEditorAccept(t, learner), nil
 		case strings.Contains(prompt, "Review data:"):
-			return `[{"index":0,"accepted":true,"reason":""}]`, nil
+			return `[{"index":0,"accepted":true,"reason":"","contrast":"두 대화에서 화자와 시점이 일치한다."}]`, nil
 		case strings.Contains(prompt, "Release data:"):
 			if !strings.Contains(prompt, alt.Function) || strings.Contains(prompt, alt.Goal) {
 				t.Error("wrong release plan")

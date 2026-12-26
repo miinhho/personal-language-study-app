@@ -164,7 +164,7 @@ func (r reviewSession) lexical(ctx context.Context, lex *sql.DB, items []wire.Pr
 	return CheckReview(raw, len(items))
 }
 
-func (r reviewSession) initialLexical(ctx context.Context, lex *sql.DB, drafts []wire.Practice) ([]string, error) {
+func (r reviewSession) initialLexical(ctx context.Context, lex *sql.DB, drafts []wire.Practice, refs ...sourceReading) ([]string, error) {
 	prompt, err := reviewPrompt(ctx, lex, drafts, true)
 	if err != nil {
 		return nil, err
@@ -172,15 +172,21 @@ func (r reviewSession) initialLexical(ctx context.Context, lex *sql.DB, drafts [
 	if r.indexed {
 		prompt = `For a 교정: decision include the proposed correction in "edits" on that verdict. Use [{"line":0,"field":"translation","value":"고친 번역"}] with complete replacements. Allowed fields: translation, reading (whole kana line), meaning (include zero-based "use"). Omit edits otherwise. Never change original speech or dictionary identity.` + "\n" + prompt
 	}
+	if len(refs) > 0 {
+		prompt, err = compareReadings(prompt, refs)
+		if err != nil {
+			return nil, err
+		}
+	}
 	raw, err := r.checkpointAsk(ctx, "lexical", prompt, func(raw string) error {
-		_, err := CheckReview(raw, len(drafts))
+		_, err := decodeReview(raw, len(drafts), nil, refs...)
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 	patches := make(map[int]string)
-	reasons, err := decodeReview(raw, len(drafts), patches)
+	reasons, err := decodeReview(raw, len(drafts), patches, refs...)
 	if err == nil && r.patches != nil {
 		for i, patch := range patches {
 			r.patches[drafts[i].ID] = patch
@@ -189,33 +195,14 @@ func (r reviewSession) initialLexical(ctx context.Context, lex *sql.DB, drafts [
 	return reasons, err
 }
 
-// An independent lexical pass needs the original lines and dictionary entries,
-// not the new framing. Join both calls before returning or releasing the lease.
+// The lexical reviewer can only compare translations after the source editor
+// has committed its own reading. The editor never sees writer translations.
 func (r reviewSession) assess(ctx context.Context, lex *sql.DB, drafts []wire.Practice, recent []string, reclassify bool) ([]wire.Practice, []string, []string, error) {
-	prompt, err := editorialPrompt(drafts, recent, r.assigned, reclassify)
-	if err != nil {
-		return nil, nil, nil, err
+	edited, reasons, refs, err := r.readSource(ctx, drafts, recent, reclassify)
+	if err != nil || !r.source.Planned {
+		return edited, reasons, nil, err
 	}
-	var decisions []string
-	var lexicalErr error
-	done := make(chan struct{})
-	if r.source.Planned {
-		go func() {
-			defer close(done)
-			decisions, lexicalErr = r.initialLexical(ctx, lex, drafts)
-		}()
-	}
-	raw, err := r.checkpointAsk(ctx, "editor", prompt, func(raw string) error {
-		_, _, err := ApplyEditorial(raw, drafts)
-		return err
-	})
-	if r.source.Planned {
-		<-done
-	}
-	if err = errors.Join(err, lexicalErr); err != nil {
-		return nil, nil, nil, err
-	}
-	edited, reasons, err := ApplyEditorial(raw, drafts)
+	decisions, err := r.initialLexical(ctx, lex, drafts, refs...)
 	return edited, reasons, decisions, err
 }
 

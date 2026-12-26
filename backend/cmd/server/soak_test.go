@@ -202,7 +202,11 @@ func (a *soakAdapter) request(t *testing.T, _ context.Context, prompt string) (s
 			if !ok {
 				t.Fatalf("unknown staged draft %d", number)
 			}
-			reports = append(reports, map[string]any{"index": i, "accepted": true, "reason": "", "title": p.Title,
+			var rendering []string
+			for _, line := range p.Lines {
+				rendering = append(rendering, line.Translation)
+			}
+			reports = append(reports, map[string]any{"index": i, "accepted": true, "reason": "", "title": p.Title, "intent": "승객이 탑승 정보를 확인한다.", "rendering": rendering,
 				"category": p.Category, "situation": p.Situation, "tags": []string{}})
 		}
 		return soakJSON(t, reports), nil
@@ -214,7 +218,7 @@ func (a *soakAdapter) request(t *testing.T, _ context.Context, prompt string) (s
 		soakDecode(t, prompt, "Review data: ", &data)
 		reports := make([]map[string]any, len(data.Drafts))
 		for i := range reports {
-			reports[i] = map[string]any{"index": i, "accepted": true, "reason": ""}
+			reports[i] = map[string]any{"index": i, "accepted": true, "reason": "", "contrast": "탑승 위치와 안내 번호가 일치한다."}
 		}
 		return soakJSON(t, reports), nil
 	}

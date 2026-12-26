@@ -30,6 +30,8 @@ func releaseApproval(n int) string {
 func batchEditorAccept(t *testing.T, drafts ...string) string {
 	t.Helper()
 	type metadata struct {
+		Rendering []string `json:"rendering"`
+		Intent    string   `json:"intent"`
 		Index     int      `json:"index"`
 		Accepted  bool     `json:"accepted"`
 		Reason    string   `json:"reason"`
@@ -44,6 +46,16 @@ func batchEditorAccept(t *testing.T, drafts ...string) string {
 		if err := json.Unmarshal([]byte(raw), &p); err != nil {
 			t.Fatal(err)
 		}
+		var source struct {
+			Lines []struct{ Translation string }
+		}
+		if err := json.Unmarshal([]byte(raw), &source); err != nil {
+			t.Fatal(err)
+		}
+		for _, line := range source.Lines {
+			p.Rendering = append(p.Rendering, line.Translation)
+		}
+		p.Intent = "상대방에게 물어 필요한 정보를 확인한다."
 		p.Index, p.Accepted = i, true
 		if p.Tags == nil {
 			p.Tags = []string{}

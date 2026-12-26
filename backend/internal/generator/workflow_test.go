@@ -52,30 +52,24 @@ func TestPlannedFlowCorrectsThenRechecks(t *testing.T) {
 	db := studyDB(t, filepath.Join(t.TempDir(), "study.db"))
 	lex := lexicon(t)
 	var plans, checks atomic.Int32
-	entered := make(chan struct{})
-	release := make(chan struct{})
+	var sourceReady atomic.Bool
 	var preflight []int
 	src := StockSource{Planned: true, BeforeGroup: func(n int) error { preflight = append(preflight, n); return nil }, Request: func(ctx context.Context, prompt string) (string, error) {
 		switch {
 		case strings.Contains(prompt, "Editorial data:"):
-			close(entered)
-			select {
-			case <-release:
-			case <-ctx.Done():
-				return "", ctx.Err()
+			if strings.Contains(prompt, "우리 기차야!") {
+				return "", errors.New("writer translation leaked to editor")
 			}
+			sourceReady.Store(true)
 			return batchEditorAccept(t, draft), nil
 		case strings.Contains(prompt, "Review data:"):
 			if strings.Contains(prompt, "기차 여행") {
 				return "", errors.New("framing leaked into blind review")
 			}
 			if checks.Add(1) == 1 {
-				select {
-				case <-entered:
-				case <-ctx.Done():
-					return "", ctx.Err()
+				if !sourceReady.Load() || !strings.Contains(prompt, "Independent readings") {
+					return "", errors.New("missing independent source reading")
 				}
-				close(release)
 				return `[{"index":0,"accepted":false,"reason":"교정: 첫 문장 번역 수정"}]`, nil
 			}
 			if !strings.Contains(prompt, "우리 기차다!") {
@@ -131,7 +125,7 @@ func TestResumeLegacyDraftUnderPlannedPolicy(t *testing.T) {
 		case strings.Contains(prompt, "Release data:"):
 			return releaseApproval(1), nil
 		case strings.Contains(prompt, "Editorial data:"):
-			return batchEditorAccept(t, draft), nil
+			return `[{"index":0,"accepted":true,"reason":"","title":"기차 여행","category":"교통","situation":"기차를 기다리며"}]`, nil
 		case strings.Contains(prompt, "Review data:"):
 			return `[{"index":0,"accepted":true,"reason":""}]`, nil
 		default:
