@@ -55,9 +55,9 @@ func TestRevisionPublishesSiblingAndSurvivesBudgetStop(t *testing.T) {
 			return batchEditorAccept(t, changed), nil
 		case strings.Contains(prompt, "Review data: "):
 			if checks.Add(1) == 1 {
-				return `[{"index":0,"accepted":true,"reason":"","contrast":"두 대화에서 화자와 시점이 일치한다."},{"index":1,"accepted":false,"reason":"질문이 어색합니다"}]`, nil
+				return approvalForPrompt(t, prompt, "질문이 어색합니다"), nil
 			}
-			return `[{"index":0,"accepted":true,"reason":"","contrast":"두 대화에서 화자와 시점이 일치한다."}]`, nil
+			return approvalForPrompt(t, prompt, ""), nil
 		case strings.Contains(prompt, "Release data: "):
 			if releases.Add(1) == 2 && (!strings.Contains(prompt, "Is it loud here?") || strings.Contains(prompt, "Our train!")) {
 				return "", errors.New("wrong release candidates")
@@ -193,7 +193,7 @@ func TestUnreadableGroupPreservesPlanAcrossRestart(t *testing.T) {
 			case strings.Contains(prompt, "Editorial data:"):
 				return batchEditorAccept(t, draft, tramDialogue), nil
 			case strings.Contains(prompt, "Review data:"):
-				return `[{"index":0,"decision":"ok","contrast":"화자와 시점이 일치한다."},{"index":1,"decision":"ok","contrast":"화자와 시점이 일치한다."}]`, nil
+				return approvalForPrompt(t, prompt, ""), nil
 			case strings.Contains(prompt, "Release data:"):
 				return releaseApproval(2), nil
 			}
@@ -247,7 +247,7 @@ func TestBadOptionRetriesWritingOnly(t *testing.T) {
 		case strings.Contains(prompt, "Editorial data:"):
 			return batchEditorAccept(t, draft), nil
 		case strings.Contains(prompt, "Review data:"):
-			return `[{"index":0,"decision":"ok","contrast":"화자와 시점이 일치한다."}]`, nil
+			return approvalForPrompt(t, prompt, ""), nil
 		case strings.Contains(prompt, "Release data:"):
 			return releaseApproval(1), nil
 		}

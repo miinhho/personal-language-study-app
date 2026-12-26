@@ -48,7 +48,7 @@ func TestLocalizationUsesExistingRewriteAndAllJudges(t *testing.T) {
 				case strings.Contains(prompt, "Editorial data:"):
 					return batchEditorAccept(t, newJapanese), nil
 				case strings.Contains(prompt, "Review data:"):
-					return `[{"index":0,"accepted":true,"reason":"","contrast":"두 대화에서 화자와 시점이 일치한다."}]`, nil
+					return approvalForPrompt(t, prompt, ""), nil
 				case strings.Contains(prompt, "Release data:"):
 					return releaseApproval(1), nil
 				}

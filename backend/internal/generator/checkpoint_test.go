@@ -24,7 +24,7 @@ func TestPlannedReviewResumesValidatedStages(t *testing.T) {
 			return batchEditorAccept(t, draft), nil
 		case strings.Contains(prompt, "Review data:"):
 			lexical.Add(1)
-			return `[{"index":0,"accepted":true,"reason":"","contrast":"두 대화에서 화자와 시점이 일치한다."}]`, nil
+			return approvalForPrompt(t, prompt, ""), nil
 		case strings.Contains(prompt, "Release data:"):
 			if releases.Add(1) == 1 {
 				return "", offline
