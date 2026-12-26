@@ -161,7 +161,7 @@ func TestPartialDayReportedOnceWithoutRetry(t *testing.T) {
 		raw, err := a.generate(ctx, prompt)
 		if err == nil && strings.HasPrefix(prompt, "Review one") && rejections < 2 {
 			rejections++
-			return `{"literal":"확인을 부탁한다.","setup":"","dialogue":"대화 목적이 불분명합니다.","cards":"","replace":true}`, nil
+			return `{"participants":["친구","나"],"literal":"확인을 부탁한다.","setup":"","dialogue":"대화 목적이 불분명합니다.","cards":"","replace":true}`, nil
 		}
 		return raw, err
 	}

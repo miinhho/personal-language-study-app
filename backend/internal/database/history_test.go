@@ -32,7 +32,7 @@ func TestExposureHistoryIncludesUnopenedSameDayOpening(t *testing.T) {
 		t.Fatalf("history: %+v, %v", h, err)
 	}
 	opening := h.RecentOpenings[0]
-	if opening.Mine != p.Lines[0].Mine || opening.Text != p.Lines[0].Text || opening.Category != p.Category {
+	if opening.Mine != p.Lines[0].Mine || opening.Text != p.Lines[0].Text || opening.Category != p.Category || opening.LearnerReply != p.Lines[1].Text {
 		t.Fatalf("opening: %+v", opening)
 	}
 	other, err := ExposureHistory(ctx, db, "en")

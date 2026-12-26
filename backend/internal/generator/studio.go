@@ -50,11 +50,12 @@ type verdict struct {
 }
 
 type reviewReport struct {
-	Literal  string  `json:"literal"`
-	Setup    *string `json:"setup"`
-	Dialogue *string `json:"dialogue"`
-	Cards    *string `json:"cards"`
-	Replace  *bool   `json:"replace"`
+	Participants []string `json:"participants"`
+	Literal      string   `json:"literal"`
+	Setup        *string  `json:"setup"`
+	Dialogue     *string  `json:"dialogue"`
+	Cards        *string  `json:"cards"`
+	Replace      *bool    `json:"replace"`
 }
 
 func readVerdict(raw string) (verdict, error) {
@@ -65,7 +66,18 @@ func readVerdict(raw string) (verdict, error) {
 	if strings.TrimSpace(report.Literal) == "" || report.Setup == nil || report.Dialogue == nil || report.Cards == nil || report.Replace == nil {
 		return verdict{}, errors.New("incomplete review")
 	}
+	if len(report.Participants) == 0 {
+		return verdict{}, errors.New("missing participant audit")
+	}
+	for _, person := range report.Participants {
+		if strings.TrimSpace(person) == "" {
+			return verdict{}, errors.New("empty participant")
+		}
+	}
 	var findings []string
+	if len(report.Participants) != 2 {
+		findings = append(findings, "두 사람만 서로에게 말하도록 대사를 고치세요. 발화와 청자에서 식별한 역할: "+strings.Join(report.Participants, ", "))
+	}
 	for _, issue := range []string{*report.Setup, *report.Dialogue, *report.Cards} {
 		if issue != "" {
 			if strings.TrimSpace(issue) == "" {

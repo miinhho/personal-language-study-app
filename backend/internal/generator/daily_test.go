@@ -47,7 +47,7 @@ func writeLesson(t *testing.T, prompt string, n int) string {
 	return string(data)
 }
 
-const approveLesson = `{"literal":"Meeting","setup":"","dialogue":"","cards":"","replace":false}`
+const approveLesson = `{"participants":["친구","나"],"literal":"Meeting","setup":"","dialogue":"","cards":"","replace":false}`
 
 func TestInterruptedRevisionResumesOnlyItsOwnSlot(t *testing.T) {
 	ctx := t.Context()
@@ -67,7 +67,7 @@ func TestInterruptedRevisionResumesOnlyItsOwnSlot(t *testing.T) {
 			}
 			return writeLesson(t, prompt, calls), nil
 		case 2:
-			return `{"literal":"Meeting","setup":"","dialogue":"Clarify the request","cards":"","replace":false}`, nil
+			return `{"participants":["친구","나"],"literal":"Meeting","setup":"","dialogue":"Clarify the request","cards":"","replace":false}`, nil
 		case 4:
 			return "", lost
 		case 5, 7, 9:
@@ -267,7 +267,7 @@ func TestReplacementAvoidsRejectedPremiseAfterRestart(t *testing.T) {
 			}
 			return writeLesson(t, prompt, calls), nil
 		case 2:
-			return `{"literal":"At school","setup":"wrong category","cards":"","dialogue":"","replace":true}`, nil
+			return `{"participants":["친구","나"],"literal":"At school","setup":"wrong category","cards":"","dialogue":"","replace":true}`, nil
 		case 3, 4:
 			if !strings.Contains(prompt, "wrong category") || !strings.Contains(prompt, "친구에게 도움을 부탁하는 상황") || strings.Contains(prompt, `"prior":`) {
 				t.Fatal(prompt)
@@ -322,5 +322,13 @@ func TestEditorialBudgetFollowsSlotAcrossReplacement(t *testing.T) {
 	n, err := database.Unread(t.Context(), db, "en")
 	if err != nil || n != 2 {
 		t.Fatal(n, err)
+	}
+}
+
+func TestAuditIncludesSilentAddressees(t *testing.T) {
+	raw := strings.Replace(approveLesson, `["친구","나"]`, `["친구","나","직원"]`, 1)
+	v, err := readVerdict(raw)
+	if err != nil || v.Decision != "revise" || !strings.Contains(v.Feedback, "직원") {
+		t.Fatal(v, err)
 	}
 }
