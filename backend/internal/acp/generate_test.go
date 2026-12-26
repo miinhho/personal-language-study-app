@@ -32,14 +32,15 @@ func TestAgentProcess(t *testing.T) {
 		_, _ = io.Copy(io.Discard, in)
 		os.Exit(0)
 	}
-	for _, method := range []string{"initialize", "session/new", "session/set_mode", "session/prompt"} {
+	for _, method := range []string{"initialize", "session/new", "session/prompt"} {
 		var req struct {
 			ID     json.RawMessage
 			Method string
 			Params struct {
-				ProtocolVersion        int
-				Cwd, SessionID, ModeID string
-				MCPServers             []struct {
+				ProtocolVersion int
+				Cwd, SessionID  string
+				ConfigOptions   []struct{ ConfigID, Value string }
+				MCPServers      []struct {
 					Name, Command string
 					Args, Env     []string
 				}
@@ -70,14 +71,21 @@ func TestAgentProcess(t *testing.T) {
 				!slices.Equal(s.Args, []string{"tools", "-lexicon", os.Getenv("STUDY_TEST_PATH")}) {
 				t.Fatalf("unexpected MCP config: %+v", s)
 			}
-			result = `{"sessionId":"test"}`
-		case "session/set_mode":
-			if p.SessionID != "test" || p.ModeID != "read-only" {
-				t.Fatal("expected read-only mode")
+			requested := make(map[string]string)
+			for _, o := range p.ConfigOptions {
+				requested[o.ConfigID] = o.Value
 			}
-			if mode == "denied" {
-				fmt.Printf(`{"jsonrpc":"2.0","id":%s,"error":{"code":-32602,"message":"mode unavailable"}}`+"\n", req.ID)
-				shutdown()
+			if requested["model"] != "gpt-6-luna" || requested["mode"] != "read-only" {
+				t.Fatal("missing model or sandbox selection")
+			}
+			result = `{"sessionId":"test","configOptions":[{"type":"select","id":"model","name":"Model","currentValue":"gpt-6-luna","options":[]},{"type":"select","id":"mode","name":"Mode","currentValue":"read-only","options":[]}]}`
+			switch mode {
+			case "denied":
+				result = strings.Replace(result, "read-only", "agent", 1)
+			case "fallback":
+				result = strings.Replace(result, "gpt-6-luna", "unrequested", 1)
+			case "missing":
+				result = `{"sessionId":"test"}`
 			}
 		case "session/prompt":
 			if p.SessionID != "test" || len(p.Prompt) != 1 || p.Prompt[0].Type != "text" || p.Prompt[0].Text != "일상" {
@@ -103,7 +111,7 @@ func TestGenerate(t *testing.T) {
 	t.Setenv("STUDY_TEST_PATH", path)
 	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "private-test-value")
 	cmd := []string{os.Args[0], "-test.run=^TestAgentProcess$"}
-	for _, mode := range []string{"end_turn", "max_tokens", "denied", "hang"} {
+	for _, mode := range []string{"end_turn", "max_tokens", "denied", "fallback", "missing", "hang"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Setenv("STUDY_TEST_AGENT", mode)
 			timeout := 10 * time.Second
@@ -131,8 +139,8 @@ func TestGenerate(t *testing.T) {
 				if !strings.Contains(err.Error(), "max_tokens") {
 					t.Fatal(err)
 				}
-			case "denied":
-				if !strings.Contains(err.Error(), "mode unavailable") {
+			case "denied", "fallback", "missing":
+				if !strings.Contains(err.Error(), "unexpected ACP option") && !strings.Contains(err.Error(), "did not confirm") {
 					t.Fatal(err)
 				}
 			}

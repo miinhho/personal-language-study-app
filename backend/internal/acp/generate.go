@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +19,12 @@ import (
 // The client offers neither filesystem nor terminal services. An unattended
 // generation run must never grant a privilege requested by the model.
 type client struct{}
+
+const model = "gpt-6-luna"
+
+func option(id acp1.SessionConfigID, value acp1.SessionConfigValueID) acp1.InitialSessionConfigOption {
+	return acp1.NewInitialSessionConfigOption(acp1.InitialSessionConfigOptionUntagged{ConfigID: id, Value: value})
+}
 
 func (client) RequestPermission(context.Context, *acp1.RequestPermissionRequest) (*acp1.RequestPermissionResponse, error) {
 	return acp1.PermissionCancelled(), nil
@@ -58,6 +65,7 @@ func Generate(ctx context.Context, command []string, prompt, lexicon string) (st
 	cmd.Env = slices.DeleteFunc(cmd.Environ(), func(entry string) bool {
 		name, _, _ := strings.Cut(entry, "=")
 		return strings.EqualFold(name, "GOOGLE_APPLICATION_CREDENTIALS") ||
+			strings.EqualFold(name, "OPENAI_API_KEY") || strings.EqualFold(name, "CODEX_API_KEY") ||
 			strings.EqualFold(name, "FIREBASE_CONFIG")
 	})
 	agent, err := acp1.SpawnAgent(ctx, cmd, func(*acp1.ClientSideConnection) acp1.Client { return client{} })
@@ -72,8 +80,11 @@ func Generate(ctx context.Context, command []string, prompt, lexicon string) (st
 	if init.ProtocolVersion != acp1.ProtocolVersion {
 		return "", fmt.Errorf("unsupported ACP version %d", init.ProtocolVersion)
 	}
-	session, err := agent.StartSession(ctx, &acp1.NewSessionRequest{
-		Cwd:  dir,
+	session, err := agent.NewSession(ctx, &acp1.NewSessionRequest{
+		Cwd: dir,
+		ConfigOptions: []acp1.InitialSessionConfigOption{
+			option("model", model), option("mode", "read-only"), option("reasoning_effort", "low"),
+		},
 		Meta: acp1.Meta{"codex": []byte(`{"ephemeral":true}`)},
 		MCPServers: []acp1.MCPServer{acp1.NewMCPServer(acp1.MCPServerStdio{
 			Name: "study", Command: executable, Args: []string{"tools", "-lexicon", path},
@@ -82,12 +93,23 @@ func Generate(ctx context.Context, command []string, prompt, lexicon string) (st
 	if err != nil {
 		return "", fmt.Errorf("create ACP session (check adapter login): %w", err)
 	}
-	if _, err := agent.SetSessionMode(ctx, &acp1.SetSessionModeRequest{
-		SessionID: session.ID, ModeID: "read-only",
-	}); err != nil {
-		return "", fmt.Errorf("select read-only Codex mode: %w", err)
+	// A user-level default may select another model. Never send a prompt
+	// until the adapter confirms the requested model and access mode.
+	required := map[acp1.SessionConfigID]acp1.SessionConfigValueID{"model": model, "mode": "read-only"}
+	for _, o := range session.ConfigOptions {
+		if s, ok := o.Variant().(acp1.SessionConfigOptionSelect); ok {
+			if want, needed := required[s.ID]; needed && s.CurrentValue == want {
+				delete(required, s.ID)
+			} else if s.ID == "model" || s.ID == "mode" {
+				return "", fmt.Errorf("unexpected ACP option %s=%s", s.ID, s.CurrentValue)
+			}
+		}
 	}
-	turn, err := session.Prompt(ctx, acp1.TextBlock(prompt))
+	if len(required) > 0 {
+		return "", errors.New("ACP adapter did not confirm Luna in read-only mode")
+	}
+	slog.Info("ACP session verified", "model", model, "mode", "read-only")
+	turn, err := agent.Session(session.SessionID).Prompt(ctx, acp1.TextBlock(prompt))
 	if err != nil {
 		return "", fmt.Errorf("send ACP prompt: %w", err)
 	}
