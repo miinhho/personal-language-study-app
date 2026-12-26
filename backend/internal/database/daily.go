@@ -57,14 +57,14 @@ func readPlan(ctx context.Context, q dayReader, lang, day string) (*DayPlan, err
 	return &plan, nil
 }
 
-// Mobile settings take effect on the next local day. Ties are resolved
-// independently of the order in which offline devices uploaded the events.
+// The local date determines eligibility only. Travel can move it backward,
+// so choose the latest eligible setting by instant, regardless of upload order.
 func effectivePolicy(ctx context.Context, q dayReader, lang, day string) (int, int, error) {
 	var daily, limit int
 	err := q.QueryRowContext(ctx, `SELECT json_extract(payload,'$.generation.daily'),
         json_extract(payload,'$.generation.unreadLimit') FROM events
         WHERE lang=? AND kind='generation' AND json_extract(payload,'$.day') < ?
-        ORDER BY json_extract(payload,'$.day') DESC, occurred_at DESC, id DESC LIMIT 1`, lang, day).Scan(&daily, &limit)
+        ORDER BY occurred_at DESC, id DESC LIMIT 1`, lang, day).Scan(&daily, &limit)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 3, 21, nil
 	}

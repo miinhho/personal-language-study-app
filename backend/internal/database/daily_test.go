@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 )
 
 func openDailyStore(t *testing.T) *sql.DB {
@@ -18,11 +19,23 @@ func openDailyStore(t *testing.T) *sql.DB {
 	return db
 }
 
-func policyEvent(t *testing.T, db *sql.DB, id, day string, at, daily, limit int) {
+func policyEvent(t *testing.T, db *sql.DB, id, day string, at int64, daily, limit int) {
 	t.Helper()
 	raw := fmt.Sprintf(`{"kind":"generation","day":%q,"lang":"en","at":%d,"generation":{"daily":%d,"unreadLimit":%d}}`, day, at, daily, limit)
 	if _, err := db.Exec("INSERT INTO events(id,payload,received_at) VALUES(?,?,1)", id, raw); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestLaterPolicyWinsWhenTravelMovesLocalDateBack(t *testing.T) {
+	ctx, db := t.Context(), openDailyStore(t)
+	first := time.Date(2027, 1, 2, 0, 10, 0, 0, time.FixedZone("UTC+9", 9*3600))
+	later := first.Add(30 * time.Minute).In(time.FixedZone("UTC+8", 8*3600))
+	// The older setting was recorded on a later calendar date and synced last.
+	policyEvent(t, db, "pause", later.Format(time.DateOnly), later.UnixMilli(), 0, 12)
+	policyEvent(t, db, "resume", first.Format(time.DateOnly), first.UnixMilli(), 3, 21)
+	if daily, limit, err := DailyPolicy(ctx, db, "en", "2027-01-03"); err != nil || daily != 0 || limit != 12 {
+		t.Fatalf("expected the later pause, got daily=%d limit=%d err=%v", daily, limit, err)
 	}
 }
 
@@ -39,7 +52,7 @@ func TestDayPolicyAndPlanAreStableAcrossLateEventsAndRestart(t *testing.T) {
 	policyEvent(t, db, "z", "2027-01-02", 4, 10, 2)
 	policyEvent(t, db, "a", "2027-01-02", 4, 1, 9)
 	policyEvent(t, db, "zz", "2027-01-02", 3, 0, 1)
-	policyEvent(t, db, "older", "2027-01-01", 999, 0, 1)
+	policyEvent(t, db, "older", "2027-01-01", 2, 0, 1)
 	if quota, err := DailyQuota(ctx, db, "en", day); err != nil || quota != 2 {
 		t.Fatal(quota, err)
 	}
