@@ -240,3 +240,40 @@ func TestDailyImportClosesFrozenCapacity(t *testing.T) {
 		t.Fatal(n, err)
 	}
 }
+
+func TestCheckpointRenewsOnlyCurrentLiveOwner(t *testing.T) {
+	ctx, db := t.Context(), openDailyStore(t)
+	if err := AcquireGeneration(ctx, db, "ja", "worker"); err != nil {
+		t.Fatal(err)
+	}
+	set := func(expiry int64) {
+		t.Helper()
+		if _, err := db.Exec("UPDATE refill_leases SET expires_at=? WHERE lang='ja'", expiry); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expires := func() int64 {
+		t.Helper()
+		var n int64
+		if err := db.QueryRow("SELECT expires_at FROM refill_leases WHERE lang='ja'").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	near := time.Now().Add(time.Minute).UnixMilli()
+	set(near)
+	if err := StageReview(ctx, db, "ja", "other", "{}"); err == nil || expires() != near {
+		t.Fatal("wrong owner renewed lease")
+	}
+	if err := StageReview(ctx, db, "ja", "worker", "{}"); err != nil || expires() <= near {
+		t.Fatal("checkpoint failed to renew", err)
+	}
+	set(near)
+	if err := ReplaceReview(ctx, db, "ja", "worker", "[]", "{}"); err == nil || expires() != near {
+		t.Fatal("stale payload renewed lease")
+	}
+	set(1)
+	if err := ReplaceReview(ctx, db, "ja", "worker", "{}", "[]"); err == nil || expires() != 1 {
+		t.Fatal("expired lease resurrected")
+	}
+}

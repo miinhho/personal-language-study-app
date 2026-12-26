@@ -7,9 +7,9 @@ import (
 	"time"
 )
 
-// Reserve a single request without holding a transaction over model I/O.
-// Allow four three-minute adapter turns plus time for validation and publication.
-const refillLeaseDuration = 16 * time.Minute
+// Checkpoints renew the lease between adapter turns. Leave room for a
+// three-minute request, local validation and a contended database writer.
+const refillLeaseDuration = 8 * time.Minute
 
 func ReserveGeneration(ctx context.Context, db *sql.DB, lang, owner string, target int) (bool, error) {
 	if err := AcquireGeneration(ctx, db, lang, owner); err != nil {

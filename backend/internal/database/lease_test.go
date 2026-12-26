@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-func TestRefillLeaseCoversGenerationAndReview(t *testing.T) {
+func TestLeaseCoversTurnUntilNextCheckpoint(t *testing.T) {
 	ctx := t.Context()
 	db, err := Open(ctx, filepath.Join(t.TempDir(), "study.db"))
 	if err != nil {
@@ -23,8 +23,8 @@ func TestRefillLeaseCoversGenerationAndReview(t *testing.T) {
 	if err := db.QueryRowContext(ctx, "SELECT expires_at FROM refill_leases WHERE lang='en'").Scan(&expires); err != nil {
 		t.Fatal(err)
 	}
-	if expires < before.Add(16*time.Minute).UnixMilli() || expires > after.Add(16*time.Minute).UnixMilli() {
-		t.Fatalf("lease expiry %v does not cover four adapter turns", time.UnixMilli(expires))
+	if expires < before.Add(8*time.Minute).UnixMilli() || expires > after.Add(8*time.Minute).UnixMilli() {
+		t.Fatalf("lease expiry %v does not match the checkpoint window", time.UnixMilli(expires))
 	}
 	if _, err := ReserveGeneration(ctx, db, "en", "other", 1); err == nil {
 		t.Fatal("live lease was replaced")

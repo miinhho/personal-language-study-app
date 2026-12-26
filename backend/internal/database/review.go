@@ -131,5 +131,11 @@ func lockReviewLease(ctx context.Context, tx *sql.Tx, lang, owner string) error 
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && expires <= time.Now().UnixMilli()) {
 		return errors.New("refill reservation expired")
 	}
+	if err != nil {
+		return err
+	}
+	// Only a live owner can renew. The extension commits with the draft
+	// transition, so stale payloads and failed writes cannot extend the lease.
+	_, err = tx.ExecContext(ctx, "UPDATE refill_leases SET expires_at=? WHERE lang=? AND owner=?", time.Now().Add(refillLeaseDuration).UnixMilli(), lang, owner)
 	return err
 }
