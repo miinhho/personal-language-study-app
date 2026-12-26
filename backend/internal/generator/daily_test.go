@@ -287,3 +287,40 @@ func TestReplacementAvoidsRejectedPremiseAfterRestart(t *testing.T) {
 		t.Fatal(calls, err)
 	}
 }
+
+func TestEditorialBudgetFollowsSlotAcrossReplacement(t *testing.T) {
+	db, lex := dailyTestDB(t)
+	calls := 0
+	revise := strings.Replace(approveLesson, `"cards":""`, `"cards":"Fix cards"`, 1)
+	source := StockSource{Request: func(_ context.Context, prompt string) (string, error) {
+		calls++
+		switch calls {
+		case 1, 5, 9, 11:
+			if !strings.HasPrefix(prompt, producerInstructions) {
+				t.Fatal("expected new writer", calls)
+			}
+			return writeLesson(t, prompt, calls), nil
+		case 3, 7, 13, 15:
+			if !strings.HasPrefix(prompt, editorInstructions) {
+				t.Fatal("expected editor", calls)
+			}
+			return writeLesson(t, prompt, calls), nil
+		case 2, 6, 8, 12, 14:
+			return revise, nil
+		case 4:
+			return strings.Replace(revise, "false", "true", 1), nil
+		case 10, 16:
+			return approveLesson, nil
+		default:
+			t.Fatalf("unbounded work %d", calls)
+			return "", nil
+		}
+	}}
+	if err := source.Daily(t.Context(), db, lex, "en"); err != nil || calls != 16 {
+		t.Fatal(calls, err)
+	}
+	n, err := database.Unread(t.Context(), db, "en")
+	if err != nil || n != 2 {
+		t.Fatal(n, err)
+	}
+}

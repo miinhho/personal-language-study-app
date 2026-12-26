@@ -124,7 +124,8 @@ type job struct {
 	Assignment    Assignment
 	Draft         *Content
 	Feedback      string
-	Revised       bool // linguistic revision requested by a reviewer
+	Revised       bool `json:"Revised,omitempty"` // previously stored single revision
+	Edits         int  `json:"edits,omitempty"`
 	Repaired      bool // repair of the data contract or dictionary references
 	InvalidReview bool
 }
@@ -179,7 +180,7 @@ func (s StockSource) work(ctx context.Context, db, lex *sql.DB, lang, owner stri
 		}
 		// If this attempt fails, atomically stage a fresh job with only the
 		// failed premise and the reason. Never pass the discarded draft as an edit.
-		next := job{ID: rand.Text(), CreatedAt: s.now().UnixMilli(), Day: j.Day, Slot: j.Slot, Assignment: j.Assignment}
+		next := job{Edits: j.Edits, ID: rand.Text(), CreatedAt: s.now().UnixMilli(), Day: j.Day, Slot: j.Slot, Assignment: j.Assignment}
 		next.Feedback = "Choose a different premise and conversational goal in the assigned category."
 		if j.Draft != nil {
 			next.Feedback += " Discarded premise: " + j.Draft.Situation
@@ -284,10 +285,10 @@ func (s StockSource) work(ctx context.Context, db, lex *sql.DB, lang, owner stri
 				return finish(nil)
 			case "revise":
 				j.Feedback = decision.Feedback
-				if j.Revised {
+				if j.Edits >= 2 {
 					return finish(nil)
 				}
-				j.Revised = true
+				j.Edits++
 			}
 		}
 		if err := checkpoint(); err != nil {
@@ -360,6 +361,13 @@ func (s StockSource) Daily(ctx context.Context, db, lex *sql.DB, lang string) (e
 		if payload != "" {
 			if err = json.Unmarshal([]byte(payload), &j, json.RejectUnknownMembers(true)); err != nil {
 				return err
+			}
+			if j.Revised {
+				j.Edits = 1
+				j.Revised = false
+			}
+			if j.Edits < 0 || j.Edits > 2 {
+				return errors.New("invalid editorial revision count")
 			}
 			if j.ID == "" || j.CreatedAt <= 0 || j.Day != day || j.Slot != plan.Slot {
 				return errors.New("pending lesson does not match daily plan")
