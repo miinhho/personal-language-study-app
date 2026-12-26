@@ -154,6 +154,27 @@ func mobile(t *testing.T, path string, fields map[string]any) envelope {
 	return envelope{result.Fields.Version.IntegerValue, result.Fields.Payload.StringValue, result.Fields.Acked.BooleanValue}
 }
 
+// A just-cancelled emulator listener can surface a server-side Canceled
+// on the next admin write. Reconcile that ambiguous result before retrying
+// an idempotent fixture assignment. Never retry a cancelled caller or a
+// production operation here.
+func setFixtureField(t *testing.T, ctx context.Context, ref *firestore.DocumentRef, field string, value any) {
+	t.Helper()
+	update := []firestore.Update{{Path: field, Value: value}}
+	_, err := ref.Update(ctx, update)
+	if status.Code(err) == codes.Canceled && ctx.Err() == nil {
+		doc, readErr := ref.Get(ctx)
+		check(t, readErr)
+		current, readErr := doc.DataAt(field)
+		check(t, readErr)
+		if current == value {
+			return
+		}
+		_, err = ref.Update(ctx, update)
+	}
+	check(t, err)
+}
+
 func TestEmulator(t *testing.T) {
 	if os.Getenv("STUDY_TEST_TOKEN") == "" {
 		t.Skip("run npm test in firebase/ to launch isolated emulators")
@@ -261,8 +282,10 @@ func TestEmulator(t *testing.T) {
 		t.Fatal(err)
 	}
 	ref := r.user.Collection("events").Doc(first)
-	_, err = ref.Update(ctx, []firestore.Update{{Path: "acked", Value: false}})
-	check(t, err)
+	setFixtureField(t, ctx, ref, "acked", false)
+	if mobile(t, "events/"+first, nil).Acked {
+		t.Fatal("lost-ACK fixture was not applied")
+	}
 	check(t, Sync(ctx, db, project, uid))
 	var count int
 	check(t, db.QueryRow("SELECT count(*) FROM events").Scan(&count))
@@ -299,8 +322,7 @@ func TestEmulator(t *testing.T) {
 			t.Fatal("unexpected listener termination", err)
 		}
 	})
-	_, err = ref.Update(ctx, []firestore.Update{{Path: "version", Value: 2}})
-	check(t, err)
+	setFixtureField(t, ctx, ref, "version", int64(2))
 	check(t, r.prune(ctx, time.Now().Add(time.Hour)))
 	if _, err := ref.Get(ctx); err != nil {
 		t.Fatal("removed unrecognized version", err)
