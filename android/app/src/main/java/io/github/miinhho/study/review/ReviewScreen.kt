@@ -53,6 +53,7 @@ import io.github.miinhho.study.model.Word
 import io.github.miinhho.study.model.dueWords
 import io.github.miinhho.study.model.inFolder
 import io.github.miinhho.study.model.isManual
+import io.github.miinhho.study.model.learnerExample
 import io.github.miinhho.study.model.reviewAt
 import io.github.miinhho.study.ui.TopBar
 
@@ -141,12 +142,23 @@ internal fun ReviewCard(
                         )
                     }
                     val source = word.sources.firstOrNull()
-                    if (source != null) {
-                        val practice = state.practices.find { it.id == source.practiceId }
-                        practice?.lines?.getOrNull(source.line)?.let { line ->
-                            WordExample(word.lang, line, source.usage)
+                    val line = source?.let { ref ->
+                        state.practices.find { it.id == ref.practiceId }?.lines?.getOrNull(ref.line)
+                    }
+                    if (source != null && line != null) {
+                        WordExample(word.lang, line, source.usage)
+                    }
+                    val learnerExample = state.learnerExample(word, listOfNotNull(source))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+                        if (source != null && line != null) {
                             TextButton(onClick = { open(source.practiceId, source.line) }) {
                                 Text("원문 보기", fontSize = 13.sp)
+                                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(18.dp))
+                            }
+                        }
+                        if (learnerExample != null) {
+                            TextButton(onClick = { open(learnerExample.practiceId, learnerExample.line) }) {
+                                Text("내 대사 보기", fontSize = 13.sp)
                                 Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(18.dp))
                             }
                         }

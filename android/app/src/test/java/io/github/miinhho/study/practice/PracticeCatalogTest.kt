@@ -111,7 +111,7 @@ class PracticeCatalogTest {
     }
 
     @Test
-    fun strongerDueMatchStillWinsOverLearnerSpeech() {
+    fun hardLearnerSpeechWinsOverUngradedOrDueDistractors() {
         val otherUsage = usage.copy(lemma = "leave", sense = "depart")
         val partner = train.copy(lines = listOf(reply.copy(mine = false)))
         val learner = morning.copy(lines = listOf(reply.copy(uses = listOf(otherUsage))))
@@ -119,8 +119,13 @@ class PracticeCatalogTest {
             word.copy(memory = Memory("w", due = 100, rating = 3)),
             word.copy(id = "other", lemma = "leave", sense = "depart", memory = Memory("other", due = 150, rating = 2)),
         )
-        val catalog = PracticeCatalog(state.copy(practices = listOf(learner, partner), words = words))
-        assertEquals(listOf(partner, learner), catalog.list(0))
+        val distractors = (1..4).map { partner.copy(id = "partner$it", createdAt = 100L + it) }
+        val mixed = learner.copy(lines = listOf(reply.copy(mine = false), reply.copy(uses = listOf(otherUsage))))
+        val catalog = PracticeCatalog(state.copy(practices = distractors + mixed, words = words))
+        assertEquals(mixed, catalog.list(0).first())
+        assertEquals(mixed.lines[1], catalog.suggestions.getValue(mixed.id).example)
+        val ungraded = listOf(words.first().copy(memory = null), words.last())
+        assertEquals(mixed, PracticeCatalog(state.copy(practices = distractors + mixed, words = ungraded)).list(0).first())
     }
 
     @Test

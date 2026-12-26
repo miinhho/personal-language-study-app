@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Progress
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.StudyState
 import io.github.miinhho.study.model.Usage
@@ -52,9 +53,20 @@ private fun PreviewReview(lang: String, revealed: Boolean) {
         "word", lang, usage.lemma, usage.sense, usage.meaning, 1L, "2026-12-25",
         listOf(Source(practice.id, 0, usage)),
     )
+    val reply = if (ja) {
+        Line(true, "急いで準備するね。", "서둘러 준비할게.", listOf(usage))
+    } else {
+        Line(true, "I can make it by noon.", "정오까지 갈 수 있어.", listOf(usage.copy(start = 6, end = 13)))
+    }
+    val other = practice.copy(id = "lunch", title = "점심 약속", lines = listOf(reply))
     StudyTheme(lang) {
         ReviewCard(
-            StudyState(lang, practices = listOf(practice)), word, 1, 4, revealed,
+            StudyState(
+                lang,
+                practices = listOf(practice, other),
+                progress = mapOf(other.id to Progress(other.id, firstAt = 2L, lastAt = 2L)),
+            ),
+            word, 1, 4, revealed,
             back = {}, reveal = {}, open = { _, _ -> }, grade = {},
         )
     }

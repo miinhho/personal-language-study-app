@@ -19,6 +19,7 @@ import io.github.miinhho.study.model.Folder
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Memory
 import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Progress
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.StudyState
 import io.github.miinhho.study.model.Usage
@@ -132,5 +133,18 @@ fun FolderPickerPreview() {
 @Preview(widthDp = 380, heightDp = 724)
 @Composable
 fun WordDetailPreview() {
-    BookSheetPreview(bookSample("en"), false)
+    val sample = bookSample("en")
+    val usage = sample.words.first().sources.first().usage.copy(start = 6, end = 13)
+    val other = sample.practices.first().copy(
+        id = "lunch",
+        title = "점심 약속",
+        lines = listOf(Line(true, "I can make it by noon.", "정오까지 갈 수 있어.", listOf(usage))),
+    )
+    BookSheetPreview(
+        sample.copy(
+            practices = sample.practices + other,
+            progress = mapOf(other.id to Progress(other.id, firstAt = sample.now, lastAt = sample.now)),
+        ),
+        false,
+    )
 }

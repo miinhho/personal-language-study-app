@@ -30,6 +30,7 @@ import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.StudyState
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
+import io.github.miinhho.study.model.learnerExample
 import io.github.miinhho.study.model.dueWords
 import io.github.miinhho.study.model.isManual
 import io.github.miinhho.study.ui.TopBar
@@ -254,6 +255,21 @@ internal fun WordContent(
                             contentPadding = PaddingValues(0.dp),
                         ) {
                             Text("원래 대화 보기")
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(16.dp))
+                        }
+                    }
+                }
+                val learnerExample = state.learnerExample(word, word.sources)
+                if (learnerExample != null) {
+                    item(key = "learnerExample", contentType = "action") {
+                        TextButton(
+                            onClick = {
+                                close()
+                                open(learnerExample.practiceId, learnerExample.line)
+                            },
+                            contentPadding = PaddingValues(0.dp),
+                        ) {
+                            Text("내 대사 보기")
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(16.dp))
                         }
                     }
