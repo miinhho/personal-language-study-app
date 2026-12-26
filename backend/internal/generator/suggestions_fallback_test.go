@@ -24,8 +24,11 @@ func TestEnrichRetainsApprovedPhraseWhenDictionaryProofFails(t *testing.T) {
 		INSERT INTO usage_hints VALUES ('bank','verb');`); err != nil {
 		t.Fatal(err)
 	}
-	for _, dictionaryOK := range []bool{false, true} {
-		t.Run(fmt.Sprint(dictionaryOK), func(t *testing.T) {
+	for _, tc := range []struct{ corrected, dictionaryOK, phraseOK bool }{
+		{false, false, true}, {false, true, true},
+		{true, false, true}, {true, true, true}, {true, false, false},
+	} {
+		t.Run(fmt.Sprint(tc), func(t *testing.T) {
 			p := wire.Practice{
 				ID: "p", Lang: "en", Title: "Help", Category: "friends",
 				Situation: "Asking for help", CreatedAt: 1,
@@ -49,6 +52,9 @@ func TestEnrichRetainsApprovedPhraseWhenDictionaryProofFails(t *testing.T) {
 				calls++
 				switch calls {
 				case 1:
+					if tc.corrected {
+						return `{"index":0,"translations":` + string(values) + `,"add":[{"line":0,"surface":"bank on","definition":"to rely on someone","meaning":"의지하다"}],"chunks":[{"line":0,"surface":"bank on","meaning":"은행에 맡기다"}]}`, nil
+					}
 					return `{"index":0,"translations":` + string(values) +
 						`,"add":[{"line":0,"surface":"bank on","definition":"to rely on someone","meaning":"의지하다"}],` +
 						`"chunks":[{"line":0,"surface":"bank on","meaning":"믿고 의지하다"}]}`, nil
@@ -56,13 +62,29 @@ func TestEnrichRetainsApprovedPhraseWhenDictionaryProofFails(t *testing.T) {
 					if strings.Contains(prompt, "to rely on someone") || strings.Contains(prompt, `"pos":"verb"`) {
 						t.Fatal("referent review leaked dictionary evidence")
 					}
+					if tc.corrected {
+						return `{"index":0,"keep":[{"test":"누군가를 믿고 의지하는 동사","option":0,"line":0,"surface":"bank on","meaning":"의지하다"}],"repairs":[{"option":1,"line":0,"surface":"bank on","meaning":"믿고 의지하다"}]}`, nil
+					}
 					return `{"index":0,"keep":[{"test":"누군가를 믿고 의지하는 동사","option":0,"line":0,"surface":"bank on","meaning":"의지하다"},` +
 						`{"option":1,"line":0,"surface":"bank on","meaning":"믿고 의지하다"}]}`, nil
 				case 3:
 					if !strings.Contains(prompt, "to rely on someone") || !strings.Contains(prompt, `"referent":"누군가를 믿고 의지하는 동사"`) {
 						t.Fatal("missing bilingual review")
 					}
-					if dictionaryOK {
+					if tc.corrected {
+						if !strings.Contains(prompt, "믿고 의지하다") {
+							t.Fatal("corrected phrase missing independent review")
+						}
+						var votes []string
+						if tc.phraseOK {
+							votes = append(votes, `{"test":"누군가를 믿고 의지한다.","option":0,"line":0,"surface":"bank on","meaning":"믿고 의지하다"}`)
+						}
+						if tc.dictionaryOK {
+							votes = append(votes, `{"test":"의지하는 행동을 가리키는 동사다.","option":1,"line":0,"surface":"bank on","meaning":"의지하다"}`)
+						}
+						return `{"index":0,"keep":[` + strings.Join(votes, ",") + `]}`, nil
+					}
+					if tc.dictionaryOK {
 						return `{"index":0,"keep":[{"test":"의지하는 행동을 가리키는 동사다.","option":0,"line":0,"surface":"bank on","meaning":"의지하다"}]}`, nil
 					}
 					return `{"index":0,"keep":[]}`, nil
@@ -77,9 +99,13 @@ func TestEnrichRetainsApprovedPhraseWhenDictionaryProofFails(t *testing.T) {
 				t.Fatalf("enrich: %v, calls %d", err, calls)
 			}
 			line := items[0].Lines[0]
-			if dictionaryOK {
+			if tc.dictionaryOK {
 				if len(line.Uses) != 1 || len(line.Chunks) != 0 || line.Uses[0].Sense != "bank" {
 					t.Fatalf("expected dictionary only: %+v", line)
+				}
+			} else if !tc.phraseOK {
+				if len(line.Uses) != 0 || len(line.Chunks) != 0 {
+					t.Fatalf("expected no approved annotation: %+v", line)
 				}
 			} else if len(line.Uses) != 0 || len(line.Chunks) != 1 || line.Chunks[0].Meaning != "믿고 의지하다" {
 				t.Fatalf("expected approved phrase only: %+v", line)
@@ -113,5 +139,35 @@ func TestContextualFallbackRequiresUniqueFirstProof(t *testing.T) {
 	_, fallback := s.confirmWithFallback(items, row+"\n"+row)
 	if len(s) != 0 || len(fallback) != 0 {
 		t.Fatalf("duplicate dialogue retained an approval: %v %v", s, fallback)
+	}
+}
+
+func TestCorrectedFallbackRequiresUnambiguousMeaning(t *testing.T) {
+	items := []wire.Practice{{ID: "p"}}
+	options := []spanCandidate{
+		{Usage: wire.Usage{End: 7, Surface: "bank on", Sense: "dict", Meaning: "의지하다"}},
+		{Usage: wire.Usage{End: 7, Surface: "bank on", Sense: "chunk:p", Meaning: "믿다"}},
+	}
+	const dict = `{"test":"의지하는 행동이다.","option":0,"line":0,"surface":"bank on","meaning":"의지하다"}`
+	const phrase = `{"option":1,"line":0,"surface":"bank on","meaning":"믿다"}`
+	for _, tc := range []struct {
+		keep, fixes string
+		want        int
+	}{
+		{dict, `{"option":1,"line":0,"surface":"bank on","meaning":"믿고 의지하다"}`, 1},
+		{dict, `{"option":1,"line":0,"surface":"bank on","meaning":"믿다."}`, 1},
+		{dict, `{"option":1,"line":0,"surface":"bank on","meaning":"믿다"},{"option":1,"line":0,"surface":"bank on","meaning":"기대다"}`, 0},
+		{dict + `,` + phrase, `{"option":1,"line":0,"surface":"bank on","meaning":"기대다"}`, 0},
+	} {
+		s := suggestions{"p": append([]spanCandidate(nil), options...)}
+		repairs, fallbacks := s.confirmWithFallback(items, `{"index":0,"keep":[`+tc.keep+`],"repairs":[`+tc.fixes+`]}`)
+		if len(s["p"]) != 1 || len(repairs["p"]) != tc.want || len(fallbacks["p"]) != 0 {
+			t.Fatalf("unexpected candidates: accepted %v, repairs %v, fallbacks %v", s, repairs, fallbacks)
+		}
+	}
+	s := suggestions{"p": append([]spanCandidate(nil), options...)}
+	repairs, _ := s.confirmWithFallback(items, `{"index":0,"keep":[],"repairs":[{"option":1,"line":0,"surface":"bank on","meaning":"믿다."}]}`)
+	if len(repairs["p"]) != 1 || repairs["p"][0].Usage.Meaning != "믿다." || len(s["p"]) != 0 {
+		t.Fatalf("punctuation repair must receive one independent proof: %v %v", repairs, s)
 	}
 }

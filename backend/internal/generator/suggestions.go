@@ -355,7 +355,7 @@ func (s suggestions) confirmWithFallback(items []wire.Practice, raw string) (sug
 				continue
 			}
 			c := pending[id][*v.Option]
-			if !strings.HasPrefix(c.Usage.Sense, "chunk:") || c.Line != *v.Line || c.Usage.Surface != v.Surface || sameCardMeaning(c.Usage.Meaning, v.Meaning) {
+			if !strings.HasPrefix(c.Usage.Sense, "chunk:") || c.Line != *v.Line || c.Usage.Surface != v.Surface {
 				continue
 			}
 			// A revision may appear in both keep and repairs. Identical
@@ -368,6 +368,35 @@ func (s suggestions) confirmWithFallback(items []wire.Practice, raw string) (sug
 			}
 			fixes[*v.Option] = v.Meaning
 		}
+		// Resolve corrections by occurrence before choosing a fallback. Different
+		// translations of the same span must remain unresolved.
+		revised := make(map[occurrence]spanCandidate)
+		revisionOptions := make(map[occurrence]int)
+		conflicts := make(map[occurrence]bool)
+		for i, c := range pending[id] {
+			fix, exists := fixes[i]
+			if !exists {
+				continue
+			}
+			key := occurrence{c.Line, c.Usage.Start, c.Usage.End}
+			if fix == "" {
+				conflicts[key] = true
+				continue
+			}
+			if fix == c.Usage.Meaning {
+				continue
+			}
+			c.Usage.Meaning = fix
+			if prior, exists := revised[key]; exists {
+				if !sameCardMeaning(prior.Usage.Meaning, fix) {
+					conflicts[key] = true
+				}
+			} else {
+				revised[key] = c
+				revisionOptions[key] = i
+			}
+		}
+		queued := make(map[occurrence]bool)
 		for i, c := range pending[id] {
 			key := occurrence{c.Line, c.Usage.Start, c.Usage.End}
 			if j, ok := picks[key]; ok {
@@ -376,16 +405,27 @@ func (s suggestions) confirmWithFallback(items []wire.Practice, raw string) (sug
 						c.Referent = stageReading
 					}
 					s[id] = append(s[id], c)
-					if !strings.HasPrefix(c.Usage.Sense, "chunk:") {
-						if phrase, ok := phrases[key]; ok && phrase >= 0 {
-							fallbacks[id] = append(fallbacks[id], pending[id][phrase])
+					if !strings.HasPrefix(c.Usage.Sense, "chunk:") && !conflicts[key] {
+						phrase, approved := phrases[key]
+						revision, hasRevision := revised[key]
+						if approved {
+							if phrase >= 0 && (!hasRevision || sameCardMeaning(pending[id][phrase].Usage.Meaning, revision.Usage.Meaning)) {
+								fallbacks[id] = append(fallbacks[id], pending[id][phrase])
+							}
+						} else if hasRevision {
+							// A changed meaning still needs the independent bilingual proof.
+							repairs[id] = append(repairs[id], revision)
 						}
 					}
 				}
-			} else if fix := fixes[i]; fix != "" {
-				original := c
-				c.Usage.Meaning = fix
-				repairs[id] = append(repairs[id], c, original)
+			} else if revision, exists := revised[key]; exists && !conflicts[key] && !queued[key] {
+				queued[key] = true
+				repairs[id] = append(repairs[id], revision)
+				// Equivalent glosses would be indistinguishable to the reviewer.
+				original := pending[id][revisionOptions[key]]
+				if !sameCardMeaning(original.Usage.Meaning, revision.Usage.Meaning) {
+					repairs[id] = append(repairs[id], original)
+				}
 			}
 		}
 	}
