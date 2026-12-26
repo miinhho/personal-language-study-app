@@ -10,11 +10,9 @@ import (
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
-func reviewLanguage(lang string) bool { return lang == "en" || lang == "ja" }
-
 // PendingReview returns the exact staged JSON, or an empty string when none exists.
 func PendingReview(ctx context.Context, db *sql.DB, lang string) (string, error) {
-	if !reviewLanguage(lang) {
+	if !studyLanguage(lang) {
 		return "", errors.New("invalid review language")
 	}
 	var payload string
@@ -28,7 +26,7 @@ func PendingReview(ctx context.Context, db *sql.DB, lang string) (string, error)
 // StageReview records a generated group without consuming its current lease.
 // An existing group must be reviewed before a replacement can be staged.
 func StageReview(ctx context.Context, db *sql.DB, lang, owner, payload string) error {
-	if !reviewLanguage(lang) || owner == "" || !json.Valid([]byte(payload)) {
+	if !studyLanguage(lang) || owner == "" || !json.Valid([]byte(payload)) {
 		return errors.New("invalid review language, owner or JSON payload")
 	}
 	tx, err := db.BeginTx(ctx, nil)
@@ -64,7 +62,7 @@ func StageReview(ctx context.Context, db *sql.DB, lang, owner, payload string) e
 // publishes accepted unique practices up to the current demand, even if the
 // target changed while review was in progress. An empty subset rejects all.
 func FinishReview(ctx context.Context, db *sql.DB, lang, owner, payload string, accepted []wire.Practice, target int) (int, error) {
-	if !reviewLanguage(lang) || owner == "" || target <= 0 || !json.Valid([]byte(payload)) {
+	if !studyLanguage(lang) || owner == "" || target <= 0 || !json.Valid([]byte(payload)) {
 		return 0, errors.New("invalid review reservation, target or payload")
 	}
 	for _, p := range accepted {

@@ -69,6 +69,8 @@ func connect(absolute, query string) (*sql.DB, error) {
 //go:embed *.sql
 var migrations embed.FS
 
+func studyLanguage(lang string) bool { return lang == "en" || lang == "ja" }
+
 func migrate(ctx context.Context, db *sql.DB) error {
 	provider, err := goose.NewProvider(goose.DialectSQLite3, db, migrations)
 	if err != nil {
