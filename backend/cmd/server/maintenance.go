@@ -78,11 +78,22 @@ func dailyPass(ctx context.Context, db *sql.DB, lexicon, lang string, source gen
 
 func maintainStock(ctx context.Context, db *sql.DB, lexicon, lang string, dailyCalls int, generate generator.Generate) error {
 	source := maintenanceSource(db, lang, dailyCalls, generate, nil)
+	var reportedDay string
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		day := time.Now().Format(time.DateOnly)
 		err := dailyPass(ctx, db, lexicon, lang, source)
+		if err == nil {
+			var plan *database.DayPlan
+			plan, err = takePartialPlan(ctx, db, lang, day, &reportedDay)
+			if plan != nil {
+				planned := len(plan.Assignments)
+				slog.Warn("daily generation completed with shortfall", "language", lang, "day", day,
+					"published", plan.Published, "planned", planned, "shortfall", planned-plan.Published)
+			}
+		}
 		delay := maintenanceInterval
 		if err != nil {
 			if ctx.Err() != nil {
@@ -99,4 +110,22 @@ func maintainStock(ctx context.Context, db *sql.DB, lexicon, lang string, dailyC
 		case <-timer.C:
 		}
 	}
+}
+
+// Report a completed partial plan once per worker and local day. A paused or
+// full shelf has no assignments and needs no warning.
+func takePartialPlan(ctx context.Context, db *sql.DB, lang, day string, reportedDay *string) (*database.DayPlan, error) {
+	if *reportedDay == day {
+		return nil, nil
+	}
+	plan, err := database.DailyPlan(ctx, db, lang, day)
+	if err != nil || plan == nil {
+		return nil, err
+	}
+	planned := len(plan.Assignments)
+	if planned == 0 || plan.Slot < planned || plan.Published >= planned {
+		return nil, nil
+	}
+	*reportedDay = day
+	return plan, nil
 }

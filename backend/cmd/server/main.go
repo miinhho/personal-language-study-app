@@ -138,7 +138,16 @@ func run(ctx context.Context, args []string) error {
 			return maintainStock(ctx, db, *lexicon, *lang, *dailyCalls, generate)
 		}
 		source := maintenanceSource(db, *lang, *dailyCalls, generate, nil)
-		return dailyPass(ctx, db, *lexicon, *lang, source)
+		day := time.Now().Format(time.DateOnly)
+		if err := dailyPass(ctx, db, *lexicon, *lang, source); err != nil {
+			return err
+		}
+		status, err := dailyStatus(ctx, db, *lang, day)
+		if err != nil {
+			return err
+		}
+		fmt.Println(status)
+		return nil
 	case *serve:
 		return relay.Run(ctx, db, *project, *owner)
 	case *sync:

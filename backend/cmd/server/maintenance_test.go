@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -134,10 +135,72 @@ func TestDailyPauseDoesNotOpenDictionary(t *testing.T) {
 	if err != nil || plan == nil || plan.Daily != 0 || len(plan.Assignments) != 0 {
 		t.Fatalf("pause plan=%+v %v", plan, err)
 	}
+	var reported string
+	if notice, err := takePartialPlan(ctx, db, "en", testDay(1).Format(time.DateOnly), &reported); err != nil || notice != nil {
+		t.Fatalf("paused day produced warning: %+v %v", notice, err)
+	}
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
 	if err := maintainStock(canceled, db, "missing.sqlite", "en", 40, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled=%v", err)
+	}
+}
+
+func TestPartialDayReportedOnceWithoutRetry(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "study.sqlite")
+	db, err := database.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	lex := soakLexicon(t)
+	a := &serverAdapter{lang: "en"}
+	rejections := 0
+	generate := func(ctx context.Context, prompt string) (string, error) {
+		raw, err := a.generate(ctx, prompt)
+		if err == nil && strings.HasPrefix(prompt, "Review one") && rejections < 2 {
+			rejections++
+			return `{"literal":"확인을 부탁한다.","setup":"","dialogue":"대화 목적이 불분명합니다.","cards":"","replace":true}`, nil
+		}
+		return raw, err
+	}
+	source := maintenanceSource(db, "en", 40, generate, nil)
+	if err := dailyPass(ctx, db, lex, "en", source); err != nil {
+		t.Fatal(err)
+	}
+	day := time.Now().Format(time.DateOnly)
+	status, err := dailyStatus(ctx, db, "en", day)
+	if err != nil || !strings.Contains(status, "2/3 published, 1 shortfall") {
+		t.Fatalf("status=%s %v", status, err)
+	}
+	var reported string
+	plan, err := takePartialPlan(ctx, db, "en", day, &reported)
+	if err != nil || plan == nil || plan.Published != 2 {
+		t.Fatalf("first notice=%+v %v", plan, err)
+	}
+	before := a.productions + a.reviews
+	if err := dailyPass(ctx, db, "missing.sqlite", "en", source); err != nil {
+		t.Fatal(err)
+	}
+	plan, err = takePartialPlan(ctx, db, "en", day, &reported)
+	if err != nil || plan != nil || a.productions+a.reviews != before {
+		t.Fatalf("repeated completed plan: %+v %v", plan, err)
+	}
+	output, err := os.CreateTemp(t.TempDir(), "status-*.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout := os.Stdout
+	os.Stdout = output
+	runErr := run(ctx, []string{"-db", path, "-lexicon", "missing.sqlite", "-lang", "en", "-daily", "--", "unused-adapter"})
+	os.Stdout = stdout
+	if err := output.Close(); err != nil || runErr != nil {
+		t.Fatalf("daily=%v close=%v", runErr, err)
+	}
+	data, err := os.ReadFile(output.Name())
+	if err != nil || !strings.Contains(string(data), "2/3 published, 1 shortfall") {
+		t.Fatalf("daily output=%s %v", data, err)
 	}
 }
 
