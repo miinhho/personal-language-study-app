@@ -45,3 +45,25 @@ func TestLearnerRatingsAreIndependentOfExposure(t *testing.T) {
 		t.Fatalf("unexpected profiles: before=%+v after=%+v", before, after)
 	}
 }
+
+func TestLearnerReservesOnlyFocusedStockSenses(t *testing.T) {
+	ctx := t.Context()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "study.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	_, err = db.Exec(`INSERT INTO situations VALUES(1,'일상','일상 대화');
+	    INSERT INTO practices VALUES('p','en','제목',1,1,'p');
+	    INSERT INTO utterances VALUES('p',0,1,'train leaves','기차가 떠난다','');
+	    INSERT INTO usages VALUES('p',0,0,5,'train','train','rail','기차'),
+	      ('p',0,6,12,'leaves','leave','depart','떠나다');
+	    INSERT INTO practice_tasks VALUES('p','{"focusSenses":["rail"]}');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := LearnerForGeneration(ctx, db, "en")
+	if err != nil || !p.Reserved["rail"] || p.Reserved["depart"] {
+		t.Fatalf("unexpected reserved senses: %+v %v", p.Reserved, err)
+	}
+}
