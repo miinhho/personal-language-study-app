@@ -66,6 +66,47 @@ func TestPracticeTaskMigrationAndLookup(t *testing.T) {
 	}
 }
 
+func TestTasksForSensePrioritizesCollectionAndViewedContexts(t *testing.T) {
+	ctx := t.Context()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for i := range 6 {
+		id := fmt.Sprint(i)
+		p := reviewPractice(id, "Reply "+id)
+		p.CreatedAt = int64(i + 1)
+		if err := Save(ctx, db, p); err != nil {
+			t.Fatal(err)
+		}
+		payload := fmt.Sprintf(`{"practiceId":"%s"}`, id)
+		if _, err := db.ExecContext(ctx, `INSERT INTO practice_tasks VALUES (?,?)`, id, payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, event := range []struct{ id, practice, payload string }{
+		{"collect", "0", `{"kind":"collect","lang":"en","practiceId":"0","at":1,"source":{"usage":{"sense":"rush"}}}`},
+		{"open1", "1", `{"kind":"open","lang":"en","practiceId":"1","at":2}`},
+		{"open2", "2", `{"kind":"open","lang":"en","practiceId":"2","at":3}`},
+		{"other", "1", `{"kind":"collect","lang":"en","practiceId":"1","at":4,"source":{"usage":{"sense":"other"}}}`},
+	} {
+		if _, err := db.ExecContext(ctx, `INSERT INTO events(id,payload,received_at) VALUES (?,?,1)`, event.id, event.payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := TasksForSense(ctx, db, "en", "rush")
+	want := []string{`{"practiceId":"0"}`, `{"practiceId":"1"}`, `{"practiceId":"2"}`}
+	if err != nil || len(got) != len(want) {
+		t.Fatalf("tasks: %v %v", got, err)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("tasks: %v, want %v", got, want)
+		}
+	}
+}
+
 func TestFocusSensesIgnoreIncidentalAnnotations(t *testing.T) {
 	ctx := t.Context()
 	db, err := Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
