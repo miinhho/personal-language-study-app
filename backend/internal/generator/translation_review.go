@@ -75,21 +75,63 @@ func adoptReading(p *wire.Practice, src sourceReading) sourceReading {
 }
 
 type turnComparisonEvidence struct {
+	Line      *int   `json:"line,omitempty"`
 	Quote     string `json:"quote"`
 	Inference string `json:"inference"`
 	Match     bool   `json:"match"`
 }
 
+// A reviewer may split a multi-sentence turn. Accept extra fragments only
+// when they map uniquely to one turn, in order, without gaps or overlaps.
+func alignedQuotes(turns []turnComparisonEvidence, lines []wire.Line) bool {
+	if len(turns) < len(lines) || len(lines) == 0 {
+		return false
+	}
+	current, end := -1, 0
+	indexed := turns[0].Line != nil
+	for i, check := range turns {
+		if !check.Match || !readingText(check.Quote, 500) || !readingText(check.Inference, 500) || (check.Line != nil) != indexed {
+			return false
+		}
+		target := i
+		split := len(turns) > len(lines)
+		if indexed {
+			target = *check.Line
+		} else if split {
+			target = -1
+			for j, line := range lines {
+				if strings.Contains(line.Translation, check.Quote) {
+					if target >= 0 {
+						return false
+					}
+					target = j
+				}
+			}
+		}
+		if target < 0 || target >= len(lines) || target < current || target > current+1 {
+			return false
+		}
+		text := lines[target].Translation
+		start := strings.Index(text, check.Quote)
+		if start < 0 || split && start != strings.LastIndex(text, check.Quote) {
+			return false
+		}
+		if target == current {
+			if start < end || strings.TrimSpace(text[end:start]) != "" {
+				return false
+			}
+		}
+		current, end = target, start+len(check.Quote)
+	}
+	return current == len(lines)-1
+}
+
 func supportsApproval(turns []turnComparisonEvidence, senses []string, p wire.Practice) bool {
-	if len(turns) != len(p.Lines) {
+	if !alignedQuotes(turns, p.Lines) {
 		return false
 	}
 	n := 0
-	for i, line := range p.Lines {
-		check := turns[i]
-		if !check.Match || !readingText(check.Quote, 500) || !strings.Contains(line.Translation, check.Quote) || !readingText(check.Inference, 500) {
-			return false
-		}
+	for _, line := range p.Lines {
 		n += len(line.Uses)
 	}
 	if len(senses) != n {
@@ -105,8 +147,8 @@ func supportsApproval(turns []turnComparisonEvidence, senses []string, p wire.Pr
 
 const koreanExchange = "Read the Korean conversation alone. For every question and reply, identify what the question asks, whether it is positive or negative and which proposition a Korean listener understands the reply to affirm or deny. Check that the response particle and the rest of the answer agree with each other and with the original exchange. Evaluate how the adjacent turns work together after any change. Reject contradictory replies even when both lines look plausible separately. "
 
-const turnComparison = `Independent readings contain a source editor's intent and the original writer's alternative rendering, both fallible. The translation in each draft line is the actual candidate. Work in this order for EACH turn:
-1. Copy the critical clause verbatim from the candidate translation into quote, including the Korean ending or connective. Do not substitute the alternative rendering. Give a short standalone Korean inference from those exact words as heard in the Korean conversation. Do not silently fix the candidate's grammar, supply a future intention, or import a missing distinction from the original. Consider who performs the next action, whether a reason concerns a past event or a future plan, and what a native listener would take literally.
-2. Only then compare that inference to original speech and independentReadings at the same dialogue and turn. Distinguish an actual state or completed action from a property or capability. Do not invent a way of moving, holding or acting. Check adjacent turns for collapsed distinctions between different concepts, degrees or sensations. Mark match false and correct a materially misleading calque or missing distinction. Preserve idiomatic alternatives and recoverable implications, including natural causal links. Do not rewrite for style or merely to mirror a reference. An empty reference leaves the original authoritative.
+const turnComparison = `Independent readings are fallible. The source editor supplies intent and translation. Judge ONLY translation. alternativeOnly is the writer's suggestion for cross-checking, never the text to quote or approve. Work in this order for EACH turn:
+1. Each line is one whole speaker turn, even if several sentences. For each line number once, copy its number into line and an exact contiguous critical clause of its translation into quote including its Korean ending. Never split a turn. Give a short standalone Korean inference from those exact words as heard in the Korean conversation. Do not silently fix the candidate's grammar, supply a future intention, or import a missing distinction from the original. Consider who performs the next action, whether a reason concerns a past event or a future plan, and what a native listener would take literally.
+2. Only then compare that inference to original speech, intent and alternativeOnly for this line. For each modifier verify entailment in both directions. Does the Korean require a specific state or completed action if the original requires it, or allow a mere property or ability? Preserve material qualifiers in inference. Do not invent a way of moving, holding or acting. Check adjacent turns for collapsed distinctions between different concepts, degrees or sensations. Mark match false and correct a materially misleading calque or missing distinction. Preserve idiomatic alternatives and recoverable implications, including natural causal links. Do not rewrite for style or merely to mirror a reference. An empty reference leaves the original authoritative.
 3. Separately in senses give one short Korean explanation per use in line and use order identifying the contextual sense and why its dictionary definition fits or fails. Even a perfect translation cannot justify an incorrect sense.
-Return only a JSON array of objects shaped {"index":0,"turns":[{"quote":"원문 그대로의 번역 구절","inference":"청자가 이해하는 뜻","match":true}],"senses":["문맥에서 쓰인 뜻과 사전 정의의 관계"],"decision":"ok"}. For approval require exactly one turns entry per line in order, all match true, and one senses entry per use ([] for none). Return the array`
+Return only a JSON array of objects shaped {"index":0,"turns":[{"line":0,"quote":"translation에서 그대로 인용한 구절","inference":"청자가 이해하는 뜻","match":true}],"senses":["문맥에서 쓰인 뜻과 사전 정의의 관계"],"decision":"ok"}. For approval require exactly one turns entry per line in order, all match true, and exactly senseCount entries in senses, one per use ([] for none). Return the array`

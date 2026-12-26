@@ -47,6 +47,8 @@ func reviewWithReadings(ctx context.Context, lexicon *sql.DB, practices []wire.P
 		Support      *senseSupport `json:"support,omitempty"`
 	}
 	type line struct {
+		Line        *int    `json:"line,omitempty"`
+		Alternate   string  `json:"alternativeOnly,omitempty"`
 		Mine        bool    `json:"mine"`
 		Text        string  `json:"text"`
 		Reading     string  `json:"reading,omitempty"`
@@ -54,19 +56,35 @@ func reviewWithReadings(ctx context.Context, lexicon *sql.DB, practices []wire.P
 		Uses        []usage `json:"uses"`
 	}
 	type draft struct {
-		Index     int      `json:"index"`
-		Lang      string   `json:"lang"`
-		Title     string   `json:"title"`
-		Category  string   `json:"category"`
-		Situation string   `json:"situation"`
-		Tags      []string `json:"tags"`
-		Lines     []line   `json:"lines"`
+		Intent     string   `json:"intent,omitempty"`
+		SenseCount *int     `json:"senseCount,omitempty"`
+		Index      int      `json:"index"`
+		Lang       string   `json:"lang"`
+		Title      string   `json:"title"`
+		Category   string   `json:"category"`
+		Situation  string   `json:"situation"`
+		Tags       []string `json:"tags"`
+		Lines      []line   `json:"lines"`
 	}
 	drafts := make([]draft, 0, len(practices))
 	for i, p := range practices {
 		d := draft{Index: i, Lang: p.Lang, Title: p.Title, Category: p.Category, Situation: p.Situation, Tags: p.Tags}
-		for _, l := range p.Lines {
+		if len(refs) > 0 {
+			d.Intent = refs[i].Intent
+			d.SenseCount = new(int)
+			if len(refs[i].Rendering) > 0 && len(refs[i].Rendering) != len(p.Lines) {
+				return "", fmt.Errorf("reading count mismatch for draft %d", i)
+			}
+		}
+		for j, l := range p.Lines {
 			row := line{Mine: l.Mine, Text: l.Text, Reading: l.Reading, Translation: l.Translation, Uses: []usage{}}
+			if len(refs) > 0 {
+				row.Line = &j
+				*d.SenseCount += len(l.Uses)
+				if len(refs[i].Rendering) > 0 {
+					row.Alternate = refs[i].Rendering[j]
+				}
+			}
 			for _, u := range l.Uses {
 				hit, err := database.SenseContext(ctx, lexicon, p.Lang, u.Sense)
 				if err != nil {
@@ -115,10 +133,9 @@ func reviewWithReadings(ctx context.Context, lexicon *sql.DB, practices []wire.P
 		previous = nil
 	}
 	data, err := json.Marshal(struct {
-		Previous []string        `json:"previousSituations,omitempty"`
-		Drafts   []draft         `json:"drafts"`
-		Readings []sourceReading `json:"independentReadings,omitempty"`
-	}{previous, drafts, refs})
+		Previous []string `json:"previousSituations,omitempty"`
+		Drafts   []draft  `json:"drafts"`
+	}{previous, drafts})
 	if err != nil {
 		return "", err
 	}
@@ -320,20 +337,26 @@ func decodeReview(raw string, count int, patches map[int]string, evidence ...wir
 	if count < 0 || len(evidence) != 0 && len(evidence) != count {
 		return nil, fmt.Errorf("invalid draft or reference count")
 	}
-	var reports []struct {
-		Turns    []turnComparisonEvidence `json:"turns,omitempty"`
-		Senses   []string                 `json:"senses,omitempty"`
-		Edits    json.RawMessage          `json:"edits,omitempty"`
-		Chunks   json.RawMessage          `json:"chunks,omitempty"`
-		Add      json.RawMessage          `json:"add,omitempty"`
-		Decision *string                  `json:"decision,omitempty"`
-		Index    *int                     `json:"index"`
-		Accepted *bool                    `json:"accepted"`
-		Reason   *string                  `json:"reason"`
-	}
+	var reports []lexicalReport
 	if err := jsonv2.Unmarshal([]byte(raw), &reports, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return nil, fmt.Errorf("decode review: %w", err)
 	}
+	return validateReports(reports, count, patches, evidence)
+}
+
+type lexicalReport struct {
+	Turns    []turnComparisonEvidence `json:"turns,omitempty"`
+	Senses   []string                 `json:"senses,omitempty"`
+	Edits    json.RawMessage          `json:"edits,omitempty"`
+	Chunks   json.RawMessage          `json:"chunks,omitempty"`
+	Add      json.RawMessage          `json:"add,omitempty"`
+	Decision *string                  `json:"decision,omitempty"`
+	Index    *int                     `json:"index"`
+	Accepted *bool                    `json:"accepted"`
+	Reason   *string                  `json:"reason"`
+}
+
+func validateReports(reports []lexicalReport, count int, patches map[int]string, evidence []wire.Practice) ([]string, error) {
 	if reports == nil || len(reports) != count {
 		return nil, fmt.Errorf("expected %d review entries", count)
 	}

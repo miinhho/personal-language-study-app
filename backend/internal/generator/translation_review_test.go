@@ -28,7 +28,7 @@ func TestSourceComparisonKeepsDraftAndEditorIndependent(t *testing.T) {
 		if !strings.Contains(prompt, "우리 버스야!") || !strings.Contains(prompt, "우리 기차야!") || !strings.Contains(prompt, "상대방에게 물어") || strings.Contains(prompt, "기차 여행") {
 			t.Fatal("expected both readings and intent without editorial framing")
 		}
-		if !strings.Contains(prompt, `"translation":"우리 기차야!"`) || !strings.Contains(prompt, `"rendering":["우리 버스야!"`) {
+		if !strings.Contains(prompt, `"translation":"우리 기차야!"`) || !strings.Contains(prompt, `"alternativeOnly":"우리 버스야!"`) {
 			t.Fatal("incorrect primary translation or missing writer alternative")
 		}
 		return approvalForPrompt(t, prompt, ""), nil

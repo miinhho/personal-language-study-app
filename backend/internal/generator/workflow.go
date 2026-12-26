@@ -162,22 +162,33 @@ func (r reviewSession) lexical(ctx context.Context, lex *sql.DB, items []wire.Pr
 	return CheckReview(raw, len(items))
 }
 
-func (r reviewSession) initialLexical(ctx context.Context, lex *sql.DB, drafts []wire.Practice, refs ...sourceReading) ([]string, error) {
+func (r reviewSession) lexicalPrompt(ctx context.Context, lex *sql.DB, drafts []wire.Practice, refs []sourceReading) (string, error) {
 	prompt, err := reviewWithReadings(ctx, lex, drafts, true, refs)
 	if err != nil {
-		return nil, err
-	}
-	var evidence []wire.Practice
-	if len(refs) > 0 {
-		evidence = drafts
+		return "", err
 	}
 	if r.indexed {
 		prompt = `For a 교정: decision include the proposed correction in "edits" on that verdict. Use [{"line":0,"field":"translation","value":"고친 번역"}] with complete replacements. Allowed fields: translation, reading (whole kana line), meaning (include zero-based "use"). Omit edits otherwise. Never change original speech or dictionary identity.` + "\n" + prompt
 	}
-	raw, err := r.checkpointAsk(ctx, "lexical", prompt, func(raw string) error {
-		_, err := decodeReview(raw, len(drafts), nil, evidence...)
-		return err
-	})
+	return prompt, nil
+}
+
+func (r reviewSession) initialLexical(ctx context.Context, lex *sql.DB, drafts []wire.Practice, refs ...sourceReading) ([]string, error) {
+	prompt, err := r.lexicalPrompt(ctx, lex, drafts, refs)
+	if err != nil {
+		return nil, err
+	}
+	var evidence []wire.Practice
+	var raw string
+	if len(refs) > 0 {
+		evidence = drafts
+		raw, err = r.lexicalBatch(ctx, lex, prompt, drafts, refs)
+	} else {
+		raw, err = r.checkpointAsk(ctx, "lexical", prompt, func(raw string) error {
+			_, err := CheckReview(raw, len(drafts))
+			return err
+		})
+	}
 	if err != nil {
 		return nil, err
 	}
