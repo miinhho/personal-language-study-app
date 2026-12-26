@@ -108,12 +108,7 @@ func (s suggestions) propose(ctx context.Context, lex *sql.DB, items []wire.Prac
 			continue
 		}
 		p := items[*report.Index]
-		var picks []struct {
-			Definition string `json:"definition"`
-			Line       *int   `json:"line"`
-			Surface    string `json:"surface"`
-			Meaning    string `json:"meaning"`
-		}
+		var picks []extraQuote
 		if json.Unmarshal(report.Add, &picks) != nil {
 			picks = nil
 		}

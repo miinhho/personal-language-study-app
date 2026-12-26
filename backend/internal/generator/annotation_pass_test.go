@@ -182,3 +182,17 @@ func TestRewordedVoteRequiresIndependentReview(t *testing.T) {
 		t.Fatal(row)
 	}
 }
+
+func TestRetryBadOptionalReferencesWithoutLosingValidCards(t *testing.T) {
+	p := wire.Practice{ID: "p", Lang: "en", Lines: []wire.Line{{Text: "Take a seat.", Mine: true}}}
+	opts := suggestions{"p": {{Usage: wire.Usage{Surface: "seat"}, Gloss: "a chair"}}}
+	calls := 0
+	src := StockSource{Annotate: func(context.Context, string) (string, error) {
+		calls++
+		return `{"index":0,"translations":{"0":"앉으세요"},"chunks":[{"line":9,"surface":"Take a seat","meaning":"앉으세요"},{"line":0,"surface":"Take a seat","meaning":"sit"}],"add":[{"line":0,"surface":"seat","meaning":"자리","definition":"chair"},{"line":0,"surface":"seat","meaning":"지역구","definition":"district"}]}`, nil
+	}}
+	got, err := src.session(nil, "en", "bad-references").collectAnnotations(t.Context(), []wire.Practice{p}, opts, false)
+	if err != nil || calls != 2 || !strings.Contains(got, "앉으세요") || !strings.Contains(got, "자리") || strings.Contains(got, "district") || strings.Contains(got, "sit") || strings.Contains(got, `"line":9`) {
+		t.Fatal(got, calls, err)
+	}
+}

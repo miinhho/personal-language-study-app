@@ -7,6 +7,8 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"log/slog"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -96,7 +98,7 @@ func (r annotationRow) valid(p wire.Practice, stage string, options []spanCandid
 				return false
 			}
 			c := options[*fix.Option]
-			if stage != "annotations" || !strings.HasPrefix(c.Usage.Sense, "chunk:") || c.Line != *fix.Line || c.Usage.Surface != fix.Surface || utf8.RuneCountInString(fix.Meaning) > 80 || sameCardMeaning(c.Usage.Meaning, fix.Meaning) {
+			if stage != "annotations" || !strings.HasPrefix(c.Usage.Sense, "chunk:") || c.Line != *fix.Line || c.Usage.Surface != fix.Surface || utf8.RuneCountInString(fix.Meaning) > 80 {
 				return false
 			}
 		}
@@ -129,21 +131,48 @@ func (r annotationRow) valid(p wire.Practice, stage string, options []spanCandid
 	if count == 0 && len(r.Chunks) == 0 && len(r.Add) == 0 {
 		return false
 	}
-	for _, raw := range []jsontext.Value{r.Chunks, r.Add} {
-		if len(raw) == 0 {
+	return r.filterExtras(p, options, false) == 0
+}
+
+type extraQuote struct {
+	Line       *int   `json:"line"`
+	Surface    string `json:"surface"`
+	Meaning    string `json:"meaning"`
+	Definition string `json:"definition,omitempty"`
+}
+
+// Boundary translations are mandatory and checked separately. Validate
+// optional proposals against the same literal text and dictionary options
+// used to create cards. Never checkpoint an unresolvable proposal.
+func (r *annotationRow) filterExtras(p wire.Practice, options []spanCandidate, drop bool) int {
+	invalid := 0
+	for _, raw := range []*jsontext.Value{&r.Chunks, &r.Add} {
+		if len(*raw) == 0 {
 			continue
 		}
-		var picks []*chunkQuote
-		if raw.Kind() != '[' || json.Unmarshal(raw, &picks) != nil {
-			return false
+		var picks []extraQuote
+		if raw.Kind() != '[' || json.Unmarshal(*raw, &picks) != nil {
+			return -1
 		}
-		for _, q := range picks {
-			if q == nil || q.Line == nil || q.Surface == "" || q.Meaning == "" {
-				return false
+		valid := slices.DeleteFunc(picks, func(q extraQuote) bool {
+			if q.Line == nil || *q.Line < 0 || *q.Line >= len(p.Lines) || q.Surface == "" || !releaseKorean(q.Meaning) || utf8.RuneCountInString(q.Meaning) > 80 {
+				return true
+			}
+			if raw == &r.Add {
+				_, ok := resolveDefinition(options, *q.Line, q.Surface, q.Definition)
+				return !ok
+			}
+			_, _, err := uniqueSurfaceRange(p.Lines[*q.Line].Text, q.Surface)
+			return err != nil
+		})
+		if removed := len(picks) - len(valid); removed > 0 {
+			invalid += removed
+			if drop {
+				*raw, _ = json.Marshal(valid)
 			}
 		}
 	}
-	return true
+	return invalid
 }
 
 // The transcript and options define the identity of a pass. Save each valid
@@ -235,6 +264,11 @@ func (r reviewSession) annotationPass(ctx context.Context, items []wire.Practice
 			seen[i] = true
 			if stage == "annotations" {
 				row.separateRevisions(candidates[items[i].ID])
+			}
+			if stage == "coverage" && attempt > 0 {
+				if n := row.filterExtras(items[i], candidates[items[i].ID], true); n > 0 {
+					slog.Warn("rejected unresolved optional suggestions after retry", "count", n, "dialogue", i)
+				}
 			}
 			if row.valid(items[i], stage, candidates[items[i].ID]) {
 				row.Index = new(i)
