@@ -48,12 +48,12 @@ func TestReviewCheckpointLeaseAndCascade(t *testing.T) {
 	if got, err := ReviewCheckpoint(ctx, db, "en", "owner", payload, "editor", strings.Repeat("b", 64)); err != nil || got != "" {
 		t.Fatalf("mismatched checkpoint: %q %v", got, err)
 	}
-	for _, stage := range []string{"lexical", "approved", "coverage", "annotations"} {
+	for _, stage := range []string{"lexical", "approved", "coverage", "annotations", "listener"} {
 		if err := SaveReviewCheckpoint(ctx, db, "en", "owner", payload, stage, digest, response); err != nil {
 			t.Fatalf("save %s: %v", stage, err)
 		}
 	}
-	for _, stage := range []string{"editor", "lexical", "approved", "coverage", "annotations"} {
+	for _, stage := range []string{"editor", "lexical", "approved", "coverage", "annotations", "listener"} {
 		if got, err := ReviewCheckpoint(ctx, db, "en", "owner", payload, stage, digest); err != nil || got != response {
 			t.Fatalf("independent %s checkpoint: %q %v", stage, got, err)
 		}
@@ -84,8 +84,10 @@ func TestAnnotationCheckpointMigrationPreservesExistingReview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.Down(ctx); err != nil {
-		t.Fatal(err)
+	for range 2 {
+		if _, err := provider.Down(ctx); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if ok, err := ReserveGeneration(ctx, db, "en", "owner", 1); err != nil || !ok {
 		t.Fatal(ok, err)
@@ -105,6 +107,42 @@ func TestAnnotationCheckpointMigrationPreservesExistingReview(t *testing.T) {
 		t.Fatal(got, err)
 	}
 	if err := SaveReviewCheckpoint(ctx, db, "en", "owner", payload, "annotations", digest, response); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestListenerCheckpointMigrationPreservesAnnotation(t *testing.T) {
+	ctx := t.Context()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	provider, err := goose.NewProvider(goose.DialectSQLite3, db, migrations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.Down(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := ReserveGeneration(ctx, db, "ja", "owner", 1); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	const payload, response = `{"group":1}`, `[{"accepted":true}]`
+	digest := strings.Repeat("a", 64)
+	if err := StageReview(ctx, db, "ja", "owner", payload); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveReviewCheckpoint(ctx, db, "ja", "owner", payload, "annotations", digest, response); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ReviewCheckpoint(ctx, db, "ja", "owner", payload, "annotations", digest); err != nil || got != response {
+		t.Fatalf("preserved annotation: %q %v", got, err)
+	}
+	if err := SaveReviewCheckpoint(ctx, db, "ja", "owner", payload, "listener", digest, response); err != nil {
 		t.Fatal(err)
 	}
 }
