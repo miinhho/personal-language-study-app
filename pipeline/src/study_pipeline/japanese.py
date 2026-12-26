@@ -47,6 +47,12 @@ def japanese_forms(word, tags):
             if not word.endswith(ending):
                 continue
             stem = word[:-1]
+        elif tag in {"v5r-i", "v5aru"} and word.endswith("る"):
+            stem = word[:-1]
+            # ある has regular godan te/volitional forms but an irregular
+            # negative. Honorific -aru verbs use -i before ます.
+            polite = "い" if tag == "v5aru" else "り"
+            negative, te, wish = "ら", "って", "ろう"
         elif tag in {"v1", "v1-s"} and word.endswith("る"):
             stem, polite, negative, te, wish = word[:-1], "", "", "て", "よう"
         elif tag == "vs":
@@ -67,11 +73,22 @@ def japanese_forms(word, tags):
         yield stem + wish
         yield stem + te
         yield stem + te[:-1] + ("だ" if te.endswith("で") else "た")
-        if word not in {"ある", "有る", "在る"}:
+        if tag != "v5r-i" and word not in {"ある", "有る", "在る"}:
             yield stem + negative + "ない"
             yield stem + negative + "なかった"
+        elif word == "ある":
+            yield "ない"
+            yield "なかった"
         for ending in ("ます", "ました", "ません", "ませんでした"):
             yield stem + polite + ending
+        # Desire uses the continuative stem, which differs from the polite
+        # stem of honorific -aru verbs (くださりたい, not くださいたい).
+        yield stem + ("り" if tag == "v5aru" else polite) + "たい"
+        # Existential ある/いる are stative. Avoid generating progressive
+        # forms for those entries as if they had the same sense.
+        if tag != "v5r-i" and word not in {"いる", "居る"}:
+            yield stem + te + "いる"
+            yield stem + te + "る"
 
 
 def japanese(db: sqlite3.Connection, stream, labels: dict[str, str]):

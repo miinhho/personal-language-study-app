@@ -178,6 +178,77 @@ def test_japanese_class_specific_forms(lemma, tag, expected, wrong):
     assert wrong not in forms
 
 
+@pytest.mark.parametrize(
+    ("lemma", "tag", "expected", "excluded"),
+    [
+        (
+            "ある",
+            "v5r-i",
+            {"あります", "ありません", "あった", "ない", "なかった"},
+            {"あらない", "あっている"},
+        ),
+        ("有る", "v5r-i", {"有ります", "有った"}, {"有らない", "有っている"}),
+        (
+            "くださる",
+            "v5aru",
+            {"くださいます", "くださいました", "くださった"},
+            {"くださります", "くださいたい"},
+        ),
+        ("おっしゃる", "v5aru", {"おっしゃいます", "おっしゃって"}, {"おっしゃります"}),
+        ("なさる", "v5aru", {"なさいます", "なさった"}, {"なさります"}),
+        ("食べる", "v1", {"食べたい", "食べている", "食べてる"}, {"食べりたい"}),
+        ("泳ぐ", "v5g", {"泳ぎたい", "泳いでいる", "泳いでる"}, {"泳いている"}),
+        ("行く", "v5k-s", {"行きたい", "行っている"}, {"行いている"}),
+        ("予約", "vs", {"予約したい", "予約している"}, {"予約たい"}),
+        ("来る", "vk", {"来たい", "来ている"}, {"来りたい"}),
+        ("くる", "vk", {"きたい", "きている"}, {"くたい"}),
+        ("いる", "v1", {"いたい"}, {"いている"}),
+    ],
+)
+def test_japanese_common_constructions(lemma, tag, expected, excluded):
+    forms = set(japanese_forms(lemma, [tag]))
+    assert expected <= forms
+    assert not excluded & forms
+
+
+def test_japanese_constructions_are_linked_to_the_original_sense():
+    words = []
+    for word, tag in (("ある", "v5r-i"), ("くださる", "v5aru"), ("食べる", "v1")):
+        words.append(
+            {
+                "id": str(len(words) + 1),
+                "kanji": [],
+                "kana": [{"text": word, "appliesToKanji": []}],
+                "sense": [
+                    {
+                        "gloss": [{"text": word, "lang": "eng"}],
+                        "partOfSpeech": [tag],
+                        "appliesToKana": ["*"],
+                        "appliesToKanji": ["*"],
+                        "related": [],
+                        "antonym": [],
+                        "field": [],
+                        "misc": [],
+                    }
+                ],
+            }
+        )
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.executescript(SCHEMA)
+        japanese(db, BytesIO(json.dumps({"words": words}).encode()), {})
+        assert set(
+            db.execute("""
+            SELECT f.lemma,s.lemma FROM forms f JOIN senses s ON s.id=f.sense
+            WHERE f.lemma IN ('ありません','くださいます','食べたい','食べている','くださります')
+        """)
+        ) == {
+            ("ありません", "ある"),
+            ("くださいます", "くださる"),
+            ("食べたい", "食べる"),
+            ("食べている", "食べる"),
+        }
+
+
 def test_japanese_reading_and_verb_restrictions_survive_lookup_expansion():
     def sense(gloss, reading, tags):
         return {
