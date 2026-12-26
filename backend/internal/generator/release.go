@@ -25,8 +25,8 @@ func ReleasePrompt(practices []wire.Practice) (string, error) {
 	}
 	return `You are a final independent bilingual judge of English and Japanese dialogues for Korean learners. Read each dialogue and its metadata as supplied. Judge each item separately from the text itself. The array position is the zero-based index.
 Reconstruct the common ground from spoken lines only. Plans are intended outcomes, never evidence. Return one turn per line in order, starting at zero. Format: {"line":0,"prior":"none","effect":"advance","evidence":"한국어로 근거와 변화 설명"}. Decide prior and effect independently.
-1. prior: Does this speaker assert or confirm something was already said, listed, offered or agreed in this exchange? Include affirmative answers about earlier speech even if the speaker also adds new information. Use "supported" only with "source" (earlier zero-based line number) and "quote" (exact substring of that original line establishing the specific fact). Check the actual list, speaker, polarity and quantity. A question or suggestion does not establish its own premise. If the fact is absent or contradicted, use "unsupported". Otherwise use "none" for ordinary turns including reports of prior actions outside this conversation. Omit source and quote unless supported.
-2. effect: Use "advance" for an answer, action, new information, genuine request or appropriate social turn. For a recheck of already provided information use "confirm" only with prior="supported" and an extra "purpose" field explaining in Korean the concrete ambiguity or consequence justifying it. If a paraphrase or synonym merely repeats a resolved question, use "redundant". Omit purpose unless confirming.
+1. prior: Does this speaker assert or confirm something was already said, listed, offered or agreed in this exchange? Include affirmative answers about earlier speech even if the speaker also adds new information. Use "supported" only with "source" (earlier zero-based line number) and "quote" (exact substring of that original line establishing the specific fact). Check the actual list, speaker, polarity and quantity. Distinguish answering a question now from claiming a past speech act. For a direct yes/no answer about the world, the reply itself establishes the fact now (prior=none). When the question asks whether someone already said or listed a detail in this conversation, an affirmative answer needs actual earlier words beyond the question. If the fact is absent or contradicted, use "unsupported". Otherwise use "none" for ordinary turns including reports of prior actions outside this conversation. Omit source and quote unless supported.
+2. effect: Use "advance" for an answer, action, new information, genuine request or appropriate social turn. For a recheck of already provided information use "confirm" only with prior="supported" and two extra fields: "trigger" quoting exact words in this current original line that introduce a competing interpretation, a new application or an explicit risk, and "purpose" explaining that distinction in Korean. A restatement of an unambiguous rule, even as a yes/no question with different wording, is "redundant". Do not invent confusion or consequences. If the speaker simply asks a new question, use advance. Omit trigger and purpose unless confirming.
 Give concise Korean evidence for both decisions. Any unsupported prior or redundant effect rejects the item. Still report all turns and all four checks.
 roles: Follow mine=true as the learner and mine=false as the partner. Check who asks, offers, acts and responds across turns. Reject substantive contradictions in speaker roles, location or timing. Allow ordinary ellipsis and shared context.
 naturalness: Check idiom, grammar, register and connected replies. Check whether the target grammar causes an abrupt, unexplained switch between polite and casual speech by the same speaker. Assess every turn, including words outside the annotated expression. In the evidence, quote the least idiomatic short phrase in the original and explain why it does or does not work here. Compare its ordinary native usage with the intended meaning, particularly collocations, measurement, and nouns with several senses. Reject a misleading model for learners even if the translation makes the intention guessable. Accept genuine colloquial variants without demanding a stylistic rewrite.
@@ -40,6 +40,7 @@ Release data: ` + string(data), nil
 type turnReview struct {
 	Line     *int    `json:"line"`
 	Prior    string  `json:"prior"`
+	Trigger  *string `json:"trigger,omitempty"`
 	Purpose  *string `json:"purpose,omitempty"`
 	Effect   string  `json:"effect"`
 	Evidence string  `json:"evidence"`
@@ -77,11 +78,14 @@ func coherentTurns(turns []turnReview, lines []wire.Line) (bool, error) {
 		}
 		switch turn.Effect {
 		case "confirm":
+			if turn.Quote == nil || turn.Trigger == nil || strings.TrimSpace(*turn.Trigger) == "" || !strings.Contains(lines[i].Text, *turn.Trigger) || *turn.Trigger == *turn.Quote {
+				return false, fmt.Errorf("missing distinct confirmation evidence at line %d", i)
+			}
 			if turn.Prior != "supported" || turn.Purpose == nil || !releaseKorean(*turn.Purpose) {
 				return false, fmt.Errorf("unexplained confirmation at line %d", i)
 			}
 		case "advance", "redundant":
-			if turn.Purpose != nil {
+			if turn.Trigger != nil || turn.Purpose != nil {
 				return false, fmt.Errorf("unexpected confirmation purpose at line %d", i)
 			}
 			if turn.Effect == "redundant" {

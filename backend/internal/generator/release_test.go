@@ -127,12 +127,12 @@ func TestReleaseTurnEvidence(t *testing.T) {
 	fixtures := releaseFixtures(1)
 	fixtures[0].Lines[2].Text = "The blue line leaves at three."
 	fixtures[0].Lines[2].Translation = "파란색 노선은 세 시에 출발합니다."
-	fixtures[0].Lines[3].Text = "Three?"
+	fixtures[0].Lines[3].Text = "Three? I heard thirteen."
 	check := func(turn string) error {
 		_, err := CheckRelease("["+strings.Replace(acceptedRelease, original, turn, 1)+"]", fixtures)
 		return err
 	}
-	const valid = `{"line":3,"effect":"confirm","purpose":"탑승 시각을 잘못 들으면 열차를 놓친다.","prior":"supported","source":2,"quote":"at three","evidence":"승객이 놓치지 않으려고 출발 시각을 재확인한다."}`
+	const valid = `{"line":3,"effect":"confirm","trigger":"I heard thirteen","purpose":"탑승 시각을 잘못 들으면 열차를 놓친다.","prior":"supported","source":2,"quote":"at three","evidence":"승객이 놓치지 않으려고 출발 시각을 재확인한다."}`
 	if err := check(valid); err != nil {
 		t.Fatal(err)
 	}
@@ -143,6 +143,8 @@ func TestReleaseTurnEvidence(t *testing.T) {
 		strings.Replace(valid, "at three", "세 시", 1),
 		strings.Replace(valid, "at three", "at five", 1),
 		strings.Replace(valid, "at three", "", 1),
+		strings.Replace(valid, `"trigger":"I heard thirteen",`, "", 1),
+		strings.Replace(valid, "I heard thirteen", "I heard five", 1),
 		strings.Replace(valid, "confirm", "advance", 1),
 		strings.Replace(valid, `"purpose":"탑승 시각을 잘못 들으면 열차를 놓친다.",`, "", 1),
 		strings.Replace(valid, `"prior":"supported"`, `"prior":"none"`, 1),
