@@ -5,14 +5,98 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/generator"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
+
+func TestImportReviewBeforeSave(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	lexPath := filepath.Join(dir, "lex.sqlite")
+	lex, err := sql.Open("sqlite3", lexPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lex.Exec(`CREATE TABLE senses(id,lang,lemma,gloss,reading);
+		INSERT INTO senses VALUES('en:arrive','en','make it','arrive in time','');`); err != nil {
+		t.Fatal(err)
+	}
+	if err := lex.Close(); err != nil {
+		t.Fatal(err)
+	}
+	lex, err = database.OpenLexicon(ctx, lexPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lex.Close()
+	data, err := os.ReadFile("../../../contracts/practice.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, report string
+		failure      bool
+		wantSave     bool
+	}{
+		{"structural only", "", false, true},
+		{"accepted", `[{"index":0,"accepted":true,"reason":""}]`, false, true},
+		{"rejected", `[{"index":0,"accepted":false,"reason":"번역 오류"}]`, false, false},
+		{"malformed", `[{"index":0,"reason":""}]`, false, false},
+		{"adapter failed", "", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			var review generator.Generate
+			if tc.name != "structural only" {
+				review = func(_ context.Context, prompt string) (string, error) {
+					if !strings.Contains(prompt, "arrive in time") {
+						t.Fatal("missing dictionary evidence")
+					}
+					if tc.failure {
+						return "", fmt.Errorf("adapter failed")
+					}
+					return tc.report, nil
+				}
+			}
+			err = importPractice(ctx, db, lex, strings.NewReader(string(data)), review)
+			if (err == nil) != tc.wantSave {
+				t.Fatalf("unexpected result: %v", err)
+			}
+			for _, table := range []string{"practices", "outbox"} {
+				var n int
+				if err := db.QueryRow("SELECT count(*) FROM " + table).Scan(&n); err != nil {
+					t.Fatal(err)
+				}
+				want := 0
+				if tc.wantSave {
+					want = 1
+				}
+				if n != want {
+					t.Fatalf("%s: got %d want %d", table, n, want)
+				}
+			}
+		})
+	}
+	// The CLI still accepts an import without an adapter.
+	if err := run(ctx, []string{"-db", filepath.Join(dir, "cli.sqlite"), "-lexicon", lexPath,
+		"-import", "../../../contracts/practice.json"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(ctx, []string{"-check", "--", "adapter"}); err == nil {
+		t.Fatal("accepted adapter for unrelated operation")
+	}
+}
 
 func TestMissingBackupSource(t *testing.T) {
 	dir := t.TempDir()

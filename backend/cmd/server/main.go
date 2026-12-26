@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -19,6 +20,7 @@ import (
 	"github.com/miinhho/personal-language-study-app/backend/internal/generator"
 	"github.com/miinhho/personal-language-study-app/backend/internal/relay"
 	"github.com/miinhho/personal-language-study-app/backend/internal/studytools"
+	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
 func main() {
@@ -57,6 +59,7 @@ func run(ctx context.Context, args []string) error {
 	offset := flags.Int("offset", 0, "skip results for -lookup or -related (50 per page)")
 	file := flags.String("import", "", "validate and store a practice JSON file")
 	target := flags.Int("target", 0, "refill unread stock up to 1-50 items. Follow with -- and an ACP command")
+	batch := flags.Int("batch", 1, "draft and review 1-5 dialogues per group with -target")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -66,12 +69,16 @@ func run(ctx context.Context, args []string) error {
 			actions++
 		}
 	}
-	if actions != 1 || *path == "" || (*lang != "en" && *lang != "ja") || *target < 0 || *target > 50 || (*target > 0) != (flags.NArg() > 0) {
+	if actions != 1 || *path == "" || (*lang != "en" && *lang != "ja") || *target < 0 || *target > 50 ||
+		(*target > 0 && flags.NArg() == 0) || (flags.NArg() > 0 && *target == 0 && *file == "") {
 		flags.Usage()
-		return errors.New("select exactly one operation, with an adapter command only for -target")
+		return errors.New("select exactly one operation, with an adapter command only for -target or -import")
 	}
 	if *cue != "" && *lemma == "" {
 		return errors.New("-cue requires -lookup")
+	}
+	if *batch < 1 || *batch > 5 || (*batch != 1 && *target == 0) {
+		return errors.New("-batch requires -target and a value from 1 to 5")
 	}
 	if *offset < 0 || (*offset > 0 && *lemma == "" && *related == "") {
 		return errors.New("-offset must be nonnegative and used with -lookup or -related")
@@ -129,16 +136,15 @@ func run(ctx context.Context, args []string) error {
 			return err
 		}
 		defer src.Close()
-		p, err := generator.Parse(ctx, lex, src, "")
-		if err != nil {
-			return err
+		var review generator.Generate
+		if flags.NArg() > 0 {
+			review = func(ctx context.Context, prompt string) (string, error) {
+				return acp.Generate(ctx, flags.Args(), prompt, *lexicon)
+			}
 		}
-		if err := database.Save(ctx, db, p); err != nil {
-			return err
-		}
-		slog.Info("practice queued", "id", p.ID)
+		return importPractice(ctx, db, lex, src, review)
 	case *target > 0:
-		return generator.Refill(ctx, db, lex, *lang, *target, func(ctx context.Context, prompt string) (string, error) {
+		return generator.Refill(ctx, db, lex, *lang, *target, *batch, func(ctx context.Context, prompt string) (string, error) {
 			return acp.Generate(ctx, flags.Args(), prompt, *lexicon)
 		})
 	case *check:
@@ -150,5 +156,36 @@ func run(ctx context.Context, args []string) error {
 			fmt.Printf("%s unread: %d\n", language, n)
 		}
 	}
+	return nil
+}
+
+// An adapter is optional for manual imports. When provided, its independent
+// review must succeed before the practice or its outbox entry can be saved.
+func importPractice(ctx context.Context, db, lex *sql.DB, src io.Reader, review generator.Generate) error {
+	p, err := generator.Parse(ctx, lex, src, "")
+	if err != nil {
+		return err
+	}
+	if review != nil {
+		prompt, err := generator.ReviewPrompt(ctx, lex, []wire.Practice{p})
+		if err != nil {
+			return err
+		}
+		report, err := review(ctx, prompt)
+		if err != nil {
+			return fmt.Errorf("review import: %w", err)
+		}
+		reasons, err := generator.CheckReview(report, 1)
+		if err != nil {
+			return fmt.Errorf("review import: %w", err)
+		}
+		if reasons[0] != "" {
+			return fmt.Errorf("review rejected import: %s", reasons[0])
+		}
+	}
+	if err := database.Save(ctx, db, p); err != nil {
+		return err
+	}
+	slog.Info("practice queued", "id", p.ID)
 	return nil
 }
