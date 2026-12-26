@@ -91,12 +91,22 @@ func TestExcerptLongestRegisteredInflection(t *testing.T) {
 
 func TestReplacementsRotateFailedTasksWithoutChangingPendingWork(t *testing.T) {
 	var attempts rejectedTasks
-	scenes := []sceneBrief{{Category: categories[0], Sense: "a"}, {Category: categories[1], Sense: "b"}}
+	scenes := []sceneBrief{{Category: categories[0], Sense: "a", Goal: "친구에게 화분을 맡기기"}, {Category: categories[1], Sense: "b"}}
 	attempts.remember(scenes, []wire.Practice{{Category: categories[1]}})
 	p := plan{Interest: categories[0], Curriculum: curriculum{Candidates: []curriculumSense{{Sense: "a"}, {Sense: "b"}}}}
 	attempts.adjust(&p)
 	if p.labels(2)[0] != categories[1] || len(p.Curriculum.Candidates) != 1 || p.Curriculum.Candidates[0].Sense != "b" {
 		t.Fatal(p)
+	}
+	for _, label := range p.labels(1) {
+		if label == categories[0] {
+			t.Fatal("singleton returned a previously failed category")
+		}
+	}
+	renamed := testSceneBrief(categories[1], "")
+	renamed.Goal = scenes[0].Goal
+	if _, err := parseScenes(sceneTestJSON(t, renamed), p, 1); err == nil {
+		t.Fatal("failed goal repeated under a different category")
 	}
 	staged := pendingGroup{Version: 2, Scenes: scenes}
 	if staged.restore(p).labels(2)[0] != categories[0] {

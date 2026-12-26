@@ -46,6 +46,7 @@ type reviewTarget struct {
 }
 
 type plan struct {
+	avoidGoals       []string
 	attempted        map[string]int
 	assignedLabels   []string
 	FunctionPractice []database.FunctionPractice `json:"-"`
@@ -193,6 +194,15 @@ func (p plan) labels(n int) []string {
 		// an unsuccessful category. Preserve stock and interest order within ties.
 		if len(p.attempted) > 0 {
 			slices.SortStableFunc(labels, func(a, b string) int { return cmp.Compare(p.attempted[a], p.attempted[b]) })
+		}
+		if n == 1 && len(p.attempted) > 0 {
+			// A singleton previously offered all categories even on replacement.
+			// Keep choice among the least attempted categories instead of retrying
+			// the exact failed task at the front of the next planning window.
+			cut := slices.IndexFunc(labels, func(label string) bool { return p.attempted[label] > p.attempted[labels[0]] })
+			if cut > 0 {
+				return labels[:cut]
+			}
 		}
 		if n > 1 {
 			return labels[:n]

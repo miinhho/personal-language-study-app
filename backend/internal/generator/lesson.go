@@ -103,6 +103,7 @@ func bindDialogues(raw, lang string, scenes []sceneBrief) ([]jsontext.Value, err
 // sense and the existing review-specific retry policy. These observations
 // last one refill; a rejected lesson is never counted as learner exposure.
 type rejectedTasks struct {
+	goals      []string
 	categories map[string]int
 	senses     map[string]bool
 }
@@ -117,6 +118,7 @@ func (a *rejectedTasks) remember(scenes []sceneBrief, accepted []wire.Practice) 
 			continue
 		}
 		a.categories[scene.Category]++
+		a.goals = append(a.goals, scene.Goal)
 		if scene.Sense != "" {
 			a.senses[scene.Sense] = true
 		}
@@ -127,6 +129,7 @@ func (a rejectedTasks) adjust(p *plan) {
 		return
 	}
 	p.attempted = a.categories
+	p.avoidGoals = a.goals
 	blocked := func(c curriculumSense) bool { return a.senses[c.Sense] }
 	p.Curriculum.Candidates = slices.DeleteFunc(p.Curriculum.Candidates, blocked)
 	p.Curriculum.Contrasts = slices.DeleteFunc(p.Curriculum.Contrasts, blocked)
