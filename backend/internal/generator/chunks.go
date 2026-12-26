@@ -44,7 +44,9 @@ func (s suggestions) proposeChunks(p wire.Practice, raw []byte) {
 		if p.Lang == "ja" && (utf8.RuneCountInString(q.Surface) < 3 || !contains(q.Surface, unicode.Hiragana, unicode.Katakana, unicode.Han)) {
 			continue
 		}
-		if strings.Trim(text, " .!?…。、！？") == strings.Trim(q.Surface, " .!?…。、！？") {
+		// A short complete learner move can be the reusable expression.
+		// Do not turn every partner line into a duplicate sentence card.
+		if !p.Lines[i].Mine && strings.Trim(text, " .!?…。、！？") == strings.Trim(q.Surface, " .!?…。、！？") {
 			continue
 		}
 		u := wire.Usage{Start: start, End: end, Surface: q.Surface, Lemma: q.Surface, Meaning: q.Meaning, Sense: fmt.Sprintf("chunk:%s:%d:%d:%d", p.ID, i, start, end)}

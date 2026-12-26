@@ -49,3 +49,16 @@ func TestBadContextQuotesNeverDisplaceVerifiedContent(t *testing.T) {
 		}
 	}
 }
+
+func TestSelfContainedLearnerMoveStillNeedsIndependentApproval(t *testing.T) {
+	p := wire.Practice{ID: "p", Lang: "ja", Lines: []wire.Line{{Mine: true, Text: "少し待ってもらえますか。"}}}
+	s := suggestions{}
+	s.proposeChunks(p, []byte(`[{"line":0,"surface":"少し待ってもらえますか","meaning":"잠깐 기다려 주시겠어요?"}]`))
+	if len(s[p.ID]) != 1 || len(p.Lines[0].Chunks) != 0 {
+		t.Fatal(s)
+	}
+	s.confirm([]wire.Practice{p}, `[{"index":0,"keep":[]}]`, nil)
+	if len(s[p.ID]) != 0 {
+		t.Fatal(s)
+	}
+}
