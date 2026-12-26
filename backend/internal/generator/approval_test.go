@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
 func TestApprovedPracticeResumesWithFiveCallDailyBudget(t *testing.T) {
@@ -72,5 +73,44 @@ func TestApprovedPracticeResumesWithFiveCallDailyBudget(t *testing.T) {
 	}
 	if count, err := database.Unread(ctx, db, "en"); err != nil || count != 1 {
 		t.Fatalf("publication: %d %v", count, err)
+	}
+}
+
+func TestApprovalSelectionUsesOnlyFrozenFocus(t *testing.T) {
+	items := []wire.Practice{
+		{ID: "a", Category: "교통", Situation: "기차를 확인한다", Lines: []wire.Line{{Uses: []wire.Usage{{Sense: "rail"}, {Sense: "tram"}}}}},
+		{ID: "b", Category: "여행", Situation: "노면전차를 확인한다", Lines: []wire.Line{{Uses: []wire.Usage{{Sense: "tram"}}}}},
+	}
+	focus := map[string][]string{"a": {"rail"}, "b": {"tram"}}
+	if got := selectApprovalFocus(items, focus, nil, 2); len(got) != 2 || got[0] != 0 || got[1] != 1 {
+		t.Fatalf("optional tram collided with B's focus: %v", got)
+	}
+	if got := selectApprovalFocus(items, focus, map[string]bool{"rail": true}, 2); len(got) != 1 || got[0] != 1 {
+		t.Fatalf("optional tram rescued stale A: %v", got)
+	}
+	if len(items[0].Lines[0].Uses) != 2 {
+		t.Fatal("selection modified approved annotations")
+	}
+}
+
+func TestApprovalCheckpointRequiresSameListenerPolicy(t *testing.T) {
+	ctx := t.Context()
+	db := studyDB(t, filepath.Join(t.TempDir(), "study.sqlite"))
+	if ok, err := database.ReserveGeneration(ctx, db, "en", "owner", 1); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	const payload = `{"group":1}`
+	if err := database.StageReview(ctx, db, "en", "owner", payload); err != nil {
+		t.Fatal(err)
+	}
+	r := reviewSession{db: db, lang: "en", owner: "owner", payload: payload}
+	if err := r.saveApproval(ctx, []wire.Practice{{ID: "a", Lang: "en"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if a, err := loadApproval(ctx, db, "en", "owner", payload, false); err != nil || a == nil {
+		t.Fatal(a, err)
+	}
+	if a, err := loadApproval(ctx, db, "en", "owner", payload, true); err != nil || a != nil {
+		t.Fatal(a, err)
 	}
 }

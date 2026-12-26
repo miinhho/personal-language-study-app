@@ -91,7 +91,7 @@ func (s StockSource) prepare(ctx context.Context, db, lex *sql.DB, lang, owner s
 		// A selected transcript only needs annotation and publication. Its
 		// remaining call budget is checked by the annotation stage itself.
 		if !group.needsRewrite() && s.Planned {
-			approved, err := loadApproval(ctx, db, lang, owner, payload)
+			approved, err := loadApproval(ctx, db, lang, owner, payload, s.Listen != nil)
 			if err != nil {
 				return group, "", err
 			}

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
@@ -26,15 +27,17 @@ type approvedReview struct {
 	Revisions map[string]*draftRevision  `json:"revisions,omitempty"`
 }
 
-func approvalDigest(payload string) string {
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(payload)))
+func approvalDigest(payload string, listen bool) string {
+	// Change the version whenever the release policy changes in a way that
+	// makes an earlier approval insufficient for publication.
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("approval-v2:%t:%s", listen, payload))))
 }
 
-func loadApproval(ctx context.Context, db *sql.DB, lang, owner, payload string) (*approvedReview, error) {
+func loadApproval(ctx context.Context, db *sql.DB, lang, owner, payload string, listen bool) (*approvedReview, error) {
 	if payload == "" {
 		return nil, nil
 	}
-	raw, err := database.ReviewCheckpoint(ctx, db, lang, owner, payload, "approved", approvalDigest(payload))
+	raw, err := database.ReviewCheckpoint(ctx, db, lang, owner, payload, "approved", approvalDigest(payload, listen))
 	if err != nil || raw == "" {
 		return nil, err
 	}
@@ -80,7 +83,7 @@ func (r reviewSession) saveApproval(ctx context.Context, items []wire.Practice, 
 	if err != nil {
 		return err
 	}
-	return database.SaveReviewCheckpoint(ctx, r.db, r.lang, r.owner, r.payload, "approved", approvalDigest(r.payload), string(raw))
+	return database.SaveReviewCheckpoint(ctx, r.db, r.lang, r.owner, r.payload, "approved", approvalDigest(r.payload, r.source.Listen != nil), string(raw))
 }
 
 func (r *reviewSession) restoreApproval(a *approvedReview) ([]wire.Practice, error) {
@@ -93,7 +96,7 @@ func (r *reviewSession) restoreApproval(a *approvedReview) ([]wire.Practice, err
 
 // Recheck after a suspension or a slow annotation call. The selected text is
 // frozen, but stock and review demand can change independently of it.
-func (s StockSource) revalidateApproval(ctx context.Context, db, lex *sql.DB, lang string, p plan, slots int, items []wire.Practice) ([]wire.Practice, error) {
+func (s StockSource) revalidateApproval(ctx context.Context, db, lex *sql.DB, lang string, p plan, slots int, items []wire.Practice, focus map[string][]string) ([]wire.Practice, error) {
 	if len(items) == 0 {
 		return items, nil
 	}
@@ -107,8 +110,7 @@ func (s StockSource) revalidateApproval(ctx context.Context, db, lex *sql.DB, la
 		}
 		return items, nil
 	}
-	rules := selectionRules{stock: current.stockSenses}
-	selected := rules.choose(items, make([]string, len(items)), slots)
+	selected := selectApprovalFocus(items, focus, current.stockSenses, slots)
 	if len(selected) == len(items) {
 		return items, nil
 	}
@@ -117,4 +119,22 @@ func (s StockSource) revalidateApproval(ctx context.Context, db, lex *sql.DB, la
 		filtered = append(filtered, items[i])
 	}
 	return filtered, rejectedDraft(database.ErrDuplicatePractice)
+}
+
+// Optional annotations can add Uses after release. Only the frozen focus
+// senses may satisfy novelty or collide with another selected practice.
+func selectApprovalFocus(items []wire.Practice, focus map[string][]string, stock map[string]bool, slots int) []int {
+	views := slices.Clone(items)
+	for i, p := range items {
+		views[i].Lines = slices.Clone(p.Lines)
+		for j, line := range p.Lines {
+			views[i].Lines[j].Uses = nil
+			for _, use := range line.Uses {
+				if slices.Contains(focus[p.ID], use.Sense) {
+					views[i].Lines[j].Uses = append(views[i].Lines[j].Uses, use)
+				}
+			}
+		}
+	}
+	return (selectionRules{stock: stock}).choose(views, make([]string, len(views)), slots)
 }

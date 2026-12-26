@@ -225,7 +225,7 @@ func (source StockSource) Refill(ctx context.Context, db, lexicon *sql.DB, lang 
 		run.nearby = group.nearby
 		var approval *approvedReview
 		if source.Planned {
-			approval, err = loadApproval(ctx, db, lang, owner, payload)
+			approval, err = loadApproval(ctx, db, lang, owner, payload, source.Listen != nil)
 			if err != nil {
 				return err
 			}
@@ -252,7 +252,7 @@ func (source StockSource) Refill(ctx context.Context, db, lexicon *sql.DB, lang 
 			}
 		}
 		validate := func() error {
-			valid, check := source.revalidateApproval(ctx, db, lexicon, lang, plan, n, accepted)
+			valid, check := source.revalidateApproval(ctx, db, lexicon, lang, plan, n, accepted, run.focus)
 			var invalid *draftRejection
 			if check != nil && !errors.As(check, &invalid) {
 				return check
