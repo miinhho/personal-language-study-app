@@ -36,8 +36,8 @@ var englishSpanWord = regexp.MustCompile(`[\pL\pN]+(?:['’‐‑-][\pL\pN]+)*`)
 
 // spanCandidates finds exact dictionary forms for additional annotations. The
 // caller chooses senses in context. Search is bounded to eight lines and
-// indexed lookups of the generated terms. Terms with more than four
-// dictionary senses are omitted to avoid arbitrary sense selection.
+// indexed lookups of the generated terms. Ambiguous terms are offered with
+// their complete set of distinct content senses, or omitted when too broad.
 func spanCandidates(ctx context.Context, lex *sql.DB, p wire.Practice) ([]spanCandidate, error) {
 	if p.Lang != "en" && p.Lang != "ja" {
 		return nil, fmt.Errorf("unsupported language %q", p.Lang)
@@ -69,9 +69,12 @@ func spanCandidates(ctx context.Context, lex *sql.DB, p wire.Practice) ([]spanCa
 		if p.Lang == "en" {
 			words := englishSpanWord.FindAllStringIndex(l.Text, -1)
 			for i, word := range words {
-				for n := 1; n <= 4 && i+n <= len(words); n++ {
+				for n := 1; n <= 8 && i+n <= len(words); n++ {
 					begin, end := word[0], words[i+n-1][1]
 					surface := l.Text[begin:end]
+					if n > 1 && strings.TrimSpace(l.Text[words[i+n-2][1]:words[i+n-1][0]]) != "" {
+						break
+					}
 					if n > 1 && len(strings.Fields(surface)) != n {
 						continue
 					}
@@ -91,14 +94,15 @@ func spanCandidates(ctx context.Context, lex *sql.DB, p wire.Practice) ([]spanCa
 				if !japaneseSpanStart(runes, i) {
 					continue
 				}
-				for n := 2; n <= 12 && i+n <= len(runes); n++ {
+				for n := 2; n <= 24 && i+n <= len(runes); n++ {
 					end := i + n
 					if !japaneseSpanEnd(runes, end) {
 						continue
 					}
 					surface := string(runes[i:end])
-					if !strings.ContainsFunc(surface, func(r rune) bool {
-						return unicode.Is(unicode.Han, r) || unicode.Is(unicode.Hiragana, r) || unicode.Is(unicode.Katakana, r)
+					if strings.ContainsFunc(surface, func(r rune) bool {
+						return !(unicode.Is(unicode.Han, r) || unicode.Is(unicode.Hiragana, r) ||
+							unicode.Is(unicode.Katakana, r) || strings.ContainsRune("ー々ヶ", r))
 					}) {
 						continue
 					}
@@ -127,10 +131,9 @@ func spanCandidates(ctx context.Context, lex *sql.DB, p wire.Practice) ([]spanCa
 			eligible = append(eligible, span)
 		}
 	}
-	// Prefer multiword expressions in English and longer dictionary forms in
-	// Japanese. Prefer learner turns at equal length, then earlier dialogue positions.
+	// Prefer dictionary expressions and learner turns before isolated words.
 	slices.SortFunc(eligible, func(a, b spanTerm) int {
-		if n := cmp.Compare(b.weight, a.weight); n != 0 {
+		if n := cmp.Compare(spanPhraseRank(p.Lang, hits[b.term]), spanPhraseRank(p.Lang, hits[a.term])); n != 0 {
 			return n
 		}
 		if p.Lines[a.line].Mine != p.Lines[b.line].Mine {
@@ -138,6 +141,12 @@ func spanCandidates(ctx context.Context, lex *sql.DB, p wire.Practice) ([]spanCa
 				return -1
 			}
 			return 1
+		}
+		if n := cmp.Compare(b.weight, a.weight); n != 0 {
+			return n
+		}
+		if n := cmp.Compare(len(hits[a.term]), len(hits[b.term])); n != 0 {
+			return n
 		}
 		if n := cmp.Compare(a.line, b.line); n != 0 {
 			return n
@@ -157,7 +166,14 @@ func spanCandidates(ctx context.Context, lex *sql.DB, p wire.Practice) ([]spanCa
 				break
 			}
 			if alternatives+len(hits[span.term]) > 20 || perLine[span.line] >= cap || slices.ContainsFunc(selected, func(s spanTerm) bool {
-				return s.line == span.line && span.start < s.end && s.start < span.end
+				if s.line == span.line && span.start < s.end && s.start < span.end {
+					return true
+				}
+				return slices.ContainsFunc(hits[s.term], func(a spanSense) bool {
+					return slices.ContainsFunc(hits[span.term], func(b spanSense) bool {
+						return a.lemma == b.lemma
+					})
+				})
 			}) {
 				continue
 			}
@@ -177,6 +193,25 @@ func spanCandidates(ctx context.Context, lex *sql.DB, p wire.Practice) ([]spanCa
 	return result, nil
 }
 
+// Japanese expressions often contain an internal particle. English
+// multiword headwords include phrasal verbs and fixed expressions.
+func spanPhraseRank(lang string, hits []spanSense) int {
+	for _, hit := range hits {
+		if lang == "en" && strings.Contains(hit.lemma, " ") {
+			return 1
+		}
+		if lang == "ja" {
+			r := []rune(hit.lemma)
+			for i := 1; i+1 < len(r); i++ {
+				if strings.ContainsRune("をにがとへで", r[i]) {
+					return 1
+				}
+			}
+		}
+	}
+	return 0
+}
+
 func japaneseSpanStart(r []rune, i int) bool {
 	if i == 0 {
 		return true
@@ -185,6 +220,8 @@ func japaneseSpanStart(r []rune, i int) bool {
 	if unicode.Is(unicode.Hiragana, prev) {
 		return strings.ContainsRune("はがをにへでとものやかねよ", prev)
 	}
+	// Never start inside a written compound, even when its suffix is
+	// independently a dictionary word.
 	return !unicode.IsLetter(prev) && !unicode.IsNumber(prev)
 }
 
@@ -193,6 +230,9 @@ func japaneseSpanEnd(r []rune, end int) bool {
 		return true
 	}
 	next := r[end]
+	if unicode.Is(unicode.Han, next) && unicode.Is(unicode.Hiragana, r[end-1]) {
+		return true
+	}
 	return unicode.Is(unicode.Hiragana, next) || (!unicode.IsLetter(next) && !unicode.IsNumber(next))
 }
 
@@ -224,11 +264,14 @@ func spanDictionaryHits(ctx context.Context, lex *sql.DB, lang string, terms []s
 		      CROSS JOIN senses s ON s.id=f.sense WHERE s.lang=?` + fmt.Sprint(n+1)
 		query += `), unique_hits AS (
 		      SELECT term,id,min(priority) priority FROM matches GROUP BY term,id
+		    ), details AS (
+		      SELECT m.term,s.id,s.lemma,s.gloss,` + hintSQL + ` pos
+		      FROM unique_hits m CROSS JOIN senses s ON s.id=m.id` + join + `
+		    ), distinct_senses AS (
+		      SELECT term,min(id) id,lemma,gloss,pos FROM details GROUP BY term,lemma,gloss,pos
 		    ), ranked AS (
-		      SELECT m.term,s.id,s.lemma,s.gloss,` + hintSQL + ` pos,
-		        count(*) OVER (PARTITION BY m.term) total
-		      FROM unique_hits m JOIN senses s ON s.id=m.id` + join + `
-		    ) SELECT term,id,lemma,gloss,pos FROM ranked WHERE total<=4 ORDER BY term,id`
+		      SELECT *,count(*) OVER (PARTITION BY term) total FROM distinct_senses
+		    ) SELECT term,id,lemma,gloss,pos FROM ranked WHERE total<=16 ORDER BY term,id`
 		rows, err := lex.QueryContext(ctx, query, args...)
 		if err != nil {
 			return nil, err
@@ -243,9 +286,7 @@ func spanDictionaryHits(ctx context.Context, lex *sql.DB, lang string, terms []s
 			if s.id == "" || s.lemma == "" || s.gloss == "" || utf8.RuneCountInString(s.gloss) > 300 || !contentPOS(s.pos) {
 				continue
 			}
-			if len(result[term]) < 4 {
-				result[term] = append(result[term], s)
-			}
+			result[term] = append(result[term], s)
 		}
 		err = rows.Err()
 		rows.Close()
@@ -253,6 +294,13 @@ func spanDictionaryHits(ctx context.Context, lex *sql.DB, lang string, terms []s
 			return nil, err
 		}
 		terms = terms[n:]
+	}
+	// Offer every distinct content sense for a term or none of them. Picking
+	// the first few IDs would silently hide the correct contextual sense.
+	for term, hits := range result {
+		if len(hits) > 8 {
+			delete(result, term)
+		}
 	}
 	return result, nil
 }

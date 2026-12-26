@@ -31,7 +31,9 @@ func TestSpanCandidatesExactFormsAndAmbiguity(t *testing.T) {
 	      ('cat','en','cat','a feline'),('the','en','the','article'),
 	      ('ja','ja','預かる','to look after'),('ja2','ja','待つ','to wait'),
 	      ('catch1','en','catch','one'),('catch2','en','catch','two'),('catch3','en','catch','three'),
-	      ('catch4','en','catch','four'),('catch5','en','catch','five');
+	      ('catch4','en','catch','four'),('catch5','en','catch','five'),
+	      ('catch6','en','catch','six'),('catch7','en','catch','seven'),
+	      ('catch8','en','catch','eight'),('catch9','en','catch','nine');
 	    INSERT INTO forms VALUES('looked after','phrase'),('預かって','ja'),('待って','ja2');
 	    INSERT INTO usage_hints VALUES
 	      ('phrase','verb'),('look','verb'),('cat','noun'),('the','article'),
@@ -52,8 +54,8 @@ func TestSpanCandidatesExactFormsAndAmbiguity(t *testing.T) {
 	}
 	p = wire.Practice{Lang: "en", Lines: []wire.Line{{Text: "The cat."}, {Mine: true, Text: "My cat."}, {Mine: true, Text: "A cat and a cat."}}}
 	got, err = spanCandidates(t.Context(), lex, p)
-	if err != nil || len(got) != 2 || got[0].Line != 1 || got[1].Line != 0 {
-		t.Fatalf("learner first, ambiguous occurrence omitted: %v %v", got, err)
+	if err != nil || len(got) != 1 || got[0].Line != 1 {
+		t.Fatalf("learner first, repeated and ambiguous occurrences omitted: %v %v", got, err)
 	}
 	p = wire.Practice{Lang: "ja", Lines: []wire.Line{
 		{Text: "😀私が預かっておく。"}, {Text: "ここで待って。"},
@@ -62,6 +64,32 @@ func TestSpanCandidatesExactFormsAndAmbiguity(t *testing.T) {
 	if err != nil || len(got) != 2 || got[0].Usage.Sense != "ja" ||
 		got[0].Usage.Start != 4 || got[0].Usage.End != 8 || got[1].Usage.Sense != "ja2" {
 		t.Fatalf("Japanese candidates: %+v %v", got, err)
+	}
+	if _, err := lex.Exec(`INSERT INTO senses VALUES
+		('g1','en','get into','enter'),('g2','en','get into','become involved'),
+		('g3','en','get into','develop an interest'),('g4','en','get into','put on'),
+		('g5','en','get into','gain admission'),('g6','en','get into','enter'),
+		('long','en','take a closer look at','examine carefully'),
+		('interest','ja','関心を持つ','to be interested in');
+		INSERT INTO forms VALUES('関心を持って','interest');
+		INSERT INTO usage_hints VALUES
+		('g1','verb'),('g2','verb'),('g3','verb'),('g4','verb'),('g5','verb'),('g6','verb'),
+		('long','verb'),('interest','expressions (phrases, clauses, etc.)');`); err != nil {
+		t.Fatal(err)
+	}
+	got, err = spanCandidates(t.Context(), lex, wire.Practice{Lang: "en", Lines: []wire.Line{
+		{Mine: true, Text: "Take a closer look at it."},
+		{Mine: true, Text: "I get into trouble."},
+	}})
+	if err != nil || len(got) != 6 || got[0].Usage.Sense != "long" {
+		t.Fatalf("long expression and all distinct senses: %+v %v", got, err)
+	}
+	got, err = spanCandidates(t.Context(), lex, wire.Practice{Lang: "ja", Lines: []wire.Line{
+		{Mine: true, Text: "鳥に関心を持っている。"},
+		{Text: "関心を持ってください。"},
+	}})
+	if err != nil || len(got) != 1 || got[0].Usage.Sense != "interest" || got[0].Line != 0 {
+		t.Fatalf("Japanese expression and preferred occurrence: %+v %v", got, err)
 	}
 }
 
@@ -94,6 +122,11 @@ func TestSpanCandidatesOnDialogueFile(t *testing.T) {
 		got, err := spanCandidates(ctx, lex, p)
 		if err != nil || len(got) > 20 {
 			t.Fatalf("%s %d: %+v %v", lang, count, got, err)
+		}
+		if os.Getenv("STUDY_SPAN_TRACE") != "" {
+			for _, c := range got {
+				t.Logf("%s %d line=%d surface=%q lemma=%q gloss=%q", lang, count, c.Line, c.Usage.Surface, c.Usage.Lemma, c.Gloss)
+			}
 		}
 		again, err := spanCandidates(ctx, lex, p)
 		if err != nil || !reflect.DeepEqual(got, again) {
