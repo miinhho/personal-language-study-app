@@ -8,44 +8,11 @@ from time import perf_counter
 import faiss
 import numpy as np
 
-from contrasts import PAIRS
-from sources import DATA
+from study_pipeline.sources import DATA
+from study_pipeline.validation import check_neighbors, matrix
 
-
-def check_neighbors(db, expected_k=None):
-    # Every source in a language has the same number of other spellings
-    # available, even when k exceeds the vocabulary size.
-    for lang, smallest, largest, most_edges, fewest_vectors in db.execute("""
-        SELECT lang,min(spellings),max(spellings),max(edges),min(vectors)
-        FROM (
-            SELECT s.lang, count(DISTINCT t.lemma) AS spellings, count(r.target) AS edges,
-                   count(v.sense) AS vectors
-            FROM embeddings e JOIN senses s ON s.id=e.sense
-            LEFT JOIN relations r ON r.source=s.id AND r.kind='embedding'
-            LEFT JOIN senses t ON t.id=r.target
-            LEFT JOIN embeddings v ON v.sense=r.target
-            GROUP BY e.sense
-        ) GROUP BY lang
-    """):
-        if smallest == 0 or len({smallest, largest, most_edges, fewest_vectors}) != 1:
-            raise ValueError(f"Incomplete or duplicate {lang} neighbors")
-        if expected_k is not None:
-            (distinct,) = db.execute(
-                """SELECT count(DISTINCT lemma) FROM embeddings e
-                   CROSS JOIN senses s ON s.id=e.sense WHERE s.lang=?""",
-                (lang,),
-            ).fetchone()
-            if smallest != min(expected_k, distinct - 1):
-                raise ValueError(f"Unexpected {lang} neighbor count: {smallest}")
-
-
-def matrix(blobs):
-    if any(len(blob) != 384 * 4 for blob in blobs):
-        raise ValueError("Expected 384 float32 values per embedding")
-    vectors = np.frombuffer(b"".join(blobs), dtype="<f4").reshape(len(blobs), 384)
-    if not np.allclose(np.linalg.norm(vectors, axis=1), 1.0, atol=1e-5):
-        raise ValueError("Nonfinite or unnormalized embedding")
-    return vectors
+from .contrasts import HELD_OUT, PAIRS
+from .graph import check_graph
 
 
 def contrast(db, lang, term, cue, positive, negative):
@@ -63,7 +30,7 @@ def contrast(db, lang, term, cue, positive, negative):
     stored = []
     for keyword in (positive, negative):
         matches = db.execute(
-            """SELECT id,vector FROM senses JOIN embeddings ON id=sense
+            """SELECT id,vector FROM senses LEFT JOIN embeddings ON id=sense
                WHERE lang=? AND lemma=? AND instr(gloss,?)>0""",
             (lang, term, keyword),
         ).fetchall()
@@ -72,6 +39,8 @@ def contrast(db, lang, term, cue, positive, negative):
                 f"Expected one embedded {term} sense for {keyword}, got {len(matches)}"
             )
         source, blob = matches[0]
+        if blob is None:
+            raise ValueError(f"Missing vector for {source}")
         sources.append(blob)
         match = db.execute(
             """SELECT score FROM relations JOIN senses ON id=target
@@ -110,7 +79,7 @@ def ranks(db, lang, terms, cues, queries, scores):
     )
 
 
-def evaluate(db, lang, pairs):
+def evaluate(db, lang, pairs, *, enforce=True):
     cases = []
     queries = []
     scores = []
@@ -149,30 +118,26 @@ def evaluate(db, lang, pairs):
             len(cases),
         )
     # A fixed choice of the same sense for every cue scores exactly half.
-    if raw.sum() <= len(cases) // 2:
+    if enforce and raw.sum() <= len(cases) // 2:
         raise ValueError(f"{lang} contrasts do not beat the fixed-sense baseline")
 
 
 def check(db, expected_k=None):
-    if (
-        db.execute("PRAGMA integrity_check").fetchone() != ("ok",)
-        or db.execute("PRAGMA foreign_key_check").fetchone()
-    ):
-        raise ValueError("Corrupt graph")
-    if db.execute("""SELECT 1 FROM relations r JOIN senses s ON r.source=s.id
-        JOIN senses t ON r.target=t.id WHERE s.lang<>t.lang OR (kind='embedding' AND s.lemma=t.lemma) LIMIT 1""").fetchone():
-        raise ValueError("Invalid relation")
     check_neighbors(db, expected_k)
 
     for lang, pairs in PAIRS.items():
+        check_graph(db, lang)
+        print(lang, "reference")
         evaluate(db, lang, pairs)
+        print(lang, "held-out")
+        evaluate(db, lang, HELD_OUT[lang], enforce=False)
         rows = db.execute(
             """SELECT vector FROM embeddings JOIN senses ON sense=id
             WHERE lang=? ORDER BY id LIMIT 4096""",
             (lang,),
         ).fetchall()
         if len(rows) < 50:
-            raise ValueError("Run neighbors.py with everyday.txt first")
+            raise ValueError("Build the study lexicon with everyday.txt first")
         vectors = matrix([row[0] for row in rows])
         index = faiss.IndexFlatIP(384)
         index.add(vectors)

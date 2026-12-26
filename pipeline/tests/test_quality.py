@@ -5,9 +5,10 @@ from math import sqrt
 import numpy as np
 import pytest
 
-from contrasts import PAIRS
-from lexicon import SCHEMA
-from quality import check_neighbors, contrast, evaluate, matrix, ranks
+from evaluation.contrasts import HELD_OUT, PAIRS
+from evaluation.quality import contrast, evaluate, ranks
+from study_pipeline.lexicon import SCHEMA
+from study_pipeline.validation import check_neighbors, matrix
 
 
 def vector(x, y):
@@ -93,9 +94,14 @@ def test_uniformly_truncated_graph_cannot_replace_a_full_build(db):
 
 
 def test_contrasts_cover_distinct_words_and_cues_in_each_language():
-    assert set(PAIRS) == {"en", "ja"}
-    for pairs in PAIRS.values():
-        assert len(pairs) == len({pair[0] for pair in pairs}) >= 12
+    assert set(PAIRS) == set(HELD_OUT) == {"en", "ja"}
+    for lang, reference in PAIRS.items():
+        assert len(reference) == 12 and len(HELD_OUT[lang]) == 6
+        pairs = reference + HELD_OUT[lang]
+        assert len(pairs) == len({pair[0] for pair in pairs})
+        assert not {x for a, _, b, _, c in reference for x in (a, b, c)}.intersection(
+            x for a, _, b, _, c in HELD_OUT[lang] for x in (a, b, c)
+        )
         for term, first, left, second, right in pairs:
             assert len({term, left, right}) == 3
             assert first != second

@@ -1,7 +1,8 @@
 """Two independently chosen context cues per ambiguous expression.
 
 The short English keywords select one sense in the pinned dictionaries.
-They never enter the model input. Both cues must be tested, so a fixed
+These selectors identify the expected dictionary entries before ranking.
+Both cues must be tested, so a fixed
 preference for one sense can get at most half of a pair right.
 """
 
@@ -34,5 +35,26 @@ PAIRS = {
         ("運転", "driving", "自動車", "machine", "機械"),
         ("乗り換える", "trains", "電車", "company", "会社"),
         ("間に合う", "in time", "終電", "enough", "十分"),
+    ],
+}
+
+# Frozen after choosing the model and neighborhood size, before inspecting
+# these rankings. Keep this split descriptive and separate from thresholds.
+HELD_OUT = {
+    "en": [
+        ("watch", "timepiece", "clock", "attentively", "television"),
+        ("date", "day of the month", "calendar", "fruit", "fruit"),
+        ("fire", "terminate", "job", "something burning", "smoke"),
+        ("drive", "computer science", "computer", "journey in", "road"),
+        ("light", "physical weight", "weight", "source of illumination", "lamp"),
+        ("park", "recreational", "garden", "maneuver", "car"),
+    ],
+    "ja": [
+        ("着く", "arrive", "駅", "to sit", "席"),
+        ("見る", "watch", "映画", "look after", "子供"),
+        ("開く", "bloom", "花", "for business", "店"),
+        ("降りる", "mountain", "山", "alight", "バス"),
+        ("取る", "lunch", "昼食", "reserve", "予約"),
+        ("出る", "in print", "新聞", "to attend", "会議"),
     ],
 }
