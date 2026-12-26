@@ -232,6 +232,11 @@ func TestSurplusNeverConsumesTheLastReleaseCall(t *testing.T) {
 	r := source.session(db, "en", "pool")
 	r.slots = 2
 	items := releaseFixtures(3)
+	for i := range items {
+		items[i].Category = categories[i]
+		items[i].Situation = categories[i]
+		items[i].Lines[0].Uses = []wire.Usage{{Sense: categories[i]}}
+	}
 	if err := r.applyCorrections(t.Context(), nil, items, []string{"", "교정: 번역 수정", ""}); err != nil {
 		t.Fatal(err)
 	}

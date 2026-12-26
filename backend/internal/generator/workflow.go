@@ -15,6 +15,7 @@ import (
 )
 
 type reviewSession struct {
+	selection      selectionRules
 	slots          int
 	patches        map[string]string
 	performed      map[string]*performedTask

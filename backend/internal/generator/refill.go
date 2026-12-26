@@ -10,7 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -298,6 +298,7 @@ func reviewGroup(ctx context.Context, lex *sql.DB, lang string, request plan, n 
 }
 
 func (run reviewSession) review(ctx context.Context, lex *sql.DB, lang string, request plan, n int, raw string) ([]wire.Practice, error) {
+	run.selection = selectionRules{request.stockSenses, request.Target != nil}
 	drafts, rejected, err := run.validateDrafts(ctx, lex, lang, request, n, raw)
 	if err != nil {
 		return nil, err
@@ -327,7 +328,6 @@ func (run reviewSession) review(ctx context.Context, lex *sql.DB, lang string, r
 		return nil, err
 	}
 	// Metadata is authored once, by the editor. Validate it against the task.
-	seen := make(map[string]bool)
 	allowed := make(map[string]bool)
 	labels := request.labels(n)
 	if reclassify {
@@ -361,13 +361,9 @@ func (run reviewSession) review(ctx context.Context, lex *sql.DB, lang string, r
 			rejected = errors.Join(rejected, fmt.Errorf("unrequested or repeated edited category %q", p.Category))
 			continue
 		}
-		key := situationKey(p.Situation)
-		if seen[key] {
-			rejected = errors.Join(rejected, errors.New("repeated edited situation"))
-			continue
+		if !reclassify {
+			delete(allowed, p.Category)
 		}
-		seen[key] = true
-		delete(allowed, p.Category)
 		candidates = append(candidates, p)
 		if lexical != nil {
 			decisions = append(decisions, lexical[i])
@@ -495,23 +491,8 @@ func (run reviewSession) validateDrafts(ctx context.Context, lex *sql.DB, lang s
 	return drafts, rejected, nil
 }
 
-// A reserve candidate must not consume a call needed to publish the group.
-// Count only complete positive decisions. A zero slot limit means review all.
-func (run reviewSession) hasEnough(decisions []string) bool {
-	if run.slots <= 0 {
-		return false
-	}
-	remaining := run.slots
-	for _, reason := range decisions {
-		if reason == "" {
-			remaining--
-		}
-	}
-	return remaining <= 0
-}
-
 func (run reviewSession) applyCorrections(ctx context.Context, lex *sql.DB, candidates []wire.Practice, decisions []string) error {
-	if run.hasEnough(decisions) {
+	if run.hasEnough(candidates, decisions) {
 		return nil
 	}
 	var patches []wire.Practice
@@ -537,31 +518,22 @@ func (run reviewSession) applyCorrections(ctx context.Context, lex *sql.DB, cand
 	return nil
 }
 func (run reviewSession) release(ctx context.Context, request plan, accepted []wire.Practice, recent []string, rejected error) ([]wire.Practice, error) {
+	run.selection = selectionRules{request.stockSenses, request.Target != nil}
 	results, err := run.judge(ctx, accepted, recent)
 	if err != nil {
 		return nil, err
 	}
-	batchSenses := maps.Clone(request.stockSenses)
-	if batchSenses == nil {
-		batchSenses = make(map[string]bool)
-	}
-	ready := accepted[:0]
+	selected := run.selection.choose(accepted, results, run.slots)
+	ready := make([]wire.Practice, 0, len(selected))
 	for i, reason := range results {
 		if reason != "" {
 			run.reviseScene(accepted[i], reason)
 			rejected = errors.Join(rejected, fmt.Errorf("final review %q: %s", accepted[i].Title, reason))
 			continue
 		}
-		if request.Target == nil {
-			if err := requireNewSense(accepted[i], batchSenses); err != nil {
-				rejected = errors.Join(rejected, err)
-				continue
-			}
-			for _, line := range accepted[i].Lines {
-				for _, u := range line.Uses {
-					batchSenses[u.Sense] = true
-				}
-			}
+		if !slices.Contains(selected, i) {
+			rejected = errors.Join(rejected, run.selection.conflict(accepted, selected, i))
+			continue
 		}
 		if run.focus != nil {
 			run.focus[accepted[i].ID] = focusSenses(accepted[i])

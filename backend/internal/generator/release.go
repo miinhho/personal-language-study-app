@@ -238,7 +238,7 @@ func (r reviewSession) judge(ctx context.Context, practices []wire.Practice, rec
 		for _, i := range retry {
 			reasons[i] = "incomplete release verdict"
 		}
-		if r.hasEnough(reasons) {
+		if r.hasEnough(practices,reasons) {
 			return reasons, nil
 		}
 	}
