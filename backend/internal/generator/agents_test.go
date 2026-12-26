@@ -69,6 +69,11 @@ func TestReviewPromptUsesSelectedDictionarySense(t *testing.T) {
 		t.Fatal("missing review data or leaked internal IDs", raw)
 	}
 	var data struct {
+		Transcript []struct {
+			Text string
+			Mine bool
+		}
+		Cards      []struct{ Front, Back string }
 		Lang       string
 		Dialogue   Content
 		Recent     []string
@@ -76,6 +81,9 @@ func TestReviewPromptUsesSelectedDictionarySense(t *testing.T) {
 	}
 	if err := json.Unmarshal([]byte(raw), &data); err != nil {
 		t.Fatal(err)
+	}
+	if len(data.Transcript) != 2 || data.Transcript[0].Text != p.Lines[0].Text || !data.Transcript[0].Mine || len(data.Cards) == 0 || data.Cards[0].Front != p.Lines[0].Chunks[0].Surface || data.Cards[0].Back != "찍어도 될까요?" {
+		t.Fatal(raw)
 	}
 	hit := data.Dictionary["photo"]
 	if len(data.Dictionary) != 1 || hit.Target.Gloss != "to photograph" || hit.PartOfSpeech != "verb" || hit.SynsetExample != "写真を撮る" || hit.Target.Reading != "とる" {
