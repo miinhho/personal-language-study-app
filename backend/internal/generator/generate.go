@@ -2,6 +2,7 @@
 package generator
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -51,6 +52,10 @@ func kanaReading(reading string) bool {
 // Parse accepts one practice. ACP supplies content only, while offline imports
 // may already have a stable ID and creation time.
 func Parse(ctx context.Context, lexicon *sql.DB, src io.Reader, requested string) (wire.Practice, error) {
+	return parse(ctx, lexicon, src, requested, false)
+}
+
+func parse(ctx context.Context, lexicon *sql.DB, src io.Reader, requested string, inferOffsets bool) (wire.Practice, error) {
 	var p wire.Practice
 	const maxBytes = 500_000
 	data, err := io.ReadAll(io.LimitReader(src, maxBytes+1))
@@ -78,19 +83,14 @@ func Parse(ctx context.Context, lexicon *sql.DB, src io.Reader, requested string
 	if requested != "" || p.CreatedAt == 0 {
 		p.CreatedAt = time.Now().UnixMilli()
 	}
-	if err := p.Validate(); err != nil {
-		return p, err
-	}
-	if len(p.Lines) > 20 || !contains(p.Title, unicode.Hangul) {
-		return p, errors.New("expected a Korean title and at most 20 lines")
-	}
-	// False and zero are valid values. A missing speaker or start offset
-	// otherwise looks identical to an explicit false or zero after decoding.
+	// False and zero are valid values, so distinguish missing fields from their
+	// decoded defaults. Only ACP drafts may omit both offsets.
 	var required struct {
 		Lines []struct {
 			Mine *bool `json:"mine"`
 			Uses []struct {
-				Start *int `json:"start"`
+				Start jsontext.Value `json:"start"`
+				End   jsontext.Value `json:"end"`
 			} `json:"uses"`
 		} `json:"lines"`
 	}
@@ -101,15 +101,35 @@ func Parse(ctx context.Context, lexicon *sql.DB, src io.Reader, requested string
 		if required.Lines[i].Mine == nil {
 			return p, fmt.Errorf("line %d: specify mine", i)
 		}
+		for j, u := range l.Uses {
+			offsets := required.Lines[i].Uses[j]
+			switch {
+			case offsets.Start == nil && offsets.End == nil && inferOffsets:
+				start, end, err := uniqueSurfaceRange(l.Text, u.Surface)
+				if err != nil {
+					return p, fmt.Errorf("line %d use %d: %w", i, j, err)
+				}
+				p.Lines[i].Uses[j].Start, p.Lines[i].Uses[j].End = start, end
+			case offsets.Start == nil || offsets.End == nil:
+				return p, fmt.Errorf("line %d: specify both offsets for %q", i, u.Surface)
+			case bytes.Equal(bytes.TrimSpace(offsets.Start), []byte("null")) || bytes.Equal(bytes.TrimSpace(offsets.End), []byte("null")):
+				return p, fmt.Errorf("line %d: offsets cannot be null", i)
+			}
+		}
+	}
+	if err := p.Validate(); err != nil {
+		return p, err
+	}
+	if len(p.Lines) > 20 || !contains(p.Title, unicode.Hangul) {
+		return p, errors.New("expected a Korean title and at most 20 lines")
+	}
+	for i, l := range p.Lines {
 		if !contains(l.Translation, unicode.Hangul) || (p.Lang == "en" && !contains(l.Text, unicode.Latin)) ||
 			(p.Lang == "ja" && (!contains(l.Text, unicode.Hiragana, unicode.Katakana, unicode.Han) ||
 				!kanaReading(l.Reading))) {
 			return p, fmt.Errorf("line %d: check original, Korean translation and Japanese reading", i)
 		}
-		for j, u := range l.Uses {
-			if required.Lines[i].Uses[j].Start == nil {
-				return p, fmt.Errorf("line %d: specify start for %q", i, u.Surface)
-			}
+		for _, u := range l.Uses {
 			if p.Lang == "en" && !englishUsageBoundary(l.Text, u.Start, u.End) {
 				return p, fmt.Errorf("line %d: expression %q cuts through an English word", i, u.Surface)
 			}
