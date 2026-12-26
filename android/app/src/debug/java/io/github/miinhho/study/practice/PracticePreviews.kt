@@ -94,7 +94,7 @@ private fun PracticeResults() {
         Column {
             TopBar("검색", {})
             OutlinedTextField("공항", {}, Modifier.fillMaxWidth().padding(horizontal = 21.dp))
-            PracticeSearch(practiceSample("en"), "공항", {}, {})
+            PracticeSearch(practiceSample("en"), "공항", { _, _ -> }, {})
         }
     }
 }

@@ -76,7 +76,7 @@ class NavigationTest {
     @Test
     fun clearingBookSearchRestoresTheCollection() {
         val state = StudyState(folders = listOf(Folder("greetings", "첫인사")))
-        ui.setContent { StudyTheme("en") { SearchScreen(state, true, {}, {}, {}, {}, {}) } }
+        ui.setContent { StudyTheme("en") { SearchScreen(state, true, {}, { _, _ -> }, {}, {}, {}) } }
         ui.onNodeWithText("첫인사").assertExists()
         ui.onNode(hasSetTextAction()).performTextInput("기차")
         ui.onNodeWithText("검색 결과가 없어요.").assertExists()

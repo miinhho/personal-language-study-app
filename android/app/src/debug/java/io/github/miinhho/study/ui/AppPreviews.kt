@@ -40,7 +40,7 @@ fun PracticeSearchPreview() {
     )
     val trip = Practice("train", "en", "약속 장소로 가는 길", "여행·이동", "지하철", 1L, lines)
     StudyTheme("en") {
-        SearchScreen(StudyState(practices = listOf(trip)), false, {}, {}, {}, {}, {})
+        SearchScreen(StudyState(practices = listOf(trip)), false, {}, { _, _ -> }, {}, {}, {})
     }
 }
 
@@ -48,6 +48,6 @@ fun PracticeSearchPreview() {
 @Composable
 fun BookSearchPreview() {
     StudyTheme("ja") {
-        SearchScreen(StudyState(lang = "ja"), true, {}, {}, {}, {}, {})
+        SearchScreen(StudyState(lang = "ja"), true, {}, { _, _ -> }, {}, {}, {})
     }
 }
