@@ -33,6 +33,8 @@ import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.StudyState
 import io.github.miinhho.study.practice.PracticeSearch
 
+private const val generationTiming = "설정을 바꾼 다음 날부터, PC와 동기화한 뒤 처음 세우는 보충 계획에 반영돼요."
+
 @Composable
 fun SettingsScreen(
     state: StudyState,
@@ -49,7 +51,7 @@ fun SettingsScreen(
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 21.dp)) {
             Section("새 실습")
             Text(
-                "아직 열지 않은 실습이 한도에 도달하면 보충을 멈춰요. 변경 사항은 PC와 동기화한 다음 날부터 적용돼요.",
+                "아직 열지 않은 실습이 한도에 도달하면 보충을 멈춰요. $generationTiming",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             for ((code, name) in listOf("en" to "영어", "ja" to "일본어")) {
@@ -141,7 +143,7 @@ private fun GenerationOption(name: String, config: GenerationSettings, unread: I
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
                         isError = cap == null,
                     )
-                    Text("오늘 동기화하면 내일부터 적용돼요.")
+                    Text(generationTiming)
                 }
             },
             dismissButton = { TextButton({ editing = false }) { Text("취소") } },
