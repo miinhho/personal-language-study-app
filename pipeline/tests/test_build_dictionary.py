@@ -1,6 +1,7 @@
 import sqlite3
 from contextlib import closing
 from hashlib import sha256
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -104,8 +105,31 @@ def test_failed_publish_leaves_previous_file_and_valid_checkpoint(
         with pytest.raises(ValueError, match=error):
             build.rebuild(path)
     assert path.read_bytes() == before
+    assert not list(path.parent.glob("*/next.sqlite"))
     build.rebuild(path)
     assert len(model.calls) == 3
+
+
+def test_locked_destination_keeps_each_validated_stage(dictionary, monkeypatch):
+    path, _ = dictionary
+    build.rebuild(path)
+    before = path.read_bytes()
+
+    def locked(self, destination):
+        assert destination == path
+        raise PermissionError("file in use")
+
+    monkeypatch.setattr(Path, "replace", locked)
+    for count in (1, 2):
+        with pytest.raises(PermissionError, match="Stop the service") as error:
+            build.rebuild(path)
+        saved = list(path.parent.glob(f"{path.stem}-pending-*/next.sqlite"))
+        assert len(saved) == count
+        assert any(str(item) in str(error.value) for item in saved)
+        for item in saved:
+            with closing(sqlite3.connect(item)) as db:
+                validate(db, 20)
+    assert path.read_bytes() == before
 
 
 def test_cache_is_input_and_model_specific_and_repairs_only_damaged_rows(dictionary):

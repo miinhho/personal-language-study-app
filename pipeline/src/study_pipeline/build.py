@@ -4,7 +4,8 @@ import gzip
 import sqlite3
 from contextlib import closing
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from shutil import rmtree
+from tempfile import mkdtemp
 from time import perf_counter
 from zipfile import ZipFile
 
@@ -84,28 +85,47 @@ def add_language(db, cache, model, lang):
     check_sample(db, rows, vectors)
 
 
+def build_staged(staged, destination, files):
+    with closing(sqlite3.connect(staged.as_uri(), uri=True)) as db:
+        db.execute("PRAGMA cache_size=-131072")
+        db.executescript(SCHEMA)
+        with db:
+            db.execute("""CREATE TABLE embeddings(
+               sense TEXT PRIMARY KEY REFERENCES senses(id),vector BLOB NOT NULL)""")
+            db.executemany(
+                "INSERT INTO provenance VALUES(?,?,?)", [(k, *v) for k, v in files.items()]
+            )
+            expected = import_sources(db)
+            db.execute("CREATE INDEX by_lemma ON senses(lang,lemma)")
+        check_identity(db, destination, expected)
+        model = Encoder()
+        with closing(sqlite3.connect(destination.parent / "encoder-cache.sqlite")) as cache:
+            for lang in expected:
+                with db:
+                    add_language(db, cache, model, lang)
+        db.execute("CREATE INDEX by_similarity ON relations(source,score DESC)")
+        validate(db, DEFAULT_K)
+
+
 def rebuild(destination: Path):
+    destination = destination.resolve()
     files = DICTIONARIES | EMBEDDER
     prepare(files)
-    with TemporaryDirectory(dir=destination.parent) as folder:
-        staged = Path(folder) / "next.sqlite"
-        with closing(sqlite3.connect(staged.as_uri(), uri=True)) as db:
-            db.execute("PRAGMA cache_size=-131072")
-            db.executescript(SCHEMA)
-            with db:
-                db.execute("""CREATE TABLE embeddings(
-                   sense TEXT PRIMARY KEY REFERENCES senses(id),vector BLOB NOT NULL)""")
-                db.executemany(
-                    "INSERT INTO provenance VALUES(?,?,?)", [(k, *v) for k, v in files.items()]
-                )
-                expected = import_sources(db)
-                db.execute("CREATE INDEX by_lemma ON senses(lang,lemma)")
-            check_identity(db, destination, expected)
-            model = Encoder()
-            with closing(sqlite3.connect(destination.parent / "encoder-cache.sqlite")) as cache:
-                for lang in expected:
-                    with db:
-                        add_language(db, cache, model, lang)
-            db.execute("CREATE INDEX by_similarity ON relations(source,score DESC)")
-            validate(db, DEFAULT_K)
-        staged.replace(destination)
+    folder = Path(mkdtemp(prefix=f"{destination.stem}-pending-", dir=destination.parent))
+    staged = folder / "next.sqlite"
+    retain = False
+    try:
+        build_staged(staged, destination, files)
+        try:
+            staged.replace(destination)
+        except PermissionError as exc:
+            # The stage has passed validation and its connection is closed.
+            # Keep it in its unique directory for a manual replacement.
+            retain = True
+            raise PermissionError(
+                f"Could not replace {destination}. Stop the service using it, then replace "
+                f"the dictionary with the validated file at {staged}."
+            ) from exc
+    finally:
+        if not retain:
+            rmtree(folder)

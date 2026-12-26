@@ -19,6 +19,22 @@ Go 서비스의 `-lexicon`에 `pipeline/data/lexicon.sqlite`의 절대 경로를
 - 원본과 모델은 [sources.py](src/study_pipeline/sources.py)의 SHA-256과 매번 비교한다. 체크섬이 다르면 출처를 확인하고 해당 파일만 지운 뒤 다시 실행한다. 원격 파일이 사라지는 경우에 대비해 고정한 자료를 개인 백업에 보관한다.
 - 임시 파일에 새 사전을 만든다. 원본에서 읽은 언어별 의미 수와 저장한 수를 비교하고 기존 ID의 언어·기본형·독음·풀이가 유지되는지 확인한다. 벡터 누락, 길이, 정규화, 이웃 수, 중복 표기, 언어와 참조 무결성을 검사한다. 언어당 16개 의미에서 저장된 이웃을 전체 벡터와의 직접 계산으로 대조한다. 모든 검사를 통과한 뒤 파일을 교체한다. 실패하면 기존 사전이 남는다.
 
+Windows에서 서비스가 기존 사전을 열고 있어 교체가 거부되면 검증된 사전을
+`data/lexicon-pending-<고유 ID>/next.sqlite`에 보존하고 오류에 경로를 표시한다.
+서비스를 종료하고 다른 사전 빌드가 실행 중이지 않은지 확인한다. 오류에 표시된 경로를
+`$saved`에 넣고, 이 디렉터리에서 기존 사전을 백업하며 교체한다.
+
+```powershell
+$saved = '오류에 표시된 검증된 파일의 절대 경로'
+$target = Join-Path (Get-Location).Path 'data/lexicon.sqlite'
+$backup = "$target.backup-$([guid]::NewGuid().ToString('N'))"
+[System.IO.File]::Replace($saved, $target, $backup)
+```
+
+기존 사전이 없다면 `File.Replace` 대신 `[System.IO.File]::Move($saved, $target)`을 사용한다.
+서비스를 다시 시작해 사전 조회를 확인한 뒤 백업 보관 여부를 결정한다.
+교체 후 비어 있는 `lexicon-pending-<고유 ID>` 폴더를 정리한다.
+
 ## 의미와 관계
 
 - 영어는 표제어와 의미를 구분하는 WordNet sense ID를 사용한다. 같은 synset 안에서는 동의어를, synset 사이에서는 상위어, 유사어와 추가 참조를 연결한다.
