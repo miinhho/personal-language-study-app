@@ -363,8 +363,12 @@ func (s suggestions) confirmWithFallback(items []wire.Practice, raw string) (sug
 			if !strings.HasPrefix(c.Usage.Sense, "chunk:") || c.Line != *v.Line || c.Usage.Surface != v.Surface || sameCardMeaning(c.Usage.Meaning, v.Meaning) {
 				continue
 			}
-			if _, duplicate := fixes[*v.Option]; duplicate {
-				fixes[*v.Option] = ""
+			// A revision may appear in both keep and repairs. Identical
+			// proposals require one proof; competing translations stay unresolved.
+			if prior, duplicate := fixes[*v.Option]; duplicate {
+				if !sameCardMeaning(prior, v.Meaning) {
+					fixes[*v.Option] = ""
+				}
 				continue
 			}
 			fixes[*v.Option] = v.Meaning

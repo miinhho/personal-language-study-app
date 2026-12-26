@@ -115,7 +115,8 @@ func TestOnlyFreshProofCanApproveMeaningRepair(t *testing.T) {
 		{"chunk:p:0:0:7", repair, true},
 		{"dict", repair, false},
 		{"chunk:p:0:0:7", strings.Replace(repair, "Come in", "Go out", 1), false},
-		{"chunk:p:0:0:7", repair + "," + repair, false},
+		{"chunk:p:0:0:7", repair + "," + repair, true},
+		{"chunk:p:0:0:7", repair + "," + strings.Replace(repair, "들어오세요", "들어오십시오", 1), false},
 	} {
 		s := suggestions{"p": {{Line: 0, Usage: wire.Usage{Start: 0, End: 7, Surface: "Come in", Meaning: "나가세요", Sense: tc.sense}}}}
 		pending := s.confirm(items, `{"index":0,"keep":[],"repairs":[`+tc.fix+`]}`)
