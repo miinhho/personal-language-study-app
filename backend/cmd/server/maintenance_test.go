@@ -2,13 +2,52 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
 	"github.com/miinhho/personal-language-study-app/backend/internal/generator"
 )
+
+func TestMaintenanceBalancesCategoriesAfterLearnerInterest(t *testing.T) {
+	ctx := t.Context()
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`INSERT INTO situations VALUES(1,'업무','보고서 확인');
+		INSERT INTO practices VALUES('old','en','보고서',1,1,'old');
+		INSERT INTO events VALUES('open','{"kind":"open","lang":"en","practiceId":"old","at":1,"progress":{"line":0}}',1);`); err != nil {
+		t.Fatal(err)
+	}
+	var categories []string
+	a := &serverAdapter{lang: "en"}
+	source := maintenanceSource(ctx, db, "en", 40, func(ctx context.Context, prompt string) (string, error) {
+		if strings.HasPrefix(prompt, "Produce one") {
+			_, raw, _ := strings.Cut(prompt, "Production data: ")
+			var data struct {
+				Assignment struct {
+					Category string `json:"category"`
+				} `json:"assignment"`
+			}
+			if err := json.NewDecoder(strings.NewReader(raw)).Decode(&data); err != nil {
+				return "", err
+			}
+			categories = append(categories, data.Assignment.Category)
+		}
+		return a.generate(ctx, prompt)
+	})
+	if err := maintenancePass(ctx, db, soakLexicon(t), "en", 3, 0, 3, source); err != nil {
+		t.Fatal(err)
+	}
+	if len(categories) != 3 || categories[0] != "업무" || categories[0] == categories[1] || categories[1] == categories[2] || categories[0] == categories[2] {
+		t.Fatalf("expected interest first and balanced stock, got %v", categories)
+	}
+}
 
 func TestMaintenanceSkipsDictionaryAboveLowWatermark(t *testing.T) {
 	ctx := t.Context()
