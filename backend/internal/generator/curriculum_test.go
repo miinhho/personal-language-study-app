@@ -36,7 +36,10 @@ func TestCurriculumUsesObservedSensesAndRatings(t *testing.T) {
 	    INSERT INTO relations VALUES
 	    ('a','b','antonym',1),('a','c','synonym',1),
 	    ('a','d','embedding',0.8),('a','e','embedding',0.7),
-	    ('a','j','embedding',1),('a','e','related',0.5);`)
+	    ('a','j','embedding',1),('a','e','related',0.5);
+	    CREATE TABLE usage_hints(sense TEXT PRIMARY KEY,part_of_speech TEXT,register_note TEXT);
+	    INSERT INTO usage_hints VALUES
+	      ('c','verb','ordinary arrival'),('b','verb','departure contrast');`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,6 +81,7 @@ func TestCurriculumUsesObservedSensesAndRatings(t *testing.T) {
 		t.Fatalf("unexpected learner profile: %+v", p)
 	}
 	if len(c.Candidates) != 1 || c.Candidates[0].Sense != "c" || !p.Reserved["d"] ||
+		c.Candidates[0].PartOfSpeech != "verb" || c.Candidates[0].RegisterNote != "ordinary arrival" ||
 		len(c.Contrasts) != 0 || p.Seen["c"] {
 		t.Fatalf("unexpected candidates: %+v", c)
 	}
@@ -86,7 +90,8 @@ func TestCurriculumUsesObservedSensesAndRatings(t *testing.T) {
 		t.Fatal(err)
 	}
 	c, err = curriculumFor(ctx, db, lex, "en")
-	if err != nil || len(c.Contrasts) != 1 || c.Contrasts[0].Sense != "b" {
+	if err != nil || len(c.Contrasts) != 1 || c.Contrasts[0].Sense != "b" ||
+		c.Contrasts[0].PartOfSpeech != "verb" || c.Contrasts[0].RegisterNote != "departure contrast" {
 		t.Fatalf("expected lexical contrast: %+v %v", c.Contrasts, err)
 	}
 	// A low rating in another direction remains evidence of difficulty until
@@ -106,6 +111,36 @@ func TestCurriculumUsesObservedSensesAndRatings(t *testing.T) {
 	c, err = curriculumFor(ctx, db, lex, "en")
 	if err != nil || c.Learner.KnownSenses != 1 || c.Learner.DifficultSenses != 0 {
 		t.Fatalf("resolved directional difficulty: %+v %v", c.Learner, err)
+	}
+}
+
+func TestLessonEvidence(t *testing.T) {
+	ctx := t.Context()
+	lex, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "lex.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lex.Close()
+	if _, err := lex.Exec(`CREATE TABLE senses(id TEXT PRIMARY KEY,lang TEXT,lemma TEXT,gloss TEXT,reading TEXT);
+	    INSERT INTO senses VALUES('a','en','may','ask permission','');
+	    CREATE TABLE usage_hints(sense TEXT PRIMARY KEY,part_of_speech TEXT,register_note TEXT,synset_example TEXT);
+	    INSERT INTO usage_hints VALUES('a','modal','formal permission','May I leave?');`); err != nil {
+		t.Fatal(err)
+	}
+	s, err := lessonEvidence(ctx, lex, "en", "a")
+	if err != nil || s.Sense != "a" || s.Lemma != "may" || s.Gloss != "ask permission" ||
+		s.PartOfSpeech != "modal" || s.RegisterNote != "formal permission" {
+		t.Fatalf("unexpected evidence: %+v %v", s, err)
+	}
+	if _, err := lessonEvidence(ctx, lex, "ja", "a"); err == nil {
+		t.Fatal("accepted a sense from another language")
+	}
+	if _, err := lex.Exec("DROP TABLE usage_hints"); err != nil {
+		t.Fatal(err)
+	}
+	s, err = lessonEvidence(ctx, lex, "en", "a")
+	if err != nil || s.Sense != "a" || s.PartOfSpeech != "" || s.RegisterNote != "" {
+		t.Fatalf("unexpected legacy evidence: %+v %v", s, err)
 	}
 }
 

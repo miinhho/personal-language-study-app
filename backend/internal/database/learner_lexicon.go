@@ -10,6 +10,7 @@ import (
 // LearnerNeighbor is a dictionary sense connected to an observed sense.
 type LearnerNeighbor struct {
 	Sense, Lemma, Gloss, Anchor, Relation string
+	PartOfSpeech, RegisterNote            string
 	Score                                 float64
 }
 
@@ -17,10 +18,11 @@ type LearnerNeighbor struct {
 // vocabulary. A missing optional relation or embedding table is supported by
 // older dictionaries and small test dictionaries.
 func LearnerNeighbors(ctx context.Context, lex *sql.DB, lang string, p LearnerProfile) ([]LearnerNeighbor, error) {
-	var hasRelations, hasVectors bool
+	var hasRelations, hasVectors, hasHints bool
 	err := lex.QueryRowContext(ctx, `SELECT
 	    EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='relations'),
-	    EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='embeddings')`).Scan(&hasRelations, &hasVectors)
+	    EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='embeddings'),
+	    EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='usage_hints')`).Scan(&hasRelations, &hasVectors, &hasHints)
 	if err != nil || !hasRelations {
 		return nil, err
 	}
@@ -35,13 +37,18 @@ func LearnerNeighbors(ctx context.Context, lex *sql.DB, lang string, p LearnerPr
 		}
 		for _, filter := range []string{"r.kind='embedding'", "r.kind IN ('synonym','similar','related','also','hypernym')", "r.kind='antonym'"} {
 			vectorSQL, join := "NULL", ""
+			hintSQL := "'',''"
+			if hasHints {
+				hintSQL = "COALESCE(h.part_of_speech,''),COALESCE(h.register_note,'')"
+				join += " LEFT JOIN usage_hints h ON h.sense=s.id"
+			}
 			if hasVectors && len(vector) != 0 {
 				vectorSQL = "e.vector"
-				join = " LEFT JOIN embeddings e ON e.sense=s.id"
+				join += " LEFT JOIN embeddings e ON e.sense=s.id"
 			}
 			// Read a bounded pool, skipping exposed and reserved senses before
 			// taking the best 16 members of each relation family.
-			query := `SELECT s.id,s.lemma,s.gloss,r.kind,r.score,` + vectorSQL + `
+			query := `SELECT s.id,s.lemma,s.gloss,r.kind,r.score,` + vectorSQL + "," + hintSQL + `
 			    FROM relations r JOIN senses s ON s.id=r.target` + join + `
 			    WHERE r.source=? AND s.lang=? AND ` + filter + `
 			    ORDER BY r.score DESC,s.id,r.kind LIMIT 64`
@@ -53,7 +60,7 @@ func LearnerNeighbors(ctx context.Context, lex *sql.DB, lang string, p LearnerPr
 			for rows.Next() {
 				var s LearnerNeighbor
 				var blob []byte
-				if err := rows.Scan(&s.Sense, &s.Lemma, &s.Gloss, &s.Relation, &s.Score, &blob); err != nil {
+				if err := rows.Scan(&s.Sense, &s.Lemma, &s.Gloss, &s.Relation, &s.Score, &blob, &s.PartOfSpeech, &s.RegisterNote); err != nil {
 					rows.Close()
 					return nil, err
 				}

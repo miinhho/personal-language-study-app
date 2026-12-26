@@ -19,12 +19,26 @@ type curriculum struct {
 }
 
 type curriculumSense struct {
-	Sense    string  `json:"sense"`
-	Lemma    string  `json:"lemma"`
-	Gloss    string  `json:"gloss"`
-	Anchor   string  `json:"anchor,omitempty"`
-	Relation string  `json:"relation"`
-	Score    float64 `json:"score,omitempty"`
+	Sense        string  `json:"sense"`
+	Lemma        string  `json:"lemma"`
+	Gloss        string  `json:"gloss"`
+	PartOfSpeech string  `json:"partOfSpeech,omitempty"`
+	RegisterNote string  `json:"registerNote,omitempty"`
+	Anchor       string  `json:"anchor,omitempty"`
+	Relation     string  `json:"relation"`
+	Score        float64 `json:"score,omitempty"`
+}
+
+// lessonEvidence supplies dictionary evidence for a selected sense.
+func lessonEvidence(ctx context.Context, lex *sql.DB, lang, sense string) (curriculumSense, error) {
+	hit, err := database.SenseContext(ctx, lex, lang, sense)
+	if err != nil {
+		return curriculumSense{}, err
+	}
+	return curriculumSense{
+		Sense: hit.Target.ID, Lemma: hit.Target.Lemma, Gloss: hit.Target.Gloss,
+		PartOfSpeech: hit.PartOfSpeech, RegisterNote: hit.RegisterNote,
+	}, nil
 }
 
 // curriculumFor uses bounded neighborhoods of observed vocabulary. Without
@@ -52,7 +66,10 @@ func curriculumFor(ctx context.Context, db, lex *sql.DB, lang string) (curriculu
 	}
 	normal, contrast := make(map[string]curriculumSense), make(map[string]curriculumSense)
 	for _, n := range neighbors {
-		s := curriculumSense{Sense: n.Sense, Lemma: n.Lemma, Gloss: n.Gloss, Anchor: n.Anchor, Relation: n.Relation, Score: n.Score}
+		s := curriculumSense{
+			Sense: n.Sense, Lemma: n.Lemma, Gloss: n.Gloss, PartOfSpeech: n.PartOfSpeech,
+			RegisterNote: n.RegisterNote, Anchor: n.Anchor, Relation: n.Relation, Score: n.Score,
+		}
 		if !usableCurriculumSense(s) {
 			continue
 		}
