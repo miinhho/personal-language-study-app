@@ -82,6 +82,12 @@ func PendingReview(ctx context.Context, db *sql.DB, lang string) (string, error)
 // StageReview records a generated group without consuming its current lease.
 // An existing group must be reviewed before a replacement can be staged.
 func StageReview(ctx context.Context, db *sql.DB, lang, owner, payload string) error {
+	return ReplaceReview(ctx, db, lang, owner, "", payload)
+}
+
+// ReplaceReview transitions a queued rewrite into a pending draft under the
+// same lease. Delete+insert clears any checkpoints for the previous payload.
+func ReplaceReview(ctx context.Context, db *sql.DB, lang, owner, previous, payload string) error {
 	if !studyLanguage(lang) || owner == "" || !json.Valid([]byte(payload)) {
 		return errors.New("invalid review language, owner or JSON payload")
 	}
@@ -100,6 +106,11 @@ func StageReview(ctx context.Context, db *sql.DB, lang, owner, payload string) e
 	}
 	if err != nil {
 		return err
+	}
+	if previous != "" {
+		if err := removeReview(ctx, tx, lang, previous); err != nil {
+			return err
+		}
 	}
 	result, err := tx.ExecContext(ctx, `INSERT INTO pending_reviews(lang,payload) VALUES(?,?)
         ON CONFLICT(lang) DO NOTHING`, lang, payload)
@@ -125,15 +136,25 @@ type scenePublication struct {
 	saved      []wire.Practice
 	runID      string
 	byPractice map[string]string
+	next       string
 }
 
 // FinishReviewWithScenes records each saved practice's structured scene in the
 // same transaction. Skipped duplicates and excess practices leave no scene.
 func FinishReviewWithScenes(ctx context.Context, db *sql.DB, lang, owner, payload string, accepted []wire.Practice, target int, runID string, scenes map[string]string) ([]wire.Practice, error) {
+	return FinishReviewAndStage(ctx, db, lang, owner, payload, accepted, target, runID, scenes, "")
+}
+
+// FinishReviewAndStage atomically publishes passing siblings and queues only
+// the rejected slots. A concurrent import can eliminate the remaining demand.
+func FinishReviewAndStage(ctx context.Context, db *sql.DB, lang, owner, payload string, accepted []wire.Practice, target int, runID string, scenes map[string]string, next string) ([]wire.Practice, error) {
+	if next != "" && !json.Valid([]byte(next)) {
+		return nil, errors.New("invalid rewrite payload")
+	}
 	if runID == "" || len(runID) > 128 {
 		return nil, errors.New("invalid publication run")
 	}
-	publication := &scenePublication{runID: runID, byPractice: scenes}
+	publication := &scenePublication{runID: runID, byPractice: scenes, next: next}
 	if _, err := finishReview(ctx, db, lang, owner, payload, accepted, target, publication); err != nil {
 		return nil, err
 	}
@@ -154,21 +175,36 @@ func finishReview(ctx context.Context, db *sql.DB, lang, owner, payload string, 
 		return 0, err
 	}
 	defer tx.Rollback()
-	var deleted string
-	err = tx.QueryRowContext(ctx, `DELETE FROM pending_reviews WHERE lang=? AND payload=? RETURNING lang`,
-		lang, payload).Scan(&deleted)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, errors.New("pending review does not match")
-	}
-	if err != nil {
+	if err := removeReview(ctx, tx, lang, payload); err != nil {
 		return 0, err
 	}
 	saved, err := saveBatch(ctx, tx, accepted, lang, owner, target, scenes)
 	if err != nil {
 		return 0, err
 	}
+	if scenes != nil && scenes.next != "" {
+		var stock int
+		if err := tx.QueryRowContext(ctx, unreadQuery, lang).Scan(&stock); err != nil {
+			return 0, err
+		}
+		if stock < target {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO pending_reviews(lang,payload) VALUES(?,?)`, lang, scenes.next); err != nil {
+				return 0, err
+			}
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
 	return saved, nil
+}
+
+func removeReview(ctx context.Context, tx *sql.Tx, lang, payload string) error {
+	var deleted string
+	err := tx.QueryRowContext(ctx, `DELETE FROM pending_reviews WHERE lang=? AND payload=? RETURNING lang`,
+		lang, payload).Scan(&deleted)
+	if errors.Is(err, sql.ErrNoRows) {
+		return errors.New("pending review does not match")
+	}
+	return err
 }

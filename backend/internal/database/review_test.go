@@ -226,3 +226,55 @@ func TestReviewSnapshotAndMigration(t *testing.T) {
 		t.Fatalf("source pending changed %q: %v", got, err)
 	}
 }
+
+func TestRewriteQueuePublicationAndReplacementAreAtomic(t *testing.T) {
+	ctx := t.Context()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	const first, queue, next = `{"draft":1}`, `{"rewrite":1}`, `{"draft":2}`
+	reserve := func() {
+		if ok, err := ReserveGeneration(ctx, db, "en", "writer", 2); err != nil || !ok {
+			t.Fatal(ok, err)
+		}
+	}
+	check := func(want string) {
+		if got, err := PendingReview(ctx, db, "en"); err != nil || want != got {
+			t.Fatal(want, got, err)
+		}
+	}
+	reserve()
+	if err := StageReview(ctx, db, "en", "writer", first); err != nil {
+		t.Fatal(err)
+	}
+	accepted := []wire.Practice{reviewPractice("a", "OK.")}
+	if _, err := FinishReviewAndStage(ctx, db, "en", "writer", first, accepted, 2, "run", nil, queue); err == nil {
+		t.Fatal("missing scene committed")
+	}
+	check(first)
+	if n, err := Unread(ctx, db, "en"); err != nil || n != 0 {
+		t.Fatal(n, err)
+	}
+	if _, err := FinishReviewAndStage(ctx, db, "en", "writer", first, accepted, 2, "run", map[string]string{"a": `{"goal":"first"}`}, queue); err != nil {
+		t.Fatal(err)
+	}
+	check(queue)
+	reserve()
+	if err := ReplaceReview(ctx, db, "en", "other", queue, next); err == nil {
+		t.Fatal("replaced without lease")
+	}
+	if err := ReplaceReview(ctx, db, "en", "writer", first, next); err == nil {
+		t.Fatal("replaced stale queue")
+	}
+	check(queue)
+	if err := ReplaceReview(ctx, db, "en", "writer", queue, next); err != nil {
+		t.Fatal(err)
+	}
+	check(next)
+	if _, err := FinishReviewAndStage(ctx, db, "en", "writer", next, nil, 1, "next", nil, queue); err != nil {
+		t.Fatal(err)
+	}
+	check("")
+}
