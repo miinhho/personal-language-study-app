@@ -23,7 +23,7 @@ type pendingGroup struct {
 }
 
 func (g pendingGroup) restore(current plan) plan {
-	return plan{Target: g.Target, Interest: g.Interest, UnreadByCategory: g.Unread, seen: g.Seen,
+	return plan{stockSenses: current.stockSenses, Target: g.Target, Interest: g.Interest, UnreadByCategory: g.Unread, seen: g.Seen,
 		deferred: g.Deferred, RecentByCategory: current.RecentByCategory}
 }
 

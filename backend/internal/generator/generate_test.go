@@ -187,7 +187,7 @@ func TestRefillBoundsInvalidAnswersAndResumesFromSavedStock(t *testing.T) {
 		if !strings.Contains(prompt, "기차 여행") {
 			t.Fatal("missing previously saved title")
 		}
-		return strings.Replace(draft, "Our train!", "Our train is late.", 1), nil
+		return tramDialogue, nil
 	})
 	if err != nil || calls != 7 {
 		t.Fatalf("expected one more generation: calls=%d, err=%v", calls, err)

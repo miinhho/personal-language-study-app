@@ -30,7 +30,7 @@ For ambiguous words, pass a nearby same-language dictionary word or sense ID as 
 Look up each inflected surface and confirm the chosen ID appears. If unsupported, rewrite naturally using a registered form. Never assign the ID of a synonym or a merely related expression. Check the part of speech and paraphrase this specific sense in Korean.
 EVERY dialogue must include a verified learnable expression. Choose one or two per dialogue, preferably in a learner turn. If lookup returns no match, choose another expression in the same dialogue and verify it. Never return all-empty uses. Each exact surface must occur only once within its line. Omit offsets, the PC computes them.
 Every line needs mine and uses (empty array when needed). For Japanese, write the full pronunciation in kana without kanji.
-Avoid repeating recent dialogues. Compare the intended action and speaker roles with recentSituationsByCategory when available. Choose a scene with its own purpose and a natural exchange, even if the expression is familiar. Unless practicing a specific target, prefer expressions not already in stockLemmas. If several categories are available for a single scene, favor earlier ones when suitable. Prefer the interest category when it fits.
+Avoid repeating recent dialogues. Compare the intended action and speaker roles with recentSituationsByCategory when available. Choose a scene with its own purpose and a natural exchange, even if the expression is familiar. Unless practicing a specific target, each dialogue must teach at least one sense not already in unread stock or another draft in this batch. Prefer expressions outside stockLemmas. If several categories are available for a single scene, favor earlier ones when suitable. Prefer the interest category when it fits.
 If target is present, include its exact sense and lemma in uses, preferably in the learner's own turn. Before writing, read every previousSituations entry and identify the communicative goal, speaker roles and stage of the activity in each. Choose a plausible situation where the target sense serves a different goal and the speakers have different roles or are at a different stage. Change the setting too when it follows naturally from that goal. A change of food, object, location or names alone does not make the exchange different. If the same request, warning or response would work in the old scene with nouns swapped, choose a new goal and rewrite the exchange. Do not force an unnatural use of the target just to make the scene different.
 Use the exact target lemma as the surface when natural. Do not extend the surface with auxiliary words or suffixes unless the complete surface was verified. Keep each speaker's physical location consistent across turns.
 Write the title and situation last. State only what a listener can verify in these turns. If an action is promised in the situation it must actually occur in the dialogue. Choose the category by the main goal rather than the people or place. Before returning, check each item separately. Read the dialogue back as a sequence of actions. Make clear who is where, who makes each request or offer, and what has already happened. The title and situation must describe the actual action and its timing in the turns. If a reply leaves a request unresolved, clarify the response or revise the situation. Use Korean (Hangul) for title, situation, tags, translation and meaning even when teaching Japanese. Check every line has a uses array, at least one per item is nonempty, and all JSON arrays are closed.
@@ -43,6 +43,7 @@ type reviewTarget struct {
 }
 
 type plan struct {
+	stockSenses      map[string]bool
 	deferred         map[string]int
 	UnreadByCategory map[string]int      `json:"unreadByCategory,omitempty"`
 	Interest         string              `json:"interest,omitempty"`
@@ -92,7 +93,7 @@ func planForRefill(ctx context.Context, db, lexicon *sql.DB, lang string, now in
 	if err != nil {
 		return plan{}, err
 	}
-	p := plan{deferred: deferred, Interest: h.Interest, Recent: h.RecentTitles, StockLemmas: h.StockLemmas, RecentByCategory: h.RecentByCategory}
+	p := plan{stockSenses: h.StockSenses, deferred: deferred, Interest: h.Interest, Recent: h.RecentTitles, StockLemmas: h.StockLemmas, RecentByCategory: h.RecentByCategory}
 	p.UnreadByCategory = make(map[string]int)
 	for name, count := range h.UnreadByCategory {
 		if validCategory(name) {
@@ -186,7 +187,7 @@ func (p plan) validate(practice wire.Practice) error {
 		}
 	}
 	if p.Target == nil {
-		return nil
+		return requireNewSense(practice, p.stockSenses)
 	}
 	if p.seen[situationKey(practice.Situation)] {
 		return fmt.Errorf("repeated situation for review sense %q", p.Target.Sense)
@@ -199,4 +200,17 @@ func (p plan) validate(practice wire.Practice) error {
 		}
 	}
 	return fmt.Errorf("missing required review sense %q", p.Target.Sense)
+}
+
+// A familiar spelling can be a new lesson. Compare the dictionary senses,
+// keeping multi-expression dialogues that add at least one new meaning.
+func requireNewSense(practice wire.Practice, stock map[string]bool) error {
+	for _, line := range practice.Lines {
+		for _, u := range line.Uses {
+			if !stock[u.Sense] {
+				return nil
+			}
+		}
+	}
+	return fmt.Errorf("choose a different expression: %q only teaches senses already in unread stock", practice.Title)
 }

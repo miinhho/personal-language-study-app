@@ -58,7 +58,7 @@ func batchEditorAccept(t *testing.T, drafts ...string) string {
 }
 
 func TestRefillBatchReview(t *testing.T) {
-	const group = "[" + draft + "," + newEnglish + "]"
+	group := "[" + draft + "," + tramDialogue + "]"
 	failure := errors.New("review unavailable")
 	for _, tc := range []struct {
 		name, generated, review string
@@ -97,7 +97,7 @@ func TestRefillBatchReview(t *testing.T) {
 					return tc.generated, nil
 				}
 				if calls == 2 && strings.HasPrefix(prompt, "You are a bilingual editor") {
-					return batchEditorAccept(t, draft, newEnglish), nil
+					return batchEditorAccept(t, draft, tramDialogue), nil
 				}
 				if calls == 4 && strings.Contains(prompt, "Release data: ") {
 					return releaseApproval(2), nil
@@ -336,12 +336,12 @@ func TestEditorialRejectionRepairsOnlyMissingSlot(t *testing.T) {
 			if !strings.Contains(prompt, "시점 모순") {
 				t.Fatal("repair lost reason")
 			}
-			return strings.Replace(newEnglish, "집을 보러 갈 때", "이사 전 확인", 1), nil
+			return tramDialogue, nil
 		case 6:
 			if !strings.HasPrefix(prompt, "You are a bilingual editor") {
 				t.Fatal("repair skipped editor")
 			}
-			return batchEditorAccept(t, strings.Replace(newEnglish, "집을 보러 갈 때", "이사 전 확인", 1)), nil
+			return batchEditorAccept(t, tramDialogue), nil
 		case 7:
 			if !strings.HasPrefix(prompt, "You are an independent") {
 				t.Fatal("repair skipped sense review")

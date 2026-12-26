@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"strings"
 	"time"
 	"unicode"
@@ -304,11 +305,26 @@ func reviewGroup(ctx context.Context, lex *sql.DB, lang string, request plan, n 
 		if err != nil {
 			return nil, err
 		}
+		batchSenses := maps.Clone(request.stockSenses)
+		if batchSenses == nil {
+			batchSenses = make(map[string]bool)
+		}
 		ready := accepted[:0]
 		for i, reason := range results {
 			if reason != "" {
 				rejected = errors.Join(rejected, fmt.Errorf("final review %q: %s", accepted[i].Title, reason))
 				continue
+			}
+			if request.Target == nil {
+				if err := requireNewSense(accepted[i], batchSenses); err != nil {
+					rejected = errors.Join(rejected, err)
+					continue
+				}
+				for _, line := range accepted[i].Lines {
+					for _, u := range line.Uses {
+						batchSenses[u.Sense] = true
+					}
+				}
 			}
 			ready = append(ready, accepted[i])
 		}

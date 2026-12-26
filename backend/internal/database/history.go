@@ -17,6 +17,7 @@ type GenerationHistory struct {
 	RecentTitles     []string
 	RecentByCategory map[string][]string
 	StockLemmas      []string
+	StockSenses      map[string]bool
 	UnreadByCategory map[string]int
 	Reviews          []ReviewHistory
 }
@@ -136,18 +137,21 @@ func HistoryForGeneration(ctx context.Context, db *sql.DB, lang string, now int6
 	rows, err = tx.QueryContext(ctx, `WITH stock AS (
         SELECT p.id FROM practices p WHERE p.lang=? AND `+unopened+`
         ORDER BY p.created_at DESC,p.id LIMIT 50
-    ) SELECT DISTINCT u.lemma FROM stock JOIN usages u ON u.practice=stock.id
-        WHERE length(u.lemma) BETWEEN 1 AND 64 ORDER BY u.lemma LIMIT 50`, lang)
+    ) SELECT DISTINCT u.lemma,u.sense FROM stock JOIN usages u ON u.practice=stock.id ORDER BY u.lemma,u.sense`, lang)
 	if err != nil {
 		return h, err
 	}
 	defer rows.Close()
+	h.StockSenses = make(map[string]bool)
 	for rows.Next() {
-		var lemma string
-		if err := rows.Scan(&lemma); err != nil {
+		var lemma, sense string
+		if err := rows.Scan(&lemma, &sense); err != nil {
 			return h, err
 		}
-		h.StockLemmas = append(h.StockLemmas, lemma)
+		h.StockSenses[sense] = true
+		if len(h.StockLemmas) < 50 && len([]rune(lemma)) <= 64 && lemma != "" && (len(h.StockLemmas) == 0 || h.StockLemmas[len(h.StockLemmas)-1] != lemma) {
+			h.StockLemmas = append(h.StockLemmas, lemma)
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return h, err
