@@ -172,3 +172,63 @@ func TestSaveGeneratedBatch(t *testing.T) {
 		t.Fatal("reused consumed reservation")
 	}
 }
+
+func TestSaveUniqueGeneratedBatch(t *testing.T) {
+	ctx := t.Context()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "study.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	base := wire.Practice{ID: "a", Lang: "en", Title: "기차", Situation: "역", Category: "여행·이동", CreatedAt: 1, Lines: []wire.Line{
+		{Text: "Hurry up.", Translation: "서둘러.", Uses: []wire.Usage{{Start: 0, End: 5, Surface: "Hurry", Lemma: "hurry", Sense: "rush", Meaning: "서두르다"}}},
+		{Mine: true, Text: "OK.", Translation: "그래.", Uses: []wire.Usage{}},
+	}}
+	if err := Save(ctx, db, base); err != nil {
+		t.Fatal(err)
+	}
+	duplicate := base
+	duplicate.ID, duplicate.Situation = "dup", "다른 역"
+	second := base
+	second.ID, second.Situation = "b", "공항"
+	second.Lines = append([]wire.Line(nil), base.Lines...)
+	second.Lines[1].Text = "Certainly."
+	batchDuplicate := second
+	batchDuplicate.ID, batchDuplicate.Situation = "dup2", "항구"
+	third := base
+	third.ID, third.Situation = "c", "항구 여행"
+	third.Lines = append([]wire.Line(nil), base.Lines...)
+	third.Lines[1].Text = "Of course."
+	reserve := func() {
+		t.Helper()
+		ok, err := ReserveGeneration(ctx, db, "en", "owner", 3)
+		if err != nil || !ok {
+			t.Fatalf("reserve: %v, %v", ok, err)
+		}
+	}
+	count := func(table string, want int) {
+		t.Helper()
+		var got int
+		if err := db.QueryRowContext(ctx, "SELECT count(*) FROM "+table).Scan(&got); err != nil || got != want {
+			t.Fatalf("%s count = %d, want %d, error %v", table, got, want, err)
+		}
+	}
+	reserve()
+	invalid := third
+	invalid.Title = ""
+	if _, err := SaveUniqueGeneratedBatch(ctx, db, []wire.Practice{second, invalid}, "owner", 3); err == nil {
+		t.Fatal("accepted invalid practice")
+	}
+	count("practices", 1)
+	count("outbox", 1)
+	count("situations", 1)
+	count("refill_leases", 1)
+	n, err := SaveUniqueGeneratedBatch(ctx, db, []wire.Practice{duplicate, second, batchDuplicate, third}, "owner", 3)
+	if err != nil || n != 2 {
+		t.Fatalf("saved %d, want 2: %v", n, err)
+	}
+	count("practices", 3)
+	count("outbox", 3)
+	count("situations", 3)
+	count("refill_leases", 0)
+}

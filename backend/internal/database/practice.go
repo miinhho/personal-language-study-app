@@ -21,24 +21,36 @@ var ErrDuplicatePractice = errors.New("duplicate dialogue")
 
 // Save publishes an immutable practice and its delivery record in one transaction.
 func Save(ctx context.Context, db *sql.DB, p wire.Practice) error {
-	return save(ctx, db, []wire.Practice{p}, "", 0)
+	_, err := save(ctx, db, []wire.Practice{p}, "", 0, false)
+	return err
 }
 
 // SaveGeneratedBatch consumes one reservation and publishes at most the remaining
 // demand. All selected practices and their outbox records commit together.
 func SaveGeneratedBatch(ctx context.Context, db *sql.DB, ps []wire.Practice, owner string, target int) error {
+	_, err := saveGeneratedBatch(ctx, db, ps, owner, target, false)
+	return err
+}
+
+// SaveUniqueGeneratedBatch publishes the unique dialogues in a generated batch.
+// Duplicates are skipped; other errors roll back the entire batch.
+func SaveUniqueGeneratedBatch(ctx context.Context, db *sql.DB, ps []wire.Practice, owner string, target int) (int, error) {
+	return saveGeneratedBatch(ctx, db, ps, owner, target, true)
+}
+
+func saveGeneratedBatch(ctx context.Context, db *sql.DB, ps []wire.Practice, owner string, target int, skipDuplicates bool) (int, error) {
 	if owner == "" || target <= 0 {
-		return errors.New("missing refill reservation")
+		return 0, errors.New("missing refill reservation")
 	}
 	if len(ps) == 0 {
-		return errors.New("empty practice batch")
+		return 0, errors.New("empty practice batch")
 	}
 	for _, p := range ps {
 		if p.Lang != ps[0].Lang {
-			return errors.New("mixed languages in practice batch")
+			return 0, errors.New("mixed languages in practice batch")
 		}
 	}
-	return save(ctx, db, ps, owner, target)
+	return save(ctx, db, ps, owner, target, skipDuplicates)
 }
 
 type preparedPractice struct {
@@ -66,15 +78,15 @@ func preparePractice(p wire.Practice) (preparedPractice, error) {
 	return preparedPractice{p: p, payload: payload, fingerprint: fmt.Sprintf("%x", digest.Sum(nil))}, nil
 }
 
-func save(ctx context.Context, db *sql.DB, ps []wire.Practice, owner string, target int) error {
+func save(ctx context.Context, db *sql.DB, ps []wire.Practice, owner string, target int, skipDuplicates bool) (int, error) {
 	// Preserve the single-practice validation behavior even when stock is full.
 	first, err := preparePractice(ps[0])
 	if err != nil {
-		return err
+		return 0, err
 	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer tx.Rollback()
 	limit := len(ps)
@@ -85,33 +97,49 @@ func save(ctx context.Context, db *sql.DB, ps []wire.Practice, owner string, tar
 		err := tx.QueryRowContext(ctx, "DELETE FROM refill_leases WHERE lang=? AND owner=? RETURNING expires_at",
 			ps[0].Lang, owner).Scan(&expires)
 		if errors.Is(err, sql.ErrNoRows) || (err == nil && expires <= time.Now().UnixMilli()) {
-			return errors.New("refill reservation expired")
+			return 0, errors.New("refill reservation expired")
 		}
 		if err != nil {
-			return err
+			return 0, err
 		}
 		var stock int
 		if err := tx.QueryRowContext(ctx, unreadQuery, ps[0].Lang).Scan(&stock); err != nil {
-			return err
+			return 0, err
 		}
 		if stock >= target {
-			return tx.Commit()
+			return 0, tx.Commit()
 		}
 		limit = min(limit, target-stock)
 	}
-	for i := 0; i < limit; i++ {
+	var saved int
+	for i := 0; i < len(ps) && saved < limit; i++ {
 		prepared := first
 		if i > 0 {
 			prepared, err = preparePractice(ps[i])
 			if err != nil {
-				return err
+				return 0, err
+			}
+		}
+		if skipDuplicates {
+			// Consuming the lease above acquired the SQLite writer lock. Check
+			// before inserting the situation so skipped items leave no orphan.
+			var exists bool
+			if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM practices WHERE fingerprint=?)", prepared.fingerprint).Scan(&exists); err != nil {
+				return 0, err
+			}
+			if exists {
+				continue
 			}
 		}
 		if err := insertPractice(ctx, tx, prepared); err != nil {
-			return err
+			return 0, err
 		}
+		saved++
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return saved, nil
 }
 
 func insertPractice(ctx context.Context, tx *sql.Tx, prepared preparedPractice) error {
