@@ -87,8 +87,7 @@ func TestEditorialPromptContainsOnlySceneEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		`"index":0`, `"lang":"ja"`, `"title":"수업 시간 변경"`, `"category":"학교·학습"`,
-		`"situation":"친구와 수업 시간을 조정한다"`, `"mine":true`, `"text":"時間を変えよう。"`,
+		`"index":0`, `"lang":"ja"`, `"mine":true`, `"text":"時間を変えよう。"`,
 		`"reading":"じかんをかえよう。"`, `"translation":"시간을 바꾸자."`,
 		`"recentSituations":["친구와 수업을 조정한다"]`,
 	} {
@@ -96,7 +95,7 @@ func TestEditorialPromptContainsOnlySceneEvidence(t *testing.T) {
 			t.Errorf("missing %q in editorial prompt", want)
 		}
 	}
-	for _, unwanted := range []string{"private-id", "private-sense", `"uses"`, `"accepted":true`} {
+	for _, unwanted := range []string{"private-id", "private-sense", `"uses"`, `"title"`, `"category"`, `"situation"`, `"tags"`, "수업 시간 변경", "친구와 수업 시간을 조정한다"} {
 		if strings.Contains(prompt, unwanted) {
 			t.Errorf("unexpected %q in editorial prompt", unwanted)
 		}
@@ -105,11 +104,62 @@ func TestEditorialPromptContainsOnlySceneEvidence(t *testing.T) {
 
 func TestEditorialPromptIndexesAndEmptyInput(t *testing.T) {
 	prompt, err := EditorialPrompt([]wire.Practice{{Title: "첫째"}, {Title: "둘째"}}, nil)
-	if err != nil || !strings.Contains(prompt, `"index":1,"lang":"","title":"둘째"`) {
+	if err != nil || !strings.Contains(prompt, `"index":1,"lang":"","lines":[]`) {
 		t.Fatalf("missing second draft: %v %s", err, prompt)
 	}
 	prompt, err = EditorialPrompt(nil, nil)
 	if err != nil || !strings.HasSuffix(prompt, `{"drafts":[]}`) {
 		t.Fatalf("unexpected empty input: %v %s", err, prompt)
+	}
+}
+
+func TestApplyEditorial(t *testing.T) {
+	p := wire.Practice{
+		ID: "practice1", CreatedAt: 1, Lang: "en", Title: "기존 제목", Category: "일상", Situation: "기존 상황",
+		Lines: []wire.Line{
+			{Mine: true, Text: "Wait.", Translation: "기다려.", Uses: []wire.Usage{{Start: 0, End: 4, Surface: "Wait", Lemma: "wait", Sense: "wait1", Meaning: "기다리다"}}},
+			{Mine: false, Text: "Okay.", Translation: "알았어.", Uses: []wire.Usage{}},
+		},
+	}
+	drafts := []wire.Practice{p, p}
+	accepted := `{"index":0,"accepted":true,"reason":"","title":"잠깐 기다리기","situation":"친구에게 잠시 기다려 달라고 한다","category":"일상","tags":["기다림"]}`
+	rejected := `{"index":1,"accepted":false,"reason":"응답의 역할이 맞지 않습니다."}`
+	got, reasons, err := ApplyEditorial("["+rejected+","+accepted+"]", drafts)
+	if err != nil || len(got) != 2 || reasons[0] != "" || reasons[1] == "" {
+		t.Fatalf("unexpected result: %v %v %v", got, reasons, err)
+	}
+	if got[0].Title != "잠깐 기다리기" || got[0].Category != "일상" || len(got[0].Tags) != 1 ||
+		got[0].ID != p.ID || got[0].CreatedAt != p.CreatedAt || got[0].Lines[0].Uses[0] != p.Lines[0].Uses[0] || drafts[0].Title != "기존 제목" || got[1].Title != p.Title {
+		t.Fatalf("editor changed original content: %+v", got)
+	}
+	withoutTags := strings.Replace(accepted, `,"tags":["기다림"]`, "", 1)
+	if _, _, err := ApplyEditorial("["+withoutTags+"]", drafts[:1]); err != nil {
+		t.Fatalf("optional tags: %v", err)
+	}
+	for _, invalid := range []string{
+		`null`, `[]`, `[{"index":0,"accepted":true,"reason":""}]`,
+		"[" + strings.Replace(accepted, `"title":"잠깐 기다리기"`, `"title":null`, 1) + "]",
+		"[" + strings.Replace(accepted, `"title":"잠깐 기다리기"`, `"title":"Waiting"`, 1) + "]",
+		"[" + strings.Replace(accepted, `"category":"일상"`, `"category":"없는 분류"`, 1) + "]",
+		"[" + strings.Replace(accepted, `"tags":["기다림"]`, `"tags":null`, 1) + "]",
+		"[" + strings.Replace(accepted, `"tags":["기다림"]`, `"tags":["하나","둘","셋","넷"]`, 1) + "]",
+		"[" + strings.Replace(accepted, `"tags":["기다림"]`, `"tags":["하나","하나"]`, 1) + "]",
+		"[" + strings.Replace(accepted, `"reason":""`, `"reason":"오류"`, 1) + "]",
+		"[" + strings.Replace(accepted, `"index":0`, `"index":0,"index":0`, 1) + "]",
+		"[" + strings.Replace(accepted, `"index":0`, `"index":0,"extra":1`, 1) + "]",
+		`[{"index":0,"accepted":false,"reason":"오류","title":null}]`,
+		`[{"index":0,"accepted":false,"reason":""}]`,
+	} {
+		if _, _, err := ApplyEditorial(invalid, drafts[:1]); err == nil {
+			t.Errorf("accepted invalid editorial response %s", invalid)
+		}
+	}
+	if _, _, err := ApplyEditorial("["+accepted+","+accepted+"]", drafts); err == nil {
+		t.Fatal("accepted duplicate indexes")
+	}
+	broken := p
+	broken.ID = ""
+	if _, _, err := ApplyEditorial("["+accepted+"]", []wire.Practice{broken}); err == nil {
+		t.Fatal("accepted invalid practice")
 	}
 }
