@@ -63,7 +63,12 @@ func SaveReviewCheckpoint(ctx context.Context, db *sql.DB, lang, owner, payload,
 }
 
 func validCheckpointKey(lang, owner, stage, digest string) bool {
-	return studyLanguage(lang) && owner != "" && (stage == "editor" || stage == "lexical") && len(digest) == 64
+	switch stage {
+	case "editor", "lexical", "approved", "coverage", "annotations":
+		return studyLanguage(lang) && owner != "" && len(digest) == 64
+	default:
+		return false
+	}
 }
 
 // PendingReview returns the exact staged JSON, or an empty string when none exists.

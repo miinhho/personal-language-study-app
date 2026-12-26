@@ -110,8 +110,10 @@ func TestNestedChunksMigrationPreservesExistingSelections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.Down(ctx); err != nil {
-		t.Fatal(err)
+	for range 2 {
+		if _, err := provider.Down(ctx); err != nil {
+			t.Fatal(err)
+		}
 	}
 	raw, err := os.ReadFile("../../../contracts/practice-chunks.json")
 	if err != nil {
