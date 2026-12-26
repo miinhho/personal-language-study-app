@@ -9,7 +9,7 @@
 | Android 로컬 저장, 복습, 화면 전환 | `android`에서 `.\gradlew.bat testDebugUnitTest`. Firebase SDK 테스트는 아래 연결 환경에서 실행한다. |
 | 빌드와 정적 검사 | `android`에서 `.\gradlew.bat assembleDebug assembleRelease lintDebug` |
 | 실습 검증, 재고, 백업과 ACP | [PC 서비스](../backend/README.md)의 Go 검사. ACP 테스트 프로세스는 외부 모델을 사용하지 않는다. |
-| 어휘와 의미 관계 | [사전 구축](../pipeline/README.md) 후 `quality.py`와 테스트 실행 |
+| 어휘와 의미 관계 | [사전 구축](../pipeline/README.md) 후 `uv run --locked python -m evaluation.quality`와 테스트 실행 |
 | 인증과 전달 | [Firebase 테스트](../firebase/README.md)와 [Android SDK 테스트](../android/SYNC.md)를 순서대로 실행 |
 
 ### 생성 데이터로 왕복 확인
@@ -45,7 +45,7 @@ Set-Location ../firebase
 
 - Android는 API 35 Robolectric에서 Room과 Compose를 검증한다. 기존 출시 DB가 없어 v1 마이그레이션은 Outbox가 없는 스키마로 재현한다.
 - [시안 03.5](wireframes/preview.html)를 기준으로 Prevue에서 EN/JA 홈, 탐색, 대화, 수집, 단어장, 달력, 복습, 검색, 설정을 확인한다. 테스트 데이터는 Debug 소스에만 있다.
-- 일상 어휘와 직접 연결된 의미를 대상으로 임베딩을 계산한다. 전체 사전의 모든 조합을 계산할 필요는 없다. 저장하는 이웃 수를 늘리면 검색 범위와 함께 문맥에 맞지 않는 후보도 늘 수 있다.
+- PC에서 영어·일본어 사전의 모든 의미를 임베딩하고 언어별로 전체 후보를 검색한다. 다른 표제어의 이웃을 의미당 20개 저장한다. 단서에 따른 다의어 순위와 이웃 검색 정확도는 [별도로 평가](../pipeline/README.md)한다. 유사도가 높아도 같은 뜻이거나 문장에서 바꿔 쓸 수 있다는 보장은 없다.
 - 동기화는 단일 소유자와 학습 기기 하나를 전제로 한다. 전달이 끝나 정리된 실습은 새 기기에 자동 복원되지 않는다. 기기를 바꾸기 전에 PC DB와 기기 기록의 보존·복원 절차를 점검한다.
 
 ## Phase 5 체크리스트

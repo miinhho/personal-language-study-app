@@ -38,7 +38,7 @@
 
 ## 시각 언어와 접근성
 
-Material 3를 바탕으로 한다. 상황별 일러스트는 추천 카드에 집중하고, 반복 목록은 여백과 구분선으로 정리한다. [라이트 테마](../android/app/src/main/java/io/github/miinhho/study/Theme.kt)는 영어에 파란색, 일본어에 적갈색을 사용한다.
+Material 3를 바탕으로 한다. 추천 카드는 같은 대표 분류와 언어에 같은 표지를 쓴다. 아직 그림이 없는 분류는 말풍선으로 표시한다. 반복 목록은 여백과 구분선으로 정리한다. [라이트 테마](../android/app/src/main/java/io/github/miinhho/study/ui/Theme.kt)는 영어에 파란색, 일본어에 적갈색을 사용한다.
 
 | 역할 | 적용 |
 |---|---|
