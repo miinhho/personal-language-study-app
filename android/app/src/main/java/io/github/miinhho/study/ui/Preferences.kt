@@ -108,7 +108,7 @@ fun SearchScreen(
     state: StudyState,
     books: Boolean,
     back: () -> Unit,
-    open: (String) -> Unit,
+    open: (String, Int?) -> Unit,
     bookmark: (String) -> Unit,
     folder: (String?) -> Unit,
     word: (String) -> Unit,

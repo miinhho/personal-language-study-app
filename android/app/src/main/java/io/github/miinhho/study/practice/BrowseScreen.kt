@@ -167,7 +167,7 @@ fun BrowseScreen(
 }
 
 @Composable
-fun PracticeSearch(state: StudyState, query: String, open: (String) -> Unit, bookmark: (String) -> Unit) {
+fun PracticeSearch(state: StudyState, query: String, open: (String, Int?) -> Unit, bookmark: (String) -> Unit) {
     val catalog = remember(state) { PracticeCatalog(state) }
     val results = remember(catalog, query) { catalog.search(query) }
     key(query) {
@@ -179,7 +179,10 @@ fun PracticeSearch(state: StudyState, query: String, open: (String) -> Unit, boo
                 }
             }
             items(results, key = { it.practice.id }, contentType = { "practice" }) { match ->
-                PracticeItem(match.practice, state.progress[match.practice.id], open, bookmark, match.line.text)
+                PracticeItem(
+                    match.practice, state.progress[match.practice.id],
+                    { open(it, match.lineIndex) }, bookmark, match.line.text,
+                )
             }
         }
     }

@@ -17,7 +17,7 @@ internal data class Suggestion(
     val exampleKeyword get() = keyword ?: example.uses.firstOrNull()?.lemma
 }
 
-internal data class PracticeMatch(val practice: Practice, val line: Line)
+internal data class PracticeMatch(val practice: Practice, val line: Line, val lineIndex: Int? = null)
 
 internal enum class PracticeOrder(val title: String) {
     DEFAULT("추천순"),
@@ -102,12 +102,12 @@ internal class PracticeCatalog(private val state: StudyState, category: String? 
         val key = query.trim()
         fun String.matchesQuery() = contains(key, ignoreCase = true)
         return all.mapNotNull { p ->
-            val match = p.lines.firstOrNull { line ->
+            val match = if (key.isEmpty()) -1 else p.lines.indexOfFirst { line ->
                 line.text.matchesQuery() || line.translation.matchesQuery() || line.reading.matchesQuery() ||
                     line.uses.any { it.lemma.matchesQuery() || it.meaning.matchesQuery() }
             }
             when {
-                match != null -> PracticeMatch(p, match)
+                match >= 0 -> PracticeMatch(p, p.lines[match], match)
                 p.title.matchesQuery() || p.situation.matchesQuery() || p.category.matchesQuery() ||
                     p.tags.any { it.matchesQuery() } -> PracticeMatch(p, p.lines.first())
                 else -> null

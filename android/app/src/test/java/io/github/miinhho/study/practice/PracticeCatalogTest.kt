@@ -130,9 +130,10 @@ class PracticeCatalogTest {
     fun searchIncludesTranslationLemmaAndContextMeaning() {
         val catalog = PracticeCatalog(state)
         for (query in listOf(" just GOT ", "방금", "GET UP", "일어나다")) {
-            assertEquals(query, listOf(PracticeMatch(morning, reply)), catalog.search(query))
+            assertEquals(query, listOf(PracticeMatch(morning, reply, 1)), catalog.search(query))
         }
         assertEquals(PracticeMatch(morning, morning.lines.first()), catalog.search("늦잠").single())
+        assertTrue(catalog.search(" ").first().lineIndex == null)
         assertEquals(listOf(train, morning), catalog.search(" ").map { it.practice })
         assertTrue(catalog.search("知らない").isEmpty())
     }

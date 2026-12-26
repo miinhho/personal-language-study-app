@@ -81,17 +81,17 @@ class PracticeScreenTest {
 
     @Test
     fun translatedQueryShowsMatchingJapaneseLineAndOpensItsDialogue() {
-        var opened: String? = null
+        var opened: Pair<String, Int?>? = null
         ui.setContent {
             StudyTheme("ja") {
                 PracticeSearch(
                     StudyState("ja", practices = listOf(train)), "10분",
-                    open = { opened = it }, bookmark = {},
+                    open = { id, line -> opened = id to line }, bookmark = {},
                 )
             }
         }
         ui.onNodeWithText("あと十分。").performClick()
-        ui.runOnIdle { assertEquals(train.id, opened) }
+        ui.runOnIdle { assertEquals(train.id to 1, opened) }
     }
 
     @Test

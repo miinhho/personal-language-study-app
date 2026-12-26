@@ -50,6 +50,30 @@ class NavigationTest {
     @get:Rule val ui = createComposeRule()
 
     @Test
+    fun practiceSearchOpensTheMatchingLine() {
+        val context = RuntimeEnvironment.getApplication()
+        val db = Room.inMemoryDatabaseBuilder(context, StudyDatabase::class.java).build()
+        val repo = StudyRepository(db)
+        val model = StudyViewModel(context, repo)
+        val practice = Json.decodeFromString<Practice>(File("../../contracts/practice-ja.json").readText())
+        try {
+            val state = runBlocking {
+                repo.receive(practice)
+                repo.observe("ja").first()
+            }
+            ui.setContent { StudyTheme("ja") { StudyApp(state, model) {} } }
+            ui.onNodeWithContentDescription("검색").performClick()
+            ui.onNode(hasSetTextAction()).performTextInput("急ぐ")
+            ui.onNodeWithText(practice.title).performClick()
+            ui.onNodeWithContentDescription("전체 2문장 중 2번째 문장").assertExists()
+            ui.onNodeWithText(practice.lines[1].text).assertExists()
+        } finally {
+            model.viewModelScope.cancel()
+            db.close()
+        }
+    }
+
+    @Test
     fun clearingBookSearchRestoresTheCollection() {
         val state = StudyState(folders = listOf(Folder("greetings", "첫인사")))
         ui.setContent { StudyTheme("en") { SearchScreen(state, true, {}, {}, {}, {}, {}) } }

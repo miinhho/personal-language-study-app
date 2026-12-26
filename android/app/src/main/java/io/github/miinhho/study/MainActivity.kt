@@ -185,7 +185,7 @@ internal fun StudyApp(state: StudyState, model: StudyViewModel, connect: () -> U
                         { id, rating -> model.update { grade(id, rating) } },
                     )
                     Page.Search -> SearchScreen(
-                        state, books, ::back, { openChat(it) }, ::mark, ::folder, ::showWord,
+                        state, books, ::back, ::openChat, ::mark, ::folder, ::showWord,
                     )
                     Page.Settings -> {
                         val status by Sync.status.collectAsStateWithLifecycle()
