@@ -237,7 +237,7 @@ func TestSnapshotRejectsInvalidSource(t *testing.T) {
 					"incomplete": "DROP TABLE outbox",
 					"attempts":   "ALTER TABLE outbox DROP COLUMN attempts",
 					"leases":     "DROP TABLE refill_leases",
-					"previous":   "DROP TABLE pending_reviews; DROP TABLE refill_leases; DELETE FROM goose_db_version WHERE version_id>=2",
+					"previous":   "DROP TABLE daily_call_budget; DROP TABLE maintenance_state; DROP TABLE pending_reviews; DROP TABLE refill_leases; DELETE FROM goose_db_version WHERE version_id>=2",
 				}
 				if _, err := db.Exec(query[kind]); err != nil {
 					t.Fatal(err)

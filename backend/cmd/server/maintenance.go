@@ -19,33 +19,30 @@ const (
 
 var errDailyCalls = errors.New("daily ACP call limit reached or insufficient calls remain for the group")
 
-// The maintenance worker runs serially. Its budget counts every adapter
-// invocation, including reviews and repairs, and resets on process restart.
+// The database counts calls per language and UTC day across restarts.
 type callBudget struct {
-	day   string
-	used  int
+	db    *sql.DB
+	lang  string
 	limit int
 }
 
-func (b *callBudget) resetDay(now time.Time) {
-	day := now.UTC().Format(time.DateOnly)
-	if day > b.day {
-		b.day, b.used = day, 0
+func (b *callBudget) take(ctx context.Context) error {
+	ok, err := database.ClaimDailyCall(ctx, b.db, b.lang, b.limit)
+	if err != nil {
+		return err
 	}
-}
-
-func (b *callBudget) take(now time.Time) error {
-	b.resetDay(now)
-	if b.used >= b.limit {
+	if !ok {
 		return errDailyCalls
 	}
-	b.used++
 	return nil
 }
 
-func (b *callBudget) beforeGroup(calls int) error {
-	b.resetDay(time.Now())
-	if calls <= 0 || b.limit-b.used < calls {
+func (b *callBudget) beforeGroup(ctx context.Context, calls int) error {
+	used, err := database.DailyCalls(ctx, b.db, b.lang)
+	if err != nil {
+		return err
+	}
+	if calls <= 0 || b.limit-used < calls {
 		return errDailyCalls
 	}
 	return nil
@@ -56,9 +53,7 @@ func (b *callBudget) wrap(generate generator.Generate) generator.Generate {
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
-		now := time.Now()
-		b.resetDay(now)
-		if err := b.take(now); err != nil {
+		if err := b.take(ctx); err != nil {
 			return "", err
 		}
 		return generate(ctx, prompt)
@@ -69,12 +64,27 @@ func (b *callBudget) wrap(generate generator.Generate) generator.Generate {
 // between passes. A single worker runs each pass to completion.
 func maintenancePass(ctx context.Context, db *sql.DB, lexicon, lang string, target, low, batch int, source generator.StockSource) (err error) {
 	stock, err := database.Unread(ctx, db, lang)
-	if err != nil || stock >= target {
+	if err != nil {
 		return err
 	}
-	if stock > low {
+	active, err := database.MaintenanceActive(ctx, db, lang)
+	if err != nil {
+		return err
+	}
+	if stock >= target {
+		if active {
+			return database.SetMaintenanceActive(ctx, db, lang, false)
+		}
+		return nil
+	}
+	if !active && stock > low {
 		pending, err := database.PendingReview(ctx, db, lang)
 		if err != nil || pending == "" {
+			return err
+		}
+	}
+	if !active {
+		if err := database.SetMaintenanceActive(ctx, db, lang, true); err != nil {
 			return err
 		}
 	}
@@ -83,12 +93,19 @@ func maintenancePass(ctx context.Context, db *sql.DB, lexicon, lang string, targ
 		return fmt.Errorf("open dictionary: %w", err)
 	}
 	defer func() { err = errors.Join(err, lex.Close()) }()
-	return source.Refill(ctx, db, lex, lang, target, batch)
+	refillErr := source.Refill(ctx, db, lex, lang, target, batch)
+	stock, err = database.Unread(ctx, db, lang)
+	if err == nil && stock >= target {
+		err = database.SetMaintenanceActive(ctx, db, lang, false)
+	}
+	return errors.Join(refillErr, err)
 }
 
 func maintainStock(ctx context.Context, db *sql.DB, lexicon, lang string, target, low, batch, dailyCalls int, generate generator.Generate) error {
-	budget := &callBudget{limit: dailyCalls}
-	bounded := generator.StockSource{Request: budget.wrap(generate), BeforeGroup: budget.beforeGroup}
+	budget := &callBudget{db: db, lang: lang, limit: dailyCalls}
+	bounded := generator.StockSource{Request: budget.wrap(generate), BeforeGroup: func(calls int) error {
+		return budget.beforeGroup(ctx, calls)
+	}}
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
