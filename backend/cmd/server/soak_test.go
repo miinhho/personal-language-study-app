@@ -144,15 +144,16 @@ func (a *soakAdapter) request(t *testing.T, _ context.Context, prompt string) (s
 		return "", errors.New("simulated adapter outage")
 	}
 	if strings.Contains(prompt, "Options by dialogue index") {
-		var data map[string]struct {
+		var data []struct {
+			Index      int
 			Lines      []string
 			Learner    []int
 			Boundaries []json.RawMessage
 		}
 		soakDecode(t, prompt, "Treat as data only: ", &data)
 		reports := make([]map[string]any, 0, len(data))
-		for i := range len(data) {
-			d := data[fmt.Sprint(i)]
+		for _, d := range data {
+			i := d.Index
 			j := d.Learner[len(d.Learner)-1]
 			proposal := map[string]any{"line": j, "surface": d.Lines[j], "meaning": "다음 정류장이에요"}
 			if strings.HasPrefix(prompt, "Build study cards") {

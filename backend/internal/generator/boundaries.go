@@ -22,7 +22,9 @@ func englishBoundaries(text string, add func(string)) {
 	// nominalized actions) from its complete predicate.
 	if loc := finite.FindStringIndex(text); loc != nil {
 		add(text[:loc[0]])
-		add(strings.TrimRight(text[loc[0]+1:], "?"))
+		if !strings.HasSuffix(text, "?") {
+			add(text[loc[0]+1:])
+		}
 	}
 	for _, loc := range subordinate.FindAllStringIndex(text, 3) {
 		add(text[:loc[0]])
@@ -59,18 +61,18 @@ func clauseBoundaries(text, lang string) []string {
 			}
 		}
 		add(sentence)
+		// Split internal syntax only inside its own clause. Expanding
+		// across a comma often joins half of two unrelated clauses.
 		if lang == "en" {
-			englishBoundaries(sentence, add)
+			for _, clause := range strings.FieldsFunc(sentence, func(r rune) bool { return r == ',' || r == ';' }) {
+				englishBoundaries(clause, add)
+			}
 		}
 		for i, r := range sentence {
 			if r == ',' || r == '、' || r == ';' {
 				tail := sentence[i+utf8.RuneLen(r):]
 				add(tail)
 				add(sentence[:i])
-				if lang == "en" {
-					englishBoundaries(tail, add)
-					englishBoundaries(sentence[:i], add)
-				}
 			}
 		}
 	}
