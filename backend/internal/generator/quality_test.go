@@ -27,6 +27,15 @@ func TestReviewPromptUsesExactDictionaryEvidence(t *testing.T) {
 	if strings.Contains(prompt, `"sense"`) || strings.Contains(prompt, `"rail"`) {
 		t.Fatal("local sense ID leaked")
 	}
+	blind, err := reviewPrompt(t.Context(), lex, []wire.Practice{p}, true, "첫차 예매")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(blind, "기차 기다리기") || strings.Contains(blind, "첫차 예매") ||
+		!strings.Contains(blind, "railway cars") || !strings.Contains(blind, clauseCheck) ||
+		!strings.Contains(prompt, clauseCheck) {
+		t.Fatalf("blind review must preserve translation rules and dictionary evidence without scene framing: %s", blind)
+	}
 	p.Lines[0].Uses[0].Sense = "teach"
 	prompt, err = ReviewPrompt(t.Context(), lex, []wire.Practice{p})
 	if err != nil || !strings.Contains(prompt, `"dictionaryGloss":"teach skills"`) {
