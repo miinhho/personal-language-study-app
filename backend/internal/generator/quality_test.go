@@ -136,14 +136,24 @@ func TestApplyEditorial(t *testing.T) {
 	if _, _, err := ApplyEditorial("["+withoutTags+"]", drafts[:1]); err != nil {
 		t.Fatalf("optional tags: %v", err)
 	}
+	// Well-formed decisions with unusable content are retryable per item.
+	for _, invalid := range []string{
+		"[" + strings.Replace(accepted, "잠깐 기다리기", "出발 준비", 1) + "]",
+		"[" + strings.Replace(accepted, `"title":"잠깐 기다리기"`, `"title":"Waiting"`, 1) + "]",
+		"[" + strings.Replace(accepted, `"category":"일상"`, `"category":"없는 분류"`, 1) + "]",
+		"[" + strings.Replace(accepted, `"tags":["기다림"]`, `"tags":["하나","둘","셋","넷"]`, 1) + "]",
+		"[" + strings.Replace(accepted, `"tags":["기다림"]`, `"tags":["하나","하나"]`, 1) + "]",
+	} {
+		mixed := strings.TrimSuffix(invalid, "]") + "," + strings.Replace(accepted, `"index":0`, `"index":1`, 1) + "]"
+		edited, reasons, err := ApplyEditorial(mixed, drafts)
+		if err != nil || reasons[0] == "" || reasons[1] != "" || edited[0].Title != p.Title || edited[1].Title != "잠깐 기다리기" {
+			t.Fatalf("content rejection %s: %v %v", invalid, reasons, err)
+		}
+	}
 	for _, invalid := range []string{
 		`null`, `[]`, `[{"index":0,"accepted":true,"reason":""}]`,
 		"[" + strings.Replace(accepted, `"title":"잠깐 기다리기"`, `"title":null`, 1) + "]",
-		"[" + strings.Replace(accepted, `"title":"잠깐 기다리기"`, `"title":"Waiting"`, 1) + "]",
-		"[" + strings.Replace(accepted, `"category":"일상"`, `"category":"없는 분류"`, 1) + "]",
 		"[" + strings.Replace(accepted, `"tags":["기다림"]`, `"tags":null`, 1) + "]",
-		"[" + strings.Replace(accepted, `"tags":["기다림"]`, `"tags":["하나","둘","셋","넷"]`, 1) + "]",
-		"[" + strings.Replace(accepted, `"tags":["기다림"]`, `"tags":["하나","하나"]`, 1) + "]",
 		"[" + strings.Replace(accepted, `"reason":""`, `"reason":"오류"`, 1) + "]",
 		"[" + strings.Replace(accepted, `"index":0`, `"index":0,"index":0`, 1) + "]",
 		"[" + strings.Replace(accepted, `"index":0`, `"index":0,"extra":1`, 1) + "]",
