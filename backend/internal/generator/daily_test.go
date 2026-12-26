@@ -47,7 +47,7 @@ func writeLesson(t *testing.T, prompt string, n int) string {
 	return string(data)
 }
 
-const approveLesson = `{"participants":["친구","나"],"literal":"Meeting","setup":"","dialogue":"","cards":"","replace":false}`
+const approveLesson = `{"listeners":[["친구"],["나"]],"quotedAudience":[],"categoryConflict":"","participants":["친구","나"],"literal":"Meeting","setup":"","dialogue":"","cards":"","replace":false}`
 
 func TestInterruptedRevisionResumesOnlyItsOwnSlot(t *testing.T) {
 	ctx := t.Context()
@@ -67,7 +67,7 @@ func TestInterruptedRevisionResumesOnlyItsOwnSlot(t *testing.T) {
 			}
 			return writeLesson(t, prompt, calls), nil
 		case 2:
-			return `{"participants":["친구","나"],"literal":"Meeting","setup":"","dialogue":"Clarify the request","cards":"","replace":false}`, nil
+			return `{"listeners":[["친구"],["나"]],"quotedAudience":[],"categoryConflict":"","participants":["친구","나"],"literal":"Meeting","setup":"","dialogue":"Clarify the request","cards":"","replace":false}`, nil
 		case 4:
 			return "", lost
 		case 5, 7, 9:
@@ -175,14 +175,14 @@ func TestEveryReviewViewMustPass(t *testing.T) {
 	for _, field := range []string{"setup", "dialogue", "cards"} {
 		key := `"` + field + `":""`
 		issue := strings.Replace(approveLesson, key, `"`+field+`":"repair"`, 1)
-		if v, err := readVerdict(issue); err != nil || v.Decision != "revise" || v.Feedback != "repair" {
+		if v, err := readVerdict(issue, 2); err != nil || v.Decision != "revise" || v.Feedback != "repair" {
 			t.Fatal(v, err)
 		}
-		if _, err := readVerdict(strings.Replace(approveLesson, key+",", "", 1)); err == nil {
+		if _, err := readVerdict(strings.Replace(approveLesson, key+",", "", 1), 2); err == nil {
 			t.Fatal(field)
 		}
 	}
-	if _, err := readVerdict(strings.Replace(approveLesson, "false", "true", 1)); err == nil {
+	if _, err := readVerdict(strings.Replace(approveLesson, "false", "true", 1), 2); err == nil {
 		t.Fatal("unexplained rejection")
 	}
 }
@@ -267,7 +267,7 @@ func TestReplacementAvoidsRejectedPremiseAfterRestart(t *testing.T) {
 			}
 			return writeLesson(t, prompt, calls), nil
 		case 2:
-			return `{"participants":["친구","나"],"literal":"At school","setup":"wrong category","cards":"","dialogue":"","replace":true}`, nil
+			return `{"listeners":[["친구"],["나"]],"quotedAudience":[],"categoryConflict":"","participants":["친구","나"],"literal":"At school","setup":"wrong category","cards":"","dialogue":"","replace":true}`, nil
 		case 3, 4:
 			if !strings.Contains(prompt, "wrong category") || !strings.Contains(prompt, "친구에게 도움을 부탁하는 상황") || strings.Contains(prompt, `"prior":`) {
 				t.Fatal(prompt)
@@ -327,8 +327,29 @@ func TestEditorialBudgetFollowsSlotAcrossReplacement(t *testing.T) {
 
 func TestAuditIncludesSilentAddressees(t *testing.T) {
 	raw := strings.Replace(approveLesson, `["친구","나"]`, `["친구","나","직원"]`, 1)
-	v, err := readVerdict(raw)
+	v, err := readVerdict(raw, 2)
 	if err != nil || v.Decision != "revise" || !strings.Contains(v.Feedback, "직원") {
 		t.Fatal(v, err)
+	}
+}
+
+func TestCategoryConflictNeedsReplacementAndQuotedAudienceIsSeparate(t *testing.T) {
+	raw := strings.Replace(approveLesson, `"quotedAudience":[]`, `"quotedAudience":["안내문 독자"]`, 1)
+	if v, err := readVerdict(raw, 2); err != nil || v.Decision != "approve" {
+		t.Fatal(v, err)
+	}
+	raw = strings.Replace(raw, `"categoryConflict":""`, `"categoryConflict":"다른 분류의 활동"`, 1)
+	if v, err := readVerdict(raw, 2); err != nil || v.Decision != "reject" {
+		t.Fatal(v, err)
+	}
+}
+
+func TestOneBubbleCannotAddressTwoListeners(t *testing.T) {
+	raw := strings.Replace(approveLesson, `[["친구"]`, `[["친구","직원"]`, 1)
+	if v, err := readVerdict(raw, 2); err != nil || v.Decision != "revise" {
+		t.Fatal(v, err)
+	}
+	if _, err := readVerdict(approveLesson, 3); err == nil {
+		t.Fatal("missing line accepted")
 	}
 }

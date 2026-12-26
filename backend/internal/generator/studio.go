@@ -50,15 +50,18 @@ type verdict struct {
 }
 
 type reviewReport struct {
-	Participants []string `json:"participants"`
-	Literal      string   `json:"literal"`
-	Setup        *string  `json:"setup"`
-	Dialogue     *string  `json:"dialogue"`
-	Cards        *string  `json:"cards"`
-	Replace      *bool    `json:"replace"`
+	Listeners        [][]string `json:"listeners"`
+	QuotedAudience   []string   `json:"quotedAudience"`
+	CategoryConflict *string    `json:"categoryConflict"`
+	Participants     []string   `json:"participants"`
+	Literal          string     `json:"literal"`
+	Setup            *string    `json:"setup"`
+	Dialogue         *string    `json:"dialogue"`
+	Cards            *string    `json:"cards"`
+	Replace          *bool      `json:"replace"`
 }
 
-func readVerdict(raw string) (verdict, error) {
+func readVerdict(raw string, turns int) (verdict, error) {
 	var report reviewReport
 	if err := json.Unmarshal([]byte(raw), &report, json.RejectUnknownMembers(true)); err != nil {
 		return verdict{}, fmt.Errorf("invalid review: %w", err)
@@ -66,7 +69,7 @@ func readVerdict(raw string) (verdict, error) {
 	if strings.TrimSpace(report.Literal) == "" || report.Setup == nil || report.Dialogue == nil || report.Cards == nil || report.Replace == nil {
 		return verdict{}, errors.New("incomplete review")
 	}
-	if len(report.Participants) == 0 {
+	if report.CategoryConflict == nil || report.QuotedAudience == nil || len(report.Participants) == 0 {
 		return verdict{}, errors.New("missing participant audit")
 	}
 	for _, person := range report.Participants {
@@ -74,11 +77,28 @@ func readVerdict(raw string) (verdict, error) {
 			return verdict{}, errors.New("empty participant")
 		}
 	}
+	if len(report.Listeners) != turns {
+		return verdict{}, errors.New("incomplete listener audit")
+	}
 	var findings []string
+	for i, listeners := range report.Listeners {
+		if len(listeners) == 0 {
+			return verdict{}, errors.New("missing listener")
+		}
+		for _, listener := range listeners {
+			if strings.TrimSpace(listener) == "" {
+				return verdict{}, errors.New("blank listener")
+			}
+			if listener != listeners[0] {
+				findings = append(findings, fmt.Sprintf("%d번째 발화 안에서 말을 건 대상이 달라집니다. 한 사람에게 이어서 말하도록 고치세요.", i+1))
+				break
+			}
+		}
+	}
 	if len(report.Participants) != 2 {
 		findings = append(findings, "두 사람만 서로에게 말하도록 대사를 고치세요. 발화와 청자에서 식별한 역할: "+strings.Join(report.Participants, ", "))
 	}
-	for _, issue := range []string{*report.Setup, *report.Dialogue, *report.Cards} {
+	for _, issue := range []string{*report.CategoryConflict, *report.Setup, *report.Dialogue, *report.Cards} {
 		if issue != "" {
 			if strings.TrimSpace(issue) == "" {
 				return verdict{}, errors.New("blank review finding")
@@ -92,7 +112,7 @@ func readVerdict(raw string) (verdict, error) {
 	}
 	if len(findings) > 0 {
 		v.Decision = "revise"
-		if *report.Replace {
+		if *report.Replace || *report.CategoryConflict != "" {
 			v.Decision = "reject"
 		}
 	}
@@ -116,7 +136,7 @@ func ReviewImport(ctx context.Context, db, lex *sql.DB, p wire.Practice, generat
 	if err != nil {
 		return fmt.Errorf("review import: %w", err)
 	}
-	v, err := readVerdict(raw)
+	v, err := readVerdict(raw, len(p.Lines))
 	if err != nil {
 		return err
 	}
@@ -268,7 +288,7 @@ func (s StockSource) work(ctx context.Context, db, lex *sql.DB, lang, owner stri
 			if err != nil {
 				return false, err
 			}
-			decision, reviewErr := readVerdict(raw)
+			decision, reviewErr := readVerdict(raw, len(p.Lines))
 			var record any = decision
 			if reviewErr != nil {
 				record = map[string]string{"invalidResponse": raw}

@@ -44,9 +44,9 @@ func TestImportReviewBeforeSave(t *testing.T) {
 		failure, manual, wantSave bool
 	}{
 		{"manual", "", false, true, true},
-		{"approved", `{"participants":["친구","나"],"literal":"Meeting","setup":"","dialogue":"","cards":"","replace":false}`, false, false, true},
-		{"revise", `{"participants":["친구","나"],"literal":"Meeting","setup":"","dialogue":"번역을 확인하세요.","cards":"","replace":false}`, false, false, false},
-		{"rejected", `{"participants":["친구","나"],"literal":"Meeting","setup":"","dialogue":"상황이 맞지 않습니다.","cards":"","replace":true}`, false, false, false},
+		{"approved", `{"listeners":[["친구"],["나"]],"quotedAudience":[],"categoryConflict":"","participants":["친구","나"],"literal":"Meeting","setup":"","dialogue":"","cards":"","replace":false}`, false, false, true},
+		{"revise", `{"listeners":[["친구"],["나"]],"quotedAudience":[],"categoryConflict":"","participants":["친구","나"],"literal":"Meeting","setup":"","dialogue":"번역을 확인하세요.","cards":"","replace":false}`, false, false, false},
+		{"rejected", `{"listeners":[["친구"],["나"]],"quotedAudience":[],"categoryConflict":"","participants":["친구","나"],"literal":"Meeting","setup":"","dialogue":"상황이 맞지 않습니다.","cards":"","replace":true}`, false, false, false},
 		{"malformed", `{"decision":"approve"}`, false, false, false},
 		{"adapter failed", "", true, false, false},
 	} {

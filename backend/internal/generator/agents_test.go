@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/miinhho/personal-language-study-app/backend/internal/database"
 	"github.com/miinhho/personal-language-study-app/backend/internal/lexicon"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
@@ -102,6 +103,20 @@ func TestReviewPromptUsesSelectedDictionarySense(t *testing.T) {
 		prompt, err = reviewPrompt(t.Context(), db, p, nil)
 		if err == nil || prompt != "" || sense == "missing" && !errors.Is(err, sql.ErrNoRows) {
 			t.Fatal(sense, err, prompt)
+		}
+	}
+}
+
+func TestOpeningPreferenceFollowsLatestPublicationAndNeverOverridesEditor(t *testing.T) {
+	for mine, expected := range map[bool]string{true: "partner", false: "learner"} {
+		a := Assignment{RecentOpenings: []database.OpeningTurn{{Mine: mine}, {Mine: !mine}}}
+		prompt, err := productionPrompt("en", a, nil, "")
+		if err != nil || !strings.Contains(prompt, `"preferredOpener":"`+expected+`"`) {
+			t.Fatal(err, prompt)
+		}
+		edit, err := productionPrompt("en", a, &Content{}, "fix")
+		if err != nil || strings.Contains(edit, "preferredOpener") {
+			t.Fatal(err, edit)
 		}
 	}
 }
