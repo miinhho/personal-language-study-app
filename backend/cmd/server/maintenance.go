@@ -65,14 +65,14 @@ func (b *callBudget) wrap(generate generator.Generate) generator.Generate {
 
 func maintenanceSource(ctx context.Context, db *sql.DB, lang string, dailyCalls int, generate generator.Generate) generator.StockSource {
 	budget := &callBudget{db: db, lang: lang, limit: dailyCalls}
-	return generator.StockSource{Planned: true, Request: budget.wrap(generate), BeforeGroup: func(calls int) error {
+	return generator.StockSource{Planned: true, Request: budget.wrap(generate), Annotate: budget.wrap(generate), BeforeGroup: func(calls int) error {
 		return budget.beforeGroup(ctx, calls)
 	}}
 }
 
 // targetStock runs the same planned pipeline as maintenance without a daily budget.
 func targetStock(ctx context.Context, db, lex *sql.DB, lang string, target, batch int, generate generator.Generate) error {
-	return (generator.StockSource{Planned: true, Request: generate}).Refill(ctx, db, lex, lang, target, batch)
+	return (generator.StockSource{Planned: true, Request: generate, Annotate: generate}).Refill(ctx, db, lex, lang, target, batch)
 }
 
 // Open the dictionary only during a refill so it can be replaced on Windows

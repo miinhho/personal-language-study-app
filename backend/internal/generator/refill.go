@@ -81,6 +81,7 @@ func Refill(ctx context.Context, db, lexicon *sql.DB, lang string, target, batch
 type StockSource struct {
 	Planned      bool
 	Request      Generate
+	Annotate     Generate // Independent, budgeted extraction and proof for approved practices.
 	BeforeGroup  func(calls int) error
 	priorityOnly bool
 }
@@ -298,6 +299,7 @@ func reviewGroup(ctx context.Context, lex *sql.DB, lang string, request plan, n 
 }
 
 func (run reviewSession) review(ctx context.Context, lex *sql.DB, lang string, request plan, n int, raw string) ([]wire.Practice, error) {
+	run.lexicon = lex
 	run.selection = selectionRules{request.stockSenses, request.Target != nil}
 	drafts, rejected, err := run.validateDrafts(ctx, lex, lang, request, n, raw)
 	if err != nil {
@@ -543,7 +545,7 @@ func (run reviewSession) release(ctx context.Context, request plan, accepted []w
 			break
 		}
 	}
-	if err := run.enrich(ctx, ready); err != nil {
+	if err := run.enrich(ctx, run.lexicon, ready); err != nil {
 		return nil, err
 	}
 	if rejected != nil {

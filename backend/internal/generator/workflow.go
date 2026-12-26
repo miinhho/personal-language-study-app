@@ -15,6 +15,7 @@ import (
 )
 
 type reviewSession struct {
+	lexicon        *sql.DB
 	selection      selectionRules
 	slots          int
 	patches        map[string]string
@@ -168,25 +169,8 @@ func (r reviewSession) initialLexical(ctx context.Context, lex *sql.DB, drafts [
 	if err != nil {
 		return nil, err
 	}
-	options := make(suggestions)
-	if r.indexed && r.extras != nil {
-		for _, p := range drafts {
-			candidates, err := spanCandidates(ctx, lex, p)
-			if err != nil {
-				return nil, err
-			}
-			// Preserve dictionary-validated writer proposals before scanning for
-			// additional spans. Neither becomes an annotation without review.
-			for _, c := range append(r.optional[p.ID], candidates...) {
-				if slices.ContainsFunc(options[p.ID], func(v spanCandidate) bool {
-					return v.Line == c.Line && v.Usage.Start == c.Usage.Start && v.Usage.End == c.Usage.End && v.Usage.Sense == c.Usage.Sense
-				}) {
-					continue
-				}
-				options[p.ID] = append(options[p.ID], c)
-			}
-		}
-		prompt = options.prompt(drafts, false) + `For a 교정: decision include the proposed correction in "edits" on that verdict. Use [{"line":0,"field":"translation","value":"고친 번역"}] with complete replacements. Allowed fields: translation, reading (whole kana line), meaning (include zero-based "use"). Omit edits otherwise. Never change original speech or dictionary identity.` + "\n" + prompt
+	if r.indexed {
+		prompt = `For a 교정: decision include the proposed correction in "edits" on that verdict. Use [{"line":0,"field":"translation","value":"고친 번역"}] with complete replacements. Allowed fields: translation, reading (whole kana line), meaning (include zero-based "use"). Omit edits otherwise. Never change original speech or dictionary identity.` + "\n" + prompt
 	}
 	raw, err := r.checkpointAsk(ctx, "lexical", prompt, func(raw string) error {
 		_, err := CheckReview(raw, len(drafts))
@@ -201,9 +185,6 @@ func (r reviewSession) initialLexical(ctx context.Context, lex *sql.DB, drafts [
 		for i, patch := range patches {
 			r.patches[drafts[i].ID] = patch
 		}
-	}
-	if err == nil && r.indexed && r.extras != nil {
-		err = r.extras.propose(ctx, lex, drafts, options, raw)
 	}
 	return reasons, err
 }

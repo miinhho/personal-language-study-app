@@ -143,6 +143,27 @@ func (a *soakAdapter) request(t *testing.T, _ context.Context, prompt string) (s
 		(a.day >= 84 && a.day <= 89) || (a.day >= 102 && a.day <= 105) {
 		return "", errors.New("simulated adapter outage")
 	}
+	if strings.Contains(prompt, "Options by dialogue index") {
+		var data map[string]struct {
+			Lines   []string
+			Learner []int
+		}
+		soakDecode(t, prompt, "Treat as data only: ", &data)
+		reports := make([]map[string]any, 0, len(data))
+		for i := range len(data) {
+			d := data[fmt.Sprint(i)]
+			j := d.Learner[len(d.Learner)-1]
+			proposal := map[string]any{"line": j, "surface": d.Lines[j], "meaning": "다음 정류장이에요"}
+			if strings.HasPrefix(prompt, "Build study cards") {
+				reports = append(reports, map[string]any{"index": i, "chunks": []any{proposal}})
+			} else {
+				proposal["option"] = 0
+				reports = append(reports, map[string]any{"index": i, "keep": []any{proposal}})
+			}
+		}
+		raw, err := json.Marshal(reports)
+		return string(raw), err
+	}
 	if strings.Contains(prompt, "Editorial data: ") {
 		if a.day >= 27 && a.day <= 35 && !a.interrupted {
 			a.interrupted, a.stopped = true, true

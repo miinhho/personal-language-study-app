@@ -21,6 +21,10 @@ type pipelineAdapter struct {
 
 func (a *pipelineAdapter) generate(_ context.Context, prompt string) (string, error) {
 	switch {
+	case strings.HasPrefix(prompt, "Build study cards"):
+		return `[{"index":0,"chunks":[{"line":1,"surface":"Let's go","meaning":"가자"}],"add":[]}]`, nil
+	case strings.HasPrefix(prompt, "Return only a JSON array") && strings.Contains(prompt, "Options by dialogue"):
+		return `[{"index":0,"keep":[{"option":0,"line":1,"surface":"Let's go","meaning":"가자"}]}]`, nil
 	case strings.HasPrefix(prompt, "Plan "):
 		a.plans.Add(1)
 		return `[{"decision":{"condition":"운행 중","response":"Which platform?","outcome":"승강장을 확인한다","ifChanged":"운행이 끝나면 대체편을 찾는다"},"category":"교통","goal":"기차 승강장 확인","function":"정보 확인","grammarFocus":"Which ...?","setting":"역","learnerRole":"승객","partnerRole":"역 직원","stage":"탑승 전","register":"정중한 말투","difficulty":"초급","sense":""}]`, nil
@@ -96,7 +100,7 @@ func TestMaintenanceBudgetResumesStagedDraftOnNextDay(t *testing.T) {
 	if active, err := database.MaintenanceActive(ctx, db, "en"); err != nil || active {
 		t.Fatalf("maintenance still active: %v", err)
 	}
-	if calls, err := database.DailyCalls(ctx, db, "en"); err != nil || calls != 2 {
+	if calls, err := database.DailyCalls(ctx, db, "en"); err != nil || calls != 4 {
 		t.Fatalf("new day calls %d: %v", calls, err)
 	}
 }

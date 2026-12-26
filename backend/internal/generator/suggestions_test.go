@@ -39,6 +39,9 @@ func TestOnlyConfirmedSpansReachThePublishedDialogue(t *testing.T) {
 			items := []wire.Practice{p}
 			s := StockSource{Request: func(_ context.Context, prompt string) (string, error) {
 				if strings.Contains(prompt, "Review data:") {
+					return `[{"index":0,"decision":"ok"}]`, nil
+				}
+				if strings.Contains(prompt, "Build study cards") {
 					if !strings.Contains(prompt, `"surface":"Tram"`) || strings.Contains(prompt, `"sense":"tram"`) {
 						t.Error("review must see actual form, not database identifiers")
 					}
@@ -52,7 +55,9 @@ func TestOnlyConfirmedSpansReachThePublishedDialogue(t *testing.T) {
 				}
 				return "[" + acceptedRelease + "]", nil
 			}}
+			s.Annotate = s.Request
 			run := s.session(nil, "en", "test")
+			run.lexicon = lex
 			run.indexed = true
 			if _, err := run.initialLexical(ctx, lex, items); err != nil {
 				t.Fatal(err)
@@ -126,11 +131,13 @@ func TestOptionalProofFailureDoesNotReopenAnApprovedDialogue(t *testing.T) {
 	calls := 0
 	r := StockSource{Request: func(context.Context, string) (string, error) { calls++; return "", errors.New("proof unavailable") }}.session(nil, "en", "proof")
 	r.extras["one"] = []spanCandidate{{Line: 0}}
-	items := []wire.Practice{{ID: "one", Lines: []wire.Line{{Text: "Yes."}}}}
+	items := []wire.Practice{{ID: "one", Lang: "en", Lines: []wire.Line{{Text: "Yes."}}}}
+	r.source.Annotate = r.source.Request
+	lex := lexicon(t)
 	short, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
 	for _, ctx := range []context.Context{short, t.Context()} {
-		if err := r.enrich(ctx, items); err != nil || len(items[0].Lines[0].Uses) > 0 {
+		if err := r.enrich(ctx, lex, items); err != nil || len(items[0].Lines[0].Uses) > 0 {
 			t.Fatal(err, items)
 		}
 	}

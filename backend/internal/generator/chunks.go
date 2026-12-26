@@ -21,15 +21,15 @@ func (s suggestions) proposeChunks(p wire.Practice, raw []byte) {
 	if json.Unmarshal(raw, &quotes) != nil {
 		return
 	}
-	count := 0
+	count := make([]int, len(p.Lines))
 	for _, q := range quotes {
-		if count == 3 {
-			break
-		}
 		if q.Line == nil || *q.Line < 0 || *q.Line >= len(p.Lines) || !releaseKorean(q.Meaning) || utf8.RuneCountInString(q.Meaning) > 80 {
 			continue
 		}
 		i := *q.Line
+		if count[i] >= 8 {
+			continue
+		}
 		text := p.Lines[i].Text
 		if q.Surface != strings.TrimSpace(q.Surface) || utf8.RuneCountInString(q.Surface) > 80 || strings.ContainsFunc(q.Surface, unicode.IsControl) {
 			continue
@@ -54,7 +54,7 @@ func (s suggestions) proposeChunks(p wire.Practice, raw []byte) {
 			continue
 		}
 		s[p.ID] = append(s[p.ID], spanCandidate{i, u, "contextual phrase", "contextual phrase"})
-		count++
+		count[i]++
 	}
 }
 
