@@ -217,3 +217,18 @@ func refillFixture(ctx context.Context, db, lex *sql.DB, lang string, target int
 		return source, err
 	})
 }
+
+func TestPlannedDialogueCanResolveWithoutPadding(t *testing.T) {
+	ctx, lex := t.Context(), lexicon(t)
+	raw := firstTurns + "]}"
+	for _, kind := range []inputKind{plannedDialogue, localizationSource} {
+		p, err := parse(ctx, lex, strings.NewReader(raw), "en", kind)
+		if err != nil || len(p.Lines) != 2 {
+			t.Fatal(kind, err)
+		}
+		one := raw[:strings.Index(raw, ",\n")] + "]}"
+		if _, err := parse(ctx, lex, strings.NewReader(one), "en", kind); err == nil {
+			t.Fatal("accepted a single speaker")
+		}
+	}
+}

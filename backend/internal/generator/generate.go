@@ -85,8 +85,14 @@ func parse(ctx context.Context, lexicon *sql.DB, src io.Reader, requested string
 	if requested != "" && requested != p.Lang {
 		return p, errors.New("wrong requested language")
 	}
-	if requested != "" && (len(p.Lines) < 4 || len(p.Lines) > 8) {
-		return p, errors.New("generated practice requires 4-8 lines")
+	// A planned dialogue has a separate check of its spoken outcome. Once
+	// the goal is achieved, additional turns can force pointless restatement.
+	minLines := 4
+	if kind == plannedDialogue {
+		minLines = 2
+	}
+	if requested != "" && (len(p.Lines) < minLines || len(p.Lines) > 8) {
+		return p, fmt.Errorf("generated practice requires %d-8 lines", minLines)
 	}
 	// A planned draft uses a private working description until ApplyEditorial
 	// supplies and validates the actual learner-facing Korean situation.
