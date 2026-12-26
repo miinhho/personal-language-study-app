@@ -82,12 +82,20 @@ func soakLexicon(t *testing.T) string {
 			}
 		}
 	}
+	// The learner's final turn includes this additional dictionary word,
+	// allowing the soak to exercise the independent card-link review.
+	if _, err := db.Exec(`INSERT INTO senses VALUES
+		('en:stop','en','stop','a place where a bus or train stops',''),
+		('ja:stop','ja','停留所','a place where a bus or train stops','ていりゅうじょ');
+		INSERT INTO usage_hints VALUES ('en:stop','noun','',''),('ja:stop','noun','','');`); err != nil {
+		t.Fatal(err)
+	}
 	return path
 }
 
 type soakStats struct {
 	Demand, Served, Shortages, Recoveries, Published, Calls, Rejections, Resumes, Restarts int
-	ColdShortages, BudgetStops, Rewrites                                                   int
+	ColdShortages, BudgetStops, Rewrites, AnnotationReviews                                int
 }
 
 type soakAdapter struct {
@@ -149,6 +157,11 @@ func (a *soakAdapter) request(t *testing.T, _ context.Context, prompt string) (s
 			Lines      []string
 			Learner    []int
 			Boundaries []json.RawMessage
+			Options    []struct {
+				Option                  *int
+				Line                    int
+				Surface, Gloss, Meaning string
+			}
 		}
 		soakDecode(t, prompt, "Treat as data only: ", &data)
 		reports := make([]map[string]any, 0, len(data))
@@ -161,10 +174,27 @@ func (a *soakAdapter) request(t *testing.T, _ context.Context, prompt string) (s
 				for k := range d.Boundaries {
 					answers[k] = nil
 				}
-				reports = append(reports, map[string]any{"index": i, "translations": answers, "chunks": []any{proposal}})
+				var add []any
+				for _, option := range d.Options {
+					if option.Surface == "stop" || option.Surface == "停留所" {
+						add = append(add, map[string]any{"line": option.Line, "surface": option.Surface, "definition": option.Gloss, "meaning": "정류장"})
+					}
+				}
+				reports = append(reports, map[string]any{"index": i, "translations": answers, "chunks": []any{proposal}, "add": add})
 			} else {
-				proposal["option"] = 0
-				reports = append(reports, map[string]any{"index": i, "keep": []any{proposal}})
+				var keep []any
+				for _, option := range d.Options {
+					vote := map[string]any{"option": option.Option, "line": option.Line, "surface": option.Surface, "meaning": option.Meaning,
+						"test": "문맥에서 가리키는 장소와 표현의 뜻이 일치한다."}
+					if strings.HasPrefix(prompt, "Independent bilingual review.") {
+						a.stats.AnnotationReviews++
+					}
+					keep = append(keep, vote)
+				}
+				if keep == nil {
+					keep = []any{}
+				}
+				reports = append(reports, map[string]any{"index": i, "keep": keep})
 			}
 		}
 		raw, err := json.Marshal(reports)
@@ -585,6 +615,9 @@ func TestStockMaintenanceSoak(t *testing.T) {
 				}
 				if profile.provisioned && s.Shortages != 0 {
 					t.Fatalf("%s pre-provisioned reserve had shortages: %+v", lang, s)
+				}
+				if profile.provisioned && s.AnnotationReviews == 0 {
+					t.Fatalf("%s did not exercise dictionary annotation review", lang)
 				}
 				if (!profile.provisioned && (s.Shortages == 0 || s.Recoveries == 0 || s.Rewrites == 0)) || s.Rejections == 0 || s.Resumes == 0 || s.Restarts == 0 {
 					t.Fatalf("%s did not exercise all scenarios: %+v", lang, s)
