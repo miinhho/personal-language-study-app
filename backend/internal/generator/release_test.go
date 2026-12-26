@@ -1,0 +1,75 @@
+package generator
+
+import (
+	"encoding/json"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
+)
+
+const acceptedRelease = `{"index":0,"accepted":true,"reason":"","checks":{"roles":{"ok":true,"evidence":"질문과 응답의 화자가 일치합니다."},"naturalness":{"ok":true,"evidence":"기다려 달라는 표현과 응답이 자연스럽습니다."},"translation":{"ok":true,"evidence":"한국어가 요청의 의미를 유지합니다."},"metadata":{"ok":true,"evidence":"제목과 분류가 대화의 목적에 맞습니다."}}}`
+
+func TestReleasePromptIncludesFinalPractices(t *testing.T) {
+	practices := []wire.Practice{{
+		ID: "id1", Lang: "ja", Title: "수업 시간 변경", Category: "학교·학습", Situation: "수업 시간을 조정한다",
+		Tags: []string{"수업"}, CreatedAt: 1,
+		Lines: []wire.Line{{Mine: true, Text: "変えよう。", Reading: "かえよう。", Translation: "바꾸자.", Uses: []wire.Usage{}}},
+	}}
+	prompt, err := ReleasePrompt(practices)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, data, found := strings.Cut(prompt, "Release data: ")
+	var got []wire.Practice
+	if !found || json.Unmarshal([]byte(data), &got) != nil || !reflect.DeepEqual(got, practices) {
+		t.Fatalf("incorrect release data: %s", data)
+	}
+	prompt, err = ReleasePrompt(nil)
+	if err != nil || !strings.HasSuffix(prompt, "Release data: []") {
+		t.Fatalf("incorrect empty release data: %v %s", err, prompt)
+	}
+}
+
+func TestCheckRelease(t *testing.T) {
+	rejected := strings.Replace(acceptedRelease, `"index":0,"accepted":true,"reason":""`,
+		`"index":1,"accepted":false,"reason":"제목이 실제 행동과 다릅니다."`, 1)
+	rejected = strings.Replace(rejected, `"metadata":{"ok":true`, `"metadata":{"ok":false`, 1)
+	got, err := CheckRelease("["+rejected+","+acceptedRelease+"]", 2)
+	if err != nil || len(got) != 2 || got[0] != "" || got[1] != "제목이 실제 행동과 다릅니다." {
+		t.Fatalf("unexpected decisions: %v %v", got, err)
+	}
+	if _, err := CheckRelease("[]", 0); err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range []string{
+		`null`,
+		`{}`,
+		`{"index":0,"accepted":true,"reason":""}`,
+		strings.Replace(acceptedRelease, `"index":0`, `"index":0,"index":0`, 1),
+		strings.Replace(acceptedRelease, `"index":0`, `"index":1`, 1),
+		strings.Replace(acceptedRelease, `"accepted":true`, `"accepted":false`, 1),
+		strings.Replace(acceptedRelease, `"reason":""`, `"reason":"오류"`, 1),
+		strings.Replace(acceptedRelease, `"roles":{"ok":true`, `"roles":{"ok":false`, 1),
+		strings.Replace(acceptedRelease, `"roles":{"ok":true`, `"roles":{"ok":null`, 1),
+		strings.Replace(acceptedRelease, `"roles":{"ok":true`, `"roles":{"extra":1,"ok":true`, 1),
+		strings.Replace(acceptedRelease, `"translation":{`, `"other":{`, 1),
+		strings.Replace(acceptedRelease, `"질문과 응답의 화자가 일치합니다."`, `null`, 1),
+		strings.Replace(acceptedRelease, `"질문과 응답의 화자가 일치합니다."`, `"no evidence"`, 1),
+		strings.Replace(acceptedRelease, `"질문과 응답의 화자가 일치합니다."`, `""`, 1),
+	} {
+		if _, err := CheckRelease("["+entry+"]", 1); err == nil {
+			t.Errorf("accepted invalid release entry: %s", entry)
+		}
+	}
+	if _, err := CheckRelease("["+acceptedRelease+","+acceptedRelease+"]", 2); err == nil {
+		t.Fatal("accepted duplicate index")
+	}
+	if _, err := CheckRelease("null", 0); err == nil {
+		t.Fatal("accepted null report")
+	}
+	if _, err := CheckRelease("[]", -1); err == nil {
+		t.Fatal("accepted negative count")
+	}
+}
