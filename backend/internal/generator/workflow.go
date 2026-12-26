@@ -2,6 +2,7 @@ package generator
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -14,13 +15,41 @@ import (
 )
 
 type reviewSession struct {
-	indexed  bool
-	nearby   []string
-	source   StockSource
-	db       *sql.DB
-	lang, id string
-	scenes   []sceneBrief
-	assigned map[string]sceneBrief
+	indexed        bool
+	nearby         []string
+	owner, payload string
+	source         StockSource
+	db             *sql.DB
+	lang, id       string
+	scenes         []sceneBrief
+	assigned       map[string]sceneBrief
+}
+
+// checkpointAsk reuses only a validated initial review of the exact prompt.
+// Corrections and final judgments always run against their current inputs.
+func (r reviewSession) checkpointAsk(ctx context.Context, stage, prompt string, validate func(string) error) (string, error) {
+	if !r.indexed || !r.source.Planned || r.owner == "" || r.payload == "" {
+		return r.ask(ctx, stage, prompt)
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(prompt)))
+	raw, err := database.ReviewCheckpoint(ctx, r.db, r.lang, r.owner, r.payload, stage, digest)
+	if err != nil {
+		return "", err
+	}
+	if raw != "" && validate(raw) == nil {
+		return raw, nil
+	}
+	raw, err = r.ask(ctx, stage, prompt)
+	if err != nil {
+		return "", err
+	}
+	if err := validate(raw); err != nil {
+		return "", err
+	}
+	if err := database.SaveReviewCheckpoint(ctx, r.db, r.lang, r.owner, r.payload, stage, digest, raw); err != nil {
+		return "", err
+	}
+	return raw, nil
 }
 
 func (s StockSource) session(db *sql.DB, lang, id string) reviewSession {
@@ -101,6 +130,21 @@ func (r reviewSession) lexical(ctx context.Context, lex *sql.DB, items []wire.Pr
 	return CheckReview(raw, len(items))
 }
 
+func (r reviewSession) initialLexical(ctx context.Context, lex *sql.DB, drafts []wire.Practice) ([]string, error) {
+	prompt, err := reviewPrompt(ctx, lex, drafts, true)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := r.checkpointAsk(ctx, "lexical", prompt, func(raw string) error {
+		_, err := CheckReview(raw, len(drafts))
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return CheckReview(raw, len(drafts))
+}
+
 // An independent lexical pass needs the original lines and dictionary entries,
 // not the new framing. Join both calls before returning or releasing the lease.
 func (r reviewSession) assess(ctx context.Context, lex *sql.DB, drafts []wire.Practice, recent []string) ([]wire.Practice, []string, []string, error) {
@@ -114,10 +158,13 @@ func (r reviewSession) assess(ctx context.Context, lex *sql.DB, drafts []wire.Pr
 	if r.source.Planned {
 		go func() {
 			defer close(done)
-			decisions, lexicalErr = r.lexical(ctx, lex, drafts, nil, true)
+			decisions, lexicalErr = r.initialLexical(ctx, lex, drafts)
 		}()
 	}
-	raw, err := r.ask(ctx, "editor", prompt)
+	raw, err := r.checkpointAsk(ctx, "editor", prompt, func(raw string) error {
+		_, _, err := ApplyEditorial(raw, drafts)
+		return err
+	})
 	if r.source.Planned {
 		<-done
 	}

@@ -140,6 +140,15 @@ func studySchema(ctx context.Context, db *sql.DB) error {
 		if err != nil {
 			return err
 		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+	}
+	if current >= 6 {
+		rows, err := db.QueryContext(ctx, "SELECT lang,stage,digest,response FROM review_checkpoints LIMIT 0")
+		if err != nil {
+			return err
+		}
 		return rows.Close()
 	}
 	return nil

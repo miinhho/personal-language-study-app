@@ -5,10 +5,66 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
+
+// ReviewCheckpoint returns a validated stage response only for the exact
+// pending group and current lease. A changed prompt never reuses an old result.
+func ReviewCheckpoint(ctx context.Context, db *sql.DB, lang, owner, payload, stage, digest string) (string, error) {
+	if !validCheckpointKey(lang, owner, stage, digest) {
+		return "", errors.New("invalid review checkpoint key")
+	}
+	var response string
+	err := db.QueryRowContext(ctx, `SELECT c.response FROM review_checkpoints c
+        JOIN pending_reviews p ON p.lang=c.lang JOIN refill_leases l ON l.lang=p.lang
+        WHERE c.lang=? AND c.stage=? AND c.digest=? AND p.payload=? AND l.owner=? AND l.expires_at>?`,
+		lang, stage, digest, payload, owner, time.Now().UnixMilli()).Scan(&response)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return response, err
+}
+
+// SaveReviewCheckpoint binds a validated response to the live lease and
+// exact pending group. Deleting the group also deletes its checkpoints.
+func SaveReviewCheckpoint(ctx context.Context, db *sql.DB, lang, owner, payload, stage, digest, response string) error {
+	if !validCheckpointKey(lang, owner, stage, digest) || len(response) > 500_000 || !json.Valid([]byte(response)) {
+		return errors.New("invalid review checkpoint")
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// Acquire the writer lock before checking expiry and the pending payload.
+	var expires int64
+	err = tx.QueryRowContext(ctx, `UPDATE refill_leases SET expires_at=expires_at
+        WHERE lang=? AND owner=? RETURNING expires_at`, lang, owner).Scan(&expires)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && expires <= time.Now().UnixMilli()) {
+		return errors.New("review checkpoint lease expired")
+	}
+	if err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, `INSERT INTO review_checkpoints(lang,stage,digest,response)
+        SELECT lang,?,?,? FROM pending_reviews WHERE lang=? AND payload=?
+        ON CONFLICT(lang,stage) DO UPDATE SET digest=excluded.digest,response=excluded.response`,
+		stage, digest, response, lang, payload)
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil || n != 1 {
+		return fmt.Errorf("review checkpoint does not match pending group: %v", err)
+	}
+	return tx.Commit()
+}
+
+func validCheckpointKey(lang, owner, stage, digest string) bool {
+	return studyLanguage(lang) && owner != "" && (stage == "editor" || stage == "lexical") && len(digest) == 64
+}
 
 // PendingReview returns the exact staged JSON, or an empty string when none exists.
 func PendingReview(ctx context.Context, db *sql.DB, lang string) (string, error) {

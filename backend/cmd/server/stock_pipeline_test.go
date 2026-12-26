@@ -88,7 +88,7 @@ func TestMaintenanceBudgetResumesStagedDraftOnNextDay(t *testing.T) {
 	if err := maintenancePass(ctx, db, lexicon, "en", 1, 0, 1, source); err != nil {
 		t.Fatal(err)
 	}
-	if a.plans.Load() != 1 || a.drafts.Load() != 1 || a.editors.Load() != 2 || a.lexical.Load() != 2 || a.releases.Load() != 1 {
+	if a.plans.Load() != 1 || a.drafts.Load() != 1 || a.editors.Load() != 2 || a.lexical.Load() != 1 || a.releases.Load() != 1 {
 		t.Fatal("resume regenerated the draft or skipped review")
 	}
 	if n, err := database.Unread(ctx, db, "en"); err != nil || n != 1 {
@@ -100,7 +100,7 @@ func TestMaintenanceBudgetResumesStagedDraftOnNextDay(t *testing.T) {
 	if active, err := database.MaintenanceActive(ctx, db, "en"); err != nil || active {
 		t.Fatalf("maintenance still active: %v", err)
 	}
-	if calls, err := database.DailyCalls(ctx, db, "en"); err != nil || calls != 3 {
+	if calls, err := database.DailyCalls(ctx, db, "en"); err != nil || calls != 2 {
 		t.Fatalf("new day calls %d: %v", calls, err)
 	}
 }

@@ -3,6 +3,7 @@ package database
 import (
 	"database/sql"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,6 +15,45 @@ func reviewPractice(id, reply string) wire.Practice {
 		{Text: "Hurry up.", Translation: "서둘러.", Uses: []wire.Usage{{Start: 0, End: 5, Surface: "Hurry", Lemma: "hurry", Sense: "rush", Meaning: "서두르다"}}},
 		{Mine: true, Text: reply, Translation: "그래.", Uses: []wire.Usage{}},
 	}}
+}
+
+func TestReviewCheckpointLeaseAndCascade(t *testing.T) {
+	ctx := t.Context()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if ok, err := ReserveGeneration(ctx, db, "en", "owner", 1); err != nil || !ok {
+		t.Fatalf("reserve: %v %v", ok, err)
+	}
+	const payload = `{"group":1}`
+	const response = `[{"accepted":true}]`
+	digest := strings.Repeat("a", 64)
+	if err := StageReview(ctx, db, "en", "owner", payload); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ owner, payload string }{{"other", payload}, {"owner", `{"group":2}`}} {
+		if err := SaveReviewCheckpoint(ctx, db, "en", tc.owner, tc.payload, "editor", digest, response); err == nil {
+			t.Fatal("saved checkpoint without matching lease and group")
+		}
+	}
+	if err := SaveReviewCheckpoint(ctx, db, "en", "owner", payload, "editor", digest, response); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ReviewCheckpoint(ctx, db, "en", "owner", payload, "editor", digest); err != nil || got != response {
+		t.Fatalf("checkpoint: %q %v", got, err)
+	}
+	if got, err := ReviewCheckpoint(ctx, db, "en", "owner", payload, "editor", strings.Repeat("b", 64)); err != nil || got != "" {
+		t.Fatalf("mismatched checkpoint: %q %v", got, err)
+	}
+	if _, err := FinishReview(ctx, db, "en", "owner", payload, nil, 1); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM review_checkpoints").Scan(&n); err != nil || n != 0 {
+		t.Fatalf("checkpoint cascade: %d %v", n, err)
+	}
 }
 
 func TestPendingReviewAtomicCompletion(t *testing.T) {
@@ -117,7 +157,7 @@ func TestReviewSnapshotAndMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Simulate a version 2 database and let Open apply migration 3.
-	if _, err := db.ExecContext(ctx, `DROP TABLE generation_history; DROP TABLE daily_call_budget; DROP TABLE maintenance_state;
+	if _, err := db.ExecContext(ctx, `DROP TABLE review_checkpoints; DROP TABLE generation_history; DROP TABLE daily_call_budget; DROP TABLE maintenance_state;
         DROP TABLE pending_reviews; DELETE FROM goose_db_version WHERE version_id>=3`); err != nil {
 		t.Fatal(err)
 	}
