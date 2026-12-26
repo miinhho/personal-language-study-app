@@ -38,15 +38,7 @@ func ReplaceReview(ctx context.Context, db *sql.DB, lang, owner, previous, paylo
 		return err
 	}
 	defer tx.Rollback()
-	// Acquire the writer lock before checking the clock, so a blocked writer
-	// cannot stage a group after its lease expires.
-	var expires int64
-	err = tx.QueryRowContext(ctx, `UPDATE refill_leases SET expires_at=expires_at
-        WHERE lang=? AND owner=? RETURNING expires_at`, lang, owner).Scan(&expires)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && expires <= time.Now().UnixMilli()) {
-		return errors.New("refill reservation expired")
-	}
-	if err != nil {
+	if err := lockReviewLease(ctx, tx, lang, owner); err != nil {
 		return err
 	}
 	if previous != "" {
@@ -126,6 +118,18 @@ func removeReview(ctx context.Context, tx *sql.Tx, lang, payload string) error {
 		lang, payload).Scan(&deleted)
 	if errors.Is(err, sql.ErrNoRows) {
 		return errors.New("pending review does not match")
+	}
+	return err
+}
+
+func lockReviewLease(ctx context.Context, tx *sql.Tx, lang, owner string) error {
+	// Acquire the writer lock before checking the clock, so a blocked writer
+	// cannot stage a group after its lease expires.
+	var expires int64
+	err := tx.QueryRowContext(ctx, `UPDATE refill_leases SET expires_at=expires_at
+        WHERE lang=? AND owner=? RETURNING expires_at`, lang, owner).Scan(&expires)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && expires <= time.Now().UnixMilli()) {
+		return errors.New("refill reservation expired")
 	}
 	return err
 }
