@@ -59,26 +59,36 @@ func run(ctx context.Context, args []string) error {
 	offset := flags.Int("offset", 0, "skip results for -lookup or -related (50 per page)")
 	file := flags.String("import", "", "validate and store a practice JSON file")
 	target := flags.Int("target", 0, "refill unread stock up to 1-50 items. Follow with -- and an ACP command")
-	batch := flags.Int("batch", 1, "draft and review 1-5 dialogues per group with -target")
+	maintain := flags.Int("maintain", 0, "continuously maintain unread stock up to 1-50 items. Follow with -- and an ACP command")
+	low := flags.Int("low", 5, "refill when unread stock is at or below this level with -maintain")
+	dailyCalls := flags.Int("daily-calls", 40, "maximum ACP calls per UTC day per process with -maintain; resets on restart")
+	batch := flags.Int("batch", 1, "draft and review 1-5 dialogues per group with -target or -maintain")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	actions := 0
-	for _, selected := range []bool{tools, *check, *backup != "", *restore != "", *serve, *sync, *lemma != "", *related != "", *file != "", *target != 0} {
+	for _, selected := range []bool{tools, *check, *backup != "", *restore != "", *serve, *sync, *lemma != "", *related != "", *file != "", *target != 0, *maintain != 0} {
 		if selected {
 			actions++
 		}
 	}
-	if actions != 1 || *path == "" || (*lang != "en" && *lang != "ja") || *target < 0 || *target > 50 ||
-		(*target > 0 && flags.NArg() == 0) || (flags.NArg() > 0 && *target == 0 && *file == "") {
+	if actions != 1 || *path == "" || (*lang != "en" && *lang != "ja") || *target < 0 || *target > 50 || *maintain < 0 || *maintain > 50 ||
+		((*target > 0 || *maintain > 0) && flags.NArg() == 0) || (flags.NArg() > 0 && *target == 0 && *maintain == 0 && *file == "") {
 		flags.Usage()
-		return errors.New("select exactly one operation, with an adapter command only for -target or -import")
+		return errors.New("select exactly one operation, with an adapter command only for -target, -maintain or -import")
 	}
 	if *cue != "" && *lemma == "" {
 		return errors.New("-cue requires -lookup")
 	}
-	if *batch < 1 || *batch > 5 || (*batch != 1 && *target == 0) {
-		return errors.New("-batch requires -target and a value from 1 to 5")
+	if *batch < 1 || *batch > 5 || (*batch != 1 && *target == 0 && *maintain == 0) {
+		return errors.New("-batch requires -target or -maintain and a value from 1 to 5")
+	}
+	var maintenanceOptions bool
+	flags.Visit(func(f *flag.Flag) {
+		maintenanceOptions = maintenanceOptions || f.Name == "low" || f.Name == "daily-calls"
+	})
+	if (*maintain == 0 && maintenanceOptions) || (*maintain > 0 && (*low < 0 || *low >= *maintain || *dailyCalls < 2 || *dailyCalls > 200)) {
+		return errors.New("-low and -daily-calls require -maintain, with 0 <= low < target and 2 <= daily-calls <= 200")
 	}
 	if *offset < 0 || (*offset > 0 && *lemma == "" && *related == "") {
 		return errors.New("-offset must be nonnegative and used with -lookup or -related")
@@ -126,6 +136,11 @@ func run(ctx context.Context, args []string) error {
 	}
 	defer db.Close()
 	switch {
+	case *maintain > 0:
+		return maintainStock(ctx, db, *lexicon, *lang, *maintain, *low, *batch, *dailyCalls,
+			func(ctx context.Context, prompt string) (string, error) {
+				return acp.Generate(ctx, flags.Args(), prompt, *lexicon)
+			})
 	case *serve:
 		return relay.Run(ctx, db, *project, *owner)
 	case *sync:
