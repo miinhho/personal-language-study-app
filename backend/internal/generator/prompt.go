@@ -43,9 +43,11 @@ type reviewTarget struct {
 	Lemma    string           `json:"lemma"`
 	Previous []string         `json:"previousSituations"`
 	Evidence *curriculumSense `json:"evidence,omitempty"`
+	Priority bool             `json:"priority,omitempty"`
 }
 
 type plan struct {
+	revisions        map[string]*draftRevision
 	avoidGoals       []string
 	attempted        map[string]int
 	assignedLabels   []string
@@ -99,6 +101,14 @@ func makePlan(ctx context.Context, db, lexicon *sql.DB, lang string, now int64) 
 }
 
 func planForRefill(ctx context.Context, db, lexicon *sql.DB, lang string, now int64, deferred map[string]int) (plan, error) {
+	return selectPlan(ctx, db, lexicon, lang, now, deferred, false)
+}
+
+func planForPriorityRefill(ctx context.Context, db, lexicon *sql.DB, lang string, now int64, deferred map[string]int) (plan, error) {
+	return selectPlan(ctx, db, lexicon, lang, now, deferred, true)
+}
+
+func selectPlan(ctx context.Context, db, lexicon *sql.DB, lang string, now int64, deferred map[string]int, priorityOnly bool) (plan, error) {
 	h, err := database.HistoryForGeneration(ctx, db, lang, now)
 	if err != nil {
 		return plan{}, err
@@ -111,11 +121,14 @@ func planForRefill(ctx context.Context, db, lexicon *sql.DB, lang string, now in
 		}
 	}
 	for _, candidate := range h.Reviews {
+		if priorityOnly && !candidate.Priority {
+			continue
+		}
 		if deferred[candidate.Sense] >= maxTargetFailures {
 			continue
 		}
 		seen, previous := reviewSituations(candidate.Seen)
-		target := reviewTarget{Sense: candidate.Sense, Previous: previous}
+		target := reviewTarget{Sense: candidate.Sense, Previous: previous, Priority: candidate.Priority}
 		covered := false
 		for _, scene := range candidate.Unread {
 			if !seen[situationKey(scene)] {
@@ -227,13 +240,16 @@ func (p plan) validate(practice wire.Practice) error {
 		return fmt.Errorf("repeated situation for review sense %q", p.Target.Sense)
 	}
 	for _, line := range practice.Lines {
+		if !line.Mine {
+			continue
+		}
 		for _, u := range line.Uses {
 			if u.Sense == p.Target.Sense && u.Lemma == p.Target.Lemma {
 				return nil
 			}
 		}
 	}
-	return fmt.Errorf("missing required review sense %q", p.Target.Sense)
+	return fmt.Errorf("missing required review sense %q in the learner’s own turn (mine=true)", p.Target.Sense)
 }
 
 // A familiar spelling can be a new lesson. Compare the dictionary senses,

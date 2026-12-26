@@ -20,7 +20,7 @@ func releaseApproval(n int) string {
 		if i > 0 {
 			out.WriteByte(',')
 		}
-		fmt.Fprintf(&out, `{"index":%d,"accepted":true,"reason":"","checks":{"roles":{"ok":true,"evidence":"질문과 응답의 화자가 일치합니다."},"naturalness":{"ok":true,"evidence":"요청과 응답이 자연스럽습니다."},"translation":{"ok":true,"evidence":"한국어가 원문의 의미를 유지합니다."},"metadata":{"ok":true,"evidence":"제목과 분류가 대화의 목적에 맞습니다."}}}`, i)
+		out.WriteString(strings.Replace(acceptedRelease, `"index":0`, fmt.Sprintf(`"index":%d`, i), 1))
 	}
 	out.WriteByte(']')
 	return out.String()

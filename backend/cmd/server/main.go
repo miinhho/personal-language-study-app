@@ -216,7 +216,7 @@ func importPractice(ctx context.Context, db, lex *sql.DB, src io.Reader, review 
 		if err != nil {
 			return fmt.Errorf("release review import: %w", err)
 		}
-		reasons, err = generator.CheckRelease(report, 1)
+		reasons, err = generator.CheckRelease(report, []wire.Practice{p})
 		if err != nil {
 			return fmt.Errorf("release review import: %w", err)
 		}

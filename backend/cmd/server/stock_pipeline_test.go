@@ -38,11 +38,7 @@ func (a *pipelineAdapter) generate(_ context.Context, prompt string) (string, er
 		return `[{"index":0,"accepted":true,"reason":""}]`, nil
 	case strings.Contains(prompt, "Release data: "):
 		a.releases.Add(1)
-		check := map[string]any{"ok": true, "evidence": "질문과 응답이 일치합니다."}
-		data, err := json.Marshal([]any{map[string]any{"index": 0, "accepted": true, "reason": "", "checks": map[string]any{
-			"roles": check, "naturalness": check, "translation": check, "metadata": check,
-		}}})
-		return string(data), err
+		return mockRelease(prompt)
 	default:
 		return "", errors.New("unexpected pipeline prompt")
 	}
@@ -127,4 +123,29 @@ func TestTargetUsesPlannedPipelineWithoutDailyBudget(t *testing.T) {
 	if n, err := database.DailyCalls(ctx, db, "en"); err != nil || n != 0 {
 		t.Fatalf("target charged budget %d: %v", n, err)
 	}
+}
+
+func mockRelease(prompt string) (string, error) {
+	_, raw, ok := strings.Cut(prompt, "Release data: ")
+	if !ok {
+		return "", errors.New("missing release data")
+	}
+	var drafts []struct {
+		Lines []json.RawMessage `json:"lines"`
+	}
+	if err := json.Unmarshal([]byte(raw), &drafts); err != nil {
+		return "", err
+	}
+	check := map[string]any{"ok": true, "evidence": "질문과 응답이 일치합니다."}
+	reports := make([]map[string]any, len(drafts))
+	for i, d := range drafts {
+		turns := make([]map[string]any, len(d.Lines))
+		for j := range turns {
+			turns[j] = map[string]any{"line": j, "effect": "advance", "prior": "none", "evidence": "대화가 이어집니다."}
+		}
+		reports[i] = map[string]any{"index": i, "accepted": true, "reason": "", "turns": turns, "checks": map[string]any{
+			"roles": check, "naturalness": check, "translation": check, "metadata": check}}
+	}
+	data, err := json.Marshal(reports)
+	return string(data), err
 }

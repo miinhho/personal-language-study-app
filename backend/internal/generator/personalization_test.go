@@ -154,7 +154,7 @@ func TestRefillRotatesEligibleSensesWithoutRegrading(t *testing.T) {
 		if !strings.Contains(prompt, `"sense":"rail"`) {
 			t.Fatalf("expected the earlier due sense first: %s", prompt)
 		}
-		return draft, nil
+		return newEnglish, nil
 	}); err != nil {
 		t.Fatal(err)
 	}

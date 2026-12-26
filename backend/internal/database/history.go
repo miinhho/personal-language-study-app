@@ -8,6 +8,7 @@ import (
 // A practice can reach the PC through a collect before its open event arrives.
 // Keep these contexts separate from stock until the planner compares them.
 type ReviewHistory struct {
+	Priority     bool
 	Sense        string
 	Seen, Unread []string
 }
@@ -43,23 +44,24 @@ const reviewContexts = `WITH learned AS (
         row_number() OVER (PARTITION BY word,json_extract(payload,'$.direction') ORDER BY occurred_at DESC,id DESC) AS rn
     FROM events WHERE lang=?1 AND kind='grade'
 ), candidates AS (
-    SELECT sense,max(CASE WHEN g.rating<=2 THEN 1 ELSE 0 END) difficult,min(g.due) due
+    SELECT sense,max(CASE WHEN g.rating<=2 THEN 1 ELSE 0 END) difficult,min(g.due) due, max(g.word IS NOT NULL) priority
     FROM learned l LEFT JOIN grades g ON g.word=l.word AND g.rn=1
     WHERE sense NOT LIKE 'manual:%' AND (g.rating<=2 OR g.due<=?2 OR g.word IS NULL)
     GROUP BY sense
 ), contexts AS (
-    SELECT c.*,p.id,s.description,
+    SELECT c.*,p.id,s.description,max(t.mine) learner_turn,
         (SELECT max(e.occurred_at) FROM events e WHERE e.practice=p.id AND e.lang=?1
             AND e.kind IN ('open','collect','lookup','play','repeat')) seen_at
     FROM candidates c JOIN usages u ON u.sense=c.sense
+    JOIN utterances t ON t.practice=u.practice AND t.line=u.line
     JOIN practices p ON p.id=u.practice JOIN situations s ON s.id=p.situation
     WHERE p.lang=?1
     GROUP BY c.sense,p.id
 )
-SELECT sense,description,seen_at FROM contexts
+SELECT sense,description,seen_at,priority,learner_turn FROM contexts
 -- A learner can keep reading without grading again. Rotate eligible senses
 -- by their latest dialogue activity, keeping each sense's newest scenes first.
-ORDER BY difficult DESC,max(seen_at) OVER (PARTITION BY sense),
+ORDER BY priority DESC,difficult DESC,max(seen_at) OVER (PARTITION BY sense),
     due,sense,seen_at DESC,id`
 
 func HistoryForGeneration(ctx context.Context, db *sql.DB, lang string, now int64) (GenerationHistory, error) {
@@ -166,17 +168,20 @@ func HistoryForGeneration(ctx context.Context, db *sql.DB, lang string, now int6
 	for rows.Next() {
 		var sense, scene string
 		var seen sql.NullInt64
-		if err := rows.Scan(&sense, &scene, &seen); err != nil {
+		var priority, learner bool
+		if err := rows.Scan(&sense, &scene, &seen, &priority, &learner); err != nil {
 			return h, err
 		}
 		n := len(h.Reviews)
 		if n == 0 || h.Reviews[n-1].Sense != sense {
-			h.Reviews = append(h.Reviews, ReviewHistory{Sense: sense})
+			h.Reviews = append(h.Reviews, ReviewHistory{Sense: sense, Priority: priority})
 		}
 		candidate := &h.Reviews[len(h.Reviews)-1]
 		if seen.Valid {
 			candidate.Seen = append(candidate.Seen, scene)
-		} else {
+		} else if learner {
+			// Partner dialogue remains available for listening. Only a learner
+			// turn satisfies demand for a speaking opportunity.
 			candidate.Unread = append(candidate.Unread, scene)
 		}
 	}

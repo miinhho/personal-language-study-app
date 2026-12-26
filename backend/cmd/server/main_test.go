@@ -71,7 +71,7 @@ func TestImportReviewBeforeSave(t *testing.T) {
 						if tc.name == "release malformed" {
 							return tc.report, nil
 						}
-						return `[{"index":0,"accepted":true,"reason":"","checks":{"roles":{"ok":true,"evidence":"화자가 일치합니다."},"naturalness":{"ok":true,"evidence":"대화가 자연스럽습니다."},"translation":{"ok":true,"evidence":"번역이 일치합니다."},"metadata":{"ok":true,"evidence":"제목이 상황과 맞습니다."}}}]`, nil
+						return mockRelease(prompt)
 					}
 					if !strings.Contains(prompt, "arrive in time") {
 						t.Fatal("missing dictionary evidence")

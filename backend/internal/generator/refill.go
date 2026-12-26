@@ -79,9 +79,10 @@ func Refill(ctx context.Context, db, lexicon *sql.DB, lang string, target, batch
 // StockSource lets a recurring worker check its remaining call budget before
 // starting a group without inspecting English instructions in the prompts.
 type StockSource struct {
-	Planned     bool
-	Request     Generate
-	BeforeGroup func(calls int) error
+	Planned      bool
+	Request      Generate
+	BeforeGroup  func(calls int) error
+	priorityOnly bool
 }
 
 func (source StockSource) Refill(ctx context.Context, db, lexicon *sql.DB, lang string, target, batch int) (err error) {
@@ -92,11 +93,18 @@ func (source StockSource) Refill(ctx context.Context, db, lexicon *sql.DB, lang 
 	if err != nil || stock >= target {
 		return err
 	}
+	if source.Request == nil {
+		return errors.New("generation source is missing")
+	}
 	owner := rand.Text()
 	defer func() { err = errors.Join(err, database.ReleaseGeneration(ctx, db, lang, owner)) }()
 	normalLeft, repairs, pending := target-stock, 0, 0
 	repairLimit := max(3, min(batch, normalLeft)+1)
+	if source.priorityOnly {
+		normalLeft, repairLimit = 1, 1
+	}
 	var feedback error
+	var prioritySense string
 	targetFailures := make(map[string]int)
 	var attempts rejectedTasks
 	for normalLeft > 0 || (pending > 0 && repairs < repairLimit) {
@@ -112,9 +120,39 @@ func (source StockSource) Refill(ctx context.Context, db, lexicon *sql.DB, lang 
 		if err != nil || !needed {
 			return err
 		}
-		plan, err := planForRefill(ctx, db, lexicon, lang, time.Now().UnixMilli(), targetFailures)
+		plan, err := source.refillPlan(ctx, db, lexicon, lang, time.Now().UnixMilli(), targetFailures)
 		if err != nil {
 			return err
+		}
+		if source.priorityOnly {
+			if prioritySense != "" && (plan.Target == nil || plan.Target.Sense != prioritySense) {
+				return errors.Join(errors.New("priority review demand changed"), feedback)
+			}
+			// An ordinary pending group belongs to the normal refill. Leave it
+			// intact until the low watermark starts that refill again.
+			payload, err := database.PendingReview(ctx, db, lang)
+			if err != nil {
+				return err
+			}
+			if payload != "" {
+				var staged pendingGroup
+				if err := json.Unmarshal([]byte(payload), &staged); err != nil {
+					return err
+				}
+				if !sameTarget(staged.Target, plan.Target) {
+					if staged.Target != nil && staged.Target.Priority {
+						// A priority group can become obsolete while suspended.
+						// Discard it under the lease so it cannot block new demand.
+						_, err := database.FinishReview(ctx, db, lang, owner, payload, nil, target)
+						return err
+					}
+					return nil
+				}
+			}
+			if plan.Target == nil {
+				return nil
+			}
+			prioritySense = plan.Target.Sense
 		}
 		if source.Planned {
 			plan.Curriculum, err = curriculumFor(ctx, db, lexicon, lang)
@@ -132,7 +170,7 @@ func (source StockSource) Refill(ctx context.Context, db, lexicon *sql.DB, lang 
 			plan.PriorScenes = historyGoals(rawScenes, plan.PriorScenes)
 			attempts.adjust(&plan)
 		}
-		group, payload, err := source.prepare(ctx, db, lang, owner, plan, n, feedback)
+		group, payload, err := source.prepare(ctx, db, lexicon, lang, owner, plan, n, feedback)
 		var planningRejection *draftRejection
 		if errors.As(err, &planningRejection) {
 			if releaseErr := database.ReleaseGeneration(ctx, db, lang, owner); releaseErr != nil {
@@ -148,7 +186,7 @@ func (source StockSource) Refill(ctx context.Context, db, lexicon *sql.DB, lang 
 		if err != nil {
 			return err
 		}
-		if !sameTarget(group.Target, plan.Target) {
+		if group.Count == 0 || !sameTarget(group.Target, plan.Target) {
 			// A suspended review may already be covered by another import.
 			if _, err := database.FinishReview(ctx, db, lang, owner, payload, nil, target); err != nil {
 				return err
@@ -164,6 +202,10 @@ func (source StockSource) Refill(ctx context.Context, db, lexicon *sql.DB, lang 
 		run := source.session(db, lang, group.RunID)
 		run.scenes = group.Scenes
 		run.indexed = group.Version == 2
+		run.previous = group.Revisions
+		if run.indexed && !group.Rewritten && source.Planned && repairs < repairLimit {
+			run.revisions = make(map[string]*draftRevision)
+		}
 		run.payload, run.owner = payload, owner
 		run.nearby = group.nearby
 		accepted, rejected := run.review(ctx, lexicon, lang, plan, n, group.Raw)
@@ -172,12 +214,12 @@ func (source StockSource) Refill(ctx context.Context, db, lexicon *sql.DB, lang 
 			return rejected
 		}
 		if source.Planned {
-			if err := run.recordSelection(ctx, n, len(accepted), rejected); err != nil {
+			if err := run.recordSelection(ctx, group, len(accepted), rejected); err != nil {
 				return err
 			}
 		}
 		if len(accepted) > 0 && plan.Target != nil {
-			current, err := planForRefill(ctx, db, lexicon, lang, time.Now().UnixMilli(), plan.deferred)
+			current, err := source.refillPlan(ctx, db, lexicon, lang, time.Now().UnixMilli(), plan.deferred)
 			if err != nil {
 				return err
 			}
@@ -191,7 +233,11 @@ func (source StockSource) Refill(ctx context.Context, db, lexicon *sql.DB, lang 
 		if len(group.Scenes) == 0 {
 			saved, err = database.FinishReview(ctx, db, lang, owner, payload, accepted, target)
 		} else {
-			published, err = database.FinishReviewWithScenes(ctx, db, lang, owner, payload, accepted, target, group.RunID, run.published(accepted))
+			next, errNext := group.queueRevisions(run.revisions, repairLimit-repairs)
+			if errNext != nil {
+				return errNext
+			}
+			published, err = database.FinishReviewAndStage(ctx, db, lang, owner, payload, accepted, target, group.RunID, run.published(accepted), next)
 			saved = len(published)
 		}
 		if err != nil {
@@ -215,6 +261,9 @@ func (source StockSource) Refill(ctx context.Context, db, lexicon *sql.DB, lang 
 		pending = max(0, pending+ordinary-saved)
 		if rejected == nil {
 			feedback = nil
+		}
+		if source.priorityOnly && normalLeft == 0 && pending == 0 {
+			return nil
 		}
 	}
 	stock, err = database.Unread(ctx, db, lang)
@@ -263,16 +312,22 @@ func (run reviewSession) review(ctx context.Context, lex *sql.DB, lang string, r
 	var candidates []wire.Practice
 	var decisions []string
 	for i, p := range edited {
-		if reasons[i] != "" {
-			rejected = errors.Join(rejected, fmt.Errorf("editor %q: %s", drafts[i].Title, reasons[i]))
+		reason := reasons[i]
+		if reason == "" && run.indexed && p.Category != run.assigned[p.ID].Category {
+			reason = fmt.Sprintf("editor inferred %q instead of assigned %q. Make the assigned purpose evident in the spoken lines.", p.Category, run.assigned[p.ID].Category)
+		}
+		if reason != "" {
+			// Both reviewers examined this version. Carry all known defects to
+			// its writer even when editorial rejection short-circuits correction.
+			if lexical != nil && lexical[i] != "" {
+				reason += " / " + lexical[i]
+			}
+			run.revise(drafts[i], reason)
+			rejected = errors.Join(rejected, fmt.Errorf("editor %q: %s", drafts[i].Title, reason))
 			continue
 		}
 		if err := request.validate(p); err != nil {
 			rejected = errors.Join(rejected, err)
-			continue
-		}
-		if run.indexed && p.Category != run.assigned[p.ID].Category {
-			rejected = errors.Join(rejected, fmt.Errorf("editor changed assigned category for %q", p.Title))
 			continue
 		}
 		if !allowed[p.Category] {
@@ -308,6 +363,7 @@ func (run reviewSession) review(ctx context.Context, lex *sql.DB, lang string, r
 	var accepted []wire.Practice
 	for i, reason := range decisions {
 		if reason != "" {
+			run.revise(candidates[i], reason)
 			rejected = errors.Join(rejected, fmt.Errorf("review %q: %s", candidates[i].Title, reason))
 			continue
 		}
@@ -356,6 +412,9 @@ func (run reviewSession) validateDrafts(ctx context.Context, lex *sql.DB, lang s
 		if errors.Is(err, errLexicon) {
 			return nil, nil, err
 		}
+		if err == nil && run.previous[p.Category].unchanged(p.Lines) {
+			err = errors.New("revision repeated rejected dialogue")
+		}
 		if err == nil {
 			err = request.validate(p)
 		}
@@ -373,6 +432,14 @@ func (run reviewSession) validateDrafts(ctx context.Context, lex *sql.DB, lang s
 			err = fmt.Errorf("unrequested or repeated category %q", p.Category)
 		}
 		if err != nil {
+			if run.indexed && run.revisions != nil {
+				var prior struct {
+					Lines jsontext.Value `json:"lines"`
+				}
+				if json.Unmarshal(item, &prior) == nil && len(prior.Lines) > 0 && len(prior.Lines) <= 32000 {
+					run.revisions[run.scenes[i].Category] = &draftRevision{InvalidDraft: true, PreviousLines: prior.Lines, Reason: fmt.Sprintf("%.800s", err)}
+				}
+			}
 			rejected = errors.Join(rejected, fmt.Errorf("draft %d: %w", i, err))
 			continue
 		}
@@ -407,12 +474,7 @@ func (run reviewSession) applyCorrections(ctx context.Context, lex *sql.DB, cand
 	return nil
 }
 func (run reviewSession) release(ctx context.Context, request plan, accepted []wire.Practice, recent []string, rejected error) ([]wire.Practice, error) {
-	prompt, err := ReleasePrompt(accepted)
-	if err != nil {
-		return nil, err
-	}
-	prompt = run.releaseInstructions(prompt, accepted, recent)
-	results, err := run.judge(ctx, prompt, len(accepted))
+	results, err := run.judge(ctx, accepted, recent)
 	if err != nil {
 		return nil, err
 	}
@@ -423,6 +485,7 @@ func (run reviewSession) release(ctx context.Context, request plan, accepted []w
 	ready := accepted[:0]
 	for i, reason := range results {
 		if reason != "" {
+			run.revise(accepted[i], reason)
 			rejected = errors.Join(rejected, fmt.Errorf("final review %q: %s", accepted[i].Title, reason))
 			continue
 		}

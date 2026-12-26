@@ -119,7 +119,7 @@ func TestStaleReviewIsDiscardedBeforeEditing(t *testing.T) {
 		t.Fatal(err)
 	}
 	source := StockSource{Request: func(context.Context, string) (string, error) { return draft, nil }}
-	_, _, err := source.prepare(ctx, db, "en", "old", plan{Target: &reviewTarget{Sense: "rail", Lemma: "train"}}, 1, nil)
+	_, _, err := source.prepare(ctx, db, nil, "en", "old", plan{Target: &reviewTarget{Sense: "rail", Lemma: "train"}}, 1, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

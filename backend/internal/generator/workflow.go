@@ -15,6 +15,8 @@ import (
 )
 
 type reviewSession struct {
+	previous       map[string]*draftRevision
+	revisions      map[string]*draftRevision
 	indexed        bool
 	nearby         []string
 	owner, payload string
@@ -267,12 +269,13 @@ func (r reviewSession) correctMany(ctx context.Context, lex *sql.DB, items []wir
 	return fixed, ok, nil
 }
 
-func (r reviewSession) recordSelection(ctx context.Context, requested, ready int, rejected error) error {
+func (r reviewSession) recordSelection(ctx context.Context, group pendingGroup, ready int, rejected error) error {
 	report := struct {
 		Ready     int    `json:"readyCount"`
 		Requested int    `json:"requestedCount"`
 		Failure   string `json:"failure,omitempty"`
-	}{Ready: ready, Requested: requested}
+		RewriteOf string `json:"rewriteOf,omitempty"`
+	}{Ready: ready, Requested: group.Count, RewriteOf: group.ParentRunID}
 	if rejected != nil {
 		report.Failure = fmt.Sprintf("%.1200s", rejected.Error())
 	}

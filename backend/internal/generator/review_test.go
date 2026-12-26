@@ -226,3 +226,37 @@ func TestReviewWithPublishedDictionary(t *testing.T) {
 		})
 	}
 }
+
+func TestPartnerOnlyUsageDoesNotCoverLearnerReview(t *testing.T) {
+	ctx, lex := t.Context(), lexicon(t)
+	db := studyDB(t, filepath.Join(t.TempDir(), "stock.db"))
+	save := func(raw string) wire.Practice {
+		p, err := Parse(ctx, lex, strings.NewReader(raw), "en")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := database.Save(ctx, db, p); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	old := save(draft)
+	recordReview(t, db, old, 1)
+	// A fresh dialogue provides the right sense, but only the partner says it.
+	partner := save(strings.NewReplacer(`"mine":false`, `"mine":true`, `"mine":true`, `"mine":false`).Replace(newEnglish))
+	p, err := planForPriorityRefill(ctx, db, lex, "en", 4, nil)
+	if err != nil || p.Target == nil || p.Target.Sense != "rail" {
+		t.Fatal(p.Target, err)
+	}
+	if p.validate(partner) == nil {
+		t.Fatal("partner response satisfied learner speaking target")
+	}
+	learner := save(strings.NewReplacer("부동산에서 집 근처 소음을 물을 때", "열차 소음에 대해 의견을 말한다", "The trains can be loud.", "The trains sound loud.", "기차 소리는 좀 클 수 있어요.", "기차 소리가 커요.").Replace(newEnglish))
+	if err := p.validate(learner); err != nil {
+		t.Fatal(err)
+	}
+	after, err := planForPriorityRefill(ctx, db, lex, "en", 4, nil)
+	if err != nil || after.Target != nil {
+		t.Fatal("repeated covered target", after.Target, err)
+	}
+}
