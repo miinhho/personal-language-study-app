@@ -83,6 +83,26 @@ class ChatScreenTest {
     }
 
     @Test
+    fun nestedChunksCanBeChosenAndReturnedToTheWord() {
+        val text = "We make it in time."
+        fun chunk(start: Int, end: Int): Usage {
+            val form = text.substring(start, end)
+            return Usage(start, end, form, form, "chunk:train:0:$start:$end", "뜻 $start-$end")
+        }
+        val word = Usage(14, 18, "time", "time", "time", "시간")
+        val chunks = listOf(chunk(3, 18), chunk(3, 10), chunk(8, 18), chunk(11, 18))
+        val sample = practice.copy(lines = listOf(
+            Line(false, text, "제시간에 해냈어.", listOf(word), chunks = chunks), practice.lines.last(),
+        ))
+        show(sample = sample)
+        ui.onNodeWithText(text).performSemanticsAction(SemanticsActions.SetSelection) { it(14, 18, true) }
+        ui.onNodeWithText("make it in time · 뜻 3-18").performScrollTo().performClick()
+        ui.onNodeWithText("time · 시간").performScrollTo().performClick()
+        ui.onNodeWithText("단어장에 담기").performScrollTo().performClick()
+        ui.runOnIdle { assertEquals(listOf(Source("train", 0, word)), saved) }
+    }
+
+    @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun tapSelectsTheDictionaryFormAndFolderAssignmentIsOptional() {
         show()

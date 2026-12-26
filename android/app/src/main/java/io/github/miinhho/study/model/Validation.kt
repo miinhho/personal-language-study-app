@@ -18,16 +18,18 @@ fun Practice.validate() {
             require(!use.sense.startsWith("chunk:"))
             cursor = use.end
         }
-        require(line.chunks.size <= 2)
-        cursor = 0
+        require(line.chunks.size <= 8)
+        var previous: Usage? = null
+        val ranges = line.uses.map { it.start to it.end }.toMutableSet()
         for (chunk in line.chunks) {
-            require(chunk.start >= cursor && chunk.end > chunk.start && chunk.end <= line.text.length)
+            require(chunk.start >= 0 && chunk.end > chunk.start && chunk.end <= line.text.length)
+            previous?.let { require(chunk.start > it.start || (chunk.start == it.start && chunk.end < it.end)) }
             require(!line.text[chunk.start].isLowSurrogate() && !line.text[chunk.end - 1].isHighSurrogate())
             require(line.text.substring(chunk.start, chunk.end) == chunk.surface && chunk.surface.isNotBlank())
             require(chunk.lemma == chunk.surface && chunk.meaning.isNotBlank())
             require(chunk.sense == "chunk:$id:$index:${chunk.start}:${chunk.end}")
-            require(line.uses.none { it.start == chunk.start && it.end == chunk.end })
-            cursor = chunk.end
+            require(ranges.add(chunk.start to chunk.end))
+            previous = chunk
         }
     }
 }

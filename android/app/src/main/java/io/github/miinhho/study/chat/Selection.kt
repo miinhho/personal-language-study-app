@@ -7,10 +7,13 @@ import io.github.miinhho.study.model.expressions
 import java.text.BreakIterator
 import java.util.Locale
 
+private val longestFirst = compareByDescending<Usage> { it.end - it.start }.thenBy { it.start }
+
 internal fun Practice.tapSource(line: Int, offset: Int): Source? {
     val item = lines[line]
     if (offset !in item.text.indices) return null
-    item.expressions.firstOrNull { offset in it.start until it.end }?.let { return Source(id, line, it) }
+    item.expressions.filter { offset in it.start until it.end }.minWithOrNull(longestFirst)
+        ?.let { return Source(id, line, it) }
     val iterator = BreakIterator.getWordInstance(Locale.forLanguageTag(lang))
     iterator.setText(item.text)
     val end = iterator.following(offset)
@@ -35,4 +38,4 @@ internal fun Practice.rangeSource(line: Int, start: Int, end: Int): Source? {
 internal fun Practice.alternatives(source: Source): List<Source> =
     lines[source.line].expressions.filter {
         it != source.usage && it.start < source.usage.end && source.usage.start < it.end
-    }.map { Source(id, source.line, it) }
+    }.sortedWith(longestFirst).map { Source(id, source.line, it) }

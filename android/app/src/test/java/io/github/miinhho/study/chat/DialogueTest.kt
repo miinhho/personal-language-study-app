@@ -25,6 +25,38 @@ class DialogueTest {
     )
 
     @Test
+    fun nestedChunksUseCanonicalOrderAndRemainSelectableFromEveryRange() {
+        val text = "We make it in time."
+        fun chunk(start: Int, end: Int): Usage {
+            val surface = text.substring(start, end)
+            return Usage(start, end, surface, surface, "chunk:p:0:$start:$end", "뜻")
+        }
+        val word = Usage(14, 18, "time", "time", "time", "시간")
+        val chunks = listOf(chunk(3, 18), chunk(3, 10), chunk(8, 18), chunk(11, 18))
+        val sample = Practice("p", "en", "약속", "일상", "약속에 관해 말한다", 1,
+            listOf(Line(true, text, "제시간에 해내자.", listOf(word), chunks = chunks),
+                Line(false, "Yes.", "응.", emptyList())))
+        sample.validate()
+        assertEquals(chunks.first(), sample.tapSource(0, 15)?.usage)
+        assertEquals(chunks.first(), sample.alternatives(Source("p", 0, word)).first().usage)
+        assertEquals(setOf(word, chunks[1], chunks[2], chunks[3]),
+            sample.alternatives(Source("p", 0, chunks[0])).map { it.usage }.toSet())
+        assertEquals(chunks[1], sample.rangeSource(0, 3, 10)?.usage)
+        val manual = requireNotNull(sample.rangeSource(0, 3, 13))
+        assertEquals("manual:p:0:3:13", manual.usage.sense)
+        assertTrue(sample.alternatives(manual).any { it.usage == chunks[0] })
+        fun invalid(changed: List<Usage>) = assertThrows(IllegalArgumentException::class.java) {
+            sample.copy(lines = listOf(sample.lines[0].copy(chunks = changed), sample.lines[1])).validate()
+        }
+        invalid(listOf(chunks[1], chunks[0]))
+        invalid(listOf(chunks[0], chunks[0]))
+        invalid(listOf(chunk(14, 18)))
+        val nine = (1..9).reversed().map { chunk(3, it + 8) }
+        sample.copy(lines = listOf(sample.lines[0].copy(chunks = nine.take(8)), sample.lines[1])).validate()
+        invalid(nine)
+    }
+
+    @Test
     fun chunksOverlapWordsAndRoundTripWithoutBreakingLegacyLines() {
         val word = Usage(4, 8, "make", "make", "make", "만들다")
         val chunk = Usage(4, 11, "make it", "make it", "chunk:p:0:4:11", "해내다")
@@ -35,7 +67,8 @@ class DialogueTest {
         )
         sample.validate()
         assertEquals(sample, Json.decodeFromString<Practice>(Json.encodeToString(Practice.serializer(), sample)))
-        assertEquals(word, sample.tapSource(0, 5)?.usage)
+        assertEquals(chunk, sample.tapSource(0, 5)?.usage)
+        assertEquals(word, sample.rangeSource(0, 4, 8)?.usage)
         assertEquals(chunk, sample.alternatives(Source("p", 0, word)).single().usage)
         assertEquals(chunk, sample.rangeSource(0, 4, 11)?.usage)
         assertEquals(word, sample.alternatives(Source("p", 0, chunk)).single().usage)
