@@ -77,3 +77,29 @@ func TestContextualAlternativeSurvivesRejectedDictionarySense(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+func TestKeyedReviewRequiresUnambiguousIndexes(t *testing.T) {
+	var rows []annotationRow
+	annotationRows(`{"2":{"keep":[]}}
+{"1":{"index":3,"keep":[]}}
+{"index":0,"keep":[]}
+{"keep":[]}`, &rows)
+	if len(rows) != 2 || *rows[0].Index != 2 || *rows[1].Index != 0 {
+		t.Fatal(rows)
+	}
+}
+
+func TestAmbiguousCardRequiresDefinitionEvidence(t *testing.T) {
+	options := []spanCandidate{
+		{Line: 0, Usage: wire.Usage{Surface: "pitch", Sense: "one"}, Gloss: "a playing field"},
+		{Line: 0, Usage: wire.Usage{Surface: "pitch", Sense: "two"}, Gloss: "a brief persuasive presentation"},
+	}
+	for _, quote := range []string{"", "a ", "unrelated"} {
+		if _, ok := resolveDefinition(options, 0, "pitch", quote); ok {
+			t.Fatal(quote)
+		}
+	}
+	if c, ok := resolveDefinition(options, 0, "pitch", "persuasive presentation"); !ok || c.Usage.Sense != "two" {
+		t.Fatal(c)
+	}
+}

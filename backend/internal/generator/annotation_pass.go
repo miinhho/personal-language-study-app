@@ -14,22 +14,38 @@ import (
 
 // Keep each dialogue an independent failure domain. Accept a well-formed
 // array too, but never salvage fragments of a broken JSON document.
-func annotationRows[T any](raw string, dst *[]T) {
+func annotationRows(raw string, dst *[]annotationRow) {
 	data := bytes.TrimSpace([]byte(raw))
 	if len(data) == 0 {
 		return
 	}
 	if data[0] == '[' {
-		var rows []T
+		var rows []annotationRow
 		if json.Unmarshal(data, &rows) == nil {
 			*dst = rows
 		}
 		return
 	}
 	for line := range bytes.Lines(data) {
-		var row T
-		if json.Unmarshal(line, &row) == nil {
+		var row annotationRow
+		if json.Unmarshal(line, &row) != nil {
+			continue
+		}
+		if row.Index != nil {
 			*dst = append(*dst, row)
+			continue
+		}
+		// A keyed response mirrors the request. Accept only an unambiguous
+		// numeric mapping; never assign an index by the response position.
+		var keyed map[int]annotationRow
+		if json.Unmarshal(line, &keyed) != nil {
+			continue
+		}
+		for index, entry := range keyed {
+			if entry.Index == nil || *entry.Index == index {
+				entry.Index = new(index)
+				*dst = append(*dst, entry)
+			}
 		}
 	}
 }

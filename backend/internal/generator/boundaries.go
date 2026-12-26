@@ -11,12 +11,19 @@ import (
 // polite requests and coordinated actions. These are competing hypotheses;
 // grammar, reuse and meanings must still be checked in context.
 var (
+	finite      = regexp.MustCompile(`(?i) (?:am|is|are|was|were|has|have|had|do|does|did|can|will|would|could|may|might|must|should)(?:n[’']t)? `)
 	subordinate = regexp.MustCompile(`(?i) (when|while|before|after|because|if|since|unless|until|although|once|as soon as) `)
 	actionStart = regexp.MustCompile(`(?i)(?:^(?:(?:could|can|would|will|may|shall|should|do|did) (?:i|we|you|they|he|she) |(?:i|we|you|they|he|she)(?:['’](?:d|ll)| (?:can|could|would|will|should|must)) )| (?:and|or|to) )`)
 )
 
 func englishBoundaries(text string, add func(string)) {
 	text = strings.TrimSpace(text)
+	// A finite auxiliary can separate a multiword subject (including
+	// nominalized actions) from its complete predicate.
+	if loc := finite.FindStringIndex(text); loc != nil {
+		add(text[:loc[0]])
+		add(strings.TrimRight(text[loc[0]+1:], "?"))
+	}
 	for _, loc := range subordinate.FindAllStringIndex(text, 3) {
 		add(text[:loc[0]])
 		add(text[loc[0]+1:])
@@ -62,6 +69,7 @@ func clauseBoundaries(text, lang string) []string {
 				add(sentence[:i])
 				if lang == "en" {
 					englishBoundaries(tail, add)
+					englishBoundaries(sentence[:i], add)
 				}
 			}
 		}
