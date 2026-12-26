@@ -37,7 +37,7 @@ const activityGuide = `Choose the category from the main communicative purpose o
 Keep the chosen purpose consistent with the category throughout the exchange. A place or object alone does not determine the category.`
 
 const scenePlanningInstruction = `Plan %d distinct everyday conversations for a Korean speaker learning %s. Return only a JSON array of exactly %d objects, even for one scene. Use this shape:
-[{"decision":{"condition":"the specific information that changes the learner's next move","response":"one idiomatic learner utterance in the target language","outcome":"what can actually happen next and why","ifChanged":"change one condition and state the different move required"},"category":"one offered category","goal":"communicative goal","function":"communicative act practiced","grammarFocus":"one useful target-language grammar pattern","setting":"specific place and circumstances","learnerRole":"who the learner is","partnerRole":"who the other speaker is","stage":"what has already happened and when this exchange occurs","register":"relationship and level of politeness","difficulty":"appropriate language difficulty","sense":"exact candidate ID or empty string"}]
+[{"decision":{"condition":"the specific information that changes the learner's next move","response":"one idiomatic learner utterance in the target language","outcome":"what can actually happen next and why","ifChanged":"change one condition and state the different move required"},"categoryIndex":0,"goal":"communicative goal","function":"communicative act practiced","grammarFocus":"one useful target-language grammar pattern","setting":"specific place and circumstances","learnerRole":"who the learner is","partnerRole":"who the other speaker is","stage":"what has already happened and when this exchange occurs","register":"relationship and level of politeness","difficulty":"appropriate language difficulty","sense":"exact candidate ID or empty string"}]
 Start with decision. First find a native use of the intended expression together with the words it naturally combines with. Only then choose circumstances where a person would say that line. If another expression would be the natural choice, change the task. With a target, response must use its exact dictionary sense exactly once. Test that the outcome is possible under ALL constraints, including those introduced before the response. If an essential fact is missing, the response should seek it. The ifChanged case tests the design only and is not part of the scene. Use the target language for response and grammarFocus. Write descriptions in Korean, each at most 160 characters. %s Give each scene a concrete communicative goal and clear speaker roles. Describe the stage of the activity and the actual action and its timing. The outcome is the communicative result, such as agreeing on a feasible next step. The writer controls the sequence of turns and physical actions. Keep the whole exchange possible at this place and time. Keep roles and locations consistent. Avoid repeating the same topic within the batch.
 Compare that dependency with recentTasks across all categories. Preserve useful language but design a different decision if changing props alone reproduces a prior exchange. In condition state who has the information the other speaker needs.
 Name the communicative function (the act the learner practices, at most 120 characters) and select one useful grammar pattern in the target language. Write the pattern itself in grammarFocus. Choose a pattern the learner can use naturally in the response. When previousTasks is present, reuse the target sense but change what the learner has to decide or negotiate. Compare the sequence of actions, not just the setting. For non-target scenes consult function practice history and vary underused functions. Reuse labels only when the function and grammar are genuinely the same. Do not assume a CEFR or JLPT level.
@@ -85,9 +85,9 @@ func scenePrompt(p plan, lang string, n int) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	assignment := "Choose the category by the main goal. Copy one exact label from categories."
+	assignment := "Choose the category by the main goal. Return its zero-based integer categoryIndex in the supplied categories array. Do not output or translate a label."
 	if n > 1 {
-		assignment += " Use each offered category exactly once, in any order. The dialogue itself must make its category evident."
+		assignment += " Use each categoryIndex from zero through the last index exactly once, in any order. The dialogue itself must make its category evident."
 	}
 	if p.compareTasks(n) {
 		n = 2
@@ -100,12 +100,15 @@ func parseScenes(raw string, p plan, n int) ([]sceneBrief, error) {
 	if n < 1 || n > len(categories) {
 		return nil, fmt.Errorf("invalid scene count %d", n)
 	}
-	var briefs []sceneBrief
-	if err := jsonv2.Unmarshal([]byte(raw), &briefs, jsonv2.RejectUnknownMembers(true)); err != nil {
+	var proposed []struct {
+		sceneBrief
+		CategoryIndex *int `json:"categoryIndex"`
+	}
+	if err := jsonv2.Unmarshal([]byte(raw), &proposed, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return nil, fmt.Errorf("parse scene briefs: %w", err)
 	}
-	if len(briefs) != n {
-		return nil, fmt.Errorf("expected %d scene briefs, got %d", n, len(briefs))
+	if len(proposed) != n {
+		return nil, fmt.Errorf("expected %d scene briefs, got %d", n, len(proposed))
 	}
 	labels := p.labels(n)
 	seenCategories := make(map[string]bool)
@@ -128,7 +131,18 @@ func parseScenes(raw string, p plan, n int) ([]sceneBrief, error) {
 			previous[situationKey(scene)] = true
 		}
 	}
-	for i, brief := range briefs {
+	briefs := make([]sceneBrief, n)
+	for i, candidate := range proposed {
+		brief := candidate.sceneBrief
+		// Resolve model-local references only at this boundary. Checkpoints,
+		// revisions and published scenes always use the canonical category.
+		if idx := candidate.CategoryIndex; idx != nil {
+			if *idx < 0 || *idx >= len(labels) || brief.Category != "" {
+				return nil, fmt.Errorf("scene %d needs one valid category index", i)
+			}
+			brief.Category = labels[*idx]
+		}
+		briefs[i] = brief
 		d := brief.Decision
 		if d == nil || situationKey(d.Condition) == situationKey(d.IfChanged) || situationKey(d.Outcome) == situationKey(d.IfChanged) {
 			return nil, fmt.Errorf("scene %d needs a decision with a distinct alternative", i)
@@ -196,12 +210,14 @@ func (p *plan) includeTargetTasks(raw []string) {
 func taskExamples(raw []string, limit int) []string {
 	var tasks []string
 	for _, data := range raw {
-		var scene sceneBrief
+		var scene publishedScene
 		if json.Unmarshal([]byte(data), &scene) != nil || (scene.Decision == nil && len(scene.Progression) == 0) {
 			continue
 		}
 		task := fmt.Sprintf("%.120s | %.120s | %.120s | %.120s", scene.Goal, scene.LearnerRole, scene.PartnerRole, scene.GrammarFocus)
-		if d := scene.Decision; d != nil {
+		if scene.Situation != "" {
+			task = fmt.Sprintf("%.120s | %.180s | %.120s | %.120s", scene.Title, scene.Situation, scene.Function, scene.GrammarFocus)
+		} else if d := scene.Decision; d != nil {
 			task += fmt.Sprintf(" | %.160s → %.160s", d.Condition, d.Outcome)
 		} else {
 			task += fmt.Sprintf(" | %.360s", strings.Join(scene.Progression, " → "))

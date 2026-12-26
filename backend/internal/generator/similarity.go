@@ -79,9 +79,13 @@ func nearestGoals(history []string, count int, scores [][]float64) ([]string, er
 func historyGoals(raw, recent []string) []string {
 	var goals []string
 	for _, data := range raw {
-		var brief sceneBrief
+		var brief publishedScene
 		if json.Unmarshal([]byte(data), &brief) == nil && brief.Goal != "" {
-			goals = append(goals, brief.Goal)
+			if brief.Situation != "" {
+				goals = append(goals, brief.Situation)
+			} else {
+				goals = append(goals, brief.Goal)
+			}
 		}
 	}
 	// Include descriptions from before scene planning was introduced.

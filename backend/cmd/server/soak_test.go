@@ -235,7 +235,7 @@ func (a *soakAdapter) request(t *testing.T, _ context.Context, prompt string) (s
 		scenes := make([]map[string]any, count)
 		for i := range scenes {
 			scenes[i] = map[string]any{
-				"category": data.Categories[i], "goal": fmt.Sprintf("교통편과 승강장 확인 %d", a.serial+i+1),
+				"categoryIndex": i, "goal": fmt.Sprintf("교통편과 승강장 확인 %d", a.serial+i+1),
 				"function": "교통편 확인", "grammarFocus": "어떤 교통편인지 질문하기", "setting": "공항행 교통편 탑승장",
 				"learnerRole": "승객", "partnerRole": "안내 직원", "stage": "탑승 전",
 				"register": "정중한 말투", "difficulty": "초급", "sense": "",

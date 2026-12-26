@@ -2,6 +2,7 @@ package generator
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -284,5 +285,29 @@ func TestResumeUsesCurrentCollectionForSameTarget(t *testing.T) {
 	p := (pendingGroup{Target: old}).restore(plan{Target: current, seen: map[string]bool{"new": true}})
 	if !p.Target.Priority || !p.seen["new"] || p.Target.Previous[0] != "collected" || p.Target.PriorTasks[0] != "new" || old.PriorTasks[0] != "old" {
 		t.Fatalf("stale or mutated target %+v", p.Target)
+	}
+}
+
+func TestPlanningResolvesCategoryReferencesBeforeDrafting(t *testing.T) {
+	p := plan{UnreadByCategory: map[string]int{categories[0]: 4}}
+	labels := p.labels(2)
+	left, right := testSceneBrief(labels[1], ""), testSceneBrief(labels[0], "")
+	right.Goal = "환승 방법 문의"
+	raw := sceneTestJSON(t, left, right)
+	for i, label := range labels {
+		raw = strings.Replace(raw, `"category":"`+label+`"`, fmt.Sprintf(`"categoryIndex":%d`, i), 1)
+	}
+	got, err := parseScenes(raw, p, 2)
+	if err != nil || got[0].Category != labels[1] || got[1].Category != labels[0] {
+		t.Fatal(got, err)
+	}
+	write, err := p.writingPrompt("ja", got, nil)
+	if err != nil || strings.Contains(write, "categoryIndex") || !strings.Contains(write, labels[1]) {
+		t.Fatal(err, write)
+	}
+	for _, bad := range []string{"null", "-1", "2", "0", `1,"category":"교통"`, `"1"`} {
+		if _, err := parseScenes(strings.Replace(raw, `"categoryIndex":1`, `"categoryIndex":`+bad, 1), p, 2); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
 	}
 }

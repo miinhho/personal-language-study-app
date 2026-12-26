@@ -119,3 +119,25 @@ func (s sceneBrief) assignment() sceneBrief {
 	}
 	return s
 }
+
+// Optional annotations can belong to either speaker. A sense chosen for the
+// learner's response must occur on their side, including after correction.
+func (s sceneBrief) matchesSpeaker(p wire.Practice) bool {
+	if s.Sense == "" {
+		return true
+	}
+	if s.Decision == nil {
+		return usesSense(p, s.Sense)
+	}
+	for _, line := range p.Lines {
+		if !line.Mine {
+			continue
+		}
+		for _, u := range line.Uses {
+			if u.Sense == s.Sense {
+				return true
+			}
+		}
+	}
+	return false
+}

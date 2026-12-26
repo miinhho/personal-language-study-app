@@ -85,11 +85,21 @@ func (r reviewSession) checkBrief(i int, p wire.Practice) error {
 		}
 	}
 	scene := r.scenes[i]
-	if scene.Sense != "" && !usesSense(p, scene.Sense) {
+	if !scene.matchesSpeaker(p) {
 		return fmt.Errorf("missing planned sense %q", scene.Sense)
 	}
 	r.assigned[p.ID] = scene
 	return nil
+}
+
+// Keep the private proposal for audit. The approved description, not the
+// hypothetical plan, represents this task in subsequent planning windows.
+type publishedScene struct {
+	sceneBrief
+	PracticeID string   `json:"practiceId"`
+	Focus      []string `json:"focusSenses,omitempty"`
+	Title      string   `json:"publishedTitle,omitempty"`
+	Situation  string   `json:"publishedSituation,omitempty"`
 }
 
 func (r reviewSession) published(items []wire.Practice) map[string]string {
@@ -101,11 +111,7 @@ func (r reviewSession) published(items []wire.Practice) map[string]string {
 		}
 		// Legacy edits could relabel a category within the requested set.
 		scene.Category = p.Category
-		data, _ := json.Marshal(struct {
-			sceneBrief
-			PracticeID string   `json:"practiceId"`
-			Focus      []string `json:"focusSenses,omitempty"`
-		}{scene, p.ID, r.focus[p.ID]})
+		data, _ := json.Marshal(publishedScene{sceneBrief: scene, PracticeID: p.ID, Focus: r.focus[p.ID], Title: p.Title, Situation: p.Situation})
 		out[p.ID] = string(data)
 	}
 	return out

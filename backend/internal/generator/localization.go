@@ -61,7 +61,7 @@ func (g pendingGroup) localization(ctx context.Context, lex *sql.DB, lang string
 		if errors.Is(err, errLexicon) {
 			return nil, err
 		}
-		if err != nil || request.validate(p) != nil || scene.Sense != "" && !usesSense(p, scene.Sense) ||
+		if err != nil || request.validate(p) != nil || !scene.matchesSpeaker(p) ||
 			rev.Suggested != nil && !usesSense(p, rev.Suggested.Sense) {
 			return nil, nil
 		}

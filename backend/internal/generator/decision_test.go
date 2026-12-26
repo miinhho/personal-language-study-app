@@ -47,7 +47,7 @@ func TestPlanningDistinguishesActualTaskAndHypothesis(t *testing.T) {
 	run := StockSource{}.session(nil, "en", "run")
 	run.scenes = []sceneBrief{a}
 	run.assigned["p"] = a
-	items := []wire.Practice{{ID: "p", Category: a.Category}}
+	items := []wire.Practice{{ID: "p", Category: a.Category, Title: "택배 찾기", Situation: "보관함의 비밀번호를 확인한다"}}
 	writer, err := (plan{}).writingPrompt("en", []sceneBrief{a}, nil)
 	if err != nil || strings.Contains(writer, a.Decision.Response) || strings.Contains(writer, a.Decision.IfChanged) || !strings.Contains(writer, a.Decision.Outcome) {
 		t.Fatal(err, writer)
@@ -58,8 +58,11 @@ func TestPlanningDistinguishesActualTaskAndHypothesis(t *testing.T) {
 	}
 	stored := run.published(items)["p"]
 	history := taskExamples([]string{stored}, 1)
-	if len(history) != 1 || !strings.Contains(history[0], a.Decision.Outcome) || strings.Contains(history[0], a.Decision.IfChanged) {
+	if len(history) != 1 || !strings.Contains(history[0], items[0].Situation) || strings.Contains(history[0], a.Decision.Outcome) || strings.Contains(history[0], a.Decision.IfChanged) {
 		t.Fatal(history)
+	}
+	if goals := historyGoals([]string{stored}, nil); len(goals) != 1 || goals[0] != items[0].Situation {
+		t.Fatal(goals)
 	}
 	if !strings.Contains(stored, a.Decision.IfChanged) {
 		t.Fatal("lost original task")
@@ -152,5 +155,28 @@ func TestPrivateWorkingDescriptionIsNotPublishedMetadata(t *testing.T) {
 	}
 	if _, reasons, err := ApplyEditorial(string(bad), []wire.Practice{p}); err != nil || len(reasons) != 1 || reasons[0] == "" {
 		t.Fatal("accepted non-Korean editorial description")
+	}
+}
+
+func TestPlannedSenseMustBeSpokenByLearner(t *testing.T) {
+	scene := testSceneBrief("교통", "rail")
+	p := wire.Practice{ID: "id", Lines: []wire.Line{
+		{Mine: false, Uses: []wire.Usage{{Sense: "rail"}}},
+		{Mine: true, Uses: []wire.Usage{{Sense: "tram"}}},
+	}}
+	r := StockSource{}.session(nil, "en", "test")
+	r.indexed = true
+	r.scenes = []sceneBrief{scene}
+	if err := r.checkBrief(0, p); err == nil {
+		t.Fatal("only partner uses the assigned sense")
+	}
+	p.Lines[1].Uses[0].Sense = "rail"
+	if err := r.checkBrief(0, p); err != nil {
+		t.Fatal(err)
+	}
+	p.Lines[1].Uses = nil
+	r.scenes[0].Sense = ""
+	if err := r.checkBrief(0, p); err != nil {
+		t.Fatal("unassigned listening opportunity rejected", err)
 	}
 }
