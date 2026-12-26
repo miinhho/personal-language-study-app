@@ -156,10 +156,7 @@ func (r reviewSession) collectAnnotations(ctx context.Context, items []wire.Prac
 func (r reviewSession) annotationPass(ctx context.Context, items []wire.Practice, candidates suggestions, stage string) (string, error) {
 	proof := stage != "coverage"
 	prompt := func(rows []wire.Practice) string {
-		data := candidates.prompt(rows, proof)
-		if stage == "annotation_review" && data != "" {
-			return `Audit each proposed card against the already reviewed bilingual dialogue. In each keep object FIRST include an extra "test" field in Korean. Identify the actual referent and grammatical role in this exchange, then say what substituting the literal dictionary definition would mean here. A metonymic association, shared translation, or related topic is insufficient. The referent must be the SAME kind of entity as the definition, with matching domain and syntactic function. A finished item is distinct from raw material, a preposition taking an object is distinct from an adverb, a specialized field requires explicit evidence. If the substitution changes the meaning, or there is doubt, omit the option. For contextual phrases test the revised wording directly against the original span. Bilingual context by dialogue and line index: ` + bilingualContext(rows) + "\n" + data
-		}
+		data := candidates.prompt(rows, stage)
 		if data != "" && stage == "annotations" {
 			return "When an exact reusable contextual phrase has an inaccurate, unnatural or underspecified Korean gloss, omit it from keep and give a corrected translation in a separate repairs array on that same dialogue. For each repair copy the original option number, line, surface and provide a new meaning. Preserve speaker, time, question polarity, negation, and scope. Reject fragments and wrong dictionary senses outright; never repair them. Never omit a useful clause merely because a longer one includes it. Use [] when no repair is needed. " + data
 		}

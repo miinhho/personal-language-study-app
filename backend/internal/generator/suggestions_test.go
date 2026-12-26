@@ -136,9 +136,9 @@ func TestLexicalDecisionHasOneAuthority(t *testing.T) {
 func TestOptionPromptStableForCheckpointReuse(t *testing.T) {
 	items := []wire.Practice{{ID: "a"}, {ID: "b"}, {ID: "c"}}
 	s := suggestions{"a": {{Line: 1}}, "b": {{Line: 2}}, "c": {{Line: 3}}}
-	initial := s.prompt(items, false)
+	initial := s.prompt(items, "coverage")
 	for range 40 {
-		if initial != s.prompt(items, false) {
+		if initial != s.prompt(items, "coverage") {
 			t.Fatal("option ordering changed checkpoint key")
 		}
 	}
