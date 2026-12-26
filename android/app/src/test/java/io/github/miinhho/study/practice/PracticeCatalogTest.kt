@@ -9,6 +9,8 @@ import io.github.miinhho.study.model.StudyState
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
 import java.io.File
+import java.time.LocalDate
+import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -85,61 +87,41 @@ class PracticeCatalogTest {
     }
 
     @Test
-    fun dueOrDifficultUsageBeatsRecencyAndShowsMatchingLine() {
-        fun catalog(memory: Memory) = PracticeCatalog(state.copy(words = listOf(word.copy(memory = memory))))
-        val due = catalog(Memory("w", due = 100, rating = 3))
-        assertEquals(morning, due.list(0).first())
-        assertEquals(reply, due.suggestions.getValue("morning").example)
-        assertEquals("get up", due.suggestions.getValue("morning").keyword)
-        assertEquals(train, due.list(0, PracticeOrder.NEWEST).first())
-        assertEquals(morning, catalog(Memory("w", due = 150, rating = 2)).list(0).first())
-        assertEquals(train, catalog(Memory("w", due = 150, rating = 3)).list(0).first())
-    }
-
-    @Test
-    fun learnerSpeechWinsEqualMatchesAndKeepsPartnerFallback() {
-        val partnerLine = reply.copy(mine = false)
-        val partner = train.copy(lines = listOf(partnerLine))
-        val both = morning.copy(lines = listOf(partnerLine, reply))
-        for (memory in listOf(Memory("w", due = 100, rating = 3), Memory("w", due = 150, rating = 2))) {
-            val catalog = PracticeCatalog(state.copy(practices = listOf(partner, both), words = listOf(word.copy(memory = memory))))
-            assertEquals(listOf(both, partner), catalog.list(0))
+    fun recommendationsAndExamplesAreIndependentOfReviewHistory() {
+        val both = morning.copy(lines = listOf(reply.copy(mine = false), reply))
+        val pool = state.copy(practices = listOf(train, both))
+        for (memory in listOf(null, Memory("w", due = 100, rating = 1), Memory("w", due = 150, rating = 2))) {
+            val catalog = PracticeCatalog(pool.copy(words = listOf(word.copy(memory = memory))))
+            assertEquals(listOf(train, both), catalog.list(0))
+            assertEquals(listOf(train, both), catalog.highlights)
             assertEquals(reply, catalog.suggestions.getValue(both.id).example)
-            assertEquals(partnerLine, catalog.suggestions.getValue(partner.id).example)
-            assertTrue(catalog.suggestions.getValue(both.id).learnerSpeech)
+            assertEquals(usage.lemma, catalog.suggestions.getValue(both.id).exampleKeyword)
+            assertEquals(train.lines.first(), catalog.suggestions.getValue(train.id).example)
         }
     }
 
     @Test
-    fun hardLearnerSpeechWinsOverUngradedOrDueDistractors() {
-        val otherUsage = usage.copy(lemma = "leave", sense = "depart")
-        val partner = train.copy(lines = listOf(reply.copy(mine = false)))
-        val learner = morning.copy(lines = listOf(reply.copy(uses = listOf(otherUsage))))
-        val words = listOf(
-            word.copy(memory = Memory("w", due = 100, rating = 3)),
-            word.copy(id = "other", lemma = "leave", sense = "depart", memory = Memory("other", due = 150, rating = 2)),
-        )
-        val distractors = (1..4).map { partner.copy(id = "partner$it", createdAt = 100L + it) }
-        val mixed = learner.copy(lines = listOf(reply.copy(mine = false), reply.copy(uses = listOf(otherUsage))))
-        val catalog = PracticeCatalog(state.copy(practices = distractors + mixed, words = words))
-        assertEquals(mixed, catalog.list(0).first())
-        assertEquals(mixed.lines[1], catalog.suggestions.getValue(mixed.id).example)
-        val ungraded = listOf(words.first().copy(memory = null), words.last())
-        assertEquals(mixed, PracticeCatalog(state.copy(practices = distractors + mixed, words = ungraded)).list(0).first())
+    fun highlightsUseLocalMidnightAndFallBackToEarlierUnread() {
+        val midnight = LocalDate.of(2026, 12, 25).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val yesterday = train.copy(createdAt = midnight - 1)
+        val today = morning.copy(createdAt = midnight)
+        val current = state.copy(practices = listOf(yesterday, today), now = midnight + 10)
+        val catalog = PracticeCatalog(current)
+        assertEquals(listOf(today), catalog.highlights)
+        assertEquals(listOf(today, yesterday), catalog.list(0))
+        val opened = PracticeCatalog(current.copy(progress = mapOf(today.id to Progress(today.id, firstAt = midnight))))
+        assertTrue(opened.today.isEmpty())
+        assertEquals(listOf(yesterday), opened.highlights)
+        assertEquals(listOf(yesterday), opened.list(0))
+        assertEquals(listOf(yesterday), PracticeCatalog(current.copy(practices = listOf(yesterday))).highlights)
     }
 
     @Test
-    fun coldStartExampleContainsItsDisplayedExpression() {
-        val suggestion = PracticeCatalog(state).suggestions.getValue(morning.id)
-        assertEquals(reply, suggestion.example)
-        assertEquals(usage.lemma, suggestion.exampleKeyword)
-        assertEquals(0, suggestion.score)
-    }
-
-    @Test
-    fun otherSensesAndLanguagesDoNotBoostMatches() {
-        val words = listOf(word.copy(sense = "organize"), word.copy(lang = "ja"))
-        assertEquals(train, PracticeCatalog(state.copy(words = words)).list(0).first())
+    fun recommendationsRotateCategoriesWhileNewestKeepsCreationOrder() {
+        val airport = train.copy(id = "airport", createdAt = 60)
+        val catalog = PracticeCatalog(state.copy(practices = state.practices + airport))
+        assertEquals(listOf(airport, morning, train), catalog.highlights)
+        assertEquals(listOf(airport, train, morning), catalog.list(0, PracticeOrder.NEWEST))
     }
 
     @Test

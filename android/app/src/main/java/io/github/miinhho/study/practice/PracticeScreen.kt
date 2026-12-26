@@ -64,8 +64,6 @@ import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.intl.Locale
-import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -93,7 +91,7 @@ internal fun categoryIcon(name: String): ImageVector = when (CoverMotif.match(na
 @Composable
 fun PracticeScreen(state: StudyState, open: (String) -> Unit, settings: () -> Unit, browse: (String?, Int) -> Unit) {
     val catalog = remember(state) { PracticeCatalog(state) }
-    val picks = remember(catalog) { catalog.list(0).take(4) }
+    val picks = catalog.highlights
     val counts = remember(catalog) { catalog.fresh.groupingBy { it.category }.eachCount() }
     val rows = remember(catalog) { catalog.all.map { it.category }.distinct().chunked(2) }
     val palette = MaterialTheme.colorScheme
@@ -116,16 +114,20 @@ fun PracticeScreen(state: StudyState, open: (String) -> Unit, settings: () -> Un
             if (picks.isEmpty()) {
                 PracticeEmpty(catalog, 0, settings) { browse(null, 1) }
             } else {
+                Text(
+                    if (catalog.today.isEmpty()) "추천 실습" else "오늘의 실습",
+                    Modifier.padding(horizontal = 21.dp).padding(bottom = 12.dp).semantics { heading() },
+                    fontWeight = FontWeight.Bold, fontSize = 17.sp,
+                )
                 val pager = rememberPagerState { picks.size }
                 HorizontalPager(
                     state = pager,
                     contentPadding = PaddingValues(start = 21.dp, end = if (picks.size == 1) 21.dp else 48.dp),
                     pageSpacing = 12.dp,
                     key = { picks[it].id },
-                    modifier = Modifier.semantics { contentDescription = "추천 실습" },
                 ) { index ->
                     val practice = picks[index]
-                    Cover(practice, catalog.suggestions.getValue(practice.id)) { open(practice.id) }
+                    Cover(practice) { open(practice.id) }
                 }
                 if (picks.size > 1) {
                     Row(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)) {
@@ -202,7 +204,7 @@ fun PracticeScreen(state: StudyState, open: (String) -> Unit, settings: () -> Un
 private val insideKoreanWord = Regex("(?<=[가-힣])(?=[가-힣])")
 
 @Composable
-internal fun Cover(practice: Practice, suggestion: Suggestion, open: () -> Unit) {
+internal fun Cover(practice: Practice, open: () -> Unit) {
     val scene = practice.coverScene()
     val (background, ink) = when (scene.motif) {
         CoverMotif.HOME, CoverMotif.FRIENDS -> Color(0xFFE0EADF) to Color(0xFF234F40)
@@ -237,13 +239,6 @@ internal fun Cover(practice: Practice, suggestion: Suggestion, open: () -> Unit)
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
-                suggestion.keyword?.let {
-                    Text(
-                        it, Modifier.padding(top = 8.dp), fontSize = 12.sp, lineHeight = 16.sp,
-                        style = TextStyle(localeList = LocaleList(Locale(practice.lang))),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                }
                 Spacer(Modifier.weight(1f))
                 Spacer(Modifier.height(15.dp))
                 StartArrow(ink)

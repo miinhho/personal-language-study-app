@@ -64,7 +64,7 @@ private fun Covers(lang: String, examples: List<Pair<String, String>>) {
                                 modifier = Modifier.padding(start = 8.dp, bottom = 4.dp).size(20.dp),
                                 tint = MaterialTheme.colorScheme.primary,
                             )
-                            Cover(practice, Suggestion(0, "", line, null)) {}
+                            Cover(practice) {}
                         }
                     }
                 }

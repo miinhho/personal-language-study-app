@@ -1,24 +1,19 @@
 package io.github.miinhho.study.practice
 
-import io.github.miinhho.study.model.expressions
-
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.StudyState
+import io.github.miinhho.study.model.expressions
 import java.text.Collator
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
 
 internal data class Suggestion(
-    val score: Int,
-    val reason: String,
+    val related: Boolean,
     val example: Line,
-    val keyword: String?,
-    val learnerSpeech: Boolean = false,
-    val hardLearner: Boolean = false,
 ) {
-    val exampleKeyword get() = keyword ?: example.expressions.firstOrNull()?.lemma
+    val exampleKeyword get() = example.expressions.firstOrNull()?.lemma
 }
 
 internal data class PracticeMatch(val practice: Practice, val line: Line, val lineIndex: Int? = null)
@@ -31,7 +26,6 @@ internal enum class PracticeOrder(val title: String) {
 
 internal class PracticeCatalog(private val state: StudyState, category: String? = null) {
     private val ready = state.practices.filter { it.lang == state.lang && it.lines.isNotEmpty() }
-    private val words by lazy { state.words.filter { it.lang == state.lang }.associateBy { it.lemma to it.sense } }
     private fun interestedTopics(): Set<String> = buildSet {
         for (practice in ready) {
             val progress = state.progress[practice.id]
@@ -49,46 +43,40 @@ internal class PracticeCatalog(private val state: StudyState, category: String? 
     val waiting = ready.isEmpty()
     val suggestions by lazy {
         val topics = interestedTopics()
-        fresh.associate { it.id to suggest(it, topics) }
-    }
-
-    // Score the strongest single match per dialogue, so repeated tokens and long
-    // dialogues have no advantage. The explanation points to that exact line.
-    private fun suggest(practice: Practice, topics: Set<String>): Suggestion {
-        val related = practice.category in topics || practice.tags.any { it in topics }
-        var score = 0
-        var example = practice.lines.firstOrNull { it.expressions.isNotEmpty() } ?: practice.lines.first()
-        var keyword: String? = null
-        var learnerSpeech = false
-        var hardLearner = false
-        for (line in practice.lines) {
-            for (usage in line.expressions) {
-                val word = words[usage.lemma to usage.sense] ?: continue
-                val memory = word.memory
-                val due = memory == null || memory.due <= state.now
-                val difficult = memory?.rating == 1 || memory?.rating == 2
-                val weight = (if (due) 4 else 0) + (if (difficult) 2 else 0)
-                val hardLearnerMatch = difficult && line.mine
-                if ((hardLearnerMatch && !hardLearner) || (hardLearnerMatch == hardLearner &&
-                    (weight > score || (weight > 0 && weight == score && line.mine && !learnerSpeech)))) {
-                    score = weight
-                    keyword = usage.lemma
-                    example = line
-                    learnerSpeech = line.mine
-                    hardLearner = hardLearnerMatch
-                }
-            }
+        fresh.associate { practice ->
+            val related = practice.category in topics || practice.tags.any { it in topics }
+            val example = practice.lines.firstOrNull { it.mine && it.expressions.isNotEmpty() }
+                ?: practice.lines.firstOrNull { it.expressions.isNotEmpty() }
+                ?: practice.lines.first()
+            practice.id to Suggestion(related, example)
         }
-        val reason = when {
-            score >= 4 -> "복습할 표현이 있는 대화"
-            score > 0 -> "어려웠던 표현이 있는 대화"
-            related -> "관심 있는 주제의 대화"
-            else -> "새로 도착한 대화"
-        }
-        return Suggestion(score + if (related) 1 else 0, reason, example, keyword, learnerSpeech, hardLearner)
     }
 
     private val latest = compareByDescending<Practice> { it.createdAt }.thenBy { it.id }
+
+    private val byDay by lazy {
+        val zone = ZoneId.systemDefault()
+        val today = Instant.ofEpochMilli(state.now).atZone(zone).toLocalDate()
+        fresh.partition { Instant.ofEpochMilli(it.createdAt).atZone(zone).toLocalDate() == today }
+    }
+
+    val today by lazy { recommend(byDay.first) }
+    private val earlier by lazy { recommend(byDay.second) }
+    val highlights by lazy { today.ifEmpty { earlier }.take(4) }
+
+    // Keep interest and recency order within each round of distinct categories.
+    private fun recommend(pool: List<Practice>): List<Practice> {
+        val ranked = pool.sortedWith(compareByDescending<Practice> { suggestions.getValue(it.id).related }.then(latest))
+        val rounds = mutableListOf<MutableList<Practice>>()
+        val counts = mutableMapOf<String, Int>()
+        for (practice in ranked) {
+            val round = counts.getOrDefault(practice.category, 0)
+            if (round == rounds.size) rounds.add(mutableListOf())
+            rounds[round].add(practice)
+            counts[practice.category] = round + 1
+        }
+        return rounds.flatten()
+    }
 
     fun list(filter: Int, order: PracticeOrder = PracticeOrder.DEFAULT): List<Practice> {
         val pool = when (filter) {
@@ -100,9 +88,7 @@ internal class PracticeCatalog(private val state: StudyState, category: String? 
             PracticeOrder.DEFAULT -> when (filter) {
                 1 -> compareByDescending<Practice> { state.progress[it.id]?.lastAt }
                 2 -> compareByDescending<Practice> { state.progress[it.id]?.savedAt }
-                else -> compareByDescending<Practice> { suggestions.getValue(it.id).hardLearner }
-                    .thenByDescending { suggestions.getValue(it.id).score }
-                    .thenByDescending { suggestions.getValue(it.id).learnerSpeech }
+                else -> return today + earlier
             }
             PracticeOrder.NAME -> compareBy<Practice, String>(Collator.getInstance(Locale.KOREAN)) { it.title }
             PracticeOrder.NEWEST -> latest

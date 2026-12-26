@@ -27,7 +27,6 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -252,11 +251,12 @@ private fun Spotlight(practice: Practice, suggestion: Suggestion, saved: Boolean
         Column(Modifier.padding(start = 18.dp, end = 6.dp, bottom = 18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    if (suggestion.score >= 4) Icons.Outlined.Schedule else Icons.Outlined.AutoAwesome,
+                    Icons.Outlined.AutoAwesome,
                     null, Modifier.size(16.dp), palette.primary,
                 )
                 Text(
-                    suggestion.reason, Modifier.weight(1f).padding(start = 6.dp), color = palette.primary,
+                    if (suggestion.related) "관심 있는 주제의 대화" else "가장 최근에 만든 새 실습",
+                    Modifier.weight(1f).padding(start = 6.dp), color = palette.primary,
                     fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
                 )
                 BookmarkAction(saved, bookmark)
