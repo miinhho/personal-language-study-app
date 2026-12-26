@@ -12,16 +12,23 @@ import (
 
 func TestOnlyConfirmedSpansReachThePublishedDialogue(t *testing.T) {
 	ctx, lex := t.Context(), lexicon(t)
+	const add = `[{"line":2,"surface":"Tram","meaning":"노면전차"}]`
+	const vote = `{"option":0,"line":2,"surface":"Tram","meaning":"노면전차"}`
+	const keep = "[" + vote + "]"
 	for _, tc := range []struct {
 		name, add, keep string
 		want            int
 	}{
-		{"confirmed", `[{"option":0,"meaning":"노면전차"}]`, `[0]`, 1},
-		{"not confirmed", `[{"option":0,"meaning":"노면전차"}]`, `[]`, 0},
-		{"malformed verdict option", `[{"option":0,"meaning":"노면전차"}]`, `[null]`, 0},
-		{"invalid lexical option", `[{"option":8,"meaning":"노면전차"}]`, `[0]`, 0},
-		{"invalid lexical meaning", `[{"option":0,"meaning":"tram"}]`, `[0]`, 0},
-		{"repeated confirmation", `[{"option":0,"meaning":"노면전차"}]`, `[0,0]`, 1},
+		{"confirmed", add, keep, 1},
+		{"not confirmed", add, `[]`, 0},
+		{"missing reference", add, `[null]`, 0},
+		{"ordinal alone", add, `[0]`, 0},
+		{"wrong quote", add, strings.Replace(keep, "Tram", "Could", 1), 0},
+		{"wrong meaning", add, strings.Replace(keep, "노면전차", "따로", 1), 0},
+		{"wrong line", add, strings.Replace(keep, "2", "1", 1), 0},
+		{"invalid lexical quote", strings.Replace(add, "Tram", "Bus", 1), keep, 0},
+		{"invalid lexical meaning", strings.Replace(add, "노면전차", "tram", 1), keep, 0},
+		{"repeated confirmation", add, "[" + vote + "," + vote + "]", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, err := Parse(ctx, lex, strings.NewReader(draft), "en")
@@ -78,10 +85,15 @@ func TestOnlyConfirmedSpansReachThePublishedDialogue(t *testing.T) {
 
 func TestOptionalProofRequiresUniqueApproval(t *testing.T) {
 	items := []wire.Practice{{ID: "one"}, {ID: "two"}}
-	for _, raw := range []string{`[{"index":1,"keep":[0]}]`, `[{"index":0,"keep":[0,1]},{"index":1,"keep":[0]}]`, `[{"index":0,"keep":[0]},{"index":0,"keep":[0]},{"index":1,"keep":[0]}]`} {
-		s := suggestions{"one": {{Line: 1, Gloss: "a"}, {Line: 1, Gloss: "b"}}, "two": {{Line: 2}}}
+	const a = `{"option":0,"line":1,"surface":"rail","meaning":"철도"}`
+	const b = `{"option":1,"line":1,"surface":"rail","meaning":"철도"}`
+	const first = `{"index":0,"keep":[` + a + `]}`
+	const other = `{"index":1,"keep":[` + a + `]}`
+	for _, raw := range []string{"[" + other + "]", `[{"index":0,"keep":[` + a + "," + b + "]}," + other + "]", "[" + first + "," + first + "," + other + "]"} {
+		u := wire.Usage{Surface: "rail", Meaning: "철도"}
+		s := suggestions{"one": {{Line: 1, Usage: u, Gloss: "a"}, {Line: 1, Usage: u, Gloss: "b"}}, "two": {{Line: 1, Usage: u}}}
 		s.confirm(items, raw)
-		if len(s["one"]) != 0 || len(s["two"]) != 1 || s["two"][0].Line != 2 {
+		if len(s["one"]) != 0 || len(s["two"]) != 1 || s["two"][0].Usage != u {
 			t.Fatal(s)
 		}
 	}

@@ -28,7 +28,7 @@ func TestChunkHasItsOwnReviewAndDoesNotReplaceDictionaryWord(t *testing.T) {
 		if len(s[p.ID]) != 2 || s[p.ID][1].Usage.Start != 11 || len(items[0].Lines[0].Chunks) != 0 {
 			t.Fatal(s)
 		}
-		s.confirm(items, `[{"index":0,"keep":[0]}]`)
+		s.confirm(items, `[{"index":0,"keep":[{"option":0,"line":0,"surface":"Our train leaves","meaning":"우리 기차가 출발해요"}]}]`)
 		s.attach(&p)
 		if err := p.Validate(); err != nil {
 			t.Fatal(err)
