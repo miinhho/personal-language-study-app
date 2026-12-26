@@ -179,3 +179,42 @@ func TestNegativeTurnDeterminesReleaseEvenWhenAllFourChecksPass(t *testing.T) {
 		}
 	}
 }
+
+// Illustrate the difference between a judgment about the speaker's knowledge
+// and one about the information added by the reply. The model supplies the
+// semantic verdict. The local check must enforce it independently of fluency.
+func TestReleasePrerequisiteEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		name, question, answer, judgment string
+		reject                           bool
+	}{
+		{"missing destination", "I'm going home. Should I change here?", "Yes. Your stop is on the left.",
+			`{"line":1,"effect":"advance","prior":"unknown","evidence":"목적지를 몰라 어느 방향으로 갈지 결정할 수 없다."}`, true},
+		{"missing constraint", "Can you pick one that fits my budget?", "Yes, this one is in your price range.",
+			`{"line":1,"effect":"advance","prior":"unknown","evidence":"상대방의 예산을 모르므로 가격대가 맞다고 단정할 수 없다."}`, true},
+		{"identified option", "I'm headed to Green Park. Should I change here?", "Yes. The tram for Green Park leaves from here.",
+			`{"line":1,"effect":"advance","prior":"supported","source":0,"quote":"Green Park","evidence":"목적지를 듣고 그곳으로 가는 교통편을 알려 준다."}`, false},
+		{"shared visible object", "Does this one come in blue?", "Yes, it does.",
+			`{"line":1,"effect":"advance","prior":"none","evidence":"함께 보는 물건의 재고를 직원이 직접 안내한다."}`, false},
+		{"clarification", "I'm going home. Should I change here?", "Which station do you need?",
+			`{"line":1,"effect":"advance","prior":"none","evidence":"안내에 필요한 목적지를 먼저 묻는다."}`, false},
+		{"conditional advice", "Should I change here?", "Only if you're going downtown.",
+			`{"line":1,"effect":"advance","prior":"none","evidence":"목적지를 단정하지 않고 조건에 따라 답한다."}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := wire.Practice{Lines: []wire.Line{{Text: tc.question, Mine: true}, {Text: tc.answer}}}
+			turns := `[{"line":0,"effect":"advance","prior":"none","evidence":"상대방에게 질문한다."},` + tc.judgment + `]`
+			report := "[" + strings.Replace(acceptedRelease, fourTurns, turns, 1) + "]"
+			if tc.reject {
+				if _, err := CheckRelease(report, []wire.Practice{p}); err == nil {
+					t.Fatal("accepted an unresolved prerequisite")
+				}
+				report = strings.Replace(report, `"accepted":true,"reason":""`, `"accepted":false,"reason":"답변에 필요한 정보가 없다."`, 1)
+			}
+			reasons, err := CheckRelease(report, []wire.Practice{p})
+			if err != nil || (reasons[0] != "") != tc.reject {
+				t.Fatal(reasons, err)
+			}
+		})
+	}
+}
