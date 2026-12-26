@@ -128,6 +128,52 @@ func TestMissingBackupSource(t *testing.T) {
 	}
 }
 
+func TestQualityStatsReportsOnlySelectedLanguageCounts(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "study.sqlite")
+	db, err := database.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []struct{ lang, payload string }{
+		{"en", `[{"accepted":true,"reason":"private learner content"},{"accepted":false}]`},
+		{"ja", `{"accepted":true}`},
+	} {
+		if err := database.RecordStage(ctx, db, row.lang, "run", "review", row.payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	output, err := os.Create(filepath.Join(dir, "stats.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout := os.Stdout
+	os.Stdout = output
+	err = run(ctx, []string{"-db", path, "-quality-stats", "-lang", "en"})
+	os.Stdout = stdout
+	if closeErr := output.Close(); err != nil || closeErr != nil {
+		t.Fatalf("quality stats: %v, close: %v", err, closeErr)
+	}
+	data, err := os.ReadFile(output.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "private") {
+		t.Fatal("quality stats exposed learner content")
+	}
+	var stats []database.StageStat
+	if err := json.Unmarshal(data, &stats); err != nil || len(stats) != 1 || stats[0] != (database.StageStat{Stage: "review", Outputs: 1, ValidJSON: 1, Accepted: 1, Rejected: 1}) {
+		t.Fatalf("unexpected stats %s: %v", data, err)
+	}
+	if err := run(ctx, []string{"-db", path, "-quality-stats", "-check"}); err == nil {
+		t.Fatal("accepted multiple operations")
+	}
+}
+
 func TestOwnerRequiredOutsideEmulator(t *testing.T) {
 	t.Setenv("FIRESTORE_EMULATOR_HOST", "127.0.0.1:8080")
 	path := filepath.Join(t.TempDir(), "study.sqlite")
@@ -210,7 +256,7 @@ func TestSnapshot(t *testing.T) {
 }
 
 func TestSnapshotRejectsInvalidSource(t *testing.T) {
-	for _, kind := range []string{"garbage", "foreign", "future", "orphan", "incomplete", "attempts", "leases", "previous"} {
+	for _, kind := range []string{"garbage", "foreign", "future", "orphan", "incomplete", "attempts", "leases", "history", "previous"} {
 		t.Run(kind, func(t *testing.T) {
 			dir := t.TempDir()
 			src := filepath.Join(t.TempDir(), "source.sqlite")
@@ -237,7 +283,8 @@ func TestSnapshotRejectsInvalidSource(t *testing.T) {
 					"incomplete": "DROP TABLE outbox",
 					"attempts":   "ALTER TABLE outbox DROP COLUMN attempts",
 					"leases":     "DROP TABLE refill_leases",
-					"previous":   "DROP TABLE daily_call_budget; DROP TABLE maintenance_state; DROP TABLE pending_reviews; DROP TABLE refill_leases; DELETE FROM goose_db_version WHERE version_id>=2",
+					"history":    "DROP TABLE generation_history",
+					"previous":   "DROP TABLE generation_history; DROP TABLE daily_call_budget; DROP TABLE maintenance_state; DROP TABLE pending_reviews; DROP TABLE refill_leases; DELETE FROM goose_db_version WHERE version_id>=2",
 				}
 				if _, err := db.Exec(query[kind]); err != nil {
 					t.Fatal(err)

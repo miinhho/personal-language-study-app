@@ -101,7 +101,7 @@ func TestCallBudgetPersistsAcrossWorkers(t *testing.T) {
 	}
 	defer db.Close()
 	calls := 0
-	budget := &callBudget{db: db, lang: "en", limit: 4}
+	budget := &callBudget{db: db, lang: "en", limit: 5}
 	bounded := budget.wrap(func(context.Context, string) (string, error) {
 		calls++
 		return "", errors.New("adapter failed")
@@ -111,7 +111,7 @@ func TestCallBudgetPersistsAcrossWorkers(t *testing.T) {
 	if _, err := bounded(canceled, ""); !errors.Is(err, context.Canceled) || calls != 0 {
 		t.Fatalf("canceled call: calls=%d err=%v", calls, err)
 	}
-	if err := budget.beforeGroup(ctx, 4); err != nil {
+	if err := budget.beforeGroup(ctx, 5); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
@@ -122,26 +122,26 @@ func TestCallBudgetPersistsAcrossWorkers(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer second.Close()
-	budget = &callBudget{db: second, lang: "en", limit: 4}
+	budget = &callBudget{db: second, lang: "en", limit: 5}
 	bounded = budget.wrap(func(context.Context, string) (string, error) {
 		calls++
 		return "", nil
 	})
-	if err := budget.beforeGroup(ctx, 4); !errors.Is(err, errDailyCalls) {
-		t.Fatalf("started a candidate without four calls remaining: %v", err)
+	if err := budget.beforeGroup(ctx, 5); !errors.Is(err, errDailyCalls) {
+		t.Fatalf("started a candidate without five calls remaining: %v", err)
 	}
-	if err := budget.beforeGroup(ctx, 2); err != nil {
-		t.Fatalf("could not resume with two calls remaining: %v", err)
+	if err := budget.beforeGroup(ctx, 3); err != nil {
+		t.Fatalf("could not resume with three calls remaining: %v", err)
 	}
-	for range 2 {
+	for range 3 {
 		if _, err := bounded(ctx, "review"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := bounded(ctx, ""); !errors.Is(err, errDailyCalls) || calls != 4 {
+	if _, err := bounded(ctx, ""); !errors.Is(err, errDailyCalls) || calls != 5 {
 		t.Fatalf("calls=%d err=%v", calls, err)
 	}
-	if err := (&callBudget{db: second, lang: "ja", limit: 4}).beforeGroup(ctx, 4); err != nil {
+	if err := (&callBudget{db: second, lang: "ja", limit: 5}).beforeGroup(ctx, 5); err != nil {
 		t.Fatalf("other language budget: %v", err)
 	}
 }
@@ -153,6 +153,7 @@ func TestMaintenanceOptions(t *testing.T) {
 		{"-maintain", "10", "-daily-calls", "1", "--", "adapter"},
 		{"-maintain", "10", "-daily-calls", "2", "--", "adapter"},
 		{"-maintain", "10", "-daily-calls", "3", "--", "adapter"},
+		{"-maintain", "10", "-daily-calls", "4", "--", "adapter"},
 		{"-maintain", "10", "-target", "10", "--", "adapter"},
 		{"-check", "-low", "0"},
 	} {

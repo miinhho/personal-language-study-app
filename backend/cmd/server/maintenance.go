@@ -103,7 +103,7 @@ func maintenancePass(ctx context.Context, db *sql.DB, lexicon, lang string, targ
 
 func maintainStock(ctx context.Context, db *sql.DB, lexicon, lang string, target, low, batch, dailyCalls int, generate generator.Generate) error {
 	budget := &callBudget{db: db, lang: lang, limit: dailyCalls}
-	bounded := generator.StockSource{Request: budget.wrap(generate), BeforeGroup: func(calls int) error {
+	bounded := generator.StockSource{Planned: true, Request: budget.wrap(generate), BeforeGroup: func(calls int) error {
 		return budget.beforeGroup(ctx, calls)
 	}}
 	for {

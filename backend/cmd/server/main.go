@@ -46,6 +46,7 @@ func run(ctx context.Context, args []string) error {
 	path := flags.String("db", filepath.Join(dir, "language-study", "study.sqlite"), "local SQLite file")
 	lexicon := flags.String("lexicon", "../pipeline/data/lexicon.sqlite", "read-only dictionary")
 	check := flags.Bool("check", false, "verify database initialization and report unread stock")
+	qualityStats := flags.Bool("quality-stats", false, "report generation quality statistics for -lang from the local database")
 	backup := flags.String("backup", "", "write a consistent SQLite snapshot to a new file")
 	restore := flags.String("restore", "", "restore a snapshot into a new, explicitly named -db file")
 	project := flags.String("project", "demo-study", "Firestore project")
@@ -61,13 +62,13 @@ func run(ctx context.Context, args []string) error {
 	target := flags.Int("target", 0, "refill unread stock up to 1-50 items. Follow with -- and an ACP command")
 	maintain := flags.Int("maintain", 0, "continuously maintain unread stock up to 1-50 items. Follow with -- and an ACP command")
 	low := flags.Int("low", 5, "refill when unread stock is at or below this level with -maintain")
-	dailyCalls := flags.Int("daily-calls", 40, "maximum ACP calls per UTC day and language with -maintain")
+	dailyCalls := flags.Int("daily-calls", 40, "maximum ACP calls per UTC day and language with -maintain (5-200)")
 	batch := flags.Int("batch", 1, "draft and review 1-5 dialogues per group with -target or -maintain")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	actions := 0
-	for _, selected := range []bool{tools, *check, *backup != "", *restore != "", *serve, *sync, *lemma != "", *related != "", *file != "", *target != 0, *maintain != 0} {
+	for _, selected := range []bool{tools, *check, *qualityStats, *backup != "", *restore != "", *serve, *sync, *lemma != "", *related != "", *file != "", *target != 0, *maintain != 0} {
 		if selected {
 			actions++
 		}
@@ -91,8 +92,8 @@ func run(ctx context.Context, args []string) error {
 	if *maintain > 0 && !explicitLow {
 		*low = min(*low, *maintain-1)
 	}
-	if (*maintain == 0 && maintenanceOptions) || (*maintain > 0 && (*low < 0 || *low >= *maintain || *dailyCalls < 4 || *dailyCalls > 200)) {
-		return errors.New("-low and -daily-calls require -maintain, with 0 <= low < target and 4 <= daily-calls <= 200")
+	if (*maintain == 0 && maintenanceOptions) || (*maintain > 0 && (*low < 0 || *low >= *maintain || *dailyCalls < 5 || *dailyCalls > 200)) {
+		return errors.New("-low and -daily-calls require -maintain, with 0 <= low < target and 5 <= daily-calls <= 200")
 	}
 	if *offset < 0 || (*offset > 0 && *lemma == "" && *related == "") {
 		return errors.New("-offset must be nonnegative and used with -lookup or -related")
@@ -163,9 +164,16 @@ func run(ctx context.Context, args []string) error {
 		}
 		return importPractice(ctx, db, lex, src, review)
 	case *target > 0:
-		return generator.Refill(ctx, db, lex, *lang, *target, *batch, func(ctx context.Context, prompt string) (string, error) {
+		source := generator.StockSource{Planned: true, Request: func(ctx context.Context, prompt string) (string, error) {
 			return acp.Generate(ctx, flags.Args(), prompt, *lexicon)
-		})
+		}}
+		return source.Refill(ctx, db, lex, *lang, *target, *batch)
+	case *qualityStats:
+		stats, err := database.StageStats(ctx, db, *lang)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(stats)
 	case *check:
 		for _, language := range []string{"en", "ja"} {
 			n, err := database.Unread(ctx, db, language)
