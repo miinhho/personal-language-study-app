@@ -218,3 +218,68 @@ func TestNewReviewTakesPriorityOverInterruptedGeneralDraft(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestCorrectionHintIsIndependentlyRechecked(t *testing.T) {
+	ctx, lex := t.Context(), lexicon(t)
+	p, err := ParseDraft(ctx, lex, draft, "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, approved := range []bool{true, false} {
+		calls, budget := 0, 0
+		run := StockSource{BeforeGroup: func(n int) error { budget += n; return nil }, Request: func(_ context.Context, prompt string) (string, error) {
+			calls++
+			if !strings.Contains(prompt, "Review data:") {
+				return "", errors.New("unexpected extra correction call")
+			}
+			if calls == 1 {
+				return `[{"index":0,"decision":"교정: 번역","edits":[{"line":0,"field":"translation","value":"우리 기차다!"}]}]`, nil
+			}
+			if !strings.Contains(prompt, "우리 기차다!") {
+				return "", errors.New("missing proposed translation")
+			}
+			if approved {
+				return `[{"index":0,"decision":"ok"}]`, nil
+			}
+			return `[{"index":0,"decision":"교정: 잘못된 번역"}]`, nil
+		}}.session(nil, "en", "check")
+		run.indexed = true
+		items := []wire.Practice{p}
+		reasons, err := run.initialLexical(ctx, lex, items)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fixed, ok, err := run.correctMany(ctx, lex, items, reasons)
+		if err != nil || calls != 2 || budget != 2 || ok[0] != approved || (fixed[0].Lines[0].Translation == "우리 기차다!") != approved || fixed[0].Lines[0].Text != p.Lines[0].Text {
+			t.Fatal(fixed, ok, err, calls, budget)
+		}
+	}
+}
+
+func TestMixedCorrectionsKeepIdentityAcrossSubsetAndRecheck(t *testing.T) {
+	ctx, lex := t.Context(), lexicon(t)
+	a, err := ParseDraft(ctx, lex, draft, "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, c := a, a
+	a.ID, b.ID, c.ID = "first", "second", "third"
+	calls := 0
+	run := StockSource{Request: func(_ context.Context, prompt string) (string, error) {
+		calls++
+		if strings.Contains(prompt, "Correction data:") {
+			if !strings.Contains(prompt, `"id":"first"`) || strings.Contains(prompt, `"id":"second"`) || strings.Contains(prompt, `"id":"third"`) {
+				return "", errors.New("incorrect fallback subset")
+			}
+			return `{"edits":[{"line":0,"field":"translation","value":"첫 번째 기차!"}]}`, nil
+		}
+		return `[{"index":2,"decision":"ok"},{"index":0,"decision":"교정: 다시 확인"},{"index":1,"decision":"ok"}]`, nil
+	}}.session(nil, "en", "mixed")
+	run.patches[a.ID] = `{"edits":[{"line":0,"field":"text","value":"원문 변경 금지"}]}`
+	run.patches[b.ID] = `{"edits":[{"line":0,"field":"translation","value":"두 번째 기차!"}]}`
+	run.patches[c.ID] = `{"edits":[{"line":0,"field":"translation","value":"세 번째 기차!"}]}`
+	got, ok, err := run.correctMany(ctx, lex, []wire.Practice{a, b, c}, []string{"교정: 번역", "교정: 번역", "교정: 번역"})
+	if err != nil || calls != 2 || !ok[0] || ok[1] || !ok[2] || got[0].Lines[0].Translation != "첫 번째 기차!" || got[1].Lines[0].Translation != b.Lines[0].Translation || got[2].Lines[0].Translation != "세 번째 기차!" {
+		t.Fatal(got, ok, calls, err)
+	}
+}

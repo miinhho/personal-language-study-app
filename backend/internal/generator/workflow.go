@@ -15,6 +15,7 @@ import (
 )
 
 type reviewSession struct {
+	patches        map[string]string
 	performed      map[string]*performedTask
 	focus          map[string][]string
 	extras         suggestions
@@ -59,7 +60,7 @@ func (r reviewSession) checkpointAsk(ctx context.Context, stage, prompt string, 
 }
 
 func (s StockSource) session(db *sql.DB, lang, id string) reviewSession {
-	return reviewSession{source: s, db: db, lang: lang, id: id, performed: make(map[string]*performedTask), focus: make(map[string][]string), extras: make(suggestions), optional: make(map[string][]spanCandidate), assigned: make(map[string]sceneBrief)}
+	return reviewSession{source: s, db: db, lang: lang, id: id, patches: make(map[string]string), performed: make(map[string]*performedTask), focus: make(map[string][]string), extras: make(suggestions), optional: make(map[string][]spanCandidate), assigned: make(map[string]sceneBrief)}
 }
 
 func (r reviewSession) ask(ctx context.Context, stage, prompt string) (string, error) {
@@ -183,7 +184,7 @@ func (r reviewSession) initialLexical(ctx context.Context, lex *sql.DB, drafts [
 				options[p.ID] = append(options[p.ID], c)
 			}
 		}
-		prompt = options.prompt(drafts, false) + prompt
+		prompt = options.prompt(drafts, false) + `For a 교정: decision include the proposed correction in "edits" on that verdict. Use [{"line":0,"field":"translation","value":"고친 번역"}] with complete replacements. Allowed fields: translation, reading (whole kana line), meaning (include zero-based "use"). Omit edits otherwise. Never change original speech or dictionary identity.` + "\n" + prompt
 	}
 	raw, err := r.checkpointAsk(ctx, "lexical", prompt, func(raw string) error {
 		_, err := CheckReview(raw, len(drafts))
@@ -192,7 +193,13 @@ func (r reviewSession) initialLexical(ctx context.Context, lex *sql.DB, drafts [
 	if err != nil {
 		return nil, err
 	}
-	reasons, err := CheckReview(raw, len(drafts))
+	patches := make(map[int]string)
+	reasons, err := decodeReview(raw, len(drafts), patches)
+	if err == nil && r.patches != nil {
+		for i, patch := range patches {
+			r.patches[drafts[i].ID] = patch
+		}
+	}
 	if err == nil && r.indexed && r.extras != nil {
 		err = r.extras.propose(ctx, lex, drafts, options, raw)
 	}
@@ -229,82 +236,84 @@ func (r reviewSession) assess(ctx context.Context, lex *sql.DB, drafts []wire.Pr
 	return edited, reasons, decisions, err
 }
 
-// Corrections cannot change speech, scene metadata, or selected dictionary IDs.
-// Recheck all annotations before the release judge sees the result.
-func (r reviewSession) correct(ctx context.Context, lex *sql.DB, p wire.Practice, reason string) (wire.Practice, bool, error) {
-	if r.source.BeforeGroup != nil {
-		// Reserve room for a patch, a fresh lexical check and the regular release.
-		if err := r.source.BeforeGroup(3); err != nil {
-			return p, false, err
-		}
-	}
-	prompt, err := correctionPrompt(p, reason)
-	if err != nil {
-		return p, false, err
-	}
-	raw, err := r.ask(ctx, "correction", prompt)
-	if err != nil {
-		return p, false, err
-	}
-	fixed, err := applyCorrection(ctx, lex, p, raw)
-	if err != nil {
-		if errors.Is(err, errLexicon) || ctx.Err() != nil {
-			return p, false, err
-		}
-		return p, false, nil
-	}
-	reasons, err := r.lexical(ctx, lex, []wire.Practice{fixed}, nil, true)
-	if err != nil {
-		return p, false, err
-	}
-	return fixed, strings.TrimSpace(reasons[0]) == "", nil
-}
-
-// Correct at most one batch of five drafts, then check valid patches together.
-// A malformed patch cannot affect another draft or bypass its lexical review.
+// A diagnosis can include a proposed display-only patch. Only unresolved
+// cases need a separate correction request. Neither source of patches may
+// bypass local validation, a fresh lexical review or final release.
 func (r reviewSession) correctMany(ctx context.Context, lex *sql.DB, items []wire.Practice, reasons []string) ([]wire.Practice, []bool, error) {
 	if len(items) != len(reasons) || len(items) > 5 {
 		return nil, nil, errors.New("invalid correction batch")
 	}
-	fixed := append([]wire.Practice(nil), items...)
+	fixed := slices.Clone(items)
 	ok := make([]bool, len(items))
 	if len(items) == 0 {
 		return fixed, ok, nil
 	}
-	if len(items) == 1 {
-		var err error
-		fixed[0], ok[0], err = r.correct(ctx, lex, items[0], reasons[0])
-		return fixed, ok, err
-	}
-	if r.source.BeforeGroup != nil {
-		if err := r.source.BeforeGroup(3); err != nil {
-			return nil, nil, err
+	var valid, missing []wire.Practice
+	var indexes, slots []int
+	var why []string
+	apply := func(i int, patch string) (bool, error) {
+		if patch == "" {
+			return false, nil
 		}
-	}
-	prompt, err := batchCorrectionPrompt(items, reasons)
-	if err != nil {
-		return nil, nil, err
-	}
-	raw, err := r.ask(ctx, "correction", prompt)
-	if err != nil {
-		return nil, nil, err
-	}
-	patches, err := correctionPatches(raw, len(items))
-	if err != nil {
-		return fixed, ok, nil
-	}
-	var valid []wire.Practice
-	var indexes []int
-	for i, patch := range patches {
 		p, err := applyCorrection(ctx, lex, items[i], patch)
 		if err != nil {
 			if errors.Is(err, errLexicon) || ctx.Err() != nil {
-				return nil, nil, err
+				return false, err
 			}
-			continue
+			return false, nil
 		}
 		valid = append(valid, p)
 		indexes = append(indexes, i)
+		return true, nil
+	}
+	for i, item := range items {
+		patched, err := apply(i, r.patches[item.ID])
+		if err != nil {
+			return nil, nil, err
+		}
+		if !patched {
+			missing = append(missing, item)
+			slots = append(slots, i)
+			why = append(why, reasons[i])
+		}
+	}
+	if r.source.BeforeGroup != nil {
+		calls := 2 // recheck and release
+		if len(missing) > 0 {
+			calls++
+		}
+		if err := r.source.BeforeGroup(calls); err != nil {
+			return nil, nil, err
+		}
+	}
+	if len(missing) > 0 {
+		var prompt string
+		var err error
+		if len(missing) == 1 {
+			prompt, err = correctionPrompt(missing[0], why[0])
+		} else {
+			prompt, err = batchCorrectionPrompt(missing, why)
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		raw, err := r.ask(ctx, "correction", prompt)
+		if err != nil {
+			return nil, nil, err
+		}
+		patches := []string{raw}
+		if len(missing) > 1 {
+			// An unbindable batch cannot invalidate independently supplied edits.
+			patches, err = correctionPatches(raw, len(missing))
+			if err != nil {
+				patches = nil
+			}
+		}
+		for j, patch := range patches {
+			if _, err := apply(slots[j], patch); err != nil {
+				return nil, nil, err
+			}
+		}
 	}
 	if len(valid) == 0 {
 		return fixed, ok, nil

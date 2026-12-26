@@ -278,10 +278,14 @@ func ApplyEditorial(raw string, drafts []wire.Practice) ([]wire.Practice, []stri
 
 // CheckReview validates the entire report before returning any decisions.
 func CheckReview(raw string, count int) ([]string, error) {
+	return decodeReview(raw, count, nil)
+}
+func decodeReview(raw string, count int, patches map[int]string) ([]string, error) {
 	if count < 0 {
 		return nil, fmt.Errorf("negative draft count")
 	}
 	var reports []struct {
+		Edits    json.RawMessage `json:"edits,omitempty"`
 		Chunks   json.RawMessage `json:"chunks,omitempty"`
 		Add      json.RawMessage `json:"add,omitempty"`
 		Decision *string         `json:"decision,omitempty"`
@@ -328,6 +332,9 @@ func CheckReview(raw string, count int) ([]string, error) {
 		}
 		if !*report.Accepted {
 			reasons[i] = strings.TrimSpace(*report.Reason)
+			if patches != nil && strings.HasPrefix(reasons[i], "교정:") && len(report.Edits) > 0 {
+				patches[i] = `{"edits":` + string(report.Edits) + "}"
+			}
 			if reasons[i] == "" {
 				return nil, fmt.Errorf("rejected draft %d requires a reason", i)
 			}
