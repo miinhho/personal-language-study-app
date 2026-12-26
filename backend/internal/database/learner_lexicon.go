@@ -26,6 +26,30 @@ func LearnerNeighbors(ctx context.Context, lex *sql.DB, lang string, p LearnerPr
 	if err != nil || !hasRelations {
 		return nil, err
 	}
+	// An antonym can also be an embedding neighbor. Collect explicit antonyms
+	// across all anchors before selecting ordinary neighbors, including links
+	// outside the limited contrast window.
+	antonyms := make(map[string]bool)
+	for _, anchor := range p.Anchors {
+		rows, err := lex.QueryContext(ctx, `SELECT target FROM relations
+		    WHERE source=? AND kind='antonym'`, anchor.Sense)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var target string
+			if err := rows.Scan(&target); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			antonyms[target] = true
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
 	var result []LearnerNeighbor
 	for _, anchor := range p.Anchors {
 		var vector []byte
@@ -64,7 +88,8 @@ func LearnerNeighbors(ctx context.Context, lex *sql.DB, lang string, p LearnerPr
 					rows.Close()
 					return nil, err
 				}
-				if p.Seen[s.Sense] || p.Reserved[s.Sense] {
+				if p.Seen[s.Sense] || p.Reserved[s.Sense] ||
+					(s.Relation != "antonym" && antonyms[s.Sense]) {
 					continue
 				}
 				s.Anchor = anchor.Sense

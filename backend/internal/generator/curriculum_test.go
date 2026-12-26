@@ -217,3 +217,74 @@ func TestRankedCurriculumSharesWindowAcrossAnchorsAndDefinitions(t *testing.T) {
 		t.Fatal("planning changed dictionary pool or exceeded limit")
 	}
 }
+
+func TestCurriculumExcludesAntonymsAcrossAnchors(t *testing.T) {
+	ctx := t.Context()
+	db := studyDB(t, filepath.Join(t.TempDir(), "study.db"))
+	lex, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "lex.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lex.Close()
+	if _, err := lex.Exec(`CREATE TABLE senses(id TEXT,lang TEXT,lemma TEXT,gloss TEXT);
+	    CREATE TABLE relations(source TEXT,target TEXT,kind TEXT,score REAL);
+	    INSERT INTO senses VALUES
+	      ('a','en','open','make accessible'),('x','en','begin','start'),
+	      ('b','en','close','shut'),('c','en','start','begin');
+	    INSERT INTO relations VALUES
+	      ('a','b','antonym',1),('a','b','embedding',0.95),
+	      ('x','b','embedding',0.99),('x','b','related',1),
+	      ('x','c','synonym',1);`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO events VALUES
+	    ('a','{"kind":"lookup","lang":"en","at":1,"source":{"usage":{"sense":"a","lemma":"open"}}}',1),
+	    ('x','{"kind":"lookup","lang":"en","at":2,"source":{"usage":{"sense":"x","lemma":"begin"}}}',2);`); err != nil {
+		t.Fatal(err)
+	}
+	c, err := curriculumFor(ctx, db, lex, "en")
+	if err != nil || len(c.Candidates) != 1 || c.Candidates[0].Sense != "c" ||
+		len(c.Contrasts) != 1 || c.Contrasts[0].Sense != "b" || c.Contrasts[0].Anchor != "a" {
+		t.Fatalf("unexpected suggestions: %+v %v", c, err)
+	}
+}
+
+func TestCurriculumPipelineAntonymOverlap(t *testing.T) {
+	path := os.Getenv("STUDY_TEST_LEXICON")
+	if path == "" {
+		t.Skip("STUDY_TEST_LEXICON not set")
+	}
+	ctx := t.Context()
+	lex, err := database.OpenLexicon(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lex.Close()
+	var source, target string
+	if err := lex.QueryRowContext(ctx, `SELECT a.source,a.target FROM relations a
+	    JOIN relations e ON e.source=a.source AND e.target=a.target AND e.kind='embedding'
+	    JOIN senses s ON s.id=a.source JOIN senses t ON t.id=a.target
+	    WHERE a.kind='antonym' AND s.lang='ja' AND s.lemma='蓋を開ける' AND t.lemma='蓋を閉める'
+	    LIMIT 1`).Scan(&source, &target); err != nil {
+		t.Fatal(err)
+	}
+	neighbors, err := database.LearnerNeighbors(ctx, lex, "ja", database.LearnerProfile{
+		Anchors: []database.LearnerSense{{Sense: source}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, n := range neighbors {
+		if n.Sense != target {
+			continue
+		}
+		if n.Relation != "antonym" {
+			t.Fatalf("antonym offered as ordinary neighbor: %+v", n)
+		}
+		found = true
+	}
+	if !found {
+		t.Fatal("explicit antonym missing from contrast suggestions")
+	}
+}

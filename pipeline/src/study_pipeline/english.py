@@ -152,6 +152,7 @@ def english(db: sqlite3.Connection, stream):
     definitions = {}
     contexts = {}
     links = []
+    antonyms = []
     verbs = defaultdict(list)
     irregular = defaultdict(set)
     nouns = defaultdict(list)
@@ -170,6 +171,12 @@ def english(db: sqlite3.Connection, stream):
                 count += 1
                 sid = key("en", sense.attrib["id"])
                 members[sense.attrib["synset"]].append((sid, lemma))
+                # OEWN antonyms link lexical senses, not entire synsets.
+                # Keep the exact endpoints so other synonyms do not inherit
+                # an antonym they were never given by the source.
+                for link in sense.findall("SenseRelation"):
+                    if link.attrib["relType"] == "antonym":
+                        antonyms.append((sid, key("en", link.attrib["target"])))
                 if is_verb:
                     verbs[lemma].append((sense.attrib["id"], sid))
                 elif is_noun:
@@ -219,6 +226,15 @@ def english(db: sqlite3.Connection, stream):
             for group, target, kind in links
             for (a, _), (b, _) in product(members[group], members[target])
             if a != b
+        ),
+    )
+    known = {sid for items in members.values() for sid, _ in items}
+    db.executemany(
+        EDGE,
+        (
+            (source, target, "antonym")
+            for source, target in antonyms
+            if target in known and source != target
         ),
     )
     return count
