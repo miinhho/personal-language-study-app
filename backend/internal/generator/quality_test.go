@@ -96,7 +96,7 @@ func TestEditorialPromptContainsOnlySceneEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		`"index":0`, `"lang":"ja"`, `"learner":["1. 時間を変えよう。","3. ありがとう。"]`, `"partner":["2. いいよ。"]`,
+		`"index":0`, `"lang":"ja"`, `"turns":[{"speaker":"learner","text":"時間を変えよう。"},{"speaker":"partner","text":"いいよ。"},{"speaker":"learner","text":"ありがとう。"}]`,
 		`"recentSituations":["친구와 수업을 조정한다"]`,
 	} {
 		if !strings.Contains(prompt, want) {
@@ -107,6 +107,13 @@ func TestEditorialPromptContainsOnlySceneEvidence(t *testing.T) {
 		if strings.Contains(prompt, unwanted) {
 			t.Errorf("unexpected %q in editorial prompt", unwanted)
 		}
+	}
+}
+
+func TestEditorDoesNotSeePlannedOutcome(t *testing.T) {
+	prompt, err := editorialPrompt([]wire.Practice{{ID: "p"}}, nil, map[string]sceneBrief{"p": {Category: categories[0], Goal: "private goal", Progression: []string{"private outcome"}}})
+	if err != nil || strings.Contains(prompt, "private") || !strings.Contains(prompt, `"assignedCategory":"`+categories[0]+`"`) {
+		t.Fatal(prompt, err)
 	}
 }
 
