@@ -1,0 +1,158 @@
+package generator
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json/v2"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
+)
+
+const newEnglish = `{"lang":"en","title":"집을 보러 갈 때","category":"주거","situation":"부동산에서 집 근처 소음을 물을 때","lines":[
+    {"text":"Is this apartment quiet?","translation":"이 집 조용해요?","mine":false,"uses":[]},
+    {"text":"The trains can be loud.","translation":"기차 소리는 좀 클 수 있어요.","mine":true,"uses":[{"start":4,"end":10,"surface":"trains","lemma":"train","sense":"rail","meaning":"기차"}]},
+    {"text":"Even at night?","translation":"밤에도요?","mine":false,"uses":[]},
+    {"text":"Only during the day.","translation":"낮에만요.","mine":true,"uses":[]}]}`
+
+const newJapanese = `{"lang":"ja","title":"보고서 마감","category":"업무","situation":"동료가 보고서 마감 시각을 확인할 때","lines":[
+    {"text":"今日中に出せそうですか？","reading":"きょうじゅうにだせそうですか？","translation":"오늘 안에 낼 수 있을 것 같아요?","mine":false,"uses":[]},
+    {"text":"間に合います。","reading":"まにあいます。","translation":"시간에 맞출 수 있어요.","mine":true,"uses":[{"start":0,"end":6,"surface":"間に合います","lemma":"間に合う","sense":"ja:arrive","meaning":"제시간에 맞추다"}]},
+    {"text":"何時ごろですか？","reading":"なんじごろですか？","translation":"몇 시쯤이에요?","mine":false,"uses":[]},
+    {"text":"三時です。","reading":"さんじです。","translation":"세 시예요.","mine":true,"uses":[]}]}`
+
+func recordReview(t *testing.T, db *sql.DB, p wire.Practice, rating int) {
+	t.Helper()
+	memory := wire.Memory{WordID: "private-word", Direction: "recognition", Algorithm: "FSRS-6", Parameters: "default-v1"}
+	opened, graded := int64(1), int64(3)
+	grade := memory
+	grade.LastReview, grade.Due, grade.Rating, grade.Stability, grade.Difficulty = &graded, 9999999999999, rating, 1, 4
+	// Deliver the assessment before the collection, then replay the collection.
+	collect := wire.Event{ID: "collect", Kind: "collect", PracticeID: p.ID, At: 2, WordID: memory.WordID, Memory: &memory,
+		Source: &wire.Source{PracticeID: p.ID, Usage: p.Lines[0].Uses[0]}}
+	for _, event := range []wire.Event{
+		{ID: "grade", Kind: "grade", At: graded, WordID: grade.WordID, Memory: &grade, Rating: rating, Direction: grade.Direction, Algorithm: grade.Algorithm, Parameters: grade.Parameters},
+		collect, collect,
+		{ID: "open", Kind: "open", At: opened, PracticeID: p.ID, Progress: &wire.Progress{PracticeID: p.ID, FirstAt: &opened, LastAt: &opened}},
+	} {
+		event.Day, event.Lang = "1970-01-01", p.Lang
+		raw, err := json.Marshal(event)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := database.StoreEvent(t.Context(), db, event.ID, string(raw)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestRefillRequiresANewContextForTheAssessedSense(t *testing.T) {
+	ja, err := os.ReadFile("../../../contracts/practice-ja.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		lang, source, next, scene, wrong string
+		rating                           int
+	}{
+		{"en", draft, newEnglish, "부동산에서 집 근처 소음을 물을 때", "teach", 1},
+		{"ja", string(ja), newJapanese, "동료가 보고서 마감 시각을 확인할 때", "ja:suffice", 2},
+	} {
+		t.Run(tc.lang, func(t *testing.T) {
+			ctx, lex := t.Context(), lexicon(t)
+			db := studyDB(t, filepath.Join(t.TempDir(), "history.sqlite"))
+			old, err := Parse(ctx, lex, strings.NewReader(tc.source), "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := database.Save(ctx, db, old); err != nil {
+				t.Fatal(err)
+			}
+			recordReview(t, db, old, tc.rating)
+			sense := old.Lines[0].Uses[0].Sense
+			run := func(answer string) error {
+				t.Helper()
+				return Refill(ctx, db, lex, tc.lang, 1, func(_ context.Context, prompt string) (string, error) {
+					if !strings.Contains(prompt, `"sense":"`+sense+`"`) || !strings.Contains(prompt, old.Situation) ||
+						strings.Contains(prompt, "private-word") || strings.Contains(prompt, old.Lines[0].Text) {
+						t.Fatalf("unexpected context %s", prompt)
+					}
+					return answer, nil
+				})
+			}
+			wrong := strings.Replace(tc.next, sense, tc.wrong, 1)
+			if tc.lang == "en" {
+				// Both dictionary meanings legitimately allow the surface train.
+				wrong = strings.NewReplacer("trains", "train", `"end":10`, `"end":9`).Replace(wrong)
+			}
+			repeated := strings.Replace(tc.next, tc.scene, strings.ReplaceAll(old.Situation, " ", "")+"!", 1)
+			for answer, want := range map[string]string{wrong: "missing required review sense", repeated: "repeated situation"} {
+				if err := run(answer); err == nil || !strings.Contains(err.Error(), want) {
+					t.Fatalf("wanted %q, got %v", want, err)
+				}
+				var practices, queued, leases int
+				err := db.QueryRow("SELECT (SELECT count(*) FROM practices),(SELECT count(*) FROM outbox),(SELECT count(*) FROM refill_leases)").Scan(&practices, &queued, &leases)
+				if err != nil || practices != 1 || queued != 1 || leases != 0 {
+					t.Fatalf("after rejection: %d practices, %d queued, %d leases, %v", practices, queued, leases, err)
+				}
+			}
+			if err := run(tc.next); err != nil {
+				t.Fatal(err)
+			}
+			var payload []byte
+			if err := db.QueryRow("SELECT payload FROM outbox WHERE id<>?", old.ID).Scan(&payload); err != nil {
+				t.Fatal(err)
+			}
+			var saved wire.Practice
+			if err := json.Unmarshal(payload, &saved); err != nil {
+				t.Fatal(err)
+			}
+			if saved.Situation != tc.scene || saved.Lines[1].Uses[0].Sense != sense {
+				t.Fatalf("wrong review %s", payload)
+			}
+			p, err := makePlan(ctx, db, lex, tc.lang, 4)
+			if err != nil || p.Target != nil {
+				t.Fatalf("already covered: %+v %v", p.Target, err)
+			}
+		})
+	}
+}
+
+func TestColdStartAndRepeatedStock(t *testing.T) {
+	ctx, lex := t.Context(), lexicon(t)
+	db := studyDB(t, filepath.Join(t.TempDir(), "history.sqlite"))
+	err := Refill(ctx, db, lex, "en", 1, func(_ context.Context, prompt string) (string, error) {
+		if !strings.HasSuffix(prompt, "{}") {
+			t.Fatalf("unexpected profile on cold start: %s", prompt)
+		}
+		return newEnglish, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload []byte
+	if err := db.QueryRow("SELECT payload FROM outbox").Scan(&payload); err != nil {
+		t.Fatal(err)
+	}
+	var old wire.Practice
+	if err := json.Unmarshal(payload, &old); err != nil {
+		t.Fatal(err)
+	}
+	// Change the category and punctuation but keep the actual scene.
+	same, err := Parse(ctx, lex, strings.NewReader(strings.Replace(draft, "기차를 기다리며", old.Situation+"!", 1)), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Save(ctx, db, same); err != nil {
+		t.Fatal(err)
+	}
+	recordReview(t, db, same, 1)
+	p, err := makePlan(ctx, db, lex, "en", 4)
+	if err != nil || p.Target == nil || p.Target.Sense != "rail" {
+		t.Fatalf("same scene suppressed review: %+v %v", p.Target, err)
+	}
+}

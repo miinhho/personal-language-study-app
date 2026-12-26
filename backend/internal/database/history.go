@@ -1,0 +1,104 @@
+package database
+
+import (
+	"context"
+	"database/sql"
+)
+
+// A practice can reach the PC through a collect before its open event arrives.
+// Keep these contexts separate from stock until the planner compares them.
+type ReviewHistory struct {
+	Sense        string
+	Seen, Unread []string
+}
+
+type GenerationHistory struct {
+	Interest     string
+	RecentTitles []string
+	Reviews      []ReviewHistory
+}
+
+// Count each recently selected dialogue once, regardless of playback loops.
+const interest = `WITH recent AS (
+    SELECT practice,max(occurred_at) last FROM events
+    WHERE lang=?1 AND kind IN ('open','collect','repeat','play','lookup')
+    GROUP BY practice ORDER BY last DESC,practice LIMIT 24
+)
+SELECT substr(s.category,1,100) FROM recent r JOIN practices p ON p.id=r.practice
+JOIN situations s ON s.id=p.situation WHERE p.lang=?1
+GROUP BY s.category ORDER BY count(*) DESC,max(r.last) DESC,s.category LIMIT 1`
+
+// Assess directions independently, in activity order. Include all contexts
+// for each candidate so a renamed category cannot disguise a repeated scene.
+const reviewContexts = `WITH learned AS (
+    SELECT DISTINCT word,json_extract(payload,'$.source.usage.sense') sense
+    FROM events WHERE lang=?1 AND kind='collect'
+), grades AS (
+    SELECT word,json_extract(payload,'$.rating') rating,json_extract(payload,'$.memory.due') due,
+        row_number() OVER (PARTITION BY word,json_extract(payload,'$.direction') ORDER BY occurred_at DESC,id DESC) AS rn
+    FROM events WHERE lang=?1 AND kind='grade'
+), candidates AS (
+    SELECT sense,max(CASE WHEN g.rating<=2 THEN 1 ELSE 0 END) difficult,min(g.due) due
+    FROM learned l LEFT JOIN grades g ON g.word=l.word AND g.rn=1
+    WHERE sense NOT LIKE 'manual:%' AND (g.rating<=2 OR g.due<=?2 OR g.word IS NULL)
+    GROUP BY sense
+)
+SELECT c.sense,s.description,
+    (SELECT max(e.occurred_at) FROM events e WHERE e.practice=p.id AND e.lang=?1
+        AND e.kind IN ('open','collect','lookup','play','repeat')) seen_at
+FROM candidates c JOIN usages u ON u.sense=c.sense
+JOIN practices p ON p.id=u.practice JOIN situations s ON s.id=p.situation
+WHERE p.lang=?1
+GROUP BY c.sense,p.id
+ORDER BY c.difficult DESC,c.due,c.sense,seen_at DESC,p.id`
+
+func HistoryForGeneration(ctx context.Context, db *sql.DB, lang string, now int64) (GenerationHistory, error) {
+	var h GenerationHistory
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return h, err
+	}
+	defer tx.Rollback()
+	err = tx.QueryRowContext(ctx, interest, lang).Scan(&h.Interest)
+	if err != nil && err != sql.ErrNoRows {
+		return h, err
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT substr(title,1,100) FROM practices WHERE lang=? ORDER BY created_at DESC,id DESC LIMIT 12", lang)
+	if err != nil {
+		return h, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var title string
+		if err := rows.Scan(&title); err != nil {
+			return h, err
+		}
+		h.RecentTitles = append(h.RecentTitles, title)
+	}
+	if err := rows.Err(); err != nil {
+		return h, err
+	}
+	rows, err = tx.QueryContext(ctx, reviewContexts, lang, now)
+	if err != nil {
+		return h, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var sense, scene string
+		var seen sql.NullInt64
+		if err := rows.Scan(&sense, &scene, &seen); err != nil {
+			return h, err
+		}
+		n := len(h.Reviews)
+		if n == 0 || h.Reviews[n-1].Sense != sense {
+			h.Reviews = append(h.Reviews, ReviewHistory{Sense: sense})
+		}
+		candidate := &h.Reviews[len(h.Reviews)-1]
+		if seen.Valid {
+			candidate.Seen = append(candidate.Seen, scene)
+		} else {
+			candidate.Unread = append(candidate.Unread, scene)
+		}
+	}
+	return h, rows.Err()
+}

@@ -21,6 +21,32 @@ func contains(text string, scripts ...*unicode.RangeTable) bool {
 	return strings.ContainsFunc(text, func(r rune) bool { return unicode.In(r, scripts...) })
 }
 
+func validCategory(category string) bool {
+	if category != strings.TrimSpace(category) || !contains(category, unicode.Hangul) {
+		return false
+	}
+	for _, r := range category {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune(" ·&/-", r) {
+			return false
+		}
+	}
+	return true
+}
+
+func kanaReading(reading string) bool {
+	kana := false
+	for _, r := range reading {
+		switch {
+		case unicode.In(r, unicode.Hiragana, unicode.Katakana):
+			kana = true
+		case unicode.IsPunct(r), unicode.IsSpace(r), strings.ContainsRune("ーｰﾞﾟ\u3099\u309a〜～", r):
+		default:
+			return false
+		}
+	}
+	return kana
+}
+
 // Parse accepts one practice. ACP supplies content only, while offline imports
 // may already have a stable ID and creation time.
 func Parse(ctx context.Context, lexicon *sql.DB, src io.Reader, requested string) (wire.Practice, error) {
@@ -42,6 +68,9 @@ func Parse(ctx context.Context, lexicon *sql.DB, src io.Reader, requested string
 	if requested != "" && (len(p.Lines) < 4 || len(p.Lines) > 8 || !contains(p.Situation, unicode.Hangul)) {
 		return p, errors.New("generated practice requires 4-8 lines and a Korean situation")
 	}
+	if requested != "" && !validCategory(p.Category) {
+		return p, errors.New("generated practice requires a Korean category label")
+	}
 	if requested != "" || p.ID == "" {
 		p.ID = rand.Text()
 	}
@@ -51,8 +80,8 @@ func Parse(ctx context.Context, lexicon *sql.DB, src io.Reader, requested string
 	if err := p.Validate(); err != nil {
 		return p, err
 	}
-	if _, ok := situations[p.Category]; !ok || len(p.Lines) > 20 || !contains(p.Title, unicode.Hangul) {
-		return p, errors.New("expected a known category, Korean title and at most 20 lines")
+	if len(p.Lines) > 20 || !contains(p.Title, unicode.Hangul) {
+		return p, errors.New("expected a Korean title and at most 20 lines")
 	}
 	// False and zero are valid values. A missing speaker or start offset
 	// otherwise looks identical to an explicit false or zero after decoding.
@@ -73,7 +102,7 @@ func Parse(ctx context.Context, lexicon *sql.DB, src io.Reader, requested string
 		}
 		if !contains(l.Translation, unicode.Hangul) || (p.Lang == "en" && !contains(l.Text, unicode.Latin)) ||
 			(p.Lang == "ja" && (!contains(l.Text, unicode.Hiragana, unicode.Katakana, unicode.Han) ||
-				!contains(l.Reading, unicode.Hiragana, unicode.Katakana) || contains(l.Reading, unicode.Han, unicode.Hangul))) {
+				!kanaReading(l.Reading))) {
 			return p, fmt.Errorf("line %d: check original, Korean translation and Japanese reading", i)
 		}
 		for j, u := range l.Uses {
@@ -83,13 +112,12 @@ func Parse(ctx context.Context, lexicon *sql.DB, src io.Reader, requested string
 			if !contains(u.Meaning, unicode.Hangul) {
 				return p, fmt.Errorf("line %d: Korean meaning required", i)
 			}
-			var lemma string
-			err := lexicon.QueryRowContext(ctx, "SELECT lemma FROM senses WHERE id=? AND lang=?", u.Sense, p.Lang).Scan(&lemma)
+			valid, err := database.ValidSurface(ctx, lexicon, p.Lang, u.Sense, u.Lemma, u.Surface)
 			if err != nil {
 				return p, fmt.Errorf("line %d: sense %q: %w", i, u.Sense, err)
 			}
-			if lemma != u.Lemma {
-				return p, fmt.Errorf("line %d: unexpected dictionary lemma for %q", i, u.Sense)
+			if !valid {
+				return p, fmt.Errorf("line %d: dictionary cannot verify %q as %q for sense %q", i, u.Surface, u.Lemma, u.Sense)
 			}
 		}
 	}
@@ -110,36 +138,20 @@ func Refill(ctx context.Context, db, lexicon *sql.DB, lang string, target int, g
 	}
 	owner := rand.Text()
 	defer func() {
-		// SaveGenerated consumes the reservation on success. Cancellation or
-		// validation failure should also allow an immediate retry.
-		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		if _, releaseErr := db.ExecContext(cleanup, "DELETE FROM refill_leases WHERE lang=? AND owner=?", lang, owner); releaseErr != nil {
+		if releaseErr := database.ReleaseGeneration(ctx, db, lang, owner); releaseErr != nil {
 			err = errors.Join(err, releaseErr)
 		}
 	}()
 	for i := stock; i < target; i++ {
-		// Reserve only one model call. Never hold a database transaction
-		// during generation. The ACP adapter times out after three minutes.
-		now := time.Now()
-		res, err := db.ExecContext(ctx, `INSERT INTO refill_leases(lang,owner,expires_at) VALUES(?,?,?)
-            ON CONFLICT(lang) DO UPDATE SET owner=excluded.owner,expires_at=excluded.expires_at
-            WHERE refill_leases.expires_at <= ?`, lang, owner, now.Add(5*time.Minute).UnixMilli(), now.UnixMilli())
+		needed, err := database.ReserveGeneration(ctx, db, lang, owner, target)
+		if err != nil || !needed {
+			return err
+		}
+		request, err := makePlan(ctx, db, lexicon, lang, time.Now().UnixMilli())
 		if err != nil {
 			return err
 		}
-		n, err := res.RowsAffected()
-		if err != nil {
-			return err
-		}
-		if n == 0 {
-			return fmt.Errorf("refill already in progress for %s", lang)
-		}
-		// The stock may have changed between reading it and acquiring the slot.
-		if current, err := database.Unread(ctx, db, lang); err != nil || current >= target {
-			return err
-		}
-		prompt, err := buildPrompt(ctx, db, lang, time.Now().UnixMilli())
+		prompt, err := request.prompt(lang)
 		if err != nil {
 			return err
 		}
@@ -150,6 +162,9 @@ func Refill(ctx context.Context, db, lexicon *sql.DB, lang string, target int, g
 		p, err := Parse(ctx, lexicon, strings.NewReader(data), lang)
 		if err != nil {
 			return fmt.Errorf("validate generated practice: %w", err)
+		}
+		if err := request.validate(p); err != nil {
+			return err
 		}
 		if err := database.SaveGenerated(ctx, db, p, owner, target); err != nil {
 			return err

@@ -107,22 +107,29 @@ func TestLongHistoryFavorsRecentDistinctPracticeAndUncoveredSenses(t *testing.T)
           ('b','{"kind":"collect","lang":"en","practiceId":"p101","at":201,"wordId":"w2","source":{"usage":{"sense":"teach"}}}',201),
           ('c','{"kind":"collect","lang":"ja","at":202,"wordId":"w3","source":{"usage":{"sense":"japanese"}}}',202),
           ('d','{"kind":"collect","lang":"en","at":203,"wordId":"w4","source":{"usage":{"sense":"manual:free"}}}',203);
-        INSERT INTO practices VALUES('waiting','en','재고',1,102,'waiting');
+        INSERT INTO utterances VALUES('p101',0,1,'train train','기차 훈련','');
+        INSERT INTO usages VALUES('p101',0,0,5,'train','train','rail','기차'),('p101',0,6,11,'train','train','teach','훈련');
+        INSERT INTO practices VALUES('waiting','en','재고',2,102,'waiting');
         INSERT INTO utterances VALUES('waiting',0,1,'train','기차','');
         INSERT INTO usages VALUES('waiting',0,0,5,'train','train','rail','기차');`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	prompt, err := buildPrompt(t.Context(), db, "en", 30_000)
-	if err != nil || !strings.Contains(prompt, `"interest":"여행·이동"`) || !strings.Contains(prompt, `"reviewSenses":["teach"]`) ||
+	lex := lexicon(t)
+	p, err := makePlan(t.Context(), db, lex, "en", 30_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prompt, err := p.prompt("en")
+	if err != nil || !strings.Contains(prompt, `"interest":"여행·이동"`) || !strings.Contains(prompt, `"sense":"teach"`) ||
 		strings.Contains(prompt, `"제목90"`) || !strings.Contains(prompt, `"제목91"`) {
 		t.Fatalf("unexpected profile: %v %s", err, prompt)
 	}
 	if _, err := db.Exec(`INSERT INTO events VALUES('e','{"kind":"open","lang":"en","practiceId":"waiting","at":204}',204)`); err != nil {
 		t.Fatal(err)
 	}
-	prompt, err = buildPrompt(t.Context(), db, "en", 30_000)
-	if err != nil || !strings.Contains(prompt, `"rail"`) {
-		t.Fatalf("opened practice still suppresses review: %v %s", err, prompt)
+	p, err = makePlan(t.Context(), db, lex, "en", 30_000)
+	if err != nil || p.Target == nil || p.Target.Sense != "rail" {
+		t.Fatalf("opened practice still suppresses review: %v %+v", err, p.Target)
 	}
 }

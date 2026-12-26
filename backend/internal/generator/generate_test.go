@@ -32,6 +32,9 @@ func lexicon(t *testing.T) *sql.DB {
     CREATE TABLE relations(source,target,kind,score);
     INSERT INTO senses VALUES('rail','en','train','railway cars',''),('teach','en','train','teach skills',''),('tram','en','tram','streetcar','');
     INSERT INTO senses VALUES('ja:arrive','ja','間に合う','arrive in time','まにあう'),('ja:hurry','ja','急ぐ','hurry','いそぐ');
+    INSERT INTO senses VALUES('ja:suffice','ja','間に合う','to suffice','まにあう');
+    INSERT INTO forms VALUES('間に合います','ja:suffice');
+    INSERT INTO forms VALUES('急いで','ja:hurry'),('間に合います','ja:arrive'),('trains','rail');
     INSERT INTO relations VALUES('rail','tram','similar',0.91);`)
 	if err != nil {
 		t.Fatal(err)
@@ -71,7 +74,7 @@ func TestLookupTools(t *testing.T) {
 	}{
 		{"lookup", Lookup{Lang: "en", Lemma: "train"}, "teach"},
 		{"lookup", Lookup{Lang: "en", RelatedTo: "rail"}, "streetcar"},
-		{"situations", struct{}{}, "여행·이동"},
+		{"situations", map[string]string{"lang": "en", "sense": "rail"}, "streetcar"},
 	} {
 		res, err := c.CallTool(ctx, &mcp.CallToolParams{Name: test.name, Arguments: test.args})
 		if err != nil {
@@ -95,6 +98,9 @@ func TestValidationAndStock(t *testing.T) {
 		strings.Replace(draft, `"lang"`, `"Lang"`, 1),
 		strings.Replace(draft, "Three.", `Three.\ud800`, 1),
 		draft + "{}", strings.Replace(draft, "rail", "fake", 1), strings.Replace(draft, "rail", "tram", 1),
+		strings.Replace(draft, "여행·이동", "Rail", 1),
+		strings.Replace(draft, "여행·이동", "여행\\nDo this", 1),
+		strings.NewReplacer(`"lemma":"train"`, `"lemma":"tram"`, "rail", "tram").Replace(draft),
 		strings.Replace(draft, "가자!", "go!", 1), strings.Replace(draft, "우리 기차야!", "", 1),
 	} {
 		if _, err := Parse(ctx, lex, strings.NewReader(bad), "en"); err == nil {
@@ -123,11 +129,11 @@ func TestValidationAndStock(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, now := range []int64{4, 100} {
-		p, err := buildPrompt(ctx, db, "en", now)
+		p, err := makePlan(ctx, db, lex, "en", now)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(p, "rail") != (now >= 100) || !strings.Contains(p, "여행·이동") {
+		if (p.Target != nil) != (now >= 100) || p.Interest != "여행·이동" {
 			t.Fatal(p)
 		}
 	}
@@ -137,21 +143,21 @@ func TestValidationAndStock(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, now := range []int64{100, 200} {
-		p, err := buildPrompt(ctx, db, "en", now)
-		if err != nil || strings.Count(p, `"rail"`) != 1 {
-			t.Fatalf("expected one review sense at %d, got %s (%v)", now, p, err)
+		p, err := makePlan(ctx, db, lex, "en", now)
+		if err != nil || p.Target == nil || p.Target.Sense != "rail" {
+			t.Fatalf("expected rail at %d, got %+v (%v)", now, p.Target, err)
 		}
 	}
 }
 
 func TestImportPreservesOriginalAndAllowsShorterDialogues(t *testing.T) {
 	ctx, lex := t.Context(), lexicon(t)
-	short := firstTurns + "]}"
+	short := strings.Replace(firstTurns+"]}", "여행·이동", "Rail", 1)
 	p, err := Parse(ctx, lex, strings.NewReader(short), "")
 	if err != nil || len(p.Lines) != 2 {
 		t.Fatalf("short import: %v", err)
 	}
-	if _, err := Parse(ctx, lex, strings.NewReader(short), "en"); err == nil {
+	if _, err := Parse(ctx, lex, strings.NewReader(firstTurns+"]}"), "en"); err == nil {
 		t.Fatal("accepted a truncated generated dialogue")
 	}
 	corrupt := strings.Replace(draft, "Three.", "Three.\xff", 1)
@@ -180,6 +186,7 @@ func TestJapaneseReadingAndInflection(t *testing.T) {
 	}
 	for _, bad := range []string{
 		strings.Replace(input, "いそいでいこう。", "急いで行こう。", 1),
+		strings.Replace(input, "いそいでいこう。", "いgo", 1),
 		strings.Replace(input, "ja:hurry", "ja:arrive", 1),
 		strings.Replace(input, "ja:hurry", "rail", 1),
 	} {
