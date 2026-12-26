@@ -1,0 +1,132 @@
+package generator
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+func testSceneBrief(category, sense string) sceneBrief {
+	return sceneBrief{
+		Category: category, Goal: "분실물 보관 여부 확인", Setting: "역 분실물 센터",
+		LearnerRole: "지갑을 잃어버린 승객", PartnerRole: "분실물 담당 직원",
+		Stage: "열차에서 내린 직후", Register: "정중한 존댓말", Difficulty: "초급",
+		Sense: sense, Progression: []string{"승객이 지갑을 설명한다", "직원이 보관 여부를 확인한다", "승객이 찾으러 갈 시간을 정한다"},
+	}
+}
+
+func sceneTestJSON(t *testing.T, briefs ...sceneBrief) string {
+	t.Helper()
+	b, err := json.Marshal(briefs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestSceneBriefValidation(t *testing.T) {
+	p := plan{}
+	p.Curriculum.Candidates = []curriculumSense{{Sense: "rail"}}
+	p.Curriculum.Contrasts = []curriculumSense{{Sense: "teach"}}
+	valid := testSceneBrief(categories[0], "rail")
+	raw := sceneTestJSON(t, valid)
+	got, err := parseScenes(raw, p, 1)
+	if err != nil || len(got) != 1 || got[0].Sense != "rail" {
+		t.Fatalf("valid brief: %v %v", got, err)
+	}
+	contrast := valid
+	contrast.Sense = "teach"
+	if _, err := parseScenes(sceneTestJSON(t, contrast), p, 1); err != nil {
+		t.Fatalf("grounded contrast rejected: %v", err)
+	}
+	for name, mutate := range map[string]func(*sceneBrief){
+		"unknown category":  func(b *sceneBrief) { b.Category = "unknown" },
+		"ungrounded sense":  func(b *sceneBrief) { b.Sense = "invented" },
+		"empty goal":        func(b *sceneBrief) { b.Goal = " " },
+		"empty stage":       func(b *sceneBrief) { b.Stage = "" },
+		"same roles":        func(b *sceneBrief) { b.PartnerRole = b.LearnerRole },
+		"short progression": func(b *sceneBrief) { b.Progression = []string{"질문", "답변"} },
+		"repeated action":   func(b *sceneBrief) { b.Progression = []string{"질문", "질문!", "답변"} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := valid
+			mutate(&b)
+			if _, err := parseScenes(sceneTestJSON(t, b), p, 1); err == nil {
+				t.Fatal("accepted invalid brief")
+			}
+		})
+	}
+	for name, input := range map[string]string{
+		"unknown field":   strings.Replace(raw, `"goal":`, `"extra":true,"goal":`, 1),
+		"duplicate field": strings.Replace(raw, `"goal":`, `"goal":"other","goal":`, 1),
+		"trailing data":   raw + "{}",
+		"wrong count":     "[]",
+		"object":          strings.TrimSuffix(strings.TrimPrefix(raw, "["), "]"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := parseScenes(input, p, 1); err == nil {
+				t.Fatal("accepted invalid JSON")
+			}
+		})
+	}
+}
+
+func TestSceneBriefHistoryAndTargets(t *testing.T) {
+	p := plan{Target: &reviewTarget{Sense: "rail", Previous: []string{"이전 목표"}}, PriorScenes: []string{"앞선 목표"}}
+	b := testSceneBrief(categories[0], "rail")
+	for _, goal := range []string{"이전 목표!", "앞선 목표"} {
+		b.Goal = goal
+		if _, err := parseScenes(sceneTestJSON(t, b), p, 1); err == nil {
+			t.Fatalf("accepted previous goal %q", goal)
+		}
+	}
+	b.Goal, b.Sense = "새로운 목표", ""
+	if _, err := parseScenes(sceneTestJSON(t, b), p, 1); err == nil {
+		t.Fatal("accepted missing target")
+	}
+	b.Sense = "rail"
+	second := b
+	second.Category = categories[1]
+	if _, err := parseScenes(sceneTestJSON(t, b, second), p, 2); err == nil {
+		t.Fatal("accepted duplicate goals")
+	}
+	second.Goal = "다른 목표"
+	second.Category = b.Category
+	if _, err := parseScenes(sceneTestJSON(t, b, second), p, 2); err == nil {
+		t.Fatal("accepted duplicate categories")
+	}
+}
+
+func TestSceneBriefBatchRequiresDistinctSelectedSenses(t *testing.T) {
+	p := plan{}
+	p.Curriculum.Candidates = []curriculumSense{{Sense: "rail"}}
+	labels := p.labels(2)
+	first := testSceneBrief(labels[0], "rail")
+	second := testSceneBrief(labels[1], "rail")
+	second.Goal = "매표소 운영 시간 확인"
+	if _, err := parseScenes(sceneTestJSON(t, first, second), p, 2); err == nil {
+		t.Fatal("accepted duplicate selected sense")
+	}
+	second.Sense = ""
+	if _, err := parseScenes(sceneTestJSON(t, first, second), p, 2); err != nil {
+		t.Fatalf("optional sense rejected: %v", err)
+	}
+}
+
+func TestScenePromptAndDraftData(t *testing.T) {
+	p := plan{RecentByCategory: map[string][]string{categories[0]: {"최근 상황"}}, PriorScenes: []string{"이전 상황"}}
+	prompt, err := scenePrompt(p, "ja", 1)
+	if err != nil || !strings.Contains(prompt, "Japanese") || !strings.Contains(prompt, "최근 상황") || !strings.Contains(prompt, "이전 상황") {
+		t.Fatalf("prompt: %s %v", prompt, err)
+	}
+	if _, err := scenePrompt(p, "xx", 1); err == nil {
+		t.Fatal("accepted unsupported language")
+	}
+	if _, err := scenePrompt(p, "en", 0); err == nil {
+		t.Fatal("accepted empty batch")
+	}
+	brief := testSceneBrief(categories[0], "")
+	if !strings.Contains(sceneInstructions([]sceneBrief{brief}), brief.Goal) {
+		t.Fatal("draft prompt missing brief")
+	}
+}
