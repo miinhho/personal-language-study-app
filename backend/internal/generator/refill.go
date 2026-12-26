@@ -71,7 +71,7 @@ func Refill(ctx context.Context, db, lexicon *sql.DB, lang string, target, batch
 // starting a group without inspecting English instructions in the prompts.
 type StockSource struct {
 	Request     Generate
-	BeforeGroup func() error
+	BeforeGroup func(calls int) error
 }
 
 func (source StockSource) Refill(ctx context.Context, db, lexicon *sql.DB, lang string, target, batch int) (err error) {
@@ -107,46 +107,28 @@ func (source StockSource) Refill(ctx context.Context, db, lexicon *sql.DB, lang 
 		if err != nil {
 			return err
 		}
-		if plan.Target != nil {
-			n = 1
-		}
-		prompt, err := plan.prompt(lang, n)
+		group, payload, err := source.prepare(ctx, db, lang, owner, plan, n, feedback)
 		if err != nil {
 			return err
 		}
+		n = group.Count
 		if repair {
 			repairs++
-			prompt = repairPrompt(prompt, feedback)
 		} else {
-			normalLeft -= n
+			normalLeft = max(0, normalLeft-n)
 		}
-		if source.BeforeGroup != nil {
-			if err := source.BeforeGroup(); err != nil {
-				return err
-			}
-		}
-		data, err := generate(ctx, prompt)
-		if err != nil {
-			return err
-		}
-		accepted, rejected := reviewGroup(ctx, lexicon, lang, plan, n, data, generate)
+		plan = group.restore(plan)
+		accepted, rejected := reviewGroup(ctx, lexicon, lang, plan, n, group.Raw, generate)
 		var rejection *draftRejection
 		if rejected != nil && !errors.As(rejected, &rejection) {
 			return rejected
 		}
-		saved := 0
-		if len(accepted) > 0 {
-			saved, err = database.SaveUniqueGeneratedBatch(ctx, db, accepted, owner, target)
-			if err != nil {
-				return err
-			}
-			if saved < len(accepted) {
-				rejected = rejectedDraft(database.ErrDuplicatePractice)
-			}
-		}
-		// A group rejected before publication still holds its reservation.
-		if err := database.ReleaseGeneration(ctx, db, lang, owner); err != nil {
+		saved, err := database.FinishReview(ctx, db, lang, owner, payload, accepted, target)
+		if err != nil {
 			return err
+		}
+		if saved < len(accepted) {
+			rejected = rejectedDraft(database.ErrDuplicatePractice)
 		}
 		if rejected != nil {
 			slog.Info("draft rejected", "language", lang, "requested", n, "stored", saved, "repair", repairs)
@@ -283,6 +265,29 @@ func reviewGroup(ctx context.Context, lex *sql.DB, lang string, request plan, n 
 			continue
 		}
 		accepted = append(accepted, candidates[i])
+	}
+	if len(accepted) > 0 {
+		prompt, err := ReleasePrompt(accepted)
+		if err != nil {
+			return nil, err
+		}
+		report, err := generate(ctx, prompt)
+		if err != nil {
+			return nil, err
+		}
+		results, err := CheckRelease(report, len(accepted))
+		if err != nil {
+			return nil, err
+		}
+		ready := accepted[:0]
+		for i, reason := range results {
+			if reason != "" {
+				rejected = errors.Join(rejected, fmt.Errorf("final review %q: %s", accepted[i].Title, reason))
+				continue
+			}
+			ready = append(ready, accepted[i])
+		}
+		accepted = ready
 	}
 	if rejected != nil {
 		return accepted, rejectedDraft(rejected)
