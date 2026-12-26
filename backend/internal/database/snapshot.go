@@ -112,6 +112,15 @@ func studySchema(ctx context.Context, db *sql.DB) error {
 		if err != nil {
 			return err
 		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+	}
+	if current >= 3 {
+		rows, err := db.QueryContext(ctx, "SELECT lang, payload FROM pending_reviews LIMIT 0")
+		if err != nil {
+			return err
+		}
 		return rows.Close()
 	}
 	return nil
@@ -128,6 +137,7 @@ func prepareSnapshot(ctx context.Context, path string, restore bool) error {
 			return err
 		}
 		// A lease belongs to a process using the source, never the new copy.
+		// Pending reviews remain available for a new lease holder to resume.
 		if _, err := db.ExecContext(ctx, "DELETE FROM refill_leases"); err != nil {
 			return err
 		}

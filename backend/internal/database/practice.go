@@ -69,23 +69,40 @@ func preparePractice(p wire.Practice) (preparedPractice, error) {
 }
 
 func save(ctx context.Context, db *sql.DB, ps []wire.Practice, owner string, target int) (int, error) {
-	// Preserve the single-practice validation behavior even when stock is full.
-	first, err := preparePractice(ps[0])
-	if err != nil {
-		return 0, err
-	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
 	defer tx.Rollback()
+	saved, err := saveBatch(ctx, tx, ps, ps[0].Lang, owner, target)
+	if err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return saved, nil
+}
+
+// saveBatch shares the publication rules with review completion. Its caller
+// owns the transaction, including any pending-review changes.
+func saveBatch(ctx context.Context, tx *sql.Tx, ps []wire.Practice, lang, owner string, target int) (int, error) {
+	var first preparedPractice
+	var err error
+	// Preserve single-practice validation even when stock is already full.
+	if len(ps) > 0 {
+		first, err = preparePractice(ps[0])
+		if err != nil {
+			return 0, err
+		}
+	}
 	limit := len(ps)
 	if owner != "" {
 		// Consume the lease first to take SQLite's writer lock. A timed-out
 		// request must not publish after another process has taken its slot.
 		var expires int64
 		err := tx.QueryRowContext(ctx, "DELETE FROM refill_leases WHERE lang=? AND owner=? RETURNING expires_at",
-			ps[0].Lang, owner).Scan(&expires)
+			lang, owner).Scan(&expires)
 		if errors.Is(err, sql.ErrNoRows) || (err == nil && expires <= time.Now().UnixMilli()) {
 			return 0, errors.New("refill reservation expired")
 		}
@@ -93,11 +110,11 @@ func save(ctx context.Context, db *sql.DB, ps []wire.Practice, owner string, tar
 			return 0, err
 		}
 		var stock int
-		if err := tx.QueryRowContext(ctx, unreadQuery, ps[0].Lang).Scan(&stock); err != nil {
+		if err := tx.QueryRowContext(ctx, unreadQuery, lang).Scan(&stock); err != nil {
 			return 0, err
 		}
 		if stock >= target {
-			return 0, tx.Commit()
+			return 0, nil
 		}
 		limit = min(limit, target-stock)
 	}
@@ -125,9 +142,6 @@ func save(ctx context.Context, db *sql.DB, ps []wire.Practice, owner string, tar
 			return 0, err
 		}
 		saved++
-	}
-	if err := tx.Commit(); err != nil {
-		return 0, err
 	}
 	return saved, nil
 }
