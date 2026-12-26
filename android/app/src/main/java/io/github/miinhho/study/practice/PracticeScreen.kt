@@ -30,6 +30,11 @@ import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.Coffee
+import androidx.compose.material.icons.outlined.DirectionsBus
+import androidx.compose.material.icons.outlined.LocalHospital
+import androidx.compose.material.icons.outlined.Luggage
+import androidx.compose.material.icons.outlined.Restaurant
+import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.People
@@ -64,21 +69,27 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val categories = linkedMapOf(
-    "일상" to Icons.Outlined.Home,
-    "여행·이동" to Icons.Outlined.Train,
-    "카페·식당" to Icons.Outlined.Coffee,
-    "친구·관계" to Icons.Outlined.People,
-    "업무" to Icons.Outlined.WorkOutline,
-    "쇼핑" to Icons.Outlined.ShoppingBag,
-)
+private fun categoryIcon(name: String): ImageVector = when (CoverMotif.match(name)) {
+    CoverMotif.BUS -> Icons.Outlined.DirectionsBus
+    CoverMotif.RAIL -> Icons.Outlined.Train
+    CoverMotif.TRAVEL -> Icons.Outlined.Luggage
+    CoverMotif.COFFEE -> Icons.Outlined.Coffee
+    CoverMotif.MEAL -> Icons.Outlined.Restaurant
+    CoverMotif.SHOP -> Icons.Outlined.ShoppingBag
+    CoverMotif.WORK -> Icons.Outlined.WorkOutline
+    CoverMotif.STUDY -> Icons.Outlined.School
+    CoverMotif.HEALTH -> Icons.Outlined.LocalHospital
+    CoverMotif.HOME -> Icons.Outlined.Home
+    CoverMotif.FRIENDS -> Icons.Outlined.People
+    CoverMotif.DIALOGUE, null -> Icons.Outlined.ChatBubbleOutline
+}
 
 @Composable
 fun PracticeScreen(state: StudyState, open: (String) -> Unit, settings: () -> Unit, browse: (String?, Int) -> Unit) {
     val catalog = remember(state) { PracticeCatalog(state) }
     val picks = remember(catalog) { catalog.list(0).take(4) }
     val counts = remember(catalog) { catalog.fresh.groupingBy { it.category }.eachCount() }
-    val rows = remember(catalog) { (categories.keys + catalog.all.map { it.category }).chunked(2) }
+    val rows = remember(catalog) { catalog.all.map { it.category }.distinct().chunked(2) }
     val palette = MaterialTheme.colorScheme
 
     LazyColumn(contentPadding = PaddingValues(bottom = 18.dp)) {
@@ -108,7 +119,7 @@ fun PracticeScreen(state: StudyState, open: (String) -> Unit, settings: () -> Un
                     modifier = Modifier.semantics { contentDescription = "추천 실습" },
                 ) { index ->
                     val practice = picks[index]
-                    Cover(practice, catalog.suggestions.getValue(practice.id), index) { open(practice.id) }
+                    Cover(practice, catalog.suggestions.getValue(practice.id)) { open(practice.id) }
                 }
                 if (picks.size > 1) {
                     Row(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)) {
@@ -123,7 +134,7 @@ fun PracticeScreen(state: StudyState, open: (String) -> Unit, settings: () -> Un
                 }
             }
         }
-        item(key = "categories", contentType = "categories") {
+        if (rows.isNotEmpty()) item(key = "categories", contentType = "categories") {
             Row(
                 Modifier.fillMaxWidth().padding(start = 21.dp, end = 21.dp, top = 18.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -151,7 +162,7 @@ fun PracticeScreen(state: StudyState, open: (String) -> Unit, settings: () -> Un
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(categories[name] ?: Icons.Outlined.ChatBubbleOutline, null, Modifier.size(23.dp), palette.primary)
+                                Icon(remember(name) { categoryIcon(name) }, null, Modifier.size(23.dp), palette.primary)
                                 if (count > 0) {
                                     Spacer(Modifier.weight(1f))
                                     Spacer(Modifier.size(6.dp).background(palette.primary, CircleShape))
@@ -168,7 +179,7 @@ fun PracticeScreen(state: StudyState, open: (String) -> Unit, settings: () -> Un
                         }
                     }
                 }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                if (pair.size == 1 && rows.size > 1) Spacer(Modifier.weight(1f))
             }
         }
         item(key = "shortcuts", contentType = "shortcuts") {
@@ -185,26 +196,27 @@ fun PracticeScreen(state: StudyState, open: (String) -> Unit, settings: () -> Un
 private val insideKoreanWord = Regex("(?<=[가-힣])(?=[가-힣])")
 
 @Composable
-private fun Cover(practice: Practice, suggestion: Suggestion, index: Int, open: () -> Unit) {
-    val japanese = practice.lang == "ja"
-    val (background, ink) = when {
-        index == 1 -> Color(0xFFE0EADF) to Color(0xFF234F40)
-        index == 2 -> Color(0xFFEEE1C8) to Color(0xFF66512B)
-        index == 3 -> Color(0xFFDFE5F3) to Color(0xFF334B72)
-        japanese -> Color(0xFFF6DFCE) to Color(0xFF6A3025)
-        else -> Color(0xFFDCE9F7) to Color(0xFF17385E)
+internal fun Cover(practice: Practice, suggestion: Suggestion, open: () -> Unit) {
+    val scene = remember(practice) { practice.coverScene() }
+    val (background, ink) = when (scene.motif) {
+        CoverMotif.HOME, CoverMotif.FRIENDS -> Color(0xFFE0EADF) to Color(0xFF234F40)
+        CoverMotif.COFFEE, CoverMotif.MEAL -> Color(0xFFEEE1C8) to Color(0xFF66512B)
+        CoverMotif.WORK, CoverMotif.STUDY -> Color(0xFFDFE5F3) to Color(0xFF334B72)
+        else -> if (scene.japanese) Color(0xFFF6DFCE) to Color(0xFF6A3025) else Color(0xFFDCE9F7) to Color(0xFF17385E)
     }
     Surface(onClick = open, color = background, contentColor = ink, shape = RoundedCornerShape(23.dp)) {
         Box(Modifier.fillMaxWidth().heightIn(min = 192.dp)) {
             PracticeIllustration(
-                practice.category,
-                japanese,
+                scene, ink,
                 Modifier.align(Alignment.BottomEnd).fillMaxWidth(.6f).offset(x = 16.dp, y = 3.dp),
             )
             Column(Modifier.fillMaxWidth(.56f).heightIn(min = 192.dp).padding(start = 20.dp, top = 20.dp, bottom = 20.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Spacer(Modifier.size(6.dp).background(ink, CircleShape))
-                    Text(practice.category, Modifier.padding(start = 6.dp), fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        practice.category, Modifier.padding(start = 6.dp), fontSize = 11.sp, lineHeight = 15.sp,
+                        fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
                 }
                 Text(
                     remember(practice.title) { practice.title.replace(insideKoreanWord, "\u2060") },

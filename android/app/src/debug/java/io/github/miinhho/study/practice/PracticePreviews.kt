@@ -24,15 +24,15 @@ private fun practiceSample(lang: String): StudyState {
         ),
     )
     val home = train.copy(
-        id = "morning", category = "일상", title = "늦잠을 잔 아침",
+        id = "morning", category = "일상", title = "늦잠을 잔 아침", situation = "집에서 준비하며",
         lines = listOf(Line(false, if (ja) "今起きた！" else "I just woke up!", "지금 일어났어!", emptyList())),
     )
     val coffee = train.copy(
-        id = "coffee", category = "카페·식당", title = "커피 한 잔의 여유",
+        id = "coffee", category = "카페·식당", title = "커피 한 잔의 여유", situation = "카페에서 주문하기",
         lines = listOf(Line(false, if (ja) "ご注文は？" else "What can I get you?", "무엇을 드릴까요?", emptyList())),
     )
     val airport = train.copy(
-        id = "airport", title = "공항 가는 버스",
+        id = "airport", title = "공항 가는 버스", situation = "정류장에서 행선지 확인",
         lines = listOf(Line(false, if (ja) "空港に行きますか？" else "Does this go to the airport?", "공항에 가나요?", emptyList())),
     )
     val ticket = train.copy(id = "ticket", title = "기차표를 예매할 때")

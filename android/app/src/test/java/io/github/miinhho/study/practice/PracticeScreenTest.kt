@@ -46,12 +46,31 @@ class PracticeScreenTest {
             }
         }
         ui.onNodeWithText("첫 동기화 대기 중").assertIsDisplayed()
+        ui.onNodeWithText("상황별 실습").assertDoesNotExist()
+        ui.onNodeWithText("여행·이동").assertDoesNotExist()
         ui.onNodeWithText("동기화 설정 열기").performClick()
         ui.runOnIdle { assertEquals(true, settingsOpened) }
         ui.runOnIdle { state = state.copy(practices = listOf(train)) }
         ui.onNodeWithText(train.title).performClick()
         ui.onNodeWithText("학습 기록 보기").performClick()
         ui.runOnIdle { assertEquals(1, filter) }
+    }
+
+    @Test
+    fun customCategoryRemainsBrowsableAfterItsLastPracticeIsSeen() {
+        val item = train.copy(category = "동네 모임")
+        val state = StudyState(
+            "ja", practices = listOf(item, train.copy(id = "other", lang = "en")),
+            progress = mapOf(item.id to Progress(item.id, firstAt = 3, lastAt = 3)),
+        )
+        var opened: String? = null
+        ui.setContent {
+            StudyTheme("ja") { PracticeScreen(state, {}, {}) { name, _ -> opened = name } }
+        }
+        ui.onNodeWithText("여행·이동").assertDoesNotExist()
+        ui.onNodeWithText("새 실습 0").assertDoesNotExist()
+        ui.onNodeWithText("동네 모임").performClick()
+        ui.runOnIdle { assertEquals("동네 모임", opened) }
     }
 
     @Test

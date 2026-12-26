@@ -1,6 +1,7 @@
 package io.github.miinhho.study
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -18,6 +19,26 @@ class PracticeCatalogTest {
     )
     private val word = Word("w", "en", "get up", "rise", "일어나다", 1, "2026-12-01", emptyList())
     private val state = StudyState(practices = listOf(morning, train), now = 100)
+
+    @Test
+    fun coverFollowsContextAndIsIndependentOfArrivalOrder() {
+        val item = train.copy(category = "출장", title = "공항 가는 버스", situation = "출국장으로 이동")
+        assertEquals(CoverMotif.BUS, item.coverScene().motif)
+        assertEquals(item.coverScene(), item.copy(createdAt = 1234).coverScene())
+        assertNotEquals(item.coverScene(), item.copy(id = "second").coverScene())
+        assertNotEquals(item.coverScene(), item.copy(lang = "ja").coverScene())
+        assertEquals(CoverMotif.RAIL, train.coverScene().motif)
+        assertTrue(train.coverScene().evening)
+    }
+
+    @Test
+    fun anUnfamiliarCategoryUsesSituationThenTagsThenNeutralArt() {
+        val item = train.copy(title = "예약을 바꿀 때", category = "동네 생활", situation = "방문 전", tags = emptyList())
+        assertEquals(CoverMotif.DIALOGUE, item.coverScene().motif)
+        assertEquals(CoverMotif.HEALTH, item.copy(situation = "병원에서 진료").coverScene().motif)
+        assertEquals(CoverMotif.STUDY, item.copy(tags = listOf("도서관")).coverScene().motif)
+        assertEquals(CoverMotif.WORK, item.copy(category = "업무").coverScene().motif)
+    }
 
     @Test
     fun coldStartAndOpenedExclusion() {
