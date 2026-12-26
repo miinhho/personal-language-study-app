@@ -81,6 +81,7 @@ func Refill(ctx context.Context, db, lexicon *sql.DB, lang string, target, batch
 type StockSource struct {
 	Planned      bool
 	Request      Generate
+	Listen       Generate // Korean-only reading of the final dialogue before release.
 	Annotate     Generate // Independent, budgeted extraction and proof for approved practices.
 	BeforeGroup  func(calls int) error
 	priorityOnly bool

@@ -266,14 +266,22 @@ func releaseKorean(s string) bool {
 // Only malformed decisions can be retried. Construct a fresh, dense array
 // and align its verdicts back to the original practice slots after validation.
 func (r reviewSession) judge(ctx context.Context, practices []wire.Practice, recent []string) ([]string, error) {
-	ask := func(items []wire.Practice) (string, error) {
+	readings, err := r.listen(ctx, practices)
+	if err != nil {
+		return nil, err
+	}
+	ask := func(items []wire.Practice, slots []int) (string, error) {
 		prompt, err := ReleasePrompt(items)
+		if err != nil {
+			return "", err
+		}
+		prompt, err = includeListener(prompt, readings, slots)
 		if err != nil {
 			return "", err
 		}
 		return r.ask(ctx, "release", r.releaseInstructions(prompt, items, recent))
 	}
-	raw, err := ask(practices)
+	raw, err := ask(practices, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -314,7 +322,7 @@ func (r reviewSession) judge(ctx context.Context, practices []wire.Practice, rec
 			return nil, err
 		}
 	}
-	raw, err = ask(subset)
+	raw, err = ask(subset, retry)
 	if err != nil {
 		return nil, err
 	}
