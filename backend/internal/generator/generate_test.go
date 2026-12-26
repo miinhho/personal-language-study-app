@@ -11,7 +11,7 @@ import (
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
 )
 
-const firstTurns = `{"lang":"en","title":"기차 여행","category":"여행·이동","situation":"기차를 기다리며","lines":[
+const firstTurns = `{"lang":"en","title":"기차 여행","category":"교통","situation":"기차를 기다리며","lines":[
     {"text":"Our train!","translation":"우리 기차야!","mine":false,"uses":[{"start":4,"end":9,"surface":"train","lemma":"train","sense":"rail","meaning":"기차"}]},
     {"text":"Let's go!","translation":"가자!","mine":true,"uses":[]}`
 
@@ -65,8 +65,8 @@ func TestValidationAndStock(t *testing.T) {
 		strings.Replace(draft, `"lang"`, `"Lang"`, 1),
 		strings.Replace(draft, "Three.", `Three.\ud800`, 1),
 		draft + "{}", strings.Replace(draft, "rail", "fake", 1), strings.Replace(draft, "rail", "tram", 1),
-		strings.Replace(draft, "여행·이동", "Rail", 1),
-		strings.Replace(draft, "여행·이동", "여행\\nDo this", 1),
+		strings.Replace(draft, "교통", "Rail", 1),
+		strings.Replace(draft, "교통", "여행\\nDo this", 1),
 		strings.NewReplacer(`"lemma":"train"`, `"lemma":"tram"`, "rail", "tram").Replace(draft),
 		strings.Replace(draft, "가자!", "go!", 1), strings.Replace(draft, "우리 기차야!", "", 1),
 	} {
@@ -81,7 +81,7 @@ func TestValidationAndStock(t *testing.T) {
 	defer db.Close()
 	calls := 0
 	for range 2 {
-		err = Refill(ctx, db, lex, "en", 1, func(context.Context, string) (string, error) { calls++; return draft, nil })
+		err = refillFixture(ctx, db, lex, "en", 1, func(context.Context, string) (string, error) { calls++; return draft, nil })
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -100,7 +100,7 @@ func TestValidationAndStock(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if (p.Target != nil) != (now >= 100) || p.Interest != "여행·이동" {
+		if (p.Target != nil) != (now >= 100) || p.Interest != "교통" {
 			t.Fatal(p)
 		}
 	}
@@ -119,7 +119,7 @@ func TestValidationAndStock(t *testing.T) {
 
 func TestImportPreservesOriginalAndAllowsShorterDialogues(t *testing.T) {
 	ctx, lex := t.Context(), lexicon(t)
-	short := strings.Replace(firstTurns+"]}", "여행·이동", "Rail", 1)
+	short := strings.Replace(firstTurns+"]}", "교통", "Rail", 1)
 	p, err := Parse(ctx, lex, strings.NewReader(short), "")
 	if err != nil || len(p.Lines) != 2 {
 		t.Fatalf("short import: %v", err)
@@ -171,7 +171,7 @@ func TestRefillStopsAtFirstInvalidAnswerAndResumesFromSavedStock(t *testing.T) {
 	}
 	defer db.Close()
 	calls := 0
-	err = Refill(ctx, db, lex, "en", 3, func(context.Context, string) (string, error) {
+	err = refillFixture(ctx, db, lex, "en", 3, func(context.Context, string) (string, error) {
 		calls++
 		if calls == 1 {
 			return draft, nil
@@ -181,7 +181,7 @@ func TestRefillStopsAtFirstInvalidAnswerAndResumesFromSavedStock(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "Korean situation") || calls != 2 {
 		t.Fatalf("expected stop on second generation: calls=%d, err=%v", calls, err)
 	}
-	err = Refill(ctx, db, lex, "en", 2, func(_ context.Context, prompt string) (string, error) {
+	err = refillFixture(ctx, db, lex, "en", 2, func(_ context.Context, prompt string) (string, error) {
 		calls++
 		if !strings.Contains(prompt, "기차 여행") {
 			t.Fatal("missing previously saved title")
@@ -191,4 +191,13 @@ func TestRefillStopsAtFirstInvalidAnswerAndResumesFromSavedStock(t *testing.T) {
 	if err != nil || calls != 3 {
 		t.Fatalf("expected one more generation: calls=%d, err=%v", calls, err)
 	}
+}
+
+func refillFixture(ctx context.Context, db, lex *sql.DB, lang string, target int, generate Generate) error {
+	return Refill(ctx, db, lex, lang, target, 1, func(ctx context.Context, prompt string) (string, error) {
+		if strings.HasPrefix(prompt, "You are an independent") {
+			return `[{"index":0,"accepted":true,"reason":""}]`, nil
+		}
+		return generate(ctx, prompt)
+	})
 }

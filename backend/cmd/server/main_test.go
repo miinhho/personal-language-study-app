@@ -24,7 +24,7 @@ func TestImportReviewBeforeSave(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := lex.Exec(`CREATE TABLE senses(id,lang,lemma,gloss,reading);
+	if _, err := lex.Exec(`CREATE TABLE senses(id,lang,lemma,gloss,reading); CREATE TABLE forms(lemma,sense);
 		INSERT INTO senses VALUES('en:arrive','en','make it','arrive in time','');`); err != nil {
 		t.Fatal(err)
 	}

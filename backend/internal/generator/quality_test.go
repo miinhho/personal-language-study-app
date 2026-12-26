@@ -19,7 +19,7 @@ func TestReviewPromptUsesExactDictionaryEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`"dictionaryGloss":"railway cars"`, `"partOfSpeech":"noun"`, `"index":0`, "Japanese pronunciation"} {
+	for _, want := range []string{`"dictionaryGloss":"railway cars"`, `"otherSenses":["teach skills"]`, `"partOfSpeech":"noun"`, `"index":0`, "Japanese pronunciation"} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("missing %q in %s", want, prompt)
 		}
@@ -56,6 +56,7 @@ func TestCheckReview(t *testing.T) {
 		`[{"index":0,"accepted":false,"reason":"  "}]`,
 		`[{"index":0,"accepted":true}]`,
 		`[{"index":0,"accepted":true,"reason":null}]`,
+		`[{"index":0,"accepted":true,"reason":"incorrect meaning"}]`,
 		`[{"index":0,"index":0,"accepted":true,"reason":""}]`,
 		`[{"index":0,"accepted":true,"reason":"","extra":1}]`,
 		`[{"index":1,"accepted":true,"reason":""}]`,

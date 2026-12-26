@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -129,32 +130,32 @@ func Parse(ctx context.Context, lexicon *sql.DB, src io.Reader, requested string
 
 type Generate func(ctx context.Context, prompt string) (string, error)
 
-// Refill makes at most one request per missing item. A failed generation stops
-// this pass, so repeated invalid responses cannot cause unbounded model calls.
-func Refill(ctx context.Context, db, lexicon *sql.DB, lang string, target int, generate Generate) (err error) {
-	if (lang != "en" && lang != "ja") || target < 1 || target > 50 {
-		return errors.New("expected en or ja and target 1-50")
+// Refill limits the run to the initial shortage. Each group has one generation
+// turn and one independent quality review. A rejection stops further requests.
+func Refill(ctx context.Context, db, lexicon *sql.DB, lang string, target, batch int, generate Generate) (err error) {
+	if (lang != "en" && lang != "ja") || target < 1 || target > 50 || batch < 1 || batch > 5 {
+		return errors.New("expected en or ja, target 1-50 and batch 1-5")
 	}
 	stock, err := database.Unread(ctx, db, lang)
 	if err != nil || stock >= target {
 		return err
 	}
 	owner := rand.Text()
-	defer func() {
-		if releaseErr := database.ReleaseGeneration(ctx, db, lang, owner); releaseErr != nil {
-			err = errors.Join(err, releaseErr)
-		}
-	}()
-	for i := stock; i < target; i++ {
+	defer func() { err = errors.Join(err, database.ReleaseGeneration(ctx, db, lang, owner)) }()
+	for left := target - stock; left > 0; {
 		needed, err := database.ReserveGeneration(ctx, db, lang, owner, target)
 		if err != nil || !needed {
 			return err
 		}
-		request, err := makePlan(ctx, db, lexicon, lang, time.Now().UnixMilli())
+		plan, err := makePlan(ctx, db, lexicon, lang, time.Now().UnixMilli())
 		if err != nil {
 			return err
 		}
-		prompt, err := request.prompt(lang)
+		n := min(batch, left)
+		if plan.Target != nil {
+			n = 1
+		}
+		prompt, err := plan.prompt(lang, n)
 		if err != nil {
 			return err
 		}
@@ -162,16 +163,79 @@ func Refill(ctx context.Context, db, lexicon *sql.DB, lang string, target int, g
 		if err != nil {
 			return err
 		}
-		p, err := Parse(ctx, lexicon, strings.NewReader(data), lang)
-		if err != nil {
-			return fmt.Errorf("validate generated practice: %w", err)
+		accepted, rejected := reviewGroup(ctx, lexicon, lang, plan, n, data, generate)
+		if len(accepted) > 0 {
+			if err := database.SaveGeneratedBatch(ctx, db, accepted, owner, target); err != nil {
+				return err
+			}
 		}
-		if err := request.validate(p); err != nil {
-			return err
+		if rejected != nil {
+			return rejected
 		}
-		if err := database.SaveGenerated(ctx, db, p, owner, target); err != nil {
-			return err
-		}
+		left -= n
 	}
 	return nil
+}
+
+func reviewGroup(ctx context.Context, lex *sql.DB, lang string, request plan, n int, raw string, generate Generate) ([]wire.Practice, error) {
+	items := []jsontext.Value{[]byte(raw)}
+	if n > 1 {
+		if err := json.Unmarshal([]byte(raw), &items); err != nil {
+			return nil, fmt.Errorf("decode draft group: %w", err)
+		}
+		if len(items) != n {
+			return nil, fmt.Errorf("expected %d drafts, got %d", n, len(items))
+		}
+	}
+	var drafts []wire.Practice
+	var rejected error
+	seen := make(map[string]bool)
+	allowed := make(map[string]bool)
+	for _, label := range request.labels(n) {
+		allowed[label] = true
+	}
+	for i, item := range items {
+		p, err := ParseDraft(ctx, lex, string(item), lang)
+		if err == nil {
+			err = request.validate(p)
+		}
+		key := situationKey(p.Situation)
+		if err == nil && seen[key] {
+			err = errors.New("repeated situation in group")
+		}
+		if err == nil && !allowed[p.Category] {
+			err = fmt.Errorf("unrequested or repeated category %q", p.Category)
+		}
+		if err != nil {
+			rejected = errors.Join(rejected, fmt.Errorf("draft %d: %w", i, err))
+			continue
+		}
+		seen[key] = true
+		delete(allowed, p.Category)
+		drafts = append(drafts, p)
+	}
+	if len(drafts) == 0 {
+		return nil, rejected
+	}
+	prompt, err := ReviewPrompt(ctx, lex, drafts)
+	if err != nil {
+		return nil, err
+	}
+	report, err := generate(ctx, prompt)
+	if err != nil {
+		return nil, err
+	}
+	reasons, err := CheckReview(report, len(drafts))
+	if err != nil {
+		return nil, err
+	}
+	var accepted []wire.Practice
+	for i, reason := range reasons {
+		if reason != "" {
+			rejected = errors.Join(rejected, fmt.Errorf("review %q: %s", drafts[i].Title, reason))
+			continue
+		}
+		accepted = append(accepted, drafts[i])
+	}
+	return accepted, rejected
 }

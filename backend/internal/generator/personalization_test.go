@@ -26,8 +26,8 @@ func TestRefillReservationAcrossProcesses(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "study.db")
 	first, second := studyDB(t, path), studyDB(t, path)
 	// Independent connections can still accept imports during generation.
-	err := Refill(ctx, first, lex, "en", 1, func(context.Context, string) (string, error) {
-		err := Refill(ctx, second, lex, "en", 1, func(context.Context, string) (string, error) {
+	err := refillFixture(ctx, first, lex, "en", 1, func(context.Context, string) (string, error) {
+		err := refillFixture(ctx, second, lex, "en", 1, func(context.Context, string) (string, error) {
 			t.Fatal("duplicate generation request")
 			return "", nil
 		})
@@ -56,7 +56,7 @@ func TestRefillRecovery(t *testing.T) {
 	db := studyDB(t, filepath.Join(t.TempDir(), "study.db"))
 	canceled, cancel := context.WithCancel(ctx)
 	defer cancel()
-	err := Refill(canceled, db, lex, "en", 1, func(context.Context, string) (string, error) {
+	err := refillFixture(canceled, db, lex, "en", 1, func(context.Context, string) (string, error) {
 		cancel()
 		return "", context.Canceled
 	})
@@ -64,7 +64,7 @@ func TestRefillRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, takeover := range []bool{false, true} {
-		err := Refill(ctx, db, lex, "en", 1, func(context.Context, string) (string, error) {
+		err := refillFixture(ctx, db, lex, "en", 1, func(context.Context, string) (string, error) {
 			if takeover {
 				_, err := db.Exec("UPDATE refill_leases SET owner='next'")
 				return draft, err
@@ -84,7 +84,7 @@ func TestRefillRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls := 0
-	if err := Refill(ctx, db, lex, "en", 1, func(context.Context, string) (string, error) {
+	if err := refillFixture(ctx, db, lex, "en", 1, func(context.Context, string) (string, error) {
 		calls++
 		return draft, nil
 	}); err != nil || calls != 1 {
@@ -120,7 +120,7 @@ func TestLongHistoryFavorsRecentDistinctPracticeAndUncoveredSenses(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	prompt, err := p.prompt("en")
+	prompt, err := p.prompt("en", 1)
 	if err != nil || !strings.Contains(prompt, `"interest":"여행·이동"`) || !strings.Contains(prompt, `"sense":"teach"`) ||
 		strings.Contains(prompt, `"제목90"`) || !strings.Contains(prompt, `"제목91"`) {
 		t.Fatalf("unexpected profile: %v %s", err, prompt)
@@ -150,7 +150,7 @@ func TestRefillRotatesEligibleSensesWithoutRegrading(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := Refill(ctx, db, lex, "en", 1, func(_ context.Context, prompt string) (string, error) {
+	if err := refillFixture(ctx, db, lex, "en", 1, func(_ context.Context, prompt string) (string, error) {
 		if !strings.Contains(prompt, `"sense":"rail"`) {
 			t.Fatalf("expected the earlier due sense first: %s", prompt)
 		}

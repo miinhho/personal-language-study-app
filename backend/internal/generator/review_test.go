@@ -14,7 +14,7 @@ import (
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
-const newEnglish = `{"lang":"en","title":"집을 보러 갈 때","category":"주거","situation":"부동산에서 집 근처 소음을 물을 때","lines":[
+const newEnglish = `{"lang":"en","title":"집을 보러 갈 때","category":"일상","situation":"부동산에서 집 근처 소음을 물을 때","lines":[
     {"text":"Is this apartment quiet?","translation":"이 집 조용해요?","mine":false,"uses":[]},
     {"text":"The trains can be loud.","translation":"기차 소리는 좀 클 수 있어요.","mine":true,"uses":[{"start":4,"end":10,"surface":"trains","lemma":"train","sense":"rail","meaning":"기차"}]},
     {"text":"Even at night?","translation":"밤에도요?","mine":false,"uses":[]},
@@ -77,7 +77,7 @@ func TestRefillRequiresANewContextForTheAssessedSense(t *testing.T) {
 			sense := old.Lines[0].Uses[0].Sense
 			run := func(answer string) error {
 				t.Helper()
-				return Refill(ctx, db, lex, tc.lang, 1, func(_ context.Context, prompt string) (string, error) {
+				return refillFixture(ctx, db, lex, tc.lang, 1, func(_ context.Context, prompt string) (string, error) {
 					if !strings.Contains(prompt, `"sense":"`+sense+`"`) || !strings.Contains(prompt, old.Situation) ||
 						strings.Contains(prompt, "private-word") || strings.Contains(prompt, old.Lines[0].Text) {
 						t.Fatalf("unexpected context %s", prompt)
@@ -126,7 +126,7 @@ func TestRefillRequiresANewContextForTheAssessedSense(t *testing.T) {
 func TestColdStartAndRepeatedStock(t *testing.T) {
 	ctx, lex := t.Context(), lexicon(t)
 	db := studyDB(t, filepath.Join(t.TempDir(), "history.sqlite"))
-	err := Refill(ctx, db, lex, "en", 1, func(_ context.Context, prompt string) (string, error) {
+	err := refillFixture(ctx, db, lex, "en", 1, func(_ context.Context, prompt string) (string, error) {
 		if !strings.HasSuffix(prompt, "{}") {
 			t.Fatalf("unexpected profile on cold start: %s", prompt)
 		}
@@ -156,8 +156,8 @@ func TestColdStartAndRepeatedStock(t *testing.T) {
 	if err != nil || p.Target == nil || p.Target.Sense != "rail" {
 		t.Fatalf("same scene suppressed review: %+v %v", p.Target, err)
 	}
-	count, exists := p.UnreadByCategory["여행·이동"]
-	if !exists || count != 0 || p.UnreadByCategory["주거"] != 1 || len(p.UnreadByCategory) != 2 {
+	count, exists := p.UnreadByCategory["교통"]
+	if !exists || count != 0 || p.UnreadByCategory["일상"] != 1 || len(p.UnreadByCategory) != 2 {
 		t.Fatalf("opened and waiting stock: %v", p.UnreadByCategory)
 	}
 	other, err := makePlan(ctx, db, lex, "ja", 4)
@@ -199,7 +199,7 @@ func TestReviewWithPublishedDictionary(t *testing.T) {
 				t.Fatal(err)
 			}
 			recordReview(t, db, first, 1)
-			err = Refill(ctx, db, lex, tc.lang, 1, func(ctx context.Context, prompt string) (string, error) {
+			err = refillFixture(ctx, db, lex, tc.lang, 1, func(ctx context.Context, prompt string) (string, error) {
 				if !strings.Contains(prompt, tc.id) || !strings.Contains(prompt, first.Situation) {
 					t.Fatalf("missing target or previous context in %s", prompt)
 				}
