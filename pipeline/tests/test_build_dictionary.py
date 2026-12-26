@@ -7,6 +7,7 @@ import pytest
 
 from study_pipeline import build
 from study_pipeline.encoder import cache_key, encode
+from study_pipeline.lexicon import SCHEMA
 from study_pipeline.sources import EMBEDDER
 from study_pipeline.validation import check_sample, validate
 
@@ -18,6 +19,22 @@ class FakeEncoder:
     def embed(self, texts):
         self.calls.extend(texts)
         return np.eye(384, dtype=np.float32)[[int(t.split(":")[0][-1]) for t in texts]]
+
+
+def test_japanese_homographs_keep_reading_and_register_in_encoder_input():
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.executescript(SCHEMA)
+        db.executescript("""
+            INSERT INTO senses VALUES
+                ('a','ja','私','I','わたし'),('b','ja','私','I','わたくし'),
+                ('c','ja','私','private','わたくし');
+            INSERT INTO usage_hints VALUES ('a','pronoun','',''),('b','pronoun','formal','');
+        """)
+        assert build.sense_inputs(db, "ja") == [
+            ("a", "私", "わたし: I"),
+            ("b", "私", "わたくし formal: I"),
+            ("c", "私", "private"),
+        ]
 
 
 @pytest.fixture

@@ -45,10 +45,27 @@ def check_identity(db, destination: Path, expected):
             raise ValueError(f"Missing or changed existing sense: {missing[0]}")
 
 
-def add_language(db, cache, model, lang):
-    rows = db.execute(
+def sense_inputs(db, lang):
+    # Identical Japanese spellings and translations can mask different
+    # readings or registers. Keep the stored spelling intact for deduplication.
+    if lang == "ja":
+        return db.execute("""
+            WITH variants AS (
+                SELECT id,lemma,gloss,reading,count(*) OVER (PARTITION BY lemma,gloss) AS n
+                FROM senses WHERE lang='ja'
+            )
+            SELECT id,lemma,CASE WHEN n>1 THEN
+                trim(reading || ' ' || coalesce(register_note,'')) || ': ' || gloss
+                ELSE gloss END
+            FROM variants LEFT JOIN usage_hints ON sense=id ORDER BY id
+        """).fetchall()
+    return db.execute(
         "SELECT id,lemma,gloss FROM senses WHERE lang=? ORDER BY id", (lang,)
     ).fetchall()
+
+
+def add_language(db, cache, model, lang):
+    rows = sense_inputs(db, lang)
     start = perf_counter()
     vectors = encode(cache, model, rows)
     print(lang, len(rows), "vectors in seconds", round(perf_counter() - start, 2), flush=True)
