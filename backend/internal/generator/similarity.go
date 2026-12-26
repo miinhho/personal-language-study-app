@@ -76,7 +76,7 @@ func nearestGoals(history []string, count int, scores [][]float64) ([]string, er
 	return selected, nil
 }
 
-func historyGoals(raw []string, recent map[string][]string) []string {
+func historyGoals(raw, recent []string) []string {
 	var goals []string
 	for _, data := range raw {
 		var brief sceneBrief
@@ -84,12 +84,28 @@ func historyGoals(raw []string, recent map[string][]string) []string {
 			goals = append(goals, brief.Goal)
 		}
 	}
-	for _, category := range categories {
-		for _, s := range recent[category] {
-			if s != "" && !slices.Contains(goals, s) {
-				goals = append(goals, s)
-			}
+	// Include descriptions from before scene planning was introduced.
+	// The DB bounds this list independently of the smaller prompt per category.
+	for _, s := range recent {
+		if s != "" && !slices.Contains(goals, s) {
+			goals = append(goals, s)
 		}
 	}
 	return goals
+}
+
+func reviewHistory(p plan, scenes []sceneBrief, neighbors []string) []string {
+	var result []string
+	if p.Target != nil {
+		result = append(result, p.Target.Previous...)
+	}
+	for _, scene := range scenes {
+		result = append(result, p.RecentByCategory[scene.Category]...)
+	}
+	for _, s := range neighbors {
+		if !slices.Contains(result, s) {
+			result = append(result, s)
+		}
+	}
+	return result
 }

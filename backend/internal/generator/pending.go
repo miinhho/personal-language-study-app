@@ -13,6 +13,7 @@ import (
 // Keep the original task constraints across restarts. Recent scenes, however,
 // are read again so editorial review sees the latest published inventory.
 type pendingGroup struct {
+	nearby   []string // computed again on resume against current history
 	RunID    string
 	Scenes   []sceneBrief
 	Version  int
@@ -58,7 +59,7 @@ func (s StockSource) prepare(ctx context.Context, db *sql.DB, lang, owner string
 		if len(group.Scenes) > 0 && len(group.Scenes) != group.Count {
 			return group, "", errors.New("staged scene count mismatch")
 		}
-		if group.Version != 1 || group.Count < 1 || group.Count > 5 || (group.Target != nil && group.Count != 1) {
+		if (group.Version != 1 && group.Version != 2) || (group.Version == 2 && len(group.Scenes) != group.Count) || group.Count < 1 || group.Count > 5 || (group.Target != nil && group.Count != 1) {
 			return group, "", errors.New("invalid staged review group")
 		}
 		return group, payload, nil
@@ -68,13 +69,16 @@ func (s StockSource) prepare(ctx context.Context, db *sql.DB, lang, owner string
 	}
 	group.RunID = rand.Text()
 	run := s.session(db, lang, group.RunID)
+	var prompt string
+	group.Version = 1
 	if s.Planned {
-		request.PriorScenes = request.PriorScenes[:min(12, len(request.PriorScenes))]
-		planning, err := scenePrompt(request, lang, n)
+		group.Version = 2
+		var planning, raw string
+		planning, err = scenePrompt(request, lang, n)
 		if err != nil {
 			return group, "", err
 		}
-		raw, err := run.ask(ctx, "plan", planningFeedback(planning, feedback))
+		raw, err = run.ask(ctx, "plan", planningFeedback(planning, feedback))
 		if err != nil {
 			return group, "", err
 		}
@@ -82,20 +86,23 @@ func (s StockSource) prepare(ctx context.Context, db *sql.DB, lang, owner string
 		if err != nil {
 			return group, "", rejectedDraft(err)
 		}
+		group.nearby, err = similarGoals(ctx, group.Scenes, request.PriorScenes)
+		if err != nil {
+			return group, "", err
+		}
+		prompt, err = request.writingPrompt(lang, group.Scenes, reviewHistory(request, group.Scenes, group.nearby))
+	} else {
+		prompt, err = request.prompt(lang, n)
 	}
-	prompt, err := request.prompt(lang, n)
 	if err != nil {
 		return group, "", err
-	}
-	if len(group.Scenes) > 0 {
-		prompt += "\n" + sceneInstructions(group.Scenes)
 	}
 	raw, err := run.ask(ctx, "draft", repairPrompt(prompt, feedback))
 	if err != nil {
 		return group, "", err
 	}
-	group = pendingGroup{RunID: group.RunID, Scenes: group.Scenes, Version: 1, Count: n, Raw: raw, Target: request.Target, Interest: request.Interest,
-		Unread: request.UnreadByCategory, Seen: request.seen, Deferred: request.deferred}
+	group.Count, group.Raw, group.Target = n, raw, request.Target
+	group.Interest, group.Unread, group.Seen, group.Deferred = request.Interest, request.UnreadByCategory, request.seen, request.deferred
 	encoded, err := json.Marshal(group)
 	if err != nil {
 		return group, "", err

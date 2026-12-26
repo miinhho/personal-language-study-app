@@ -64,7 +64,7 @@ func TestPlannedFlowCorrectsThenRechecks(t *testing.T) {
 			case <-ctx.Done():
 				return "", ctx.Err()
 			}
-			return batchEditorAccept(t, strings.Replace(draft, "교통", "일상", 1)), nil
+			return batchEditorAccept(t, draft), nil
 		case strings.Contains(prompt, "Review data:"):
 			if strings.Contains(prompt, "기차 여행") {
 				return "", errors.New("framing leaked into blind review")
@@ -95,7 +95,7 @@ func TestPlannedFlowCorrectsThenRechecks(t *testing.T) {
 			}
 			return sceneTestJSON(t, testSceneBrief("교통", "")), nil
 		default:
-			return draft, nil
+			return plannedLines(t, draft), nil
 		}
 	}}
 	if err := src.Refill(ctx, db, lex, "en", 1, 1); err != nil {
@@ -108,7 +108,7 @@ func TestPlannedFlowCorrectsThenRechecks(t *testing.T) {
 	if err := db.QueryRow("select payload from outbox").Scan(&payload); err != nil || !strings.Contains(payload, "우리 기차다!") {
 		t.Fatal(payload, err)
 	}
-	if scenes, err := database.RecentScenes(ctx, db, "en"); err != nil || len(scenes) != 1 || !strings.Contains(scenes[0], `"category":"일상"`) {
+	if scenes, err := database.RecentScenes(ctx, db, "en"); err != nil || len(scenes) != 1 || !strings.Contains(scenes[0], `"category":"교통"`) {
 		t.Fatal(scenes, err)
 	}
 }
@@ -174,7 +174,7 @@ func TestCorrectionBudgetKeepsDraft(t *testing.T) {
 		case strings.Contains(prompt, "Review data:"):
 			return `[{"index":0,"accepted":false,"reason":"교정: 첫 줄 번역 오류"}]`, nil
 		default:
-			return draft, nil
+			return plannedLines(t, draft), nil
 		}
 	}}
 	if err := s.Refill(ctx, db, lex, "en", 1, 1); !errors.Is(err, limit) {

@@ -127,7 +127,7 @@ func (source StockSource) Refill(ctx context.Context, db, lexicon *sql.DB, lang 
 			if err != nil {
 				return err
 			}
-			plan.PriorScenes = historyGoals(rawScenes, plan.RecentByCategory)
+			plan.PriorScenes = historyGoals(rawScenes, plan.PriorScenes)
 		}
 		group, payload, err := source.prepare(ctx, db, lang, owner, plan, n, feedback)
 		var planningRejection *draftRejection
@@ -160,6 +160,8 @@ func (source StockSource) Refill(ctx context.Context, db, lexicon *sql.DB, lang 
 		plan = group.restore(plan)
 		run := source.session(db, lang, group.RunID)
 		run.scenes = group.Scenes
+		run.indexed = group.Version == 2
+		run.nearby = group.nearby
 		accepted, rejected := run.review(ctx, lexicon, lang, plan, n, group.Raw)
 		var rejection *draftRejection
 		if rejected != nil && !errors.As(rejected, &rejection) {
@@ -220,74 +222,34 @@ func reviewGroup(ctx context.Context, lex *sql.DB, lang string, request plan, n 
 }
 
 func (run reviewSession) review(ctx context.Context, lex *sql.DB, lang string, request plan, n int, raw string) ([]wire.Practice, error) {
-	items := []jsontext.Value{[]byte(raw)}
-	if n > 1 {
-		if err := json.Unmarshal([]byte(raw), &items); err != nil {
-			return nil, rejectedDraft(fmt.Errorf("decode draft group: %w", err))
-		}
-		if len(items) != n {
-			return nil, rejectedDraft(fmt.Errorf("expected %d drafts, got %d", n, len(items)))
-		}
-	}
-	var drafts []wire.Practice
-	var rejected error
-	seen := make(map[string]bool)
-	allowed := make(map[string]bool)
-	for _, label := range request.labels(n) {
-		allowed[label] = true
-	}
-	for i, item := range items {
-		p, err := ParseDraft(ctx, lex, string(item), lang)
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		if errors.Is(err, errLexicon) {
-			return nil, err
-		}
-		if err == nil {
-			err = request.validate(p)
-		}
-		if err == nil {
-			err = run.checkBrief(p)
-		}
-		key := situationKey(p.Situation)
-		if err == nil && seen[key] {
-			err = errors.New("repeated situation in group")
-		}
-		if err == nil && !allowed[p.Category] {
-			err = fmt.Errorf("unrequested or repeated category %q", p.Category)
-		}
-		if err != nil {
-			rejected = errors.Join(rejected, fmt.Errorf("draft %d: %w", i, err))
-			continue
-		}
-		seen[key] = true
-		delete(allowed, p.Category)
-		drafts = append(drafts, p)
+	drafts, rejected, err := run.validateDrafts(ctx, lex, lang, request, n, raw)
+	if err != nil {
+		return nil, err
 	}
 	if len(drafts) == 0 {
 		return nil, rejectedDraft(rejected)
 	}
-	var previous []string
-	if request.Target != nil {
-		previous = request.Target.Previous
+	neighbors := run.nearby
+	if neighbors == nil {
+		var err error
+		neighbors, err = similarGoals(ctx, run.scenes, request.PriorScenes)
+		if err != nil {
+			return nil, err
+		}
 	}
-	recent := append([]string(nil), previous...)
-	for _, p := range drafts {
-		recent = append(recent, request.RecentByCategory[p.Category]...)
+	recent := reviewHistory(request, run.scenes, neighbors)
+	if len(run.scenes) == 0 {
+		for _, p := range drafts {
+			recent = append(recent, request.RecentByCategory[p.Category]...)
+		}
 	}
-	neighbors, err := similarGoals(ctx, run.scenes, request.PriorScenes)
-	if err != nil {
-		return nil, err
-	}
-	recent = append(recent, neighbors...)
 	edited, reasons, lexical, err := run.assess(ctx, lex, drafts, recent)
 	if err != nil {
 		return nil, err
 	}
-	// The editor sees the turns without the proposed framing. Revalidate
-	// the reconstructed scenes before the final judgment.
-	clear(seen)
+	// Metadata is authored once, by the editor. Validate it against the task.
+	seen := make(map[string]bool)
+	allowed := make(map[string]bool)
 	for _, label := range request.labels(n) {
 		allowed[label] = true
 	}
@@ -300,6 +262,10 @@ func (run reviewSession) review(ctx context.Context, lex *sql.DB, lang string, r
 		}
 		if err := request.validate(p); err != nil {
 			rejected = errors.Join(rejected, err)
+			continue
+		}
+		if run.indexed && p.Category != run.assigned[p.ID].Category {
+			rejected = errors.Join(rejected, fmt.Errorf("editor changed assigned category for %q", p.Title))
 			continue
 		}
 		if !allowed[p.Category] {
@@ -322,30 +288,14 @@ func (run reviewSession) review(ctx context.Context, lex *sql.DB, lang string, r
 		return nil, rejectedDraft(rejected)
 	}
 	if lexical == nil {
-		decisions, err = run.lexical(ctx, lex, candidates, previous, false)
+		decisions, err = run.lexical(ctx, lex, candidates, recent, false)
 		if err != nil {
 			return nil, err
 		}
 	}
 	if run.source.Planned {
-		var patches []wire.Practice
-		var reasons []string
-		var indexes []int
-		for i, reason := range decisions {
-			if strings.HasPrefix(reason, "교정:") {
-				patches = append(patches, candidates[i])
-				reasons = append(reasons, reason)
-				indexes = append(indexes, i)
-			}
-		}
-		fixed, ok, err := run.correctMany(ctx, lex, patches, reasons)
-		if err != nil {
+		if err := run.applyCorrections(ctx, lex, candidates, decisions); err != nil {
 			return nil, err
-		}
-		for j, i := range indexes {
-			if ok[j] {
-				candidates[i], decisions[i] = fixed[j], ""
-			}
 		}
 	}
 	var accepted []wire.Practice
@@ -357,42 +307,130 @@ func (run reviewSession) review(ctx context.Context, lex *sql.DB, lang string, r
 		accepted = append(accepted, candidates[i])
 	}
 	if len(accepted) > 0 {
-		prompt, err := ReleasePrompt(accepted)
+		return run.release(ctx, request, accepted, recent, rejected)
+	}
+	return nil, rejectedDraft(rejected)
+}
+
+// validateDrafts keeps content rejections separate from operational errors:
+// invalid items can be replaced, while a database failure suspends the group.
+func (run reviewSession) validateDrafts(ctx context.Context, lex *sql.DB, lang string, request plan, n int, raw string) ([]wire.Practice, error, error) {
+	items := []jsontext.Value{[]byte(raw)}
+	if run.indexed {
+		var err error
+		items, err = bindDialogues(raw, lang, run.scenes)
 		if err != nil {
-			return nil, err
+			return nil, nil, rejectedDraft(err)
 		}
-		prompt = run.releaseInstructions(prompt, accepted)
-		results, err := run.judge(ctx, prompt, len(accepted))
+	} else if n > 1 {
+		if err := json.Unmarshal([]byte(raw), &items); err != nil {
+			return nil, nil, rejectedDraft(fmt.Errorf("decode draft group: %w", err))
+		}
+		if len(items) != n {
+			return nil, nil, rejectedDraft(fmt.Errorf("expected %d drafts, got %d", n, len(items)))
+		}
+	}
+	var drafts []wire.Practice
+	var rejected error
+	seen := make(map[string]bool)
+	allowed := make(map[string]bool)
+	for _, label := range request.labels(n) {
+		allowed[label] = true
+	}
+	for i, item := range items {
+		p, err := ParseDraft(ctx, lex, string(item), lang)
+		if ctx.Err() != nil {
+			return nil, nil, ctx.Err()
+		}
+		if errors.Is(err, errLexicon) {
+			return nil, nil, err
+		}
+		if err == nil {
+			err = request.validate(p)
+		}
+		if err == nil {
+			if run.indexed {
+				p.ID = fmt.Sprintf("%s-%d", run.id, i)
+			}
+			err = run.checkBrief(i, p)
+		}
+		key := situationKey(p.Situation)
+		if err == nil && seen[key] {
+			err = errors.New("repeated situation in group")
+		}
+		if err == nil && !allowed[p.Category] {
+			err = fmt.Errorf("unrequested or repeated category %q", p.Category)
+		}
 		if err != nil {
-			return nil, err
+			rejected = errors.Join(rejected, fmt.Errorf("draft %d: %w", i, err))
+			continue
 		}
-		batchSenses := maps.Clone(request.stockSenses)
-		if batchSenses == nil {
-			batchSenses = make(map[string]bool)
+		seen[key] = true
+		delete(allowed, p.Category)
+		drafts = append(drafts, p)
+	}
+
+	return drafts, rejected, nil
+}
+func (run reviewSession) applyCorrections(ctx context.Context, lex *sql.DB, candidates []wire.Practice, decisions []string) error {
+	var patches []wire.Practice
+	var reasons []string
+	var indexes []int
+	for i, reason := range decisions {
+		if strings.HasPrefix(reason, "교정:") {
+			patches = append(patches, candidates[i])
+			reasons = append(reasons, reason)
+			indexes = append(indexes, i)
 		}
-		ready := accepted[:0]
-		for i, reason := range results {
-			if reason != "" {
-				rejected = errors.Join(rejected, fmt.Errorf("final review %q: %s", accepted[i].Title, reason))
+	}
+	fixed, ok, err := run.correctMany(ctx, lex, patches, reasons)
+	if err != nil {
+		return err
+	}
+	for j, i := range indexes {
+		if ok[j] {
+			candidates[i], decisions[i] = fixed[j], ""
+		}
+	}
+
+	return nil
+}
+func (run reviewSession) release(ctx context.Context, request plan, accepted []wire.Practice, recent []string, rejected error) ([]wire.Practice, error) {
+	prompt, err := ReleasePrompt(accepted)
+	if err != nil {
+		return nil, err
+	}
+	prompt = run.releaseInstructions(prompt, accepted, recent)
+	results, err := run.judge(ctx, prompt, len(accepted))
+	if err != nil {
+		return nil, err
+	}
+	batchSenses := maps.Clone(request.stockSenses)
+	if batchSenses == nil {
+		batchSenses = make(map[string]bool)
+	}
+	ready := accepted[:0]
+	for i, reason := range results {
+		if reason != "" {
+			rejected = errors.Join(rejected, fmt.Errorf("final review %q: %s", accepted[i].Title, reason))
+			continue
+		}
+		if request.Target == nil {
+			if err := requireNewSense(accepted[i], batchSenses); err != nil {
+				rejected = errors.Join(rejected, err)
 				continue
 			}
-			if request.Target == nil {
-				if err := requireNewSense(accepted[i], batchSenses); err != nil {
-					rejected = errors.Join(rejected, err)
-					continue
-				}
-				for _, line := range accepted[i].Lines {
-					for _, u := range line.Uses {
-						batchSenses[u.Sense] = true
-					}
+			for _, line := range accepted[i].Lines {
+				for _, u := range line.Uses {
+					batchSenses[u.Sense] = true
 				}
 			}
-			ready = append(ready, accepted[i])
 		}
-		accepted = ready
+		ready = append(ready, accepted[i])
 	}
 	if rejected != nil {
-		return accepted, rejectedDraft(rejected)
+		return ready, rejectedDraft(rejected)
 	}
-	return accepted, nil
+	return ready, nil
+
 }

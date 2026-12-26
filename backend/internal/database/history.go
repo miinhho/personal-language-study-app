@@ -15,6 +15,7 @@ type ReviewHistory struct {
 type GenerationHistory struct {
 	Interest         string
 	RecentTitles     []string
+	RecentSituations []string
 	RecentByCategory map[string][]string
 	StockLemmas      []string
 	StockSenses      map[string]bool
@@ -110,6 +111,7 @@ func HistoryForGeneration(ctx context.Context, db *sql.DB, lang string, now int6
 		if err := rows.Scan(&label, &description); err != nil {
 			return h, err
 		}
+		h.RecentSituations = append(h.RecentSituations, description)
 		if len(h.RecentByCategory[label]) < 4 {
 			h.RecentByCategory[label] = append(h.RecentByCategory[label], description)
 		}

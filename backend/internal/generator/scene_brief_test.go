@@ -134,7 +134,24 @@ func TestScenePromptAndDraftData(t *testing.T) {
 		t.Fatal("accepted empty batch")
 	}
 	brief := testSceneBrief(categories[0], "")
-	if data := sceneInstructions([]sceneBrief{brief}); !strings.Contains(data, brief.Goal) || !strings.Contains(data, "grammarFocus") || !strings.Contains(data, brief.Function) {
+	if data, err := p.writingPrompt("ja", []sceneBrief{brief}, nil); err != nil || !strings.Contains(data, brief.Goal) || !strings.Contains(data, "grammarFocus") || !strings.Contains(data, brief.Function) {
 		t.Fatal("draft prompt missing brief")
+	}
+}
+
+func TestOlderUnplannedScenesReachReleaseJudge(t *testing.T) {
+	prior := []string{"최근 목표", "두 번째", "세 번째", "네 번째", "공항철도에서 환승할 역과 승강장 묻기"}
+	history := historyGoals([]string{`{"goal":"최근 목표"}`}, prior)
+	if len(history) != 5 {
+		t.Fatal(history)
+	}
+	neighbors, err := nearestGoals(history, 1, [][]float64{{0.01, 0.02, 0.03, 0.04, 0.98, 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := reviewSession{scenes: []sceneBrief{testSceneBrief("교통", "")}}
+	prompt := r.releaseInstructions("judge", nil, neighbors)
+	if !strings.Contains(prompt, prior[4]) || strings.Contains(prompt, prior[1]) {
+		t.Fatal(prompt)
 	}
 }
