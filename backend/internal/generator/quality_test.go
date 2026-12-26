@@ -74,3 +74,42 @@ func TestCheckReview(t *testing.T) {
 		t.Fatal("accepted negative count")
 	}
 }
+
+func TestEditorialPromptContainsOnlySceneEvidence(t *testing.T) {
+	practices := []wire.Practice{{
+		ID: "private-id", Lang: "ja", Title: "수업 시간 변경", Category: "학교·학습",
+		Situation: "친구와 수업 시간을 조정한다", Tags: []string{"수업"},
+		Lines: []wire.Line{{Mine: true, Text: "時間を変えよう。", Reading: "じかんをかえよう。", Translation: "시간을 바꾸자.",
+			Uses: []wire.Usage{{Sense: "private-sense", Lemma: "変える"}}}},
+	}}
+	prompt, err := EditorialPrompt(practices, []string{"친구와 수업을 조정한다"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`"index":0`, `"lang":"ja"`, `"title":"수업 시간 변경"`, `"category":"학교·학습"`,
+		`"situation":"친구와 수업 시간을 조정한다"`, `"mine":true`, `"text":"時間を変えよう。"`,
+		`"reading":"じかんをかえよう。"`, `"translation":"시간을 바꾸자."`,
+		`"recentSituations":["친구와 수업을 조정한다"]`,
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("missing %q in editorial prompt", want)
+		}
+	}
+	for _, unwanted := range []string{"private-id", "private-sense", `"uses"`, `"accepted":true`} {
+		if strings.Contains(prompt, unwanted) {
+			t.Errorf("unexpected %q in editorial prompt", unwanted)
+		}
+	}
+}
+
+func TestEditorialPromptIndexesAndEmptyInput(t *testing.T) {
+	prompt, err := EditorialPrompt([]wire.Practice{{Title: "첫째"}, {Title: "둘째"}}, nil)
+	if err != nil || !strings.Contains(prompt, `"index":1,"lang":"","title":"둘째"`) {
+		t.Fatalf("missing second draft: %v %s", err, prompt)
+	}
+	prompt, err = EditorialPrompt(nil, nil)
+	if err != nil || !strings.HasSuffix(prompt, `{"drafts":[]}`) {
+		t.Fatalf("unexpected empty input: %v %s", err, prompt)
+	}
+}
