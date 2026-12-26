@@ -87,6 +87,9 @@ func TestPipelineLookup(t *testing.T) {
 			}
 			for _, hit := range hits {
 				if hit.Lemma == tc.lemma {
+					if ok, err := database.ValidSurface(ctx, db, tc.lang, hit.ID, hit.Lemma, tc.surface); err != nil || !ok {
+						t.Fatalf("lookup form failed validation: %v", err)
+					}
 					exact, err := Search(ctx, db, Lookup{Lang: tc.lang, Lemma: hit.ID})
 					if err != nil || len(exact) != 1 || exact[0] != hit {
 						t.Fatalf("lost sense identity: %v %v", exact, err)
@@ -96,5 +99,28 @@ func TestPipelineLookup(t *testing.T) {
 			}
 			t.Fatalf("missing %s in %d senses", tc.lemma, len(hits))
 		})
+	}
+}
+
+func TestSuggestions(t *testing.T) {
+	ctx := t.Context()
+	db := lexicon(t)
+	ideas, err := suggestions(ctx, db, situationQuery{Lang: "en", Sense: "rail"})
+	if err != nil || len(ideas) != 1 || ideas[0].Target.ID != "rail" ||
+		len(ideas[0].Neighbors) != 1 || ideas[0].Neighbors[0].Gloss != "streetcar" {
+		t.Fatalf("focused suggestions: %v, %v", ideas, err)
+	}
+	ideas, err = suggestions(ctx, db, situationQuery{Lang: "ja", Sense: "rail"})
+	if err != nil || len(ideas) != 0 {
+		t.Fatalf("cross-language target: %v, %v", ideas, err)
+	}
+	ideas, err = suggestions(ctx, db, situationQuery{Lang: "ja"})
+	if err != nil || len(ideas) == 0 {
+		t.Fatalf("cold start: %v, %v", ideas, err)
+	}
+	for _, idea := range ideas {
+		if idea.Target.Reading == "" || idea.Target.Gloss == "" {
+			t.Fatalf("missing Japanese dictionary context: %v", idea)
+		}
 	}
 }

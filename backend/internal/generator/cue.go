@@ -1,108 +1,92 @@
 package generator
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
-	"encoding/binary"
 	"errors"
-	"math"
-	"slices"
+	"strings"
+
+	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	dictionary "github.com/miinhho/personal-language-study-app/backend/internal/lexicon"
 )
 
-// The pipeline stores unit-normalized E5 embeddings as little-endian float32.
-type vector [384]float64
+type Sense = dictionary.Sense
 
-func decodeVector(blob []byte) (vector, error) {
-	var v vector
-	if len(blob) != 4*len(v) {
-		return v, errors.New("expected a 384-dimensional dictionary vector")
-	}
-	var norm float64
-	for i := range v {
-		v[i] = float64(math.Float32frombits(binary.LittleEndian.Uint32(blob[i*4:])))
-		norm += v[i] * v[i]
-	}
-	if math.IsNaN(norm) || math.Abs(norm-1) > 1e-4 {
-		return v, errors.New("invalid dictionary vector norm")
-	}
-	return v, nil
+type Lookup struct {
+	Lang      string `json:"lang" jsonschema:"en or ja"`
+	Lemma     string `json:"lemma,omitempty" jsonschema:"Dictionary form, common inflection, reading or exact sense ID"`
+	Cue       string `json:"cue,omitempty" jsonschema:"Optional context lemma or sense ID in the same language for ranking lemma results"`
+	RelatedTo string `json:"relatedTo,omitempty" jsonschema:"Sense ID instead of lemma to list related senses"`
+	Offset    int    `json:"offset,omitempty" jsonschema:"Skip this many results. Use 50 for the second page."`
 }
 
-func cueVectors(ctx context.Context, db *sql.DB, q Lookup) ([]vector, error) {
-	// A dictionary built without neighbors.py still supports normal lookup.
-	var available bool
-	err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='embeddings')").Scan(&available)
-	if err != nil || !available {
-		return nil, err
+func Search(ctx context.Context, db *sql.DB, q Lookup) ([]Sense, error) {
+	q.Lemma = database.LookupTerm(q.Lemma)
+	q.Cue = database.LookupTerm(q.Cue)
+	q.RelatedTo = strings.TrimSpace(q.RelatedTo)
+	if (q.Lang != "en" && q.Lang != "ja") || (q.Lemma == "") == (q.RelatedTo == "") || q.Offset < 0 {
+		return nil, errors.New("provide lang (en/ja), either lemma or relatedTo, and a nonnegative offset")
 	}
-	rows, err := db.QueryContext(ctx, `WITH cue(id) AS (
-	    SELECT ?2 UNION SELECT id FROM senses WHERE lang=?1 AND lemma IN (?2,?3)
-	)
-	SELECT e.vector FROM cue c CROSS JOIN senses s ON s.id=c.id
-	CROSS JOIN embeddings e ON e.sense=s.id WHERE s.lang=?1`, q.Lang, q.Cue, folded(q.Lang, q.Cue))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var cues []vector
-	for rows.Next() {
-		var blob []byte
-		if err := rows.Scan(&blob); err != nil {
-			return nil, err
+
+	if q.RelatedTo != "" {
+		if q.Cue != "" {
+			return nil, errors.New("cue requires a lemma")
 		}
-		v, err := decodeVector(blob)
+		return database.RelatedSenses(ctx, db, q.Lang, q.RelatedTo, q.Offset)
+	}
+	if q.Cue != "" {
+		cues, err := database.CueVectors(ctx, db, q.Lang, q.Cue)
 		if err != nil {
 			return nil, err
 		}
-		cues = append(cues, v)
-	}
-	return cues, rows.Err()
-}
-
-func rankedSenses(ctx context.Context, db *sql.DB, q Lookup, cues []vector) ([]Sense, error) {
-	// Score all matches before paging. A useful cue may be absent from the
-	// materialized neighbor list even if the dictionary has both vectors.
-	rows, err := db.QueryContext(ctx, lemmaMatches+`(SELECT vector FROM embeddings WHERE sense=s.id)`+lemmaOrder,
-		q.Lang, q.Lemma, folded(q.Lang, q.Lemma))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	hits := []Sense{}
-	for rows.Next() {
-		var s Sense
-		var blob []byte
-		if err := rows.Scan(&s.ID, &s.Lemma, &s.Gloss, &s.Reading, &blob); err != nil {
-			return nil, err
-		}
-		if blob != nil {
-			v, err := decodeVector(blob)
+		if len(cues) > 0 {
+			matches, err := database.Candidates(ctx, db, q.Lang, q.Lemma)
 			if err != nil {
 				return nil, err
 			}
-			best := math.Inf(-1)
-			for j := range cues {
-				var dot float64
-				for i, x := range v {
-					dot += x * cues[j][i]
-				}
-				best = max(best, dot)
-			}
-			s.CueScore = &best
+			return dictionary.Rank(matches, cues, q.Offset)
 		}
-		hits = append(hits, s)
 	}
-	if err := rows.Err(); err != nil {
+	return database.LemmaSenses(ctx, db, q.Lang, q.Lemma, q.Offset)
+}
+
+type situationQuery struct {
+	Lang  string `json:"lang" jsonschema:"en or ja"`
+	Sense string `json:"sense,omitempty" jsonschema:"Exact sense ID to focus on. Omit to sample new topics."`
+}
+
+type suggestion struct {
+	Target    Sense   `json:"target"`
+	Neighbors []Sense `json:"neighbors"`
+}
+
+func suggestions(ctx context.Context, db *sql.DB, q situationQuery) ([]suggestion, error) {
+	if q.Lang != "en" && q.Lang != "ja" {
+		return nil, errors.New("expected en or ja")
+	}
+	targets, err := database.ContextTargets(ctx, db, q.Lang, q.Sense)
+	if err != nil {
 		return nil, err
 	}
-	score := func(s Sense) float64 {
-		if s.CueScore == nil {
-			return math.Inf(-1)
+	out := make([]suggestion, 0, len(targets))
+	for _, target := range targets {
+		related, err := database.RelatedSenses(ctx, db, q.Lang, target.ID, 0)
+		if err != nil {
+			return nil, err
 		}
-		return *s.CueScore
+		item := suggestion{Target: target, Neighbors: []Sense{}}
+		seen := map[string]bool{target.Lemma: true}
+		for _, s := range related {
+			if seen[s.Lemma] {
+				continue
+			}
+			seen[s.Lemma] = true
+			item.Neighbors = append(item.Neighbors, s)
+			if len(item.Neighbors) == 5 {
+				break
+			}
+		}
+		out = append(out, item)
 	}
-	slices.SortStableFunc(hits, func(a, b Sense) int { return cmp.Compare(score(b), score(a)) })
-	page := hits[min(len(hits), q.Offset):]
-	return page[:min(len(page), 50)], nil
+	return out, nil
 }
