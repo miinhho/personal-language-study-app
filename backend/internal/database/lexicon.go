@@ -19,6 +19,14 @@ const matchCTE = `WITH matches(id,priority) AS (
     UNION ALL SELECT sense,2 FROM forms WHERE lemma IN (?2,?3)
 `
 
+// Derived Japanese forms are useful fallbacks, but an independently authored
+// word or its direct inflection should rank first.
+const japaneseMatchCTE = `WITH matches(id,priority) AS (
+    SELECT ?2,0
+    UNION ALL SELECT id,1 FROM senses WHERE lang=?1 AND lemma IN (?2,?3)
+    UNION ALL SELECT sense,CASE WHEN ordinal<0 THEN 3 ELSE 2 END FROM forms WHERE lemma IN (?2,?3)
+`
+
 const matchSelect = `)
 SELECT s.id,s.lemma,s.gloss,s.reading,`
 
@@ -27,7 +35,7 @@ const lemmaMatches = matchCTE + matchSelect
 // Only a generated polite form belonging to a verb can establish a stem.
 // This keeps nouns and authored expressions ending in ます out of the match.
 const stemMatches = `
-    UNION ALL SELECT f.sense,3 FROM forms f JOIN usage_hints h ON h.sense=f.sense
+    UNION ALL SELECT f.sense,4 FROM forms f JOIN usage_hints h ON h.sense=f.sense
     WHERE ?1='ja' AND length(?2)>0 AND f.lemma=?2||'ます' AND f.ordinal=0
       AND (lower(h.part_of_speech) LIKE '% verb%' OR lower(h.part_of_speech) LIKE 'verb%')
 `
@@ -49,7 +57,7 @@ func matchingSQL(ctx context.Context, db *sql.DB, lang string) (string, error) {
 		return "", err
 	}
 	if available {
-		return matchCTE + stemMatches + matchSelect, nil
+		return japaneseMatchCTE + stemMatches + matchSelect, nil
 	}
 	return lemmaMatches, nil
 }

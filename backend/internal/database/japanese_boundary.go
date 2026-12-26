@@ -38,9 +38,9 @@ func JapaneseVerbContinuation(ctx context.Context, db *sql.DB, surface, followin
 	var found bool
 	err = db.QueryRowContext(ctx, `SELECT EXISTS(
         SELECT 1 FROM forms f JOIN senses s ON s.id=f.sense JOIN usage_hints h ON h.sense=f.sense
-        WHERE f.lemma IN (SELECT value FROM json_each(?)) AND f.ordinal=0 AND s.lang='ja'
+        WHERE f.lemma IN (SELECT value FROM json_each(?)) AND f.ordinal IN (0,-1) AND s.lang='ja'
           AND (lower(h.part_of_speech) LIKE '% verb%' OR lower(h.part_of_speech) LIKE 'verb%')
-          AND EXISTS(SELECT 1 FROM forms stem WHERE stem.lemma=? AND stem.sense=f.sense AND stem.ordinal=0)
+          AND EXISTS(SELECT 1 FROM forms stem WHERE stem.lemma=? AND stem.sense=f.sense AND stem.ordinal IN (0,-1))
     )`, string(encoded), surface+"ます").Scan(&found)
 	return found, err
 }

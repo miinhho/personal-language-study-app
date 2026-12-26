@@ -6,7 +6,7 @@ from io import BytesIO
 import pytest
 
 from study_pipeline.english import english, noun_aliases, verb_aliases, verb_forms
-from study_pipeline.japanese import japanese, japanese_forms
+from study_pipeline.japanese import japanese, japanese_forms, japanese_potentials
 from study_pipeline.lexicon import SCHEMA
 
 
@@ -256,6 +256,69 @@ def test_japanese_affirmative_conditionals_follow_part_of_speech(lemma, tag, exp
     else:
         assert expected in forms
     assert wrong not in forms
+
+
+@pytest.mark.parametrize(
+    ("lemma", "tag", "potential", "polite"),
+    [
+        ("貰う", "v5u", "貰える", "貰えます"),
+        ("もらう", "v5u", "もらえる", "もらえます"),
+        ("急ぐ", "v5g", "急げる", "急げます"),
+        ("行く", "v5k-s", "行ける", "行けます"),
+        ("帰る", "v5r", "帰れる", "帰れます"),
+        ("話す", "v5s", "話せる", "話せます"),
+    ],
+)
+def test_regular_godan_potential_is_conjugated_as_ichidan(lemma, tag, potential, polite):
+    forms = set(japanese_potentials(lemma, [tag]))
+    assert {potential, polite} <= forms
+    assert polite + "か" not in forms
+
+
+@pytest.mark.parametrize(
+    ("lemma", "tag"),
+    [("貰う", "n"), ("ある", "v5r-i"), ("くださる", "v5aru"), ("食べる", "v1"), ("予約", "vs")],
+)
+def test_potential_projection_does_not_guess_other_classes(lemma, tag):
+    assert not list(japanese_potentials(lemma, [tag]))
+
+
+def test_potential_alias_keeps_its_source_sense_and_lower_priority():
+    def entry(word, tag, number):
+        return {
+            "id": str(number),
+            "kanji": [],
+            "kana": [{"text": word, "appliesToKanji": []}],
+            "sense": [
+                {
+                    "gloss": [{"text": word, "lang": "eng"}],
+                    "partOfSpeech": [tag],
+                    "appliesToKana": ["*"],
+                    "appliesToKanji": ["*"],
+                    "related": [],
+                    "antonym": [],
+                    "field": [],
+                    "misc": [],
+                }
+            ],
+        }
+
+    words = [entry("もらう", "v5u", 1), entry("もらえる", "v1", 2)]
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.executescript(SCHEMA)
+        japanese(db, BytesIO(json.dumps({"words": words}).encode()), {})
+        assert set(
+            db.execute("""
+            SELECT s.lemma,f.ordinal FROM forms f JOIN senses s ON s.id=f.sense
+            WHERE f.lemma='もらえます'
+        """)
+        ) == {("もらう", -1), ("もらえる", 0)}
+        assert set(
+            db.execute("""
+            SELECT s.lemma,f.ordinal FROM forms f JOIN senses s ON s.id=f.sense
+            WHERE f.lemma='もらえる'
+        """)
+        ) == {("もらう", -1), ("もらえる", 1)}
 
 
 def test_japanese_constructions_are_linked_to_the_original_sense():

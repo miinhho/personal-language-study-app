@@ -36,6 +36,7 @@ def key(lang: str, source: str) -> str:
     return lang + "-" + sha256(source.encode()).hexdigest()[:24]
 
 
-# Ordinal zero denotes a search alias, never an authored JMdict spelling.
-# Don't resolve dictionary cross-references through aliases.
+# Zero denotes an ordinary search alias, negative values derived forms.
+# Positive ordinals identify authored JMdict spellings.
 ALIAS = "INSERT OR IGNORE INTO forms VALUES(?, '', ?, 0)"
+DERIVED_ALIAS = "INSERT OR IGNORE INTO forms VALUES(?, '', ?, -1)"

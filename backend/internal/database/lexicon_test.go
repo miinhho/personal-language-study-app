@@ -71,3 +71,33 @@ func TestJapaneseVerbStemRequiresGeneratedPoliteForm(t *testing.T) {
 		}
 	}
 }
+
+func TestJapaneseDerivedFormsRankAfterIndependentSenses(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	_, err = db.Exec(`CREATE TABLE senses(id,lang,lemma,gloss,reading);
+        CREATE TABLE forms(lemma,reading,sense,ordinal);
+        CREATE TABLE usage_hints(sense,part_of_speech);
+        INSERT INTO senses VALUES ('a-base','ja','貰う','receive','もらう'),('z-independent','ja','もらえる','can receive','もらえる');
+        INSERT INTO forms VALUES ('もらえる','','a-base',-1),('もらえます','','a-base',-1),
+            ('もらえる','もらえる','z-independent',1),('もらえます','','z-independent',0);
+        INSERT INTO usage_hints VALUES ('a-base','Godan verb'),('z-independent','Ichidan verb');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, term := range []string{"もらえる", "もらえます"} {
+		hits, err := LemmaSenses(t.Context(), db, "ja", term, 0)
+		if err != nil || len(hits) != 2 || hits[0].ID != "z-independent" || hits[1].ID != "a-base" {
+			t.Fatalf("%s: %+v %v", term, hits, err)
+		}
+		if ok, err := ValidSurface(t.Context(), db, "ja", "a-base", "貰う", term); err != nil || !ok {
+			t.Fatalf("derived surface: %t %v", ok, err)
+		}
+		if ok, err := ValidSurface(t.Context(), db, "ja", "z-independent", "もらえる", "もらえた"); err != nil || ok {
+			t.Fatalf("unregistered surface: %t %v", ok, err)
+		}
+	}
+}

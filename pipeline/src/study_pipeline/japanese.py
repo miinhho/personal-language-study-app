@@ -4,7 +4,7 @@ import sqlite3
 
 import ijson
 
-from .lexicon import ALIAS, EDGE, clean, key
+from .lexicon import ALIAS, DERIVED_ALIAS, EDGE, clean, key
 
 
 def variants(word, sense):
@@ -119,6 +119,20 @@ def japanese_forms(word, tags):
             yield stem + te + "る"
 
 
+def japanese_potentials(word, tags):
+    # Regular godan potentials become ichidan verbs. Keep these derived forms
+    # separate from direct inflections and independently authored senses.
+    for tag in tags:
+        if tag not in GODAN:
+            continue
+        ending = GODAN[tag][0]
+        if not word.endswith(ending):
+            continue
+        potential = word[:-1] + GODAN_CONDITIONAL[ending] + "る"
+        yield potential
+        yield from japanese_forms(potential, ("v1",))
+
+
 def japanese(db: sqlite3.Connection, stream, labels: dict[str, str]):
     count = 0
     links = []
@@ -154,11 +168,15 @@ def japanese(db: sqlite3.Connection, stream, labels: dict[str, str]):
                 ),
             )
             aliases = {r for form, r in forms if r != form}
+            derived = set()
             for form, reading in forms:
                 aliases.update(japanese_forms(form, tags))
+                derived.update(japanese_potentials(form, tags))
                 if reading != form:
                     aliases.update(japanese_forms(reading, tags))
+                    derived.update(japanese_potentials(reading, tags))
             db.executemany(ALIAS, ((form, sid) for form in sorted(aliases)))
+            db.executemany(DERIVED_ALIAS, ((form, sid) for form in sorted(derived - aliases)))
             for kind in ("related", "antonym"):
                 for ref in sense[kind]:
                     ordinal = ref[-1] if isinstance(ref[-1], int) else None
