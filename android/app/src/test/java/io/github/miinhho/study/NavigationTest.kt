@@ -109,7 +109,7 @@ class NavigationTest {
         val uid = mutableStateOf<String?>(null)
         ui.setContent {
             StudyTheme("en") {
-                SettingsScreen("en", Settings(), "로그인", {}, {}, { uid.value = "local-test-owner" }, uid.value)
+                SettingsScreen(StudyState(), "로그인", {}, {}, { _, _ -> }, { uid.value = "local-test-owner" }, uid.value)
             }
         }
         ui.onNodeWithText("local-test-owner").assertDoesNotExist()

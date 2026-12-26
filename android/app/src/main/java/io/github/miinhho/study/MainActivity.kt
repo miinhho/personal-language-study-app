@@ -190,7 +190,7 @@ internal fun StudyApp(state: StudyState, model: StudyViewModel, connect: () -> U
                     Page.Settings -> {
                         val status by Sync.status.collectAsStateWithLifecycle()
                         val setupUid by Sync.setupUid.collectAsStateWithLifecycle()
-                        SettingsScreen(state.lang, state.settings, status, ::back, ::configure, connect, setupUid)
+                        SettingsScreen(state, status, ::back, ::configure, model::changeGeneration, connect, setupUid)
                     }
                 }
             }

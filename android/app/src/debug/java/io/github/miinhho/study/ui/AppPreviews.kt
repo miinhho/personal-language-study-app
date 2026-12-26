@@ -2,6 +2,7 @@ package io.github.miinhho.study.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
+import io.github.miinhho.study.model.GenerationSettings
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Settings
@@ -11,7 +12,7 @@ import io.github.miinhho.study.model.StudyState
 @Composable
 fun OwnerSetupPreview() {
     StudyTheme("en") {
-        SettingsScreen("en", Settings(), "소유자 UID 등록 필요", {}, {}, {}, "sampleOwnerForLocalPreview")
+        SettingsScreen(StudyState(), "소유자 UID 등록 필요", {}, {}, { _, _ -> }, {}, "sampleOwnerForLocalPreview")
     }
 }
 
@@ -19,7 +20,8 @@ fun OwnerSetupPreview() {
 @Composable
 fun EnglishSettings() {
     StudyTheme("en") {
-        SettingsScreen("en", Settings(), "동기화 완료", {}, {}, {})
+        val state = StudyState(unreadCounts = mapOf("en" to 6, "ja" to 21))
+        SettingsScreen(state, "동기화 완료", {}, {}, { _, _ -> }, {})
     }
 }
 
@@ -27,7 +29,12 @@ fun EnglishSettings() {
 @Composable
 fun JapaneseSettings() {
     StudyTheme("ja") {
-        SettingsScreen("ja", Settings(mask = true), "연결 실패 · 자동 재시도 예정", {}, {}, {})
+        val state = StudyState(
+            lang = "ja", settings = Settings(mask = true),
+            generationSettings = mapOf("en" to GenerationSettings(daily = 0), "ja" to GenerationSettings(10, 100)),
+            unreadCounts = mapOf("ja" to 99),
+        )
+        SettingsScreen(state, "연결 실패 · 자동 재시도 예정", {}, {}, { _, _ -> }, {})
     }
 }
 

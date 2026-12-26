@@ -1,5 +1,6 @@
 package io.github.miinhho.study.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -9,6 +10,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -22,29 +24,42 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.miinhho.study.books.BookSearch
+import io.github.miinhho.study.model.GenerationSettings
 import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.StudyState
 import io.github.miinhho.study.practice.PracticeSearch
 
 @Composable
 fun SettingsScreen(
-    lang: String,
-    config: Settings,
+    state: StudyState,
     status: String,
     back: () -> Unit,
     change: (Settings.() -> Settings) -> Unit,
+    changeGeneration: (String, GenerationSettings.() -> GenerationSettings) -> Unit,
     connect: () -> Unit,
     setupUid: String? = null,
 ) {
+    val config = state.settings
     Column(Modifier.fillMaxSize()) {
         TopBar("학습 설정", back)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 21.dp)) {
+            Section("새 실습")
+            Text(
+                "아직 열지 않은 실습이 한도에 도달하면 보충을 멈춰요. 변경 사항은 PC와 동기화한 다음 날부터 적용돼요.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            for ((code, name) in listOf("en" to "영어", "ja" to "일본어")) {
+                GenerationOption(name, state.generation(code), state.unreadCount(code)) { updated ->
+                    changeGeneration(code) { updated }
+                }
+            }
             Section("대화 표시")
             Option("한국어 번역", config.translation) { change { copy(translation = it) } }
-            if (lang == "ja") {
+            if (state.lang == "ja") {
                 Option("후리가나", config.furigana) { change { copy(furigana = it) } }
             }
             Option("내 대사 가리기", config.mask) { change { copy(mask = it) } }
@@ -80,6 +95,67 @@ fun SettingsScreen(
                 Text("EDRDG 이용 조건 · CC BY-SA 4.0")
             }
         }
+    }
+}
+
+@Composable
+private fun GenerationOption(name: String, config: GenerationSettings, unread: Int, save: (GenerationSettings) -> Unit) {
+    var editing by rememberSaveable { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "수정") { editing = true }
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            val daily = if (config.daily == 0) "보충 일시정지" else "하루 최대 ${config.daily}편"
+            Text("$name · $daily", fontWeight = FontWeight.Medium)
+            Text(
+                "이 기기의 새 실습 ${unread}편 · 한도 ${config.unreadLimit}편",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Icon(Icons.Outlined.Edit, "$name 새 실습 설정", tint = MaterialTheme.colorScheme.primary)
+    }
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    if (editing) {
+        var daily by rememberSaveable { mutableStateOf(config.daily.toString()) }
+        var limit by rememberSaveable { mutableStateOf(config.unreadLimit.toString()) }
+        val count = daily.toIntOrNull()?.takeIf { it in 0..10 }
+        val cap = limit.toIntOrNull()?.takeIf { it in 1..100 }
+        AlertDialog(
+            onDismissRequest = { editing = false },
+            title = { Text("$name 새 실습") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = daily, onValueChange = { daily = it },
+                        label = { Text("하루 보충량") }, singleLine = true,
+                        supportingText = { Text("0~10편 · 0이면 보충 일시정지") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                        isError = count == null,
+                    )
+                    OutlinedTextField(
+                        value = limit, onValueChange = { limit = it },
+                        label = { Text("새 실습 한도") }, singleLine = true,
+                        supportingText = { Text("1~100편") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                        isError = cap == null,
+                    )
+                    Text("오늘 동기화하면 내일부터 적용돼요.")
+                }
+            },
+            dismissButton = { TextButton({ editing = false }) { Text("취소") } },
+            confirmButton = {
+                TextButton(
+                    enabled = count != null && cap != null,
+                    onClick = {
+                        if (count == null || cap == null) return@TextButton
+                        save(config.copy(daily = count, unreadLimit = cap))
+                        editing = false
+                    },
+                ) { Text("저장") }
+            },
+        )
     }
 }
 
