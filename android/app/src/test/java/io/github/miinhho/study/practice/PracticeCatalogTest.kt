@@ -97,6 +97,33 @@ class PracticeCatalogTest {
     }
 
     @Test
+    fun learnerSpeechWinsEqualMatchesAndKeepsPartnerFallback() {
+        val partnerLine = reply.copy(mine = false)
+        val partner = train.copy(lines = listOf(partnerLine))
+        val both = morning.copy(lines = listOf(partnerLine, reply))
+        for (memory in listOf(Memory("w", due = 100, rating = 3), Memory("w", due = 150, rating = 2))) {
+            val catalog = PracticeCatalog(state.copy(practices = listOf(partner, both), words = listOf(word.copy(memory = memory))))
+            assertEquals(listOf(both, partner), catalog.list(0))
+            assertEquals(reply, catalog.suggestions.getValue(both.id).example)
+            assertEquals(partnerLine, catalog.suggestions.getValue(partner.id).example)
+            assertTrue(catalog.suggestions.getValue(both.id).learnerSpeech)
+        }
+    }
+
+    @Test
+    fun strongerDueMatchStillWinsOverLearnerSpeech() {
+        val otherUsage = usage.copy(lemma = "leave", sense = "depart")
+        val partner = train.copy(lines = listOf(reply.copy(mine = false)))
+        val learner = morning.copy(lines = listOf(reply.copy(uses = listOf(otherUsage))))
+        val words = listOf(
+            word.copy(memory = Memory("w", due = 100, rating = 3)),
+            word.copy(id = "other", lemma = "leave", sense = "depart", memory = Memory("other", due = 150, rating = 2)),
+        )
+        val catalog = PracticeCatalog(state.copy(practices = listOf(learner, partner), words = words))
+        assertEquals(listOf(partner, learner), catalog.list(0))
+    }
+
+    @Test
     fun coldStartExampleContainsItsDisplayedExpression() {
         val suggestion = PracticeCatalog(state).suggestions.getValue(morning.id)
         assertEquals(reply, suggestion.example)

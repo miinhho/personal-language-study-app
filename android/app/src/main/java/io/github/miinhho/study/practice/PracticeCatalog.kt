@@ -13,6 +13,7 @@ internal data class Suggestion(
     val reason: String,
     val example: Line,
     val keyword: String?,
+    val learnerSpeech: Boolean = false,
 ) {
     val exampleKeyword get() = keyword ?: example.uses.firstOrNull()?.lemma
 }
@@ -55,6 +56,7 @@ internal class PracticeCatalog(private val state: StudyState, category: String? 
         var score = 0
         var example = practice.lines.firstOrNull { it.uses.isNotEmpty() } ?: practice.lines.first()
         var keyword: String? = null
+        var learnerSpeech = false
         for (line in practice.lines) {
             for (usage in line.uses) {
                 val word = words[usage.lemma to usage.sense] ?: continue
@@ -62,10 +64,11 @@ internal class PracticeCatalog(private val state: StudyState, category: String? 
                 val due = memory == null || memory.due <= state.now
                 val difficult = memory?.rating == 1 || memory?.rating == 2
                 val weight = (if (due) 4 else 0) + (if (difficult) 2 else 0)
-                if (weight > score) {
+                if (weight > score || (weight > 0 && weight == score && line.mine && !learnerSpeech)) {
                     score = weight
                     keyword = usage.lemma
                     example = line
+                    learnerSpeech = line.mine
                 }
             }
         }
@@ -75,7 +78,7 @@ internal class PracticeCatalog(private val state: StudyState, category: String? 
             related -> "관심 있는 주제의 대화"
             else -> "새로 도착한 대화"
         }
-        return Suggestion(score + if (related) 1 else 0, reason, example, keyword)
+        return Suggestion(score + if (related) 1 else 0, reason, example, keyword, learnerSpeech)
     }
 
     private val latest = compareByDescending<Practice> { it.createdAt }.thenBy { it.id }
@@ -91,6 +94,7 @@ internal class PracticeCatalog(private val state: StudyState, category: String? 
                 1 -> compareByDescending<Practice> { state.progress[it.id]?.lastAt }
                 2 -> compareByDescending<Practice> { state.progress[it.id]?.savedAt }
                 else -> compareByDescending<Practice> { suggestions.getValue(it.id).score }
+                    .thenByDescending { suggestions.getValue(it.id).learnerSpeech }
             }
             PracticeOrder.NAME -> compareBy<Practice, String>(Collator.getInstance(Locale.KOREAN)) { it.title }
             PracticeOrder.NEWEST -> latest
