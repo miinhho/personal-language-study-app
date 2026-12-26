@@ -80,6 +80,26 @@ test("only the owner may read deliveries or create pending events", async () => 
     await check(403, owner, event, undefined, "DELETE");
 });
 
+test("generation settings use the same immutable owner-only event envelope", async () => {
+    const owner = await signIn("study-owner");
+    const other = await signIn("stranger");
+    const id = randomUUID();
+    const path = "study-owner/events/" + id;
+    const payload = JSON.stringify({
+        id, kind: "generation", lang: "en", at: 1798156800000, day: "2026-12-25",
+        generation: { daily: 0, unreadLimit: 20 },
+    });
+    const fields = { ...pending, payload: { stringValue: payload } };
+    await check(403, other, path, fields);
+    await check(200, owner, path, fields);
+    await check(403, other, path);
+    await check(403, owner, path, {
+        ...fields, payload: { stringValue: payload.replace('"daily":0', '"daily":10') },
+    });
+    await check(403, owner, path, { ...fields, acked: ack.acked });
+    await check(403, owner, path, undefined, "DELETE");
+});
+
 test("practice updates are limited to one forward ACK", async () => {
     const owner = await signIn("study-owner");
     const other = await signIn("stranger");

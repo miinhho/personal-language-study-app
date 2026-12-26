@@ -172,8 +172,9 @@ func TestEmulator(t *testing.T) {
 		fixture(t, "data/generated-events.json", &events)
 	} else {
 		fixture(t, "contracts/practice.json", &p)
-		events = make([]json.RawMessage, 1)
+		events = make([]json.RawMessage, 2)
 		fixture(t, "contracts/event.json", &events[0])
+		fixture(t, "contracts/generation.json", &events[1])
 	}
 	if len(events) == 0 {
 		t.Fatal("no events")

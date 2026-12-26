@@ -181,3 +181,49 @@ func TestMemorySnapshots(t *testing.T) {
 		t.Fatal("accepted inconsistent grade")
 	}
 }
+
+func TestGenerationSettings(t *testing.T) {
+	var fixtureEvent Event
+	fixture(t, "generation", &fixtureEvent)
+	if err := fixtureEvent.Validate(); err != nil || fixtureEvent.Generation == nil ||
+		fixtureEvent.Generation.Daily != 0 || fixtureEvent.Generation.UnreadLimit != 20 {
+		t.Fatalf("invalid fixture: %+v, %v", fixtureEvent, err)
+	}
+	const prefix = `{"id":"settings","kind":"generation","lang":"en","at":1798156800000,"day":"2026-12-25","generation":`
+	for _, settings := range []string{
+		`{"daily":0,"unreadLimit":1}`,
+		`{"daily":10,"unreadLimit":100}`,
+	} {
+		e, err := DecodeEvent([]byte(prefix + settings + "}"))
+		if err != nil || e.Validate() != nil {
+			t.Fatalf("rejected %s: %v, %v", settings, err, e.Validate())
+		}
+	}
+	for _, tail := range []string{
+		`null}`, `{}}`, `{"unreadLimit":20}}`, `{"daily":0}}`,
+		`{"daily":null,"unreadLimit":20}}`, `{"daily":0,"unreadLimit":null}}`,
+		`{"daily":-1,"unreadLimit":20}}`, `{"daily":11,"unreadLimit":20}}`,
+		`{"daily":1,"unreadLimit":0}}`, `{"daily":1,"unreadLimit":101}}`,
+		`{"daily":1.5,"unreadLimit":20}}`, `{"daily":0,"unreadLimit":20,"extra":0}}`,
+		`{"daily":0,"daily":1,"unreadLimit":20}}`,
+		`{"Daily":0,"unreadLimit":20}}`,
+		`{"daily":0,"unreadLimit":20},"rating":0}`,
+		`{"daily":0,"unreadLimit":20},"practiceId":""}`,
+		`{"daily":0,"unreadLimit":20},"progress":null}`,
+	} {
+		e, err := DecodeEvent([]byte(prefix + tail))
+		if err == nil && e.Validate() == nil {
+			t.Fatalf("accepted invalid generation event: %s", tail)
+		}
+	}
+	e := fixtureEvent
+	e.Kind, e.PracticeID, e.Progress = "position", "p", &Progress{PracticeID: "p"}
+	if e.Validate() == nil {
+		t.Fatal("accepted generation settings on another event")
+	}
+	e = fixtureEvent
+	e.Progress = &Progress{}
+	if e.Validate() == nil {
+		t.Fatal("accepted unrelated progress on generation event")
+	}
+}

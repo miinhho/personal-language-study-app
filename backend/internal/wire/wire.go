@@ -78,22 +78,30 @@ type Memory struct {
 	Parameters string  `json:"parameters"`
 }
 
+// Generation is the daily production setting recorded by the mobile client.
+// Its effective date is the day after the event's local change date.
+type Generation struct {
+	Daily       int `json:"daily"`
+	UnreadLimit int `json:"unreadLimit"`
+}
+
 type Event struct {
-	ID         string    `json:"id"`
-	Lang       string    `json:"lang"`
-	Kind       string    `json:"kind"`
-	At         int64     `json:"at"`
-	Day        string    `json:"day"`
-	PracticeID string    `json:"practiceId,omitempty"`
-	WordID     string    `json:"wordId,omitempty"`
-	Source     *Source   `json:"source,omitempty"`
-	Progress   *Progress `json:"progress,omitempty"`
-	Folder     *Folder   `json:"folder,omitempty"`
-	Memory     *Memory   `json:"memory,omitempty"`
-	Rating     int       `json:"rating,omitempty"`
-	Direction  string    `json:"direction,omitempty"`
-	Algorithm  string    `json:"algorithm,omitempty"`
-	Parameters string    `json:"parameters,omitempty"`
+	ID         string      `json:"id"`
+	Lang       string      `json:"lang"`
+	Kind       string      `json:"kind"`
+	At         int64       `json:"at"`
+	Day        string      `json:"day"`
+	PracticeID string      `json:"practiceId,omitempty"`
+	WordID     string      `json:"wordId,omitempty"`
+	Source     *Source     `json:"source,omitempty"`
+	Progress   *Progress   `json:"progress,omitempty"`
+	Folder     *Folder     `json:"folder,omitempty"`
+	Memory     *Memory     `json:"memory,omitempty"`
+	Generation *Generation `json:"generation,omitempty"`
+	Rating     int         `json:"rating,omitempty"`
+	Direction  string      `json:"direction,omitempty"`
+	Algorithm  string      `json:"algorithm,omitempty"`
+	Parameters string      `json:"parameters,omitempty"`
 }
 
 var idPattern = regexp.MustCompile("^[A-Za-z0-9_-]{1,128}$")
@@ -193,6 +201,27 @@ func DecodeEvent(data []byte) (Event, error) {
 	if err := json.Unmarshal(data, &e, json.RejectUnknownMembers(true)); err != nil {
 		return Event{}, err
 	}
+	if e.Kind == "generation" {
+		// Zero daily means paused, so distinguish a missing value from zero.
+		// Decode the exact shape to reject unrelated fields even when empty.
+		var required struct {
+			ID         string `json:"id"`
+			Lang       string `json:"lang"`
+			Kind       string `json:"kind"`
+			At         int64  `json:"at"`
+			Day        string `json:"day"`
+			Generation *struct {
+				Daily       *int `json:"daily"`
+				UnreadLimit *int `json:"unreadLimit"`
+			} `json:"generation"`
+		}
+		if err := json.Unmarshal(data, &required, json.RejectUnknownMembers(true)); err != nil {
+			return Event{}, err
+		}
+		if required.Generation == nil || required.Generation.Daily == nil || required.Generation.UnreadLimit == nil {
+			return Event{}, errors.New("missing generation settings")
+		}
+	}
 	if e.Source != nil {
 		// Unlike Progress, Source has no default coordinates. Both zeroes
 		// are meaningful, so checking the decoded integers is insufficient.
@@ -237,7 +266,16 @@ func (e Event) Validate() error {
 	if e.Kind != "collect" && e.Kind != "grade" && (e.WordID != "" || e.Memory != nil) {
 		return errors.New("unexpected memory")
 	}
+	if e.Kind != "generation" && e.Generation != nil {
+		return errors.New("unexpected generation settings")
+	}
 	switch e.Kind {
+	case "generation":
+		g := e.Generation
+		if e.PracticeID == "" && e.Progress == nil && e.Source == nil && e.Folder == nil &&
+			g != nil && g.Daily >= 0 && g.Daily <= 10 && g.UnreadLimit >= 1 && g.UnreadLimit <= 100 {
+			return nil
+		}
 	case "open", "position", "bookmark", "repeat", "play":
 		p := e.Progress
 		if practice && e.Folder == nil && e.Source == nil && p != nil && p.PracticeID == e.PracticeID &&

@@ -6,7 +6,7 @@ Firestore 경로는 `users/{uid}/practices/{id}`와 `users/{uid}/events/{id}`다
 
 [영어](practice.json)와 [일본어](practice-ja.json)의 lines는 발화 순서다. line은 0부터 시작한다. text는 불변이며 변경 시 새 실습 ID를 부여한다. start와 end는 **정규화하지 않은 원문 UTF-16 코드 단위로 센 [start, end)** 다. 이모지 🚆는 두 단위다. reading과 translation은 별도로 표시한다. 범위는 서로 겹치지 않게 정렬하고 서로게이트 쌍을 나누지 않는다. surface는 범위와 정확히 일치해야 한다. 재생 offset도 같은 단위다. 사용자가 임의로 고른 표현에는 `manual:{practiceId}:{line}:{start}:{end}` 의미 ID를 붙인다.
 
-발화의 선택 필드 `chunks`는 해당 문맥에서 익힐 구절을 최대 8개 담는다. 구절은 시작 위치 오름차순, 시작 위치가 같으면 끝 위치 내림차순으로 정렬한다. 구절끼리 또는 `uses`와 겹치거나 서로 포함될 수 있지만 같은 범위를 중복 등록할 수 없다. 각 항목은 용례와 같은 필드를 사용하며 `lemma`는 원문 `surface`와 같다. `sense`는 `chunk:{practiceId}:{line}:{start}:{end}`로 구성하고 `meaning`에는 문맥에 맞는 한국어 뜻을 적는다. 구절 ID는 사전 의미 ID를 나타내지 않는다. 구절을 수집하거나 조회할 수 있지만 사전 기반 개인화와 복습 생성의 의미 대상으로 사용하지 않는다. 구형 실습은 `chunks`를 생략한다. 이 선택 필드를 사용하는 PC는 지원하는 모바일 앱 배포 후 활성화한다.
+발화의 선택 필드 `chunks`는 해당 문맥에서 익힐 구절을 최대 8개 담는다. 구절은 시작 위치 오름차순, 시작 위치가 같으면 끝 위치 내림차순으로 정렬한다. 구절끼리 또는 `uses`와 겹치거나 서로 포함될 수 있지만 같은 범위를 중복 등록할 수 없다. 각 항목은 용례와 같은 필드를 사용하며 `lemma`는 원문 `surface`와 같다. `sense`는 `chunk:{practiceId}:{line}:{start}:{end}`로 구성하고 `meaning`에는 문맥에 맞는 한국어 뜻을 적는다. 구절 ID는 사전 의미 ID를 나타내지 않는다. 구형 실습은 `chunks`를 생략한다. 이 선택 필드를 사용하는 PC는 지원하는 모바일 앱 배포 후 활성화한다.
 
 [열람 이벤트](event.json)의 at과 모든 시각은 Unix 밀리초, day는 활동 시 기기에서 기록한 ISO 현지 날짜다. lang은 en 또는 ja다.
 
@@ -17,6 +17,13 @@ Firestore 경로는 `users/{uid}/practices/{id}`와 `users/{uid}/events/{id}`다
 | collect | practiceId, source, wordId, memory |
 | grade | wordId, memory, rating(1~4), direction, algorithm, parameters |
 | folder, deleteFolder | folder와 소속 wordIds |
+| generation | generation의 daily(0~10), unreadLimit(1~100) |
+
+[생성 설정 예시](generation.json)의 daily가 0이면 자동 생성을 멈춘다.
+두 설정값은 항상 함께 보낸다. day는 기기에서 설정을 바꾼 현지 날짜이고,
+PC는 다음 현지 날짜부터 해당 설정을 적용한다. 언어별 이벤트는 수신 순서와 관계없이
+at이 가장 큰 것을 우선하며, at이 같으면 ID로 순서를 결정한다.
+설정 이벤트에는 실습, 학습 진행, 복습 평가 등의 추가 필드를 넣지 않는다.
 
 필드 정의는 [Kotlin](../android/app/src/main/java/io/github/miinhho/study/model/Models.kt), [기억 상태](../android/app/src/main/java/io/github/miinhho/study/model/Fsrs.kt), [Go](../backend/internal/wire/wire.go)에 있다. 필드 이름은 대소문자를 구분하고 중복하지 않는다. 선택 필드는 생략할 수 있다. 실습 태그와 폴더의 wordIds는 각각 중복 없이 보낸다.
 
