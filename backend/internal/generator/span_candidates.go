@@ -46,6 +46,9 @@ func spanCandidates(ctx context.Context, lex *sql.DB, p wire.Practice) ([]spanCa
 	terms := make(map[string]bool)
 	for line, l := range p.Lines[:min(len(p.Lines), 8)] {
 		add := func(start, end, weight int, surface string) {
+			if p.Lang == "en" && utf8.RuneCountInString(surface) == 1 {
+				return
+			}
 			for _, u := range l.Uses {
 				if start < u.End && u.Start < end {
 					return
@@ -127,25 +130,30 @@ func spanCandidates(ctx context.Context, lex *sql.DB, p wire.Practice) ([]spanCa
 	for _, span := range spans {
 		// The reviewer identifies an option by its line and literal quote.
 		// Never ask it to infer which occurrence the offset points to.
-		if len(hits[span.term]) != 0 && strings.Count(p.Lines[span.line].Text, span.surface) == 1 {
+		if len(hits[span.term]) != 0 && spanHasPlausibleSpelling(p.Lang, span.surface, hits[span.term]) &&
+			strings.Count(p.Lines[span.line].Text, span.surface) == 1 {
 			eligible = append(eligible, span)
 		}
 	}
-	// Prefer dictionary expressions and learner turns before isolated words.
+	// Prefer learner turns and dictionary expressions. For equally useful
+	// options, favor fewer senses so more distinct words fit in the review.
 	slices.SortFunc(eligible, func(a, b spanTerm) int {
-		if n := cmp.Compare(spanPhraseRank(p.Lang, hits[b.term]), spanPhraseRank(p.Lang, hits[a.term])); n != 0 {
-			return n
-		}
 		if p.Lines[a.line].Mine != p.Lines[b.line].Mine {
 			if p.Lines[a.line].Mine {
 				return -1
 			}
 			return 1
 		}
-		if n := cmp.Compare(b.weight, a.weight); n != 0 {
+		if n := cmp.Compare(spanPhraseRank(p.Lang, hits[b.term]), spanPhraseRank(p.Lang, hits[a.term])); n != 0 {
+			return n
+		}
+		if n := cmp.Compare(spanWordRank(p.Lang, b.surface), spanWordRank(p.Lang, a.surface)); n != 0 {
 			return n
 		}
 		if n := cmp.Compare(len(hits[a.term]), len(hits[b.term])); n != 0 {
+			return n
+		}
+		if n := cmp.Compare(b.weight, a.weight); n != 0 {
 			return n
 		}
 		if n := cmp.Compare(a.line, b.line); n != 0 {
@@ -159,27 +167,35 @@ func spanCandidates(ctx context.Context, lex *sql.DB, p wire.Practice) ([]spanCa
 	var selected []spanTerm
 	var perLine [8]int
 	alternatives := 0
-	// First distribute candidates across turns, then allow a second per turn.
-	for cap := 1; cap <= 2 && len(selected) < 8; cap++ {
-		for _, span := range eligible {
-			if len(selected) == 8 {
-				break
-			}
-			if alternatives+len(hits[span.term]) > 20 || perLine[span.line] >= cap || slices.ContainsFunc(selected, func(s spanTerm) bool {
-				if s.line == span.line && span.start < s.end && s.start < span.end {
-					return true
+	// Distribute options across learner turns before spending the remaining
+	// budget on partner turns. Four spans per learner turn allow ordinary
+	// content words to survive alongside a useful dictionary expression.
+	for _, mine := range []bool{true, false} {
+		limit := 4
+		if !mine {
+			limit = 2
+		}
+		for cap := 1; cap <= limit && len(selected) < 16; cap++ {
+			for _, span := range eligible {
+				if len(selected) == 16 {
+					break
 				}
-				return slices.ContainsFunc(hits[s.term], func(a spanSense) bool {
-					return slices.ContainsFunc(hits[span.term], func(b spanSense) bool {
-						return a.lemma == b.lemma
+				if p.Lines[span.line].Mine != mine || alternatives+len(hits[span.term]) > 40 || perLine[span.line] >= cap || slices.ContainsFunc(selected, func(s spanTerm) bool {
+					if s.line == span.line && span.start < s.end && s.start < span.end {
+						return true
+					}
+					return slices.ContainsFunc(hits[s.term], func(a spanSense) bool {
+						return slices.ContainsFunc(hits[span.term], func(b spanSense) bool {
+							return a.lemma == b.lemma
+						})
 					})
-				})
-			}) {
-				continue
+				}) {
+					continue
+				}
+				selected = append(selected, span)
+				perLine[span.line]++
+				alternatives += len(hits[span.term])
 			}
-			selected = append(selected, span)
-			perLine[span.line]++
-			alternatives += len(hits[span.term])
 		}
 	}
 	var result []spanCandidate
@@ -191,6 +207,42 @@ func spanCandidates(ctx context.Context, lex *sql.DB, p wire.Practice) ([]spanCa
 		}
 	}
 	return result, nil
+}
+
+// Short kana strings can match readings of unrelated kanji words across
+// grammatical boundaries. Keep longer kana spellings and explicit headwords.
+func spanHasPlausibleSpelling(lang, surface string, hits []spanSense) bool {
+	if lang != "ja" || utf8.RuneCountInString(surface) > 3 {
+		return true
+	}
+	for _, r := range surface {
+		if !unicode.Is(unicode.Hiragana, r) {
+			return true
+		}
+	}
+	for _, hit := range hits {
+		if hit.lemma == surface {
+			return true
+		}
+	}
+	return false
+}
+
+// Short function-like forms are often dictionary headwords with unrelated
+// senses. Prefer substantive forms when the review budget is limited.
+func spanWordRank(lang, surface string) int {
+	if lang == "en" {
+		if utf8.RuneCountInString(surface) >= 3 {
+			return 1
+		}
+		return 0
+	}
+	if utf8.RuneCountInString(surface) >= 3 || strings.ContainsFunc(surface, func(r rune) bool {
+		return unicode.Is(unicode.Han, r) || unicode.Is(unicode.Katakana, r)
+	}) {
+		return 1
+	}
+	return 0
 }
 
 // Japanese expressions often contain an internal particle. English
@@ -271,7 +323,7 @@ func spanDictionaryHits(ctx context.Context, lex *sql.DB, lang string, terms []s
 		      SELECT term,min(id) id,lemma,gloss,pos FROM details GROUP BY term,lemma,gloss,pos
 		    ), ranked AS (
 		      SELECT *,count(*) OVER (PARTITION BY term) total FROM distinct_senses
-		    ) SELECT term,id,lemma,gloss,pos FROM ranked WHERE total<=16 ORDER BY term,id`
+		    ) SELECT term,id,lemma,gloss,pos FROM ranked WHERE total<=64 ORDER BY term,id`
 		rows, err := lex.QueryContext(ctx, query, args...)
 		if err != nil {
 			return nil, err
@@ -298,7 +350,7 @@ func spanDictionaryHits(ctx context.Context, lex *sql.DB, lang string, terms []s
 	// Offer every distinct content sense for a term or none of them. Picking
 	// the first few IDs would silently hide the correct contextual sense.
 	for term, hits := range result {
-		if len(hits) > 8 {
+		if len(hits) > 12 {
 			delete(result, term)
 		}
 	}
@@ -306,8 +358,10 @@ func spanDictionaryHits(ctx context.Context, lex *sql.DB, lang string, terms []s
 }
 
 func contentPOS(pos string) bool {
-	p := strings.ToLower(pos)
-	for _, excluded := range []string{"particle", "auxiliary", "pronoun", "preposition", "determiner", "article", "conjunction", "prefix", "suffix"} {
+	// A noun can have a later description such as "nouns which may take
+	// the genitive case particle". Only the primary POS is a category.
+	p := strings.ToLower(strings.SplitN(pos, ",", 2)[0])
+	for _, excluded := range []string{"particle", "auxiliary", "pronoun", "preposition", "determiner", "article", "conjunction", "prefix", "suffix", "interjection"} {
 		if strings.Contains(p, excluded) {
 			return false
 		}

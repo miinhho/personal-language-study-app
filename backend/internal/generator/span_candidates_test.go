@@ -15,6 +15,18 @@ import (
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
+func TestSpanContentAndSpelling(t *testing.T) {
+	if !contentPOS("noun (common), nouns which may take the genitive case particle 'no'") ||
+		contentPOS("particle, sentence ending particle") || contentPOS("interjection") {
+		t.Fatal("incorrect primary POS classification")
+	}
+	if spanHasPlausibleSpelling("ja", "はどう", []spanSense{{lemma: "波動"}}) ||
+		!spanHasPlausibleSpelling("ja", "うれしい", []spanSense{{lemma: "嬉しい"}}) ||
+		!spanHasPlausibleSpelling("ja", "また", []spanSense{{lemma: "また"}}) {
+		t.Fatal("incorrect kana spelling filter")
+	}
+}
+
 func TestSpanCandidatesExactFormsAndAmbiguity(t *testing.T) {
 	lex, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "lex.db"))
 	if err != nil {
@@ -33,7 +45,9 @@ func TestSpanCandidatesExactFormsAndAmbiguity(t *testing.T) {
 	      ('catch1','en','catch','one'),('catch2','en','catch','two'),('catch3','en','catch','three'),
 	      ('catch4','en','catch','four'),('catch5','en','catch','five'),
 	      ('catch6','en','catch','six'),('catch7','en','catch','seven'),
-	      ('catch8','en','catch','eight'),('catch9','en','catch','nine');
+('catch8','en','catch','eight'),('catch9','en','catch','nine'),
+('catch10','en','catch','ten'),('catch11','en','catch','eleven'),
+('catch12','en','catch','twelve'),('catch13','en','catch','thirteen');
 	    INSERT INTO forms VALUES('looked after','phrase'),('預かって','ja'),('待って','ja2');
 	    INSERT INTO usage_hints VALUES
 	      ('phrase','verb'),('look','verb'),('cat','noun'),('the','article'),
@@ -56,6 +70,13 @@ func TestSpanCandidatesExactFormsAndAmbiguity(t *testing.T) {
 	got, err = spanCandidates(t.Context(), lex, p)
 	if err != nil || len(got) != 1 || got[0].Line != 1 {
 		t.Fatalf("learner first, repeated and ambiguous occurrences omitted: %v %v", got, err)
+	}
+	if _, err := lex.Exec("DELETE FROM senses WHERE id='catch13'"); err != nil {
+		t.Fatal(err)
+	}
+	senses, err := spanDictionaryHits(t.Context(), lex, "en", []string{"catch"})
+	if err != nil || len(senses["catch"]) != 12 {
+		t.Fatalf("all twelve distinct senses must be retained: %v %v", senses, err)
 	}
 	p = wire.Practice{Lang: "ja", Lines: []wire.Line{
 		{Text: "😀私が預かっておく。"}, {Text: "ここで待って。"},
@@ -120,13 +141,23 @@ func TestSpanCandidatesOnDialogueFile(t *testing.T) {
 		}
 		lang := p.Lang
 		got, err := spanCandidates(ctx, lex, p)
-		if err != nil || len(got) > 20 {
+		if err != nil || len(got) > 40 {
 			t.Fatalf("%s %d: %+v %v", lang, count, got, err)
 		}
 		if os.Getenv("STUDY_SPAN_TRACE") != "" {
 			for _, c := range got {
 				t.Logf("%s %d line=%d surface=%q lemma=%q gloss=%q", lang, count, c.Line, c.Usage.Surface, c.Usage.Lemma, c.Gloss)
 			}
+		}
+		if os.Getenv("STUDY_SPAN_JSON") != "" {
+			data, err := json.Marshal(struct {
+				ID         string          `json:"id"`
+				Candidates []spanCandidate `json:"candidates"`
+			}{p.ID, got})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("SPAN_JSON %s", data)
 		}
 		again, err := spanCandidates(ctx, lex, p)
 		if err != nil || !reflect.DeepEqual(got, again) {
