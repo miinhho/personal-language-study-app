@@ -16,11 +16,11 @@ import io.github.miinhho.study.ui.StudyTheme
 @Composable
 private fun EverydayCovers() = Covers(
     "여행·이동" to "막차 시간 확인",
-    "여행·이동" to "공항 가는 버스",
-    "여행·이동" to "호텔에 짐 맡기기",
+    "공항버스" to "공항 가는 버스",
+    "숙박" to "호텔에 짐 맡기기",
     "일상" to "늦잠을 잔 아침",
     "카페·식당" to "커피 한 잔의 여유",
-    "카페·식당" to "저녁 예약 변경",
+    "식당" to "저녁 예약 변경",
 )
 
 @Preview(name = "상황별 표지 · 새 분류", widthDp = 664, heightDp = 696)

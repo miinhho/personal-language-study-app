@@ -9,7 +9,6 @@ import io.github.miinhho.study.model.StudyState
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -29,23 +28,30 @@ class PracticeCatalogTest {
     private val state = StudyState(practices = listOf(morning, train), now = 100)
 
     @Test
-    fun coverFollowsContextAndIsIndependentOfArrivalOrder() {
-        val item = train.copy(category = "출장", title = "공항 가는 버스", situation = "출국장으로 이동")
-        assertEquals(CoverMotif.BUS, item.coverScene().motif)
-        assertEquals(item.coverScene(), item.copy(createdAt = 1234).coverScene())
-        assertNotEquals(item.coverScene(), item.copy(id = "second").coverScene())
-        assertNotEquals(item.coverScene(), item.copy(lang = "ja").coverScene())
-        assertEquals(CoverMotif.RAIL, train.coverScene().motif)
-        assertTrue(train.coverScene().evening)
+    fun categoryFixesTheIllustrationAndLanguageSelectsThePalette() {
+        val bus = train.copy(
+            id = "airport", title = "공항 가는 버스", situation = "정류장에서 길 묻기",
+            tags = listOf("버스"), createdAt = 1234,
+        )
+        assertEquals(CoverScene(CoverMotif.RAIL, false), train.coverScene())
+        assertEquals(train.coverScene(), bus.coverScene())
+        assertEquals(CoverScene(CoverMotif.RAIL, true), bus.copy(lang = "ja").coverScene())
     }
 
     @Test
-    fun anUnfamiliarCategoryUsesSituationThenTagsThenNeutralArt() {
-        val item = train.copy(title = "예약을 바꿀 때", category = "동네 생활", situation = "방문 전", tags = emptyList())
-        assertEquals(CoverMotif.DIALOGUE, item.coverScene().motif)
-        assertEquals(CoverMotif.HEALTH, item.copy(situation = "병원에서 진료").coverScene().motif)
-        assertEquals(CoverMotif.STUDY, item.copy(tags = listOf("도서관")).coverScene().motif)
-        assertEquals(CoverMotif.WORK, item.copy(category = "업무").coverScene().motif)
+    fun categoryArtworkUsesWholeLabelsAndFallsBackToDialogue() {
+        val cases = mapOf(
+            "일상" to CoverMotif.HOME, "여행·이동" to CoverMotif.RAIL,
+            "카페·식당" to CoverMotif.COFFEE, "친구·관계" to CoverMotif.FRIENDS,
+            "업무" to CoverMotif.WORK, "쇼핑" to CoverMotif.SHOP,
+            "공항버스" to CoverMotif.BUS, "숙박" to CoverMotif.TRAVEL,
+            "식당" to CoverMotif.MEAL, "평생 교육" to CoverMotif.STUDY,
+            "건강 관리" to CoverMotif.HEALTH, "처음 만난 이웃" to CoverMotif.DIALOGUE,
+            "Business" to CoverMotif.WORK, "bus" to CoverMotif.BUS, "busy" to CoverMotif.DIALOGUE,
+        )
+        for ((category, expected) in cases) {
+            assertEquals(category, expected, train.copy(category = category).coverScene().motif)
+        }
     }
 
     @Test

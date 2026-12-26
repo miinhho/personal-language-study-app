@@ -83,7 +83,7 @@ private fun categoryIcon(name: String): ImageVector = when (CoverMotif.match(nam
     CoverMotif.HEALTH -> Icons.Outlined.LocalHospital
     CoverMotif.HOME -> Icons.Outlined.Home
     CoverMotif.FRIENDS -> Icons.Outlined.People
-    CoverMotif.DIALOGUE, null -> Icons.Outlined.ChatBubbleOutline
+    CoverMotif.DIALOGUE -> Icons.Outlined.ChatBubbleOutline
 }
 
 @Composable
@@ -199,7 +199,7 @@ private val insideKoreanWord = Regex("(?<=[가-힣])(?=[가-힣])")
 
 @Composable
 internal fun Cover(practice: Practice, suggestion: Suggestion, open: () -> Unit) {
-    val scene = remember(practice) { practice.coverScene() }
+    val scene = practice.coverScene()
     val (background, ink) = when (scene.motif) {
         CoverMotif.HOME, CoverMotif.FRIENDS -> Color(0xFFE0EADF) to Color(0xFF234F40)
         CoverMotif.COFFEE, CoverMotif.MEAL -> Color(0xFFEEE1C8) to Color(0xFF66512B)

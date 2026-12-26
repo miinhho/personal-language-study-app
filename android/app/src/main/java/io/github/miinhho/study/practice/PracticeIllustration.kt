@@ -25,11 +25,11 @@ private fun CoverScene.vector(ink: Color): ImageVector {
     val accent = Color(if (japanese) 0xFFAC4B32 else 0xFF326AA3)
     return ImageVector.Builder(motif.name, 210.dp, 185.dp, 210f, 185f).apply {
         val sun = if (japanese) Color(0xFFEAA075) else Color(0xFFEFBF75)
-        fill(sun, "M${skyX - 41} 56a41 41 0 1 0 82 0a41 41 0 1 0 -82 0")
-        if (evening) {
-            line(paper, 3f, "M${skyX - 42} 53h84m-79 9h78m-72 9h66", .65f)
+        fill(sun, "M93 56a41 41 0 1 0 82 0a41 41 0 1 0 -82 0")
+        if (motif == CoverMotif.RAIL) {
+            line(paper, 3f, "M92 53h84m-79 9h78m-72 9h66", .65f)
         } else {
-            line(Color.White, 4f, "M${skyX - 75} 35h36m-22 7h17", .84f)
+            line(Color.White, 4f, "M59 35h36m-22 7h17", .84f)
         }
         if (motif != CoverMotif.RAIL && motif != CoverMotif.HOME && motif != CoverMotif.COFFEE) {
             fill(ink, "M20 145H210V185H6Z", .13f)
