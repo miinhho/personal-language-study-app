@@ -504,6 +504,7 @@ func (run reviewSession) release(ctx context.Context, request plan, accepted []w
 				}
 			}
 		}
+		run.extras.attach(&accepted[i])
 		ready = append(ready, accepted[i])
 	}
 	if rejected != nil {

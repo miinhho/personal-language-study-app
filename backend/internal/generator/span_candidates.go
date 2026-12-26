@@ -121,15 +121,23 @@ func spanCandidates(ctx context.Context, lex *sql.DB, p wire.Practice) ([]spanCa
 	}
 	eligible := spans[:0]
 	for _, span := range spans {
-		if len(hits[span.term]) != 0 {
+		// The reviewer identifies an option by its line and literal quote.
+		// Never ask it to infer which occurrence the offset points to.
+		if len(hits[span.term]) != 0 && strings.Count(p.Lines[span.line].Text, span.surface) == 1 {
 			eligible = append(eligible, span)
 		}
 	}
 	// Prefer multiword expressions in English and longer dictionary forms in
-	// Japanese. Stable ties favor earlier dialogue positions.
+	// Japanese. Prefer learner turns at equal length, then earlier dialogue positions.
 	slices.SortFunc(eligible, func(a, b spanTerm) int {
 		if n := cmp.Compare(b.weight, a.weight); n != 0 {
 			return n
+		}
+		if p.Lines[a.line].Mine != p.Lines[b.line].Mine {
+			if p.Lines[a.line].Mine {
+				return -1
+			}
+			return 1
 		}
 		if n := cmp.Compare(a.line, b.line); n != 0 {
 			return n

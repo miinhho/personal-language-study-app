@@ -29,7 +29,7 @@ Reconstruct the common ground from spoken lines only. Plans are intended outcome
 - Earlier speech: Does it assert or confirm that something was already said, listed, offered or agreed in this exchange? Check the actual list, speaker, polarity and quantity. An affirmative answer about a past speech act needs earlier words establishing that fact beyond the question itself. Use "unsupported" for an absent or contradicted claim.
 - Prerequisites: Before giving a specific answer, choosing for someone or acting on their behalf, could this speaker distinguish the intended option? Vary an unstated private detail of the other person while holding the dialogue fixed. If that could change the correct response and the speaker has no access to it, use "unknown" and identify the missing detail and its consequence in evidence. A vague reply to a clarifying question may leave the original choice unresolved. Do not assume a private detail is shared just because the person asking knows it.
 - Use "supported" for an established dependency with "source" (earlier zero-based line number) and "quote" (exact substring establishing the relevant detail). Omit source and quote for other values. A missing prerequisite takes precedence over a supported fact.
-- Use "none" when no such dependency is needed. Speakers can report their own actions or knowledge, answer ordinary factual questions directly, point to a shared visible object, ask for missing information or give explicitly conditional advice. Require no citation for these. A direct answer about the world can establish a new fact now, but cannot supply its own unstated premise.
+- Use "none" when no such dependency is needed. Speakers can report their own actions or knowledge, answer ordinary factual questions directly, point to a shared visible object, ask for missing information or give explicitly conditional advice. Require no citation for these. Separate the private input the asker must supply from ordinary public or professional knowledge the responder can supply. If the asker has identified the specific item, service or place, a knowledgeable reply may supply its properties or directions without the asker first explaining them. Do not require the dialogue to document the responder’s expertise. A direct answer about the world can establish a new fact now, but cannot supply its own unstated premise.
 2. effect: Use "advance" for an answer, action, new information, genuine request or appropriate social turn. A service provider reading back the agreed action to close an order before execution is an operational commitment (advance), even when it repeats details. Distinguish this from asking for the same information again. For a recheck of already provided information use "confirm" only with prior="supported" and one extra field "trigger" quoting exact words in this current original line that introduce a competing interpretation, a new application or an explicit risk. Explain that distinction in evidence. A restatement of an unambiguous rule, even as a yes/no question with different wording, is "redundant". Do not invent confusion or consequences. If the speaker simply asks a new question, use advance. Omit trigger unless confirming.
 Give concise Korean evidence for both decisions. A prior of unsupported or unknown, or an effect of redundant, rejects the item. Still report all turns and all four checks.
 roles: Follow mine=true as the learner and mine=false as the partner. Check who asks, offers, acts and responds across turns. Reject substantive contradictions in speaker roles, location or timing. Allow ordinary ellipsis and shared context.
@@ -217,13 +217,16 @@ func (r reviewSession) judge(ctx context.Context, practices []wire.Practice, rec
 		if err != nil {
 			return "", err
 		}
-		return r.ask(ctx, "release", r.releaseInstructions(prompt, items, recent))
+		return r.ask(ctx, "release", r.extras.prompt(items, true)+r.releaseInstructions(prompt, items, recent))
 	}
 	raw, err := ask(practices)
 	if err != nil {
 		return nil, err
 	}
 	reasons, retry, err := decodeRelease(raw, practices)
+	if reasons != nil {
+		r.extras.confirm(practices, raw, retry)
+	}
 	if err == nil {
 		return reasons, nil
 	}
@@ -260,6 +263,7 @@ func (r reviewSession) judge(ctx context.Context, practices []wire.Practice, rec
 	if err != nil {
 		return nil, err
 	}
+	r.extras.confirm(subset, raw, nil)
 	if reasons == nil {
 		return fixed, nil
 	}

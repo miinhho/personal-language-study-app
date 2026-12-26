@@ -50,6 +50,11 @@ func TestSpanCandidatesExactFormsAndAmbiguity(t *testing.T) {
 		got[0].Usage.Start != 5 || got[0].Usage.End != 17 || got[1].Usage.Sense != "cat" {
 		t.Fatalf("unexpected candidates: %+v", got)
 	}
+	p = wire.Practice{Lang: "en", Lines: []wire.Line{{Text: "The cat."}, {Mine: true, Text: "My cat."}, {Mine: true, Text: "A cat and a cat."}}}
+	got, err = spanCandidates(t.Context(), lex, p)
+	if err != nil || len(got) != 2 || got[0].Line != 1 || got[1].Line != 0 {
+		t.Fatalf("learner first, ambiguous occurrence omitted: %v %v", got, err)
+	}
 	p = wire.Practice{Lang: "ja", Lines: []wire.Line{
 		{Text: "😀私が預かっておく。"}, {Text: "ここで待って。"},
 	}}
@@ -61,10 +66,10 @@ func TestSpanCandidatesExactFormsAndAmbiguity(t *testing.T) {
 }
 
 // Exercise the actual generated dialogues and read-only dictionary when provided.
-func TestSpanCandidatesAuditData(t *testing.T) {
-	path, root := os.Getenv("STUDY_TEST_LEXICON"), os.Getenv("STUDY_TEST_AUDIT11")
-	if path == "" || root == "" {
-		t.Skip("STUDY_TEST_LEXICON and STUDY_TEST_AUDIT11 not set")
+func TestSpanCandidatesOnDialogueFile(t *testing.T) {
+	path, fixture := os.Getenv("STUDY_LOOKUP_DB"), os.Getenv("STUDY_SPAN_FIXTURE")
+	if path == "" || fixture == "" {
+		t.Skip("STUDY_LOOKUP_DB and STUDY_SPAN_FIXTURE not set")
 	}
 	ctx := t.Context()
 	lex, err := database.OpenLexicon(ctx, path)
@@ -72,49 +77,53 @@ func TestSpanCandidatesAuditData(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer lex.Close()
-	for _, lang := range []string{"en", "ja"} {
-		file, err := os.Open(filepath.Join(root, "ordinary", lang, "raw.jsonl"))
-		if err != nil {
+	file, err := os.Open(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scanner := bufio.NewScanner(file)
+	defer file.Close()
+	count := 0
+	for scanner.Scan() {
+		count++
+		var p wire.Practice
+		if err := json.Unmarshal(scanner.Bytes(), &p); err != nil {
 			t.Fatal(err)
 		}
-		scanner := bufio.NewScanner(file)
-		for count := 0; count < 12 && scanner.Scan(); count++ {
-			var p wire.Practice
-			if err := json.Unmarshal(scanner.Bytes(), &p); err != nil {
-				t.Fatal(err)
+		lang := p.Lang
+		got, err := spanCandidates(ctx, lex, p)
+		if err != nil || len(got) > 20 {
+			t.Fatalf("%s %d: %+v %v", lang, count, got, err)
+		}
+		again, err := spanCandidates(ctx, lex, p)
+		if err != nil || !reflect.DeepEqual(got, again) {
+			t.Fatalf("%s %d: unstable result", lang, count)
+		}
+		for _, c := range got {
+			u := c.Usage
+			units := utf16.Encode([]rune(p.Lines[c.Line].Text))
+			if u.Start < 0 || u.End > len(units) || u.End <= u.Start ||
+				string(utf16.Decode(units[u.Start:u.End])) != u.Surface || u.Meaning != "" {
+				t.Fatalf("invalid span: %+v", c)
 			}
-			got, err := spanCandidates(ctx, lex, p)
-			if err != nil || len(got) == 0 || len(got) > 20 {
-				t.Fatalf("%s %d: %+v %v", lang, count, got, err)
+			for _, old := range p.Lines[c.Line].Uses {
+				if u.Start < old.End && old.Start < u.End {
+					t.Fatalf("overlapping annotation: %+v", c)
+				}
 			}
-			again, err := spanCandidates(ctx, lex, p)
-			if err != nil || !reflect.DeepEqual(got, again) {
-				t.Fatalf("%s %d: unstable result", lang, count)
+			valid, err := database.ValidSurface(ctx, lex, lang, u.Sense, u.Lemma, u.Surface)
+			if err != nil || !valid {
+				t.Fatalf("unregistered candidate: %+v %v", c, err)
 			}
-			for _, c := range got {
-				u := c.Usage
-				units := utf16.Encode([]rune(p.Lines[c.Line].Text))
-				if u.Start < 0 || u.End > len(units) || u.End <= u.Start ||
-					string(utf16.Decode(units[u.Start:u.End])) != u.Surface || u.Meaning != "" {
-					t.Fatalf("invalid span: %+v", c)
-				}
-				for _, old := range p.Lines[c.Line].Uses {
-					if u.Start < old.End && old.Start < u.End {
-						t.Fatalf("overlapping annotation: %+v", c)
-					}
-				}
-				valid, err := database.ValidSurface(ctx, lex, lang, u.Sense, u.Lemma, u.Surface)
-				if err != nil || !valid {
-					t.Fatalf("unregistered candidate: %+v %v", c, err)
-				}
-				if strings.TrimSpace(c.Gloss) == "" {
-					t.Fatalf("missing gloss: %+v", c)
-				}
+			if strings.TrimSpace(c.Gloss) == "" {
+				t.Fatalf("missing gloss: %+v", c)
 			}
 		}
-		if err := scanner.Err(); err != nil {
-			t.Fatal(err)
-		}
-		file.Close()
+	}
+	if err := scanner.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if count == 0 {
+		t.Fatal("empty dialogue fixture")
 	}
 }

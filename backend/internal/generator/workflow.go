@@ -15,6 +15,7 @@ import (
 )
 
 type reviewSession struct {
+	extras         suggestions
 	previous       map[string]*draftRevision
 	revisions      map[string]*draftRevision
 	indexed        bool
@@ -55,7 +56,7 @@ func (r reviewSession) checkpointAsk(ctx context.Context, stage, prompt string, 
 }
 
 func (s StockSource) session(db *sql.DB, lang, id string) reviewSession {
-	return reviewSession{source: s, db: db, lang: lang, id: id, assigned: make(map[string]sceneBrief)}
+	return reviewSession{source: s, db: db, lang: lang, id: id, extras: make(suggestions), assigned: make(map[string]sceneBrief)}
 }
 
 func (r reviewSession) ask(ctx context.Context, stage, prompt string) (string, error) {
@@ -137,6 +138,19 @@ func (r reviewSession) initialLexical(ctx context.Context, lex *sql.DB, drafts [
 	if err != nil {
 		return nil, err
 	}
+	options := make(suggestions)
+	if r.indexed && r.extras != nil {
+		for _, p := range drafts {
+			candidates, err := spanCandidates(ctx, lex, p)
+			if err != nil {
+				return nil, err
+			}
+			if len(candidates) > 0 {
+				options[p.ID] = candidates
+			}
+		}
+		prompt = options.prompt(drafts, false) + prompt
+	}
 	raw, err := r.checkpointAsk(ctx, "lexical", prompt, func(raw string) error {
 		_, err := CheckReview(raw, len(drafts))
 		return err
@@ -144,7 +158,11 @@ func (r reviewSession) initialLexical(ctx context.Context, lex *sql.DB, drafts [
 	if err != nil {
 		return nil, err
 	}
-	return CheckReview(raw, len(drafts))
+	reasons, err := CheckReview(raw, len(drafts))
+	if err == nil && len(options) > 0 {
+		err = r.extras.propose(ctx, lex, drafts, options, raw)
+	}
+	return reasons, err
 }
 
 // An independent lexical pass needs the original lines and dictionary entries,
