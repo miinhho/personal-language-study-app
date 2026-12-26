@@ -155,4 +155,12 @@ func TestColdStartAndRepeatedStock(t *testing.T) {
 	if err != nil || p.Target == nil || p.Target.Sense != "rail" {
 		t.Fatalf("same scene suppressed review: %+v %v", p.Target, err)
 	}
+	count, exists := p.UnreadByCategory["여행·이동"]
+	if !exists || count != 0 || p.UnreadByCategory["주거"] != 1 || len(p.UnreadByCategory) != 2 {
+		t.Fatalf("opened and waiting stock: %v", p.UnreadByCategory)
+	}
+	other, err := makePlan(ctx, db, lex, "ja", 4)
+	if err != nil || len(other.UnreadByCategory) != 0 {
+		t.Fatalf("cross-language stock: %v %v", other, err)
+	}
 }

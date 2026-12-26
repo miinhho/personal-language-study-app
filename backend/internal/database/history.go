@@ -13,9 +13,10 @@ type ReviewHistory struct {
 }
 
 type GenerationHistory struct {
-	Interest     string
-	RecentTitles []string
-	Reviews      []ReviewHistory
+	Interest         string
+	RecentTitles     []string
+	UnreadByCategory map[string]int
+	Reviews          []ReviewHistory
 }
 
 // Count each recently selected dialogue once, regardless of playback loops.
@@ -69,7 +70,29 @@ func HistoryForGeneration(ctx context.Context, db *sql.DB, lang string, now int6
 	if err != nil && err != sql.ErrNoRows {
 		return h, err
 	}
-	rows, err := tx.QueryContext(ctx, "SELECT substr(title,1,100) FROM practices WHERE lang=? ORDER BY created_at DESC,id DESC LIMIT 12", lang)
+	// Include empty shelves. A previously opened category remains a useful
+	// browsing destination even when all its dialogues have been consumed.
+	rows, err := tx.QueryContext(ctx, `SELECT s.category,sum(`+unopened+`)
+		FROM practices p JOIN situations s ON p.situation=s.id
+		WHERE p.lang=? AND length(s.category)<=100
+		GROUP BY s.category ORDER BY count(*) DESC,max(p.created_at) DESC,s.category LIMIT 24`, lang)
+	if err != nil {
+		return h, err
+	}
+	defer rows.Close()
+	h.UnreadByCategory = make(map[string]int)
+	for rows.Next() {
+		var name string
+		var count int
+		if err := rows.Scan(&name, &count); err != nil {
+			return h, err
+		}
+		h.UnreadByCategory[name] = count
+	}
+	if err := rows.Err(); err != nil {
+		return h, err
+	}
+	rows, err = tx.QueryContext(ctx, "SELECT substr(title,1,100) FROM practices WHERE lang=? ORDER BY created_at DESC,id DESC LIMIT 12", lang)
 	if err != nil {
 		return h, err
 	}

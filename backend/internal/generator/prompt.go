@@ -15,11 +15,11 @@ import (
 
 const instruction = `Create one short natural %s dialogue for a Korean speaker. Return only one JSON object:
 {"lang":"%s","title":"short Korean title","situation":"Korean description","category":"short Korean category","tags":["topic"],"lines":[{"mine":false,"text":"original","reading":"kana for whole line if Japanese","translation":"Korean","uses":[{"start":0,"end":5,"surface":"exact substring","lemma":"dictionary form","sense":"exact lookup id","meaning":"contextual Korean meaning"}]}]}
-Use 4-8 turns with both mine values. Create a fresh, concrete everyday situation. Choose a short Korean category for browsing. Keep topic tags separate.
+Use 4-8 turns with both mine values. Create a fresh, concrete everyday situation. Group by broad real-life activity, not vocabulary. Reuse a matching Korean label from unreadByCategory exactly. When several settings fit, favor less stocked ones. Introduce a short, reusable Korean category only for a distinct activity. Put narrow topics in tags.
 First decide what the speakers are trying to do. With no target, look up a familiar expression that fits that purpose and choose its precise sense. Call study situations with lang and the chosen sense ID (target.sense when given). Check usage and register. A synset example may use a synonym. Do not reproduce examples. Neighbors are optional inspiration only.
 Use study lookup with the expression or a review sense ID. Select the sense matching this context. Copy its id to sense and its canonical lemma to lemma, even for inflected text. Use relatedTo for alternatives. Never invent IDs.
 For ambiguous words, pass a nearby same-language dictionary word or sense ID as cue. Treat cueScore as a hint and verify the gloss.
-Verify that each surface is the actual spelling or inflection of its lemma here. Never assign the ID of a synonym or a merely related expression. Check the part of speech and paraphrase this specific sense in Korean.
+Look up each inflected surface and confirm the chosen ID appears. If unsupported, rewrite naturally using a registered form. Never assign the ID of a synonym or a merely related expression. Check the part of speech and paraphrase this specific sense in Korean.
 Use at least one expression, preferably one per line. Sort non-overlapping ranges by start. Count UTF-16 units from zero, exclusive end.
 Always include mine, uses (empty array when needed), and both offsets even when start is zero. For Japanese, write the full pronunciation in kana without kanji.
 Avoid repeating recent dialogues. Prefer the interest category when it fits.
@@ -33,10 +33,11 @@ type reviewTarget struct {
 }
 
 type plan struct {
-	Interest string        `json:"interest,omitempty"`
-	Recent   []string      `json:"recentTitles,omitempty"`
-	Target   *reviewTarget `json:"target,omitempty"`
-	seen     map[string]bool
+	UnreadByCategory map[string]int `json:"unreadByCategory,omitempty"`
+	Interest         string         `json:"interest,omitempty"`
+	Recent           []string       `json:"recentTitles,omitempty"`
+	Target           *reviewTarget  `json:"target,omitempty"`
+	seen             map[string]bool
 }
 
 // Compare descriptions independently of the browsing category and title.
@@ -56,6 +57,12 @@ func makePlan(ctx context.Context, db, lexicon *sql.DB, lang string, now int64) 
 		return plan{}, err
 	}
 	p := plan{Interest: h.Interest, Recent: h.RecentTitles}
+	p.UnreadByCategory = make(map[string]int)
+	for name, count := range h.UnreadByCategory {
+		if validCategory(name) {
+			p.UnreadByCategory[name] = count
+		}
+	}
 	for _, candidate := range h.Reviews {
 		seen := make(map[string]bool)
 		target := reviewTarget{Sense: candidate.Sense}
@@ -82,10 +89,7 @@ func makePlan(ctx context.Context, db, lexicon *sql.DB, lang string, now int64) 
 		}
 		hit, err := database.SenseContext(ctx, lexicon, lang, target.Sense)
 		if err != nil {
-			return plan{}, err
-		}
-		if hit.Target.ID != target.Sense {
-			return plan{}, fmt.Errorf("review sense %q missing from %s dictionary", target.Sense, lang)
+			return plan{}, fmt.Errorf("look up review sense %q in %s dictionary: %w", target.Sense, lang, err)
 		}
 		target.Lemma = hit.Target.Lemma
 		p.Target = &target

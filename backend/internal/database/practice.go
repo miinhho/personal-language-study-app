@@ -100,8 +100,8 @@ func save(ctx context.Context, db *sql.DB, p wire.Practice, owner string, target
 	return tx.Commit()
 }
 
-const unreadQuery = `SELECT count(*) FROM practices p WHERE p.lang=?
-        AND NOT EXISTS (SELECT 1 FROM events WHERE practice=p.id AND kind='open' AND lang=p.lang)`
+const unopened = `NOT EXISTS (SELECT 1 FROM events WHERE practice=p.id AND kind='open' AND lang=p.lang)`
+const unreadQuery = `SELECT count(*) FROM practices p WHERE p.lang=? AND ` + unopened
 
 // Unread includes unsent practices. Neither delivery nor bookmarks consume stock.
 func Unread(ctx context.Context, db *sql.DB, lang string) (int, error) {
