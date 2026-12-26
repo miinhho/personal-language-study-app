@@ -19,11 +19,16 @@ go build -o bin/study.exe ./cmd/server
 
 ```powershell
 .\bin\study.exe -lang ja -lookup 急ぐ
+.\bin\study.exe -lang ja -lookup 急いで
+.\bin\study.exe -lang en -lookup bank -cue river
+.\bin\study.exe -lang en -lookup run -offset 50
 $senses = .\bin\study.exe -lang en -lookup train | ConvertFrom-Json
 $senses | Format-Table id, gloss
 .\bin\study.exe -lang en -related $senses[0].id
 .\bin\study.exe -db data/demo.sqlite -import ..\data\practice.json
 ```
+
+한 번에 최대 50건을 반환한다. 다음 페이지는 `-offset`을 50씩 늘린다. `-cue`에는 같은 언어의 기본형이나 의미 ID를 넣는다. 단서 벡터가 없으면 기존 순서를 유지한다. MCP의 `lookup`에서도 `offset`과 `cue`를 쓸 수 있다.
 
 `practice.json`은 직접 준비한 [실습 계약](../contracts/) 형식의 UTF-8 JSON 한 건이다. 파일 크기는 500,000바이트 이내이며 두 화자가 2~20번 발화한다. ID와 생성 시각을 생략하면 PC가 발급한다. 제목·번역·문맥상 의미는 한국어로, 일본어 발화에는 가나 읽기를 넣는다. `uses`에 사전의 의미 ID와 기본형을 함께 넣는다. 원문 범위, 언어, 사전 연결과 대화 중복을 검사하고 SQLite와 전송 대기열에 한 번에 반영한다. 뜻의 문맥 적합성과 대화의 자연스러움은 사람이 추가로 검토한다.
 
@@ -43,7 +48,11 @@ $env:FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080'
 .\bin\study.exe -db data/demo.sqlite -backup "data/backup-$(Get-Date -Format yyyyMMdd-HHmmss).sqlite"
 ```
 
+복구할 때는 [백업과 복원 절차](RECOVERY.md)에 따라 새 경로로 복원한 뒤 재고를 확인한다.
+
 ## Codex로 실습 재고 보충
+
+관심 분류는 최근에 선택한 서로 다른 실습 최대 24편에서 집계한다. 읽지 않은 실습에 이미 등장하는 의미는 복습 후보에서 제외한다. 같은 DB에서 같은 언어를 동시에 보충하면 한 작업만 생성 요청을 보낸다. 비정상 종료로 잠금이 남으면 최대 5분 후 다시 시도한다.
 
 실제 생성은 [Codex ACP](https://github.com/agentclientprotocol/codex-acp)를 설치하고 로그인한 뒤 사용량과 전송 범위를 확인하고 실행한다. 사용 중인 계정에 비용이 발생할 수 있다. 에뮬레이터와 단위 테스트에는 이 단계가 필요 없다.
 

@@ -19,6 +19,28 @@
 3. 에뮬레이터가 종료되면 `$env:STUDY_GENERATED = "1"`을 설정하고 `firebase`에서 `npm test`를 실행한다. 이후 이 환경 변수를 제거한다.
 4. 대화가 재전송되어도 한 번만 저장되고, ACK 전에 연결이 끊어져도 로컬 변경이 남는지 확인한다. 별도의 Go 연결 복구 테스트에서는 모바일 요청을 인증된 REST 클라이언트로 재현한다.
 
+### 실제 사전과 장기 기록으로 부하 확인
+
+[사전 구축](../pipeline/README.md)을 마친 후 저장소 루트의 새 PowerShell에서 실행한다. Go, GCC, JDK와 Android SDK를 설정하고 `firebase`에서 `npm ci`를 먼저 실행한다. 이 검사는 테스트용 `data/bulk45.jsonl`을 덮어쓴다.
+
+```powershell
+$env:STUDY_LOOKUP_DB = (Resolve-Path pipeline/data/lexicon.sqlite).Path
+$env:STUDY_CUE_DB = $env:STUDY_LOOKUP_DB
+$env:STUDY_BULK_TEST = "1"
+$env:STUDY_HISTORY_TEST = "1"
+$env:STUDY_SDK_TEST = "1"
+$env:STUDY_PC_TEST = "1"
+Set-Location backend
+go test -count=1 ./...
+if ($LASTEXITCODE) { throw "Go tests failed" }
+go build -o bin/study.exe ./cmd/server
+if ($LASTEXITCODE) { throw "Go build failed" }
+Set-Location ../firebase
+.\node_modules\.bin\firebase.cmd emulators:exec --project demo-study --only auth,firestore '..\android\gradlew.bat -p ..\android :app:testDebugUnitTest'
+```
+
+실제 사전 의미에 연결한 영어·일본어 실습 각 72편을 여러 번에 걸쳐 전달하고 ACK 전 재수신과 학습 기록 반영을 확인한다. 대화는 테스트용으로 작성한 상황을 변형해 만들며 외부 모델을 호출하지 않는다. 별도 Room 검사에서는 730일치 합성 기록을 읽고 새 기록을 추가한다. 최초 조회는 전체 기록을 읽으므로 실기기에서 초기 로딩과 메모리도 확인한다. 끝나면 테스트용 PowerShell을 닫는다.
+
 ### 해석 범위
 
 - Android는 API 35 Robolectric에서 Room과 Compose를 검증한다. 기존 출시 DB가 없어 v1 마이그레이션은 Outbox가 없는 스키마로 재현한다.

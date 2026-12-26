@@ -29,9 +29,7 @@ $env:Path = "$HOME\.local\bin;$HOME\scoop\apps\go\current\bin;C:\msys64\ucrt64\b
 $env:CGO_ENABLED = "1"
 Set-Location pipeline
 uv sync --locked
-uv run --locked python lexicon.py
-uv run --locked python neighbors.py --vocabulary everyday.txt
-uv run --locked python quality.py
+uv run --locked python build_dictionary.py
 Set-Location ..\backend
 go build -o bin/study.exe ./cmd/server
 .\bin\study.exe -db data/demo.sqlite -check
