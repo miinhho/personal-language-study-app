@@ -138,3 +138,21 @@ func TestOptionalProofFailureDoesNotReopenAnApprovedDialogue(t *testing.T) {
 		t.Fatal(calls)
 	}
 }
+
+func TestApprovalJoinsByExactContentBeforeOptionNumber(t *testing.T) {
+	items := []wire.Practice{{ID: "p"}}
+	one := spanCandidate{Line: 0, Usage: wire.Usage{Surface: "Could", Meaning: "할 수 있을까요", Sense: "modal"}}
+	two := spanCandidate{Line: 1, Usage: wire.Usage{Surface: "separately", Meaning: "따로", Sense: "apart"}}
+	s := suggestions{"p": {one, two}}
+	s.confirm(items, `[{"index":0,"keep":[{"option":0,"line":0,"surface":"Could","meaning":"따로"},{"option":0,"line":1,"surface":"separately","meaning":"따로"}]}]`)
+	if !slices.Equal(s["p"], []spanCandidate{two}) {
+		t.Fatal(s)
+	}
+	other := two
+	other.Usage.Sense = "another"
+	s["p"] = []spanCandidate{one, two, other}
+	s.confirm(items, `[{"index":0,"keep":[{"option":0,"line":1,"surface":"separately","meaning":"따로"}]}]`)
+	if len(s["p"]) != 0 {
+		t.Fatal("ambiguous sense selected without matching index")
+	}
+}

@@ -178,6 +178,36 @@ func (r reviewSession) enrich(ctx context.Context, items []wire.Practice) error 
 	return nil
 }
 
+type annotationVote struct {
+	Option  *int   `json:"option"`
+	Line    *int   `json:"line"`
+	Surface string `json:"surface"`
+	Meaning string `json:"meaning"`
+}
+
+// A unique occurrence with its exact approved gloss identifies itself.
+// Only competing senses need a position, and it cannot change the quote.
+func (v annotationVote) resolve(options []spanCandidate) int {
+	if v.Line == nil || v.Surface == "" || v.Meaning == "" {
+		return -1
+	}
+	match := -1
+	for i, c := range options {
+		if c.Line != *v.Line || c.Usage.Surface != v.Surface || c.Usage.Meaning != v.Meaning {
+			continue
+		}
+		if v.Option != nil && i == *v.Option {
+			return i
+		}
+		if match == -1 {
+			match = i
+		} else {
+			match = -2
+		}
+	}
+	return match
+}
+
 func (s suggestions) confirm(items []wire.Practice, raw string) {
 	var reports []struct {
 		Index *int           `json:"index"`
@@ -200,31 +230,23 @@ func (s suggestions) confirm(items []wire.Practice, raw string) {
 			continue
 		}
 		seen[index] = true
-		var keep []struct {
-			Option  *int   `json:"option"`
-			Line    *int   `json:"line"`
-			Surface string `json:"surface"`
-			Meaning string `json:"meaning"`
-		}
+		var keep []annotationVote
 		if json.Unmarshal(report.Keep, &keep) != nil {
 			continue
 		}
 		type occurrence struct{ line, start, end int }
 		picks := make(map[occurrence]int)
 		for _, vote := range keep {
-			idx := vote.Option
-			if idx == nil || *idx < 0 || *idx >= len(pending[id]) {
+			idx := vote.resolve(pending[id])
+			if idx < 0 {
 				continue
 			}
-			c := pending[id][*idx]
-			if vote.Line == nil || *vote.Line != c.Line || vote.Surface != c.Usage.Surface || vote.Meaning != c.Usage.Meaning {
-				continue
-			}
+			c := pending[id][idx]
 			key := occurrence{c.Line, c.Usage.Start, c.Usage.End}
-			if prev, ok := picks[key]; ok && prev != *idx {
+			if prev, ok := picks[key]; ok && prev != idx {
 				picks[key] = -1
 			} else {
-				picks[key] = *idx
+				picks[key] = idx
 			}
 		}
 		for i, c := range pending[id] {
