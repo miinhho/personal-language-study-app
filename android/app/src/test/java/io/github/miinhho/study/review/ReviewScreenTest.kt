@@ -49,6 +49,22 @@ class ReviewScreenTest {
     }
 
     @Test
+    fun manualRangeRevealsOnlyTheLabeledSentenceTranslation() {
+        val line = Line(false, "Which platform?", "몇 번 승강장이야?", emptyList())
+        val practice = Practice("p", "en", "승강장", "여행", "역", 1L, listOf(line))
+        val source = requireNotNull(practice.rangeSource(0, 6, 14))
+        val word = Word("w", "en", "platform", source.usage.sense, line.translation, 1L, "1970-01-01", listOf(source))
+        val state = StudyState(practices = listOf(practice), words = listOf(word))
+        ui.setContent {
+            StudyTheme("en") { ReviewScreen(state, null, {}, {}, { _, _ -> }, { _, _ -> }) }
+        }
+        ui.onNodeWithText("정답 보기").performClick()
+        ui.onNodeWithText("문장 뜻 · ${line.translation}").assertExists()
+        ui.onNodeWithText(line.translation).assertDoesNotExist()
+        ui.onNodeWithText(line.text).assertExists()
+    }
+
+    @Test
     fun revealAndSourceLeaveMemoryAloneAndCompletionWaitsForPersistence() {
         val usage = Usage(0, 3, "急いで", "急ぐ", "hurry", "서두르다")
         val line = Line(true, "急いで駅に向かってるよ。", "서둘러 역으로 가고 있어.", listOf(usage))

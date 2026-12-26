@@ -201,6 +201,8 @@ internal fun FolderRow(
     }
 }
 
+internal val Word.isManual: Boolean get() = sense.startsWith("manual:")
+
 @Composable
 internal fun WordRow(word: Word, checked: Boolean? = null, click: () -> Unit) {
     BookRow(checked, click) {
@@ -212,7 +214,8 @@ internal fun WordRow(word: Word, checked: Boolean? = null, click: () -> Unit) {
             )
             if (word.meaning.isNotBlank()) {
                 Text(
-                    word.meaning, Modifier.padding(top = 4.dp), fontSize = 13.sp,
+                    if (word.isManual) "문장 뜻 · ${word.meaning}" else word.meaning,
+                    Modifier.padding(top = 4.dp), fontSize = 13.sp,
                     lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

@@ -66,6 +66,7 @@ private data class Route(
     val page: Page,
     val id: String? = null,
     val index: Int? = null,
+    val visit: Int = 0,
 ) : NavKey
 
 @Composable
@@ -87,9 +88,17 @@ internal fun StudyApp(state: StudyState, model: StudyViewModel, connect: () -> U
     fun search() = go(Route(Page.Search))
     fun settings() = go(Route(Page.Settings))
     fun openChat(id: String, line: Int? = null) {
-        if (stack.last() == Route(Page.Chat, id, line)) return
-        go(Route(Page.Chat, id, line))
-        model.update { open(id, line) }
+        val previous = stack.lastOrNull { it is Route && it.page == Page.Chat && it.id == id } as? Route
+        val sameScreen = previous == stack.last()
+        if (sameScreen && line == null) return
+        if (previous == null) {
+            go(Route(Page.Chat, id, line))
+        } else {
+            go(previous)
+            // A source link is an explicit seek, even when it repeats the original link.
+            if (line != null) stack[stack.lastIndex] = previous.copy(index = line, visit = previous.visit + 1)
+        }
+        model.update { if (sameScreen && line != null) position(id, line, 0) else open(id, line) }
     }
     fun showWord(id: String) {
         picker = false

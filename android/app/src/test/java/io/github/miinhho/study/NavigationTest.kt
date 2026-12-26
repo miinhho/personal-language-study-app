@@ -2,12 +2,14 @@ package io.github.miinhho.study
 
 import android.app.Application
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasScrollToIndexAction
@@ -17,6 +19,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import androidx.room.Room
 import java.io.File
 import kotlinx.coroutines.runBlocking
@@ -75,6 +78,45 @@ class NavigationTest {
         ui.onNodeWithText("local-test-owner").assertDoesNotExist()
         ui.onNodeWithText("동기화").performScrollTo().performClick()
         ui.onNodeWithText("local-test-owner").assertExists()
+    }
+
+    @Test
+    fun sourceLinkRestoresTheCursorUntilExplicitlyOpenedAgain() {
+        val context = RuntimeEnvironment.getApplication()
+        val db = Room.inMemoryDatabaseBuilder(context, StudyDatabase::class.java).build()
+        val repo = StudyRepository(db)
+        val model = StudyViewModel(context, repo)
+        val use = Usage(0, 4, "Wait", "wait", "pause", "기다리다")
+        val line = Line(false, "Wait here.", "여기서 기다려.", listOf(use))
+        val practice = Practice("p", "en", "약속", "일상", "역 앞", 1, listOf(line, Line(true, "OK.", "알았어.", emptyList())))
+        try {
+            val state = runBlocking {
+                repo.receive(practice)
+                repo.collect(Source(practice.id, 0, use))
+                repo.open(practice.id, 1)
+                repo.observe("en").first()
+            }
+            ui.setContent { StudyTheme(state.lang) { StudyApp(state, model) {} } }
+            ui.onNodeWithText("단어장").performClick()
+            ui.onNodeWithContentDescription("복습 1개").performClick()
+            ui.onNodeWithText("정답 보기").performClick()
+            ui.onNodeWithText("원문 보기").performScrollTo().performClick()
+            ui.onNodeWithContentDescription("전체 2문장 중 1번째 문장").assertExists()
+            ui.onNodeWithContentDescription("다음 문장").performClick()
+            ui.onNodeWithContentDescription("학습 설정").performClick()
+            ui.onNodeWithContentDescription("뒤로").performClick()
+            ui.onNodeWithContentDescription("전체 2문장 중 2번째 문장").assertExists()
+            ui.onNodeWithContentDescription("재생").assertExists()
+            ui.onNodeWithText(line.text).performSemanticsAction(SemanticsActions.SetSelection) { it(0, 4, true) }
+            ui.onNodeWithText("저장한 표현 보기").performScrollTo().performClick()
+            ui.onNodeWithText("원래 대화 보기").performScrollTo().performClick()
+            ui.onNodeWithContentDescription("전체 2문장 중 1번째 문장").assertExists()
+            ui.onNodeWithContentDescription("뒤로").performClick()
+            ui.onNodeWithText("원문 보기").assertExists()
+        } finally {
+            model.viewModelScope.cancel()
+            db.close()
+        }
     }
 
     @Test

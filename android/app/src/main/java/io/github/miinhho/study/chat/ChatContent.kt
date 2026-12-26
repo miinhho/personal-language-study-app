@@ -42,6 +42,7 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -149,7 +150,7 @@ internal fun ChatContent(
                 if (selected == null) {
                     Controls(practice, settings.speed, playback, bookmarked, action)
                 } else {
-                    ExpressionSheet(selected.usage, collected, saving, Modifier.heightIn(max = sheetLimit), action)
+                    ExpressionSheet(practice.lang, selected.usage, collected, saving, Modifier.heightIn(max = sheetLimit), action)
                 }
             }
         }
@@ -348,6 +349,7 @@ private fun Controls(
 
 @Composable
 private fun ExpressionSheet(
+    lang: String,
     use: Usage,
     collected: Boolean,
     saving: Boolean,
@@ -368,12 +370,13 @@ private fun ExpressionSheet(
                 Modifier.align(Alignment.CenterHorizontally).padding(bottom = 10.dp)
                     .size(36.dp, 4.dp).background(MaterialTheme.colorScheme.outlineVariant, CircleShape),
             )
+            val original = LocalTextStyle.current.copy(localeList = LocaleList(lang))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(use.lemma, Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 36.sp)
+                Text(use.lemma, Modifier.weight(1f), style = original, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 36.sp)
                 IconButton({ action(ChatAction.Select(null)) }) { Icon(Icons.Default.Close, "닫기") }
             }
             if (use.lemma != use.surface) {
-                Text(use.surface, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(use.surface, style = original, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             val context = if (use.sense.startsWith("manual:")) "문장 뜻 · " else ""
             Text(context + use.meaning, Modifier.padding(top = 8.dp, bottom = 20.dp), fontSize = 16.sp)

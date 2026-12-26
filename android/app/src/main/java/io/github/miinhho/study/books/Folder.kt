@@ -227,7 +227,7 @@ internal fun WordContent(
                         )
                         IconButton(onClick = close) { Icon(Icons.Default.Close, "닫기") }
                     }
-                    if (word.meaning.isNotBlank()) Text(word.meaning, fontSize = 17.sp)
+                    if (!word.isManual && word.meaning.isNotBlank()) Text(word.meaning, fontSize = 17.sp)
                     Spacer(Modifier.height(16.dp))
                 }
                 items(
@@ -284,7 +284,8 @@ fun WordExample(lang: String, line: Line, usage: Usage) {
             style = LocalTextStyle.current.copy(localeList = LocaleList(Locale(lang))),
         )
         Text(
-            line.translation, Modifier.padding(top = 7.dp),
+            if (usage.sense.startsWith("manual:")) "문장 뜻 · ${line.translation}" else line.translation,
+            Modifier.padding(top = 7.dp),
             fontSize = 13.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }

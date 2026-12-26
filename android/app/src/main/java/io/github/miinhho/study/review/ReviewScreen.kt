@@ -123,11 +123,13 @@ internal fun ReviewCard(
                     ),
                 )
                 if (revealed) {
-                    Text(
-                        word.meaning, Modifier.padding(top = 16.dp, bottom = 32.dp),
-                        color = colors.primary, fontSize = 20.sp, lineHeight = 30.sp,
-                        textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold,
-                    )
+                    if (!word.isManual) {
+                        Text(
+                            word.meaning, Modifier.padding(top = 16.dp, bottom = 32.dp),
+                            color = colors.primary, fontSize = 20.sp, lineHeight = 30.sp,
+                            textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold,
+                        )
+                    }
                     val source = word.sources.firstOrNull()
                     if (source != null) {
                         val practice = state.practices.find { it.id == source.practiceId }
