@@ -2,6 +2,7 @@ package database
 
 import (
 	"database/sql"
+	"os"
 	"testing"
 )
 
@@ -98,6 +99,47 @@ func TestJapaneseDerivedFormsRankAfterIndependentSenses(t *testing.T) {
 		}
 		if ok, err := ValidSurface(t.Context(), db, "ja", "z-independent", "もらえる", "もらえた"); err != nil || ok {
 			t.Fatalf("unregistered surface: %t %v", ok, err)
+		}
+	}
+}
+
+func TestPipelineJapanesePotentialRanking(t *testing.T) {
+	path := os.Getenv("STUDY_LOOKUP_DB")
+	if path == "" {
+		t.Skip("set STUDY_LOOKUP_DB to the pipeline database")
+	}
+	db, err := OpenLexicon(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	hits, err := LemmaSenses(t.Context(), db, "ja", "もらえます", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	independent, base := -1, -1
+	for i, hit := range hits {
+		if hit.ID == "ja-4f5e7be3fbad0e4f8f1ab4f6" {
+			independent = i
+		}
+		if hit.ID == "ja-c9757d692b665f2ec56e2da2" {
+			base = i
+		}
+	}
+	if independent < 0 || base <= independent {
+		t.Fatalf("unexpected potential ranking: %+v", hits)
+	}
+	for _, tc := range []struct {
+		sense, lemma, surface string
+		valid                 bool
+	}{
+		{"ja-c9757d692b665f2ec56e2da2", "貰う", "もらえます", true},
+		{"ja-c9757d692b665f2ec56e2da2", "貰う", "もらえますか", false},
+		{"ja-c9757d692b665f2ec56e2da2", "貰う", "買えます", false},
+	} {
+		valid, err := ValidSurface(t.Context(), db, "ja", tc.sense, tc.lemma, tc.surface)
+		if err != nil || valid != tc.valid {
+			t.Errorf("%+v: %t %v", tc, valid, err)
 		}
 	}
 }
