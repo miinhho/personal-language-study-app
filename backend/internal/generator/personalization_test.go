@@ -133,3 +133,38 @@ func TestLongHistoryFavorsRecentDistinctPracticeAndUncoveredSenses(t *testing.T)
 		t.Fatalf("opened practice still suppresses review: %v %+v", err, p.Target)
 	}
 }
+
+func TestRefillRotatesDifficultSensesWithoutRegrading(t *testing.T) {
+	ctx, lex := t.Context(), lexicon(t)
+	db := studyDB(t, filepath.Join(t.TempDir(), "study.db"))
+	_, err := db.Exec(`INSERT INTO situations VALUES(1,'일상','역에서');
+        INSERT INTO practices VALUES('old','en','기차',1,1,'old');
+        INSERT INTO utterances VALUES('old',0,1,'train tram','기차 전차','');
+        INSERT INTO usages VALUES('old',0,0,5,'train','train','rail','기차'),('old',0,6,10,'tram','tram','tram','전차');
+        INSERT INTO events VALUES
+          ('open','{"kind":"open","lang":"en","practiceId":"old","at":1}',1),
+          ('a','{"kind":"collect","lang":"en","practiceId":"old","at":2,"wordId":"a","source":{"usage":{"sense":"rail"}}}',2),
+          ('b','{"kind":"collect","lang":"en","practiceId":"old","at":3,"wordId":"b","source":{"usage":{"sense":"tram"}}}',3),
+          ('grade-a','{"kind":"grade","lang":"en","wordId":"a","at":4,"rating":1,"memory":{"due":10}}',4),
+          ('grade-b','{"kind":"grade","lang":"en","wordId":"b","at":5,"rating":2,"memory":{"due":20}}',5);`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Refill(ctx, db, lex, "en", 1, func(_ context.Context, prompt string) (string, error) {
+		if !strings.Contains(prompt, `"sense":"rail"`) {
+			t.Fatalf("expected the earlier due sense first: %s", prompt)
+		}
+		return draft, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Reading the only new dialogue consumes stock without changing either grade.
+	_, err = db.Exec(`INSERT INTO events SELECT 'read',json_object('kind','open','lang','en','practiceId',id,'at',30),30 FROM outbox`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := makePlan(ctx, db, lex, "en", 31)
+	if err != nil || p.Target == nil || p.Target.Sense != "tram" {
+		t.Fatalf("expected the other difficult sense: %+v %v", p.Target, err)
+	}
+}

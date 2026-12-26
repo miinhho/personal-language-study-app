@@ -42,15 +42,21 @@ const reviewContexts = `WITH learned AS (
     FROM learned l LEFT JOIN grades g ON g.word=l.word AND g.rn=1
     WHERE sense NOT LIKE 'manual:%' AND (g.rating<=2 OR g.due<=?2 OR g.word IS NULL)
     GROUP BY sense
+), contexts AS (
+    SELECT c.*,p.id,s.description,
+        (SELECT max(e.occurred_at) FROM events e WHERE e.practice=p.id AND e.lang=?1
+            AND e.kind IN ('open','collect','lookup','play','repeat')) seen_at
+    FROM candidates c JOIN usages u ON u.sense=c.sense
+    JOIN practices p ON p.id=u.practice JOIN situations s ON s.id=p.situation
+    WHERE p.lang=?1
+    GROUP BY c.sense,p.id
 )
-SELECT c.sense,s.description,
-    (SELECT max(e.occurred_at) FROM events e WHERE e.practice=p.id AND e.lang=?1
-        AND e.kind IN ('open','collect','lookup','play','repeat')) seen_at
-FROM candidates c JOIN usages u ON u.sense=c.sense
-JOIN practices p ON p.id=u.practice JOIN situations s ON s.id=p.situation
-WHERE p.lang=?1
-GROUP BY c.sense,p.id
-ORDER BY c.difficult DESC,c.due,c.sense,seen_at DESC,p.id`
+SELECT sense,description,seen_at FROM contexts
+-- A learner can keep reading without grading again. Rotate difficult senses
+-- by their latest dialogue activity, keeping each sense's newest scenes first.
+ORDER BY difficult DESC,
+    CASE WHEN difficult THEN max(seen_at) OVER (PARTITION BY sense) END,
+    due,sense,seen_at DESC,id`
 
 func HistoryForGeneration(ctx context.Context, db *sql.DB, lang string, now int64) (GenerationHistory, error) {
 	var h GenerationHistory
