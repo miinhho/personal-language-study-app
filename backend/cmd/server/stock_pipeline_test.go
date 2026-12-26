@@ -4,203 +4,129 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
+	"regexp"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"testing"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
 )
 
-// This adapter follows the planned protocol and records actual stage calls.
-// It deliberately fails one editorial request when requested.
-type pipelineAdapter struct {
-	plans, drafts, editors, lexical, listeners, releases atomic.Int32
-	failEditor                                           atomic.Bool
+var serverNumber = regexp.MustCompile(`(?:reference number is |案内番号は)([0-9]+)`)
+
+// serverAdapter supplies one production response and one independent review per
+// lesson. Its dictionary entries are provided by soakLexicon.
+type serverAdapter struct {
+	mu                                      sync.Mutex
+	lang                                    string
+	serial, productions, reviews, revisions int
+	day                                     int
+	outage, failReview, rejectSometimes     bool
 }
 
-func (a *pipelineAdapter) generate(_ context.Context, prompt string) (string, error) {
-	switch {
-	case strings.HasPrefix(prompt, "Build study cards"):
-		return `[{"index":0,"translations":{"0":"가자"},"chunks":[],"add":[]}]`, nil
-	case strings.Contains(prompt, "Options by dialogue"):
-		return `[{"index":0,"keep":[{"option":0,"line":1,"surface":"Let's go","meaning":"가자"}]}]`, nil
-	case strings.HasPrefix(prompt, "Plan "):
-		a.plans.Add(1)
-		return `[{"decision":{"condition":"운행 중","response":"Which platform?","outcome":"승강장을 확인한다","ifChanged":"운행이 끝나면 대체편을 찾는다"},"category":"교통","goal":"기차 승강장 확인","function":"정보 확인","grammarFocus":"Which ...?","setting":"역","learnerRole":"승객","partnerRole":"역 직원","stage":"탑승 전","register":"정중한 말투","difficulty":"초급","sense":""}]`, nil
-	case strings.Contains(prompt, "Writing data: "):
-		a.drafts.Add(1)
-		return `[{"index":0,"lines":[{"text":"Our train!","translation":"우리 기차야!","mine":false,"uses":[{"surface":"train","lemma":"train","sense":"en:train","meaning":"기차"}]},{"text":"Let's go!","translation":"가자!","mine":true,"uses":[]},{"text":"Which platform?","translation":"몇 번 승강장이야?","mine":false,"uses":[]},{"text":"Three.","translation":"3번이야.","mine":true,"uses":[]}]}]`, nil
-	case strings.Contains(prompt, "Editorial data: "):
-		a.editors.Add(1)
-		if a.failEditor.Swap(false) {
-			return "", errors.New("simulated transport failure")
-		}
-		return `[{"index":0,"accepted":true,"reason":"","event":{"response":"identify","line":2,"claim":"A passenger asks where to board.","alternative":"A passenger asks when to board.","support":2,"quote":"Which platform?"},"title":"기차 승강장 확인","category":"교통","situation":"역에서 기차 승강장을 확인하는 상황","tags":[],"intent":"기차가 도착해서 승강장을 확인한다.","rendering":["기차 왔어!","가자!","몇 번 승강장이지?","삼 번이야."]}]`, nil
-	case strings.Contains(prompt, "Review data: "):
-		a.lexical.Add(1)
-		return mockLexical(prompt)
-	case strings.Contains(prompt, "Listener data: "):
-		a.listeners.Add(1)
-		return mockListener(prompt)
-	case strings.Contains(prompt, "Release data: "):
-		a.releases.Add(1)
-		return mockRelease(prompt)
-	default:
-		return "", errors.New("unexpected pipeline prompt")
-	}
-}
-
-// The listener receives Korean lines only. Bind its simulated inferences to
-// those lines without consulting the original dialogue or its metadata.
-func mockListener(prompt string) (string, error) {
-	_, raw, ok := strings.Cut(prompt, "Listener data: ")
-	if !ok {
-		return "", errors.New("missing listener data")
-	}
-	var data struct {
-		Drafts []struct {
-			Index int `json:"index"`
-			Lines []struct {
-				Mine bool   `json:"mine"`
-				Text string `json:"text"`
-			} `json:"lines"`
-		} `json:"drafts"`
-	}
-	if err := json.NewDecoder(strings.NewReader(raw)).Decode(&data); err != nil {
+func (a *serverAdapter) generate(ctx context.Context, prompt string) (string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	reports := make([]map[string]any, 0, len(data.Drafts))
-	for _, draft := range data.Drafts {
-		turns := make([]map[string]any, len(draft.Lines))
-		for j, line := range draft.Lines {
-			role := "상대방"
-			if line.Mine {
-				role = "학습자"
+	if a.outage {
+		return "", errors.New("simulated adapter outage")
+	}
+	if strings.HasPrefix(prompt, "Produce one") {
+		var data struct {
+			Lang       string `json:"lang"`
+			Assignment struct {
+				Category string `json:"category"`
+				Sense    string `json:"sense"`
+				Lemma    string `json:"lemma"`
+			} `json:"assignment"`
+			Feedback string `json:"feedback"`
+		}
+		_, raw, ok := strings.Cut(prompt, "Production data: ")
+		if !ok {
+			return "", errors.New("missing production data")
+		}
+		if err := json.NewDecoder(strings.NewReader(raw)).Decode(&data); err != nil {
+			return "", err
+		}
+		a.productions++
+		a.serial++
+		if data.Feedback != "" {
+			a.revisions++
+		}
+		n := a.serial
+		word := soakWords[(n-1)%len(soakWords)]
+		lang := data.Lang
+		if lang == "" {
+			lang = a.lang
+		}
+		lemma, sense := word.en, lang+":"+word.en
+		if lang == "ja" {
+			lemma = word.ja
+		}
+		if data.Assignment.Sense != "" {
+			sense = data.Assignment.Sense
+			lemma = data.Assignment.Lemma
+		}
+		use := map[string]any{"surface": lemma, "lemma": lemma, "sense": sense, "meaning": "교통편"}
+		line := func(text, translation, reading string, mine bool, uses, chunks []any) map[string]any {
+			if uses == nil {
+				uses = []any{}
 			}
-			turns[j] = map[string]any{"line": j, "inference": role + "의 발화에서 전달되는 내용은 " + line.Text, "ambiguity": ""}
+			if chunks == nil {
+				chunks = []any{}
+			}
+			return map[string]any{"text": text, "translation": translation, "reading": reading, "mine": mine, "uses": uses, "chunks": chunks}
 		}
-		reports = append(reports, map[string]any{"index": draft.Index, "turns": turns})
+		var lines []map[string]any
+		if lang == "ja" {
+			lines = []map[string]any{
+				line("どれで空港へ行きますか？", "어느 교통편으로 공항에 가나요?", "どれでくうこうへいきますか？", false, nil, nil),
+				line(fmt.Sprintf("この%sで空港へ行きましょう。案内番号は%dです。", lemma, n), "이 교통편으로 공항에 가요.", "この"+soakReading(lemma)+"でくうこうへいきましょう。あんないばんごうは"+soakKanaNumber(n)+"です。", true, []any{use}, []any{map[string]any{"surface": "空港へ行きましょう", "meaning": "공항으로 갑시다"}}),
+			}
+		} else {
+			lines = []map[string]any{
+				line("How should we get to the airport?", "공항에 어떻게 갈까요?", "", false, nil, nil),
+				line(fmt.Sprintf("Let's take the %s. The reference number is %d.", lemma, n), "이 교통편을 타요.", "", true, []any{use}, []any{map[string]any{"surface": "Let's take", "meaning": "타자"}}),
+			}
+		}
+		out := map[string]any{"title": fmt.Sprintf("공항 이동 확인 %d", n), "category": data.Assignment.Category, "situation": fmt.Sprintf("공항으로 가는 교통편을 확인할 때 %d", n), "lines": lines}
+		b, err := json.Marshal(out)
+		return string(b), err
 	}
-	dataBytes, err := json.Marshal(reports)
-	return string(dataBytes), err
+	if strings.HasPrefix(prompt, "Review one") {
+		a.reviews++
+		if a.failReview {
+			a.failReview = false
+			return "", errors.New("simulated review failure")
+		}
+		if a.rejectSometimes {
+			if m := serverNumber.FindStringSubmatch(prompt); len(m) == 2 {
+				var n int
+				fmt.Sscan(m[1], &n)
+				if n%17 == 0 {
+					return `{"decision":"revise","feedback":"대화의 목적을 더 분명히 하세요."}`, nil
+				}
+			}
+		}
+		return `{"decision":"approve","feedback":""}`, nil
+	}
+	return "", fmt.Errorf("unexpected prompt %.80s", prompt)
 }
 
-func TestMaintenanceBudgetResumesStagedDraftOnNextDay(t *testing.T) {
-	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "study.sqlite")
-	lexicon := soakLexicon(t)
-	db, err := database.Open(ctx, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if db != nil {
-			db.Close()
+func soakReading(lemma string) string {
+	for _, w := range soakWords {
+		if w.ja == lemma {
+			return w.kana
 		}
-	}()
-	a := &pipelineAdapter{}
-	a.failEditor.Store(true)
-	source := maintenanceSource(ctx, db, "en", 5, a.generate)
-	err = maintenancePass(ctx, db, lexicon, "en", 1, 0, 1, source)
-	if err == nil || !strings.Contains(err.Error(), "simulated transport failure") {
-		t.Fatalf("expected interruption, got %v", err)
 	}
-	if pending, err := database.PendingReview(ctx, db, "en"); err != nil || pending == "" {
-		t.Fatalf("draft not staged: %v", err)
-	}
-	if a.plans.Load() != 1 || a.drafts.Load() != 1 || a.editors.Load() != 1 || a.lexical.Load() != 0 {
-		t.Fatal("planned review stages did not run")
-	}
-	if err := maintenancePass(ctx, db, lexicon, "en", 1, 0, 1, source); !errors.Is(err, errDailyCalls) {
-		t.Fatalf("expected insufficient daily budget, got %v", err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	db, err = database.Open(ctx, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Simulate the previous UTC day's budget without waiting for midnight.
-	if _, err := db.ExecContext(ctx, "DELETE FROM daily_call_budget WHERE lang='en'"); err != nil {
-		t.Fatal(err)
-	}
-	source = maintenanceSource(ctx, db, "en", 5, a.generate)
-	if err := maintenancePass(ctx, db, lexicon, "en", 1, 0, 1, source); errors.Is(err, errDailyCalls) {
-		if _, err := db.ExecContext(ctx, "DELETE FROM daily_call_budget WHERE lang='en'"); err != nil {
-			t.Fatal(err)
-		}
-		if err := maintenancePass(ctx, db, lexicon, "en", 1, 0, 1, source); err != nil {
-			t.Fatal(err)
-		}
-	} else if err != nil {
-		t.Fatal(err)
-	}
-	if a.plans.Load() != 1 || a.drafts.Load() != 1 || a.editors.Load() != 2 || a.lexical.Load() != 1 || a.listeners.Load() != 1 || a.releases.Load() != 1 {
-		t.Fatal("resume regenerated the draft or skipped review")
-	}
-	if n, err := database.Unread(ctx, db, "en"); err != nil || n != 1 {
-		t.Fatalf("stock %d: %v", n, err)
-	}
-	if p, err := database.PendingReview(ctx, db, "en"); err != nil || p != "" {
-		t.Fatalf("pending not cleared: %v", err)
-	}
-	if active, err := database.MaintenanceActive(ctx, db, "en"); err != nil || active {
-		t.Fatalf("maintenance still active: %v", err)
-	}
-	if calls, err := database.DailyCalls(ctx, db, "en"); err != nil || calls < 1 || calls > 5 {
-		t.Fatalf("new day calls %d: %v", calls, err)
-	}
+	return lemma
 }
 
-func TestFiveCallMaintenanceResumesListenerAndApproval(t *testing.T) {
-	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "study.sqlite")
-	lexicon := soakLexicon(t)
-	db, err := database.Open(ctx, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if db != nil {
-			db.Close()
-		}
-	}()
-	a := &pipelineAdapter{}
-	source := maintenanceSource(ctx, db, "en", 5, a.generate)
-	if err := maintenancePass(ctx, db, lexicon, "en", 1, 0, 1, source); !errors.Is(err, errDailyCalls) {
-		t.Fatalf("first day: %v", err)
-	}
-	if calls, err := database.DailyCalls(ctx, db, "en"); err != nil || calls != 4 {
-		t.Fatalf("first day calls %d: %v", calls, err)
-	}
-	if a.listeners.Load() != 0 || a.releases.Load() != 0 {
-		t.Fatal("listener and release should wait for the next budget window")
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	db, err = database.Open(ctx, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.ExecContext(ctx, "DELETE FROM daily_call_budget WHERE lang='en'"); err != nil {
-		t.Fatal(err)
-	}
-	source = maintenanceSource(ctx, db, "en", 5, a.generate)
-	if err := maintenancePass(ctx, db, lexicon, "en", 1, 0, 1, source); err != nil {
-		t.Fatalf("second day: %v", err)
-	}
-	if a.plans.Load() != 1 || a.drafts.Load() != 1 || a.editors.Load() != 1 || a.lexical.Load() != 1 || a.listeners.Load() != 1 || a.releases.Load() != 1 {
-		t.Fatal("resume repeated a completed stage")
-	}
-	if stock, err := database.Unread(ctx, db, "en"); err != nil || stock != 1 {
-		t.Fatalf("stock %d: %v", stock, err)
-	}
-}
-
-func TestTargetUsesPlannedPipelineWithoutDailyBudget(t *testing.T) {
+func TestTargetUsesProductionPipelineWithoutDailyBudget(t *testing.T) {
 	ctx := t.Context()
 	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
 	if err != nil {
@@ -212,68 +138,57 @@ func TestTargetUsesPlannedPipelineWithoutDailyBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer lex.Close()
-	a := &pipelineAdapter{}
+	a := &serverAdapter{lang: "en"}
 	if err := targetStock(ctx, db, lex, "en", 1, 1, a.generate); err != nil {
 		t.Fatal(err)
 	}
-	if a.plans.Load() != 1 || a.drafts.Load() != 1 || a.editors.Load() != 1 || a.lexical.Load() != 1 || a.releases.Load() != 1 {
-		t.Fatal("target did not run the planned pipeline")
+	if a.productions != 1 || a.reviews != 1 {
+		t.Fatalf("production=%d review=%d", a.productions, a.reviews)
 	}
 	if n, err := database.DailyCalls(ctx, db, "en"); err != nil || n != 0 {
-		t.Fatalf("target charged budget %d: %v", n, err)
+		t.Fatalf("budget=%d err=%v", n, err)
 	}
 }
 
-func mockRelease(prompt string) (string, error) {
-	_, raw, ok := strings.Cut(prompt, "Release data: ")
-	if !ok {
-		return "", errors.New("missing release data")
+func TestMaintenanceBudgetAcrossRestart(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "study.sqlite")
+	db, err := database.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
 	}
-	var drafts []struct {
-		Lines []json.RawMessage `json:"lines"`
+	lex := soakLexicon(t)
+	a := &serverAdapter{lang: "en", failReview: true}
+	source := maintenanceSource(ctx, db, "en", 2, a.generate)
+	if err := maintenancePass(ctx, db, lex, "en", 1, 0, 1, source); err == nil {
+		t.Fatal("expected interrupted review")
 	}
-	if err := json.Unmarshal([]byte(raw), &drafts); err != nil {
-		return "", err
+	if n, err := database.DailyCalls(ctx, db, "en"); err != nil || n != 2 {
+		t.Fatalf("calls=%d err=%v", n, err)
 	}
-	check := map[string]any{"ok": true, "evidence": "질문과 응답이 일치합니다."}
-	reports := make([]map[string]any, len(drafts))
-	for i, d := range drafts {
-		turns := make([]map[string]any, len(d.Lines))
-		for j := range turns {
-			turns[j] = map[string]any{"line": j, "effect": "advance", "prior": "none", "evidence": "대화가 이어집니다."}
-		}
-		reports[i] = map[string]any{"index": i, "accepted": true, "reason": "", "turns": turns, "checks": map[string]any{
-			"roles": check, "naturalness": check, "translation": check, "metadata": check}}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
 	}
-	data, err := json.Marshal(reports)
-	return string(data), err
-}
-
-func mockLexical(prompt string) (string, error) {
-	_, raw, _ := strings.Cut(prompt, "Review data: ")
-	var data struct {
-		Drafts []struct {
-			Lines []struct {
-				Translation string
-				Uses        []json.RawMessage
-			}
-		}
+	db, err = database.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err := json.Unmarshal([]byte(raw), &data); err != nil {
-		return "", err
+	defer db.Close()
+	source = maintenanceSource(ctx, db, "en", 2, a.generate)
+	if err := maintenancePass(ctx, db, lex, "en", 1, 0, 1, source); !errors.Is(err, errDailyCalls) {
+		t.Fatalf("same day: %v", err)
 	}
-	var reports []any
-	for i, d := range data.Drafts {
-		var turns []any
-		var senses []string
-		for _, l := range d.Lines {
-			turns = append(turns, map[string]any{"quote": l.Translation, "inference": "승강장 정보를 확인합니다.", "match": true})
-			for range l.Uses {
-				senses = append(senses, "대화의 의미와 일치합니다.")
-			}
-		}
-		reports = append(reports, map[string]any{"index": i, "decision": "ok", "turns": turns, "senses": senses})
+	if _, err := db.ExecContext(ctx, "DELETE FROM daily_call_budget WHERE lang='en'"); err != nil {
+		t.Fatal(err)
 	}
-	encoded, err := json.Marshal(reports)
-	return string(encoded), err
+	if err := maintenancePass(ctx, db, lex, "en", 1, 0, 1, source); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := database.Unread(ctx, db, "en"); err != nil || n != 1 {
+		t.Fatalf("stock=%d err=%v", n, err)
+	}
+	// The saved draft survives the failed review, so only the review is retried.
+	if n, err := database.DailyCalls(ctx, db, "en"); err != nil || n != 1 {
+		t.Fatalf("new day calls=%d err=%v", n, err)
+	}
 }

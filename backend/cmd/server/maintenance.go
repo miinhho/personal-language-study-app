@@ -19,7 +19,7 @@ const (
 	priorityFailureBackoff = 6 * time.Hour
 )
 
-var errDailyCalls = errors.New("daily ACP call limit reached or insufficient calls remain for the group")
+var errDailyCalls = errors.New("daily ACP call limit reached")
 var errPriorityRefill = errors.New("priority refill failed")
 
 // The database counts calls per language and UTC day across restarts.
@@ -40,17 +40,6 @@ func (b *callBudget) take(ctx context.Context) error {
 	return nil
 }
 
-func (b *callBudget) beforeGroup(ctx context.Context, calls int) error {
-	used, err := database.DailyCalls(ctx, b.db, b.lang)
-	if err != nil {
-		return err
-	}
-	if calls <= 0 || b.limit-used < calls {
-		return errDailyCalls
-	}
-	return nil
-}
-
 func (b *callBudget) wrap(generate generator.Generate) generator.Generate {
 	return func(ctx context.Context, prompt string) (string, error) {
 		if err := ctx.Err(); err != nil {
@@ -65,14 +54,12 @@ func (b *callBudget) wrap(generate generator.Generate) generator.Generate {
 
 func maintenanceSource(ctx context.Context, db *sql.DB, lang string, dailyCalls int, generate generator.Generate) generator.StockSource {
 	budget := &callBudget{db: db, lang: lang, limit: dailyCalls}
-	return generator.StockSource{Planned: true, Request: budget.wrap(generate), Listen: budget.wrap(generate), Annotate: budget.wrap(generate), BeforeGroup: func(calls int) error {
-		return budget.beforeGroup(ctx, calls)
-	}}
+	return generator.StockSource{Request: budget.wrap(generate)}
 }
 
-// targetStock runs the same planned pipeline as maintenance without a daily budget.
+// targetStock runs the same pipeline as maintenance without a daily budget.
 func targetStock(ctx context.Context, db, lex *sql.DB, lang string, target, batch int, generate generator.Generate) error {
-	return (generator.StockSource{Planned: true, Request: generate, Listen: generate, Annotate: generate}).Refill(ctx, db, lex, lang, target, batch)
+	return (generator.StockSource{Request: generate}).Refill(ctx, db, lex, lang, target, batch)
 }
 
 // Open the dictionary only during a refill so it can be replaced on Windows

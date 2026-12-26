@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,7 +24,7 @@ func TestImportReviewBeforeSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := lex.Exec(`CREATE TABLE senses(id,lang,lemma,gloss,reading); CREATE TABLE forms(lemma,sense);
-		INSERT INTO senses VALUES('en:arrive','en','make it','arrive in time','');`); err != nil {
+        INSERT INTO senses VALUES('en:arrive','en','make it','arrive in time','');`); err != nil {
 		t.Fatal(err)
 	}
 	if err := lex.Close(); err != nil {
@@ -41,17 +40,15 @@ func TestImportReviewBeforeSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
-		name, report string
-		failure      bool
-		wantSave     bool
+		name, report              string
+		failure, manual, wantSave bool
 	}{
-		{"structural only", "", false, true},
-		{"accepted", `[{"index":0,"accepted":true,"reason":""}]`, false, true},
-		{"rejected", `[{"index":0,"accepted":false,"reason":"번역 오류"}]`, false, false},
-		{"malformed", `[{"index":0,"reason":""}]`, false, false},
-		{"adapter failed", "", true, false},
-		{"release malformed", `[{"index":0,"accepted":true,"reason":""}]`, false, false},
-		{"release failed", `[{"index":0,"accepted":true,"reason":""}]`, false, false},
+		{"manual", "", false, true, true},
+		{"approved", `{"decision":"approve","feedback":""}`, false, false, true},
+		{"revise", `{"decision":"revise","feedback":"번역을 확인하세요."}`, false, false, false},
+		{"rejected", `{"decision":"reject","feedback":"상황이 맞지 않습니다."}`, false, false, false},
+		{"malformed", `{"decision":"approve"}`, false, false, false},
+		{"adapter failed", "", true, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
@@ -59,25 +56,16 @@ func TestImportReviewBeforeSave(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer db.Close()
-			var review generator.Generate
 			calls := 0
-			if tc.name != "structural only" {
+			var review generator.Generate
+			if !tc.manual {
 				review = func(_ context.Context, prompt string) (string, error) {
 					calls++
-					if strings.Contains(prompt, "Release data: ") {
-						if tc.name == "release failed" {
-							return "", errors.New("release failed")
-						}
-						if tc.name == "release malformed" {
-							return tc.report, nil
-						}
-						return mockRelease(prompt)
-					}
-					if !strings.Contains(prompt, "arrive in time") {
-						t.Fatal("missing dictionary evidence")
+					if !strings.HasPrefix(prompt, "Review one") || !strings.Contains(prompt, "arrive in time") {
+						t.Fatal("review missing dialogue or dictionary evidence")
 					}
 					if tc.failure {
-						return "", fmt.Errorf("adapter failed")
+						return "", errors.New("adapter failed")
 					}
 					return tc.report, nil
 				}
@@ -86,8 +74,12 @@ func TestImportReviewBeforeSave(t *testing.T) {
 			if (err == nil) != tc.wantSave {
 				t.Fatalf("unexpected result: %v", err)
 			}
-			if (tc.name == "accepted" || strings.HasPrefix(tc.name, "release ")) && calls != 2 {
-				t.Fatalf("expected lexical and release review, got %d calls", calls)
+			wantCalls := 1
+			if tc.manual {
+				wantCalls = 0
+			}
+			if calls != wantCalls {
+				t.Fatalf("review calls=%d want=%d", calls, wantCalls)
 			}
 			for _, table := range []string{"practices", "outbox"} {
 				var n int
@@ -99,14 +91,12 @@ func TestImportReviewBeforeSave(t *testing.T) {
 					want = 1
 				}
 				if n != want {
-					t.Fatalf("%s: got %d want %d", table, n, want)
+					t.Fatalf("%s got %d want %d", table, n, want)
 				}
 			}
 		})
 	}
-	// The CLI still accepts an import without an adapter.
-	if err := run(ctx, []string{"-db", filepath.Join(dir, "cli.sqlite"), "-lexicon", lexPath,
-		"-import", "../../../contracts/practice.json"}); err != nil {
+	if err := run(ctx, []string{"-db", filepath.Join(dir, "cli.sqlite"), "-lexicon", lexPath, "-import", "../../../contracts/practice.json"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := run(ctx, []string{"-check", "--", "adapter"}); err == nil {
@@ -285,7 +275,10 @@ func TestSnapshotRejectsInvalidSource(t *testing.T) {
 					"leases":     "DROP TABLE refill_leases",
 					"history":    "DROP TABLE generation_history",
 					"chunks":     "DROP TABLE chunks",
-					"previous":   "DROP TABLE chunks; DROP TABLE practice_tasks; DROP TABLE review_checkpoints; DROP TABLE generation_history; DROP TABLE daily_call_budget; DROP TABLE maintenance_state; DROP TABLE pending_reviews; DROP TABLE refill_leases; DELETE FROM goose_db_version WHERE version_id>=2",
+					"previous": `DROP TABLE archived_reviews;
+						CREATE TABLE review_checkpoints (lang TEXT NOT NULL REFERENCES pending_reviews(lang) ON DELETE CASCADE,
+						stage TEXT NOT NULL, digest TEXT NOT NULL, response TEXT NOT NULL, PRIMARY KEY(lang,stage));
+						DELETE FROM goose_db_version WHERE version_id>=12`,
 				}
 				if _, err := db.Exec(query[kind]); err != nil {
 					t.Fatal(err)

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -59,30 +58,19 @@ func TestMaintenancePrioritizesDueOnlyWhenSpaceIsAvailable(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	lexPath := filepath.Join(t.TempDir(), "lex.sqlite")
-	lex, err := sql.Open("sqlite3", lexPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := lex.Exec(`CREATE TABLE senses(id,lang,lemma,gloss,reading);
-        INSERT INTO senses VALUES('rail','en','train','railway cars','');`); err != nil {
-		t.Fatal(err)
-	}
-	if err := lex.Close(); err != nil {
-		t.Fatal(err)
-	}
+	lexPath := soakLexicon(t)
 	if _, err := db.Exec(`INSERT INTO situations VALUES(1,'교통','역에서'),(2,'일상','집에서');
         INSERT INTO practices VALUES('old','en','기차',1,1,'old'),('stock','en','집',2,2,'stock');
         INSERT INTO utterances VALUES('old',0,1,'train','기차','');
-        INSERT INTO usages VALUES('old',0,0,5,'train','train','rail','기차');
+        INSERT INTO usages VALUES('old',0,0,5,'train','train','en:train','기차');
         INSERT INTO events VALUES
           ('open','{"kind":"open","lang":"en","practiceId":"old","at":1,"progress":{"line":0}}',1),
-          ('collect','{"kind":"collect","lang":"en","practiceId":"old","wordId":"w","at":2,"source":{"usage":{"sense":"rail","lemma":"train"}}}',2);`); err != nil {
+          ('collect','{"kind":"collect","lang":"en","practiceId":"old","wordId":"w","at":2,"source":{"usage":{"sense":"en:train","lemma":"train"}}}',2);`); err != nil {
 		t.Fatal(err)
 	}
-	stop := errors.New("stop at planning")
+	stop := errors.New("stop at production")
 	calls := 0
-	source := generator.StockSource{Planned: true, Request: func(context.Context, string) (string, error) {
+	source := generator.StockSource{Request: func(context.Context, string) (string, error) {
 		calls++
 		return "", stop
 	}}
@@ -102,6 +90,17 @@ func TestMaintenancePrioritizesDueOnlyWhenSpaceIsAvailable(t *testing.T) {
 	}
 	if active, err := database.MaintenanceActive(ctx, db, "en"); err != nil || active {
 		t.Fatalf("priority activated ordinary refill: %t %v", active, err)
+	}
+	a := &serverAdapter{lang: "en"}
+	bounded := maintenanceSource(ctx, db, "en", 40, a.generate)
+	if err := maintenancePass(ctx, db, lexPath, "en", 3, 0, 1, bounded); err != nil {
+		t.Fatal(err)
+	}
+	if a.productions != 1 || a.reviews != 1 {
+		t.Fatalf("priority production=%d review=%d", a.productions, a.reviews)
+	}
+	if err := maintenancePass(ctx, db, lexPath, "en", 3, 0, 1, bounded); err != nil || a.productions != 1 {
+		t.Fatalf("covered priority target repeated: %v", err)
 	}
 }
 
@@ -165,9 +164,6 @@ func TestCallBudgetPersistsAcrossWorkers(t *testing.T) {
 	if _, err := bounded(canceled, ""); !errors.Is(err, context.Canceled) || calls != 0 {
 		t.Fatalf("canceled call: calls=%d err=%v", calls, err)
 	}
-	if err := budget.beforeGroup(ctx, 5); err != nil {
-		t.Fatal(err)
-	}
 	for range 2 {
 		_, _ = bounded(t.Context(), "")
 	}
@@ -181,12 +177,6 @@ func TestCallBudgetPersistsAcrossWorkers(t *testing.T) {
 		calls++
 		return "", nil
 	})
-	if err := budget.beforeGroup(ctx, 5); !errors.Is(err, errDailyCalls) {
-		t.Fatalf("started a candidate without five calls remaining: %v", err)
-	}
-	if err := budget.beforeGroup(ctx, 3); err != nil {
-		t.Fatalf("could not resume with three calls remaining: %v", err)
-	}
 	for range 3 {
 		if _, err := bounded(ctx, "review"); err != nil {
 			t.Fatal(err)
@@ -195,7 +185,7 @@ func TestCallBudgetPersistsAcrossWorkers(t *testing.T) {
 	if _, err := bounded(ctx, ""); !errors.Is(err, errDailyCalls) || calls != 5 {
 		t.Fatalf("calls=%d err=%v", calls, err)
 	}
-	if err := (&callBudget{db: second, lang: "ja", limit: 5}).beforeGroup(ctx, 5); err != nil {
+	if _, err := (&callBudget{db: second, lang: "ja", limit: 5}).wrap(func(context.Context, string) (string, error) { return "ok", nil })(ctx, ""); err != nil {
 		t.Fatalf("other language budget: %v", err)
 	}
 }
@@ -204,10 +194,7 @@ func TestMaintenanceOptions(t *testing.T) {
 	for _, args := range [][]string{
 		{"-maintain", "10"},
 		{"-maintain", "5", "-low", "5", "--", "adapter"},
-		{"-maintain", "10", "-daily-calls", "1", "--", "adapter"},
-		{"-maintain", "10", "-daily-calls", "2", "--", "adapter"},
-		{"-maintain", "10", "-daily-calls", "3", "--", "adapter"},
-		{"-maintain", "10", "-daily-calls", "4", "--", "adapter"},
+		{"-maintain", "10", "-daily-calls", "0", "--", "adapter"},
 		{"-maintain", "10", "-target", "10", "--", "adapter"},
 		{"-check", "-low", "0"},
 	} {
