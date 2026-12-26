@@ -185,10 +185,10 @@ func dailyStatus(ctx context.Context, db *sql.DB, lang, day string) (string, err
 		return "", err
 	}
 	if plan == nil {
-		return fmt.Sprintf("%s unread: %d; %s daily: not started", lang, n, day), nil
+		return fmt.Sprintf("%s unread: %d\n%s daily for %s: not started", lang, n, day, lang), nil
 	}
 	planned := len(plan.Assignments)
-	return fmt.Sprintf("%s unread: %d; %s daily: %d/%d published, %d shortfall", lang, n, day, plan.Published, planned, max(0, planned-plan.Published)), nil
+	return fmt.Sprintf("%s unread: %d\n%s daily for %s: %d/%d published, %d shortfall", lang, n, day, lang, plan.Published, planned, max(0, planned-plan.Published)), nil
 }
 
 // An adapter is optional for manual imports. When provided, its independent

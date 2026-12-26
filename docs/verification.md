@@ -108,7 +108,7 @@ Set-Location firebase
 .\node_modules\.bin\firebase.cmd emulators:exec --project demo-study --only auth,firestore '..\android\gradlew.bat -p ..\android :app:testDebugUnitTest --tests "*FirebaseEmulatorTest"'
 ```
 
-Android는 모든 실습을 열고 언어별 한 표현을 수집해 ‘어려움’으로 평가한다. 특정 의미를 지정하려면 실행 전에 `STUDY_LIVE_SENSE_EN`과 `STUDY_LIVE_SENSE_JA`를 설정한다. 전송 후 PC에 기록과 ACK가 반영됐는지 확인한다.
+Android는 모든 실습을 열고 언어별 사전 표현과 구절을 수집해 ‘어려움’으로 평가한다. 특정 의미를 지정하려면 실행 전에 `STUDY_LIVE_SENSE_EN`과 `STUDY_LIVE_SENSE_JA`를 설정한다. 영어 생성량을 0편, 일본어를 4편으로 바꿔 전송한 뒤 영어를 다시 3편으로 설정한다. PC에서 두 언어의 설정과 학습 기록, ACK를 확인한다.
 
 돌아온 `study.sqlite`로 언어별 `-daily`를 실행한다. 오늘 계획을 이미 완료한 경우에는 다음 날 실행한다. 새로 발행한 실습만 별도 JSONL로 내보낸다. `STUDY_LIVE_BASE_DB`에 해당 DB의 절대 경로를 설정하고 입력 파일과 출력 폴더를 바꾸어 같은 검사를 반복한다. 기존 DB를 덮어쓰지 않도록 매번 새 출력 폴더를 사용한다. 검증이 끝나면 PowerShell을 닫는다.
 

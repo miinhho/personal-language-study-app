@@ -173,9 +173,16 @@ class FirebaseEmulatorTest {
                     val state = local.observe(practices.first { it.id == source.practiceId }.lang).first()
                     assertTrue(state.words.any { it.id == word && source in it.sources && it.memory?.rating == 2 })
                 }
+                // Queue offline policy changes alongside real study events. The PC
+                // must accept explicit zero and keep the two languages separate.
+                local.changeGeneration("en") { copy(daily = 0, unreadLimit = 9) }
+                local.changeGeneration("ja") { copy(daily = 4, unreadLimit = 15) }
                 assertTrue(exchange(local, relay))
-                val events = local.pending(limit = practices.size + selections.size * 2 + 1)
-                assertEquals(practices.size + selections.size * 2, events.size)
+                val expected = practices.size + selections.size * 2 + 2
+                val events = local.pending(limit = expected + 1)
+                assertEquals(expected, events.size)
+                val policies = events.filter { it.kind == "generation" }.associate { it.lang to it.generation?.daily }
+                assertEquals(mapOf("en" to 0, "ja" to 4), policies)
                 assertEquals(setOf("en", "ja"), events.filter { it.kind == "grade" && it.rating == 2 }.map { it.lang }.toSet())
                 for (event in events) {
                     val payload = read("events/${event.id}").getJSONObject("payload").getString("stringValue")
@@ -184,6 +191,14 @@ class FirebaseEmulatorTest {
                 pc("-sync")
                 pc("-sync")
                 assertStock(counts.mapValues { 0 })
+                assertTrue(exchange(local, relay))
+                assertTrue(local.pending().isEmpty())
+
+                // Leave both languages enabled for the next round with this DB.
+                local.changeGeneration("en") { copy(daily = 3) }
+                assertTrue(exchange(local, relay))
+                assertEquals(3, local.pending().single().generation?.daily)
+                pc("-sync")
                 assertTrue(exchange(local, relay))
                 assertTrue(local.pending().isEmpty())
             }
