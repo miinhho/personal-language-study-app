@@ -119,3 +119,31 @@ func TestRefillBatchStopsAfterRejection(t *testing.T) {
 		t.Fatalf("stock=%d: %v", stock, err)
 	}
 }
+
+func TestBatchUsesRequestedCategoriesOnce(t *testing.T) {
+	lex := lexicon(t)
+	for _, label := range []string{"교통", "업무"} {
+		second := strings.Replace(newEnglish, "일상", label, 1)
+		accepted, err := reviewGroup(t.Context(), lex, "en", plan{}, 2, "["+draft+","+second+"]", func(_ context.Context, prompt string) (string, error) {
+			if strings.Contains(prompt, "집을 보러") {
+				t.Fatal("invalid category reached reviewer")
+			}
+			return `[{"index":0,"accepted":true,"reason":""}]`, nil
+		})
+		if len(accepted) != 1 || err == nil || !strings.Contains(err.Error(), "category") {
+			t.Fatalf("label %s: %d accepted, %v", label, len(accepted), err)
+		}
+	}
+}
+
+func TestCategoryPriority(t *testing.T) {
+	p := plan{Interest: "업무", UnreadByCategory: map[string]int{"일상": 1}}
+	labels := p.labels(2)
+	if labels[0] != "업무" || labels[1] != "교통" {
+		t.Fatal(labels)
+	}
+	p.UnreadByCategory["업무"] = 2
+	if got := p.labels(2); got[0] != "교통" || got[1] != "여행·숙박" {
+		t.Fatal(got)
+	}
+}
