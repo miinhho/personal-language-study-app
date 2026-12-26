@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -48,6 +49,59 @@ func TestMaintenanceSkipsDictionaryAboveLowWatermark(t *testing.T) {
 	cancel()
 	if err := maintainStock(canceled, db, missing, "ja", 3, 0, 1, 40, generate); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled worker: %v", err)
+	}
+}
+
+func TestMaintenancePrioritizesDueOnlyWhenSpaceIsAvailable(t *testing.T) {
+	ctx := t.Context()
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	lexPath := filepath.Join(t.TempDir(), "lex.sqlite")
+	lex, err := sql.Open("sqlite3", lexPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lex.Exec(`CREATE TABLE senses(id,lang,lemma,gloss,reading);
+        INSERT INTO senses VALUES('rail','en','train','railway cars','');`); err != nil {
+		t.Fatal(err)
+	}
+	if err := lex.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO situations VALUES(1,'교통','역에서'),(2,'일상','집에서');
+        INSERT INTO practices VALUES('old','en','기차',1,1,'old'),('stock','en','집',2,2,'stock');
+        INSERT INTO utterances VALUES('old',0,1,'train','기차','');
+        INSERT INTO usages VALUES('old',0,0,5,'train','train','rail','기차');
+        INSERT INTO events VALUES
+          ('open','{"kind":"open","lang":"en","practiceId":"old","at":1,"progress":{"line":0}}',1),
+          ('collect','{"kind":"collect","lang":"en","practiceId":"old","wordId":"w","at":2,"source":{"usage":{"sense":"rail","lemma":"train"}}}',2);`); err != nil {
+		t.Fatal(err)
+	}
+	stop := errors.New("stop at planning")
+	calls := 0
+	source := generator.StockSource{Planned: true, Request: func(context.Context, string) (string, error) {
+		calls++
+		return "", stop
+	}}
+	// An ungraded collection does not spend calls above the low watermark.
+	if err := maintenancePass(ctx, db, lexPath, "en", 3, 0, 1, source); err != nil || calls != 0 {
+		t.Fatalf("ungraded: calls=%d err=%v", calls, err)
+	}
+	if _, err := db.Exec(`INSERT INTO events VALUES
+        ('grade','{"kind":"grade","lang":"en","wordId":"w","at":3,"rating":1,"memory":{"due":9999999999999}}',3)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := maintenancePass(ctx, db, lexPath, "en", 1, 0, 1, source); err != nil || calls != 0 {
+		t.Fatalf("full stock: calls=%d err=%v", calls, err)
+	}
+	if err := maintenancePass(ctx, db, lexPath, "en", 3, 0, 1, source); !errors.Is(err, stop) || calls != 1 {
+		t.Fatalf("priority: calls=%d err=%v", calls, err)
+	}
+	if active, err := database.MaintenanceActive(ctx, db, "en"); err != nil || active {
+		t.Fatalf("priority activated ordinary refill: %t %v", active, err)
 	}
 }
 
