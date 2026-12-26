@@ -174,7 +174,7 @@ func contentDictionary(ctx context.Context, lex *sql.DB, lang, path string, u wi
 		return fmt.Errorf("%s: dictionary lookup: %w", path, err)
 	}
 	if !valid {
-		choices, err := database.LemmaSenses(ctx, lex, lang, u.Lemma, 0)
+		choices, err := database.LemmaSenses(ctx, lex, lang, u.Surface, 0)
 		if err != nil {
 			return fmt.Errorf("find replacement senses: %w", err)
 		}
@@ -182,7 +182,7 @@ func contentDictionary(ctx context.Context, lex *sql.DB, lang, path string, u wi
 		for _, choice := range choices[:min(5, len(choices))] {
 			fmt.Fprintf(&hints, "\n%q %q %q", choice.ID, choice.Lemma, choice.Gloss)
 		}
-		return contentError(path, "dictionary does not verify %q as %q for sense %q. Use lookup to check all IDs. Possible senses for this lemma (verify context first):%s", u.Surface, u.Lemma, u.Sense, hints.String())
+		return contentError(path, "dictionary does not verify %q as %q for sense %q. Look up the actual surface, not just the base lemma. If unsupported, keep the entire expression as a contextual chunk and annotate another attested word on a learner turn. Surface lookup candidates (verify context):%s", u.Surface, u.Lemma, u.Sense, hints.String())
 	}
 	return nil
 }

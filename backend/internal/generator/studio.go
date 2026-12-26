@@ -124,7 +124,8 @@ type job struct {
 	Assignment    Assignment
 	Draft         *Content
 	Feedback      string
-	Revised       bool
+	Revised       bool // linguistic revision requested by a reviewer
+	Repaired      bool // repair of the data contract or dictionary references
 	InvalidReview bool
 }
 
@@ -201,10 +202,10 @@ func (s StockSource) work(ctx context.Context, db, lex *sql.DB, lang, owner stri
 			}
 			var draft Content
 			if err = json.Unmarshal([]byte(raw), &draft, json.RejectUnknownMembers(true)); err != nil {
-				if j.Revised {
+				if j.Repaired {
 					return finish(nil)
 				}
-				j.Revised = true
+				j.Repaired = true
 				j.Feedback = "Return one complete JSON dialogue matching the contract. " + err.Error()
 				if err = checkpoint(); err != nil {
 					return false, err
@@ -223,9 +224,10 @@ func (s StockSource) work(ctx context.Context, db, lex *sql.DB, lang, owner stri
 			if !errors.As(err, &defect) {
 				return false, err
 			}
-			if j.Revised {
+			if j.Repaired {
 				return finish(nil)
 			}
+			j.Repaired = true
 			j.Feedback = err.Error()
 		} else {
 			prompt, err := reviewInput(ctx, db, lex, p)
@@ -266,10 +268,10 @@ func (s StockSource) work(ctx context.Context, db, lex *sql.DB, lang, owner stri
 				if j.Revised {
 					return finish(nil)
 				}
+				j.Revised = true
 				j.Feedback = decision.Feedback
 			}
 		}
-		j.Revised = true
 		if err := checkpoint(); err != nil {
 			return false, err
 		}

@@ -186,3 +186,32 @@ func TestEveryReviewViewMustPass(t *testing.T) {
 		t.Fatal("unexplained rejection")
 	}
 }
+
+func TestTechnicalRepairDoesNotConsumeEditorialRevision(t *testing.T) {
+	db, lex := dailyTestDB(t)
+	calls := 0
+	source := StockSource{Request: func(_ context.Context, prompt string) (string, error) {
+		calls++
+		switch calls {
+		case 1:
+			return strings.Replace(writeLesson(t, prompt, 1), `"sense":"bank"`, `"sense":"missing"`, 1), nil
+		case 2, 4:
+			if !strings.HasPrefix(prompt, editorInstructions) {
+				t.Fatal("expected editor")
+			}
+			if calls == 4 && !strings.Contains(prompt, "Clarify") {
+				t.Fatal("missing editorial feedback")
+			}
+			return writeLesson(t, prompt, 1), nil
+		case 3:
+			return strings.Replace(approveLesson, `"dialogue":""`, `"dialogue":"Clarify"`, 1), nil
+		case 6, 8:
+			return writeLesson(t, prompt, calls), nil
+		default:
+			return approveLesson, nil
+		}
+	}}
+	if err := source.Daily(t.Context(), db, lex, "en"); err != nil || calls != 9 {
+		t.Fatal(calls, err)
+	}
+}
