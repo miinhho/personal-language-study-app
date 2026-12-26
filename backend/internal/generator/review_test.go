@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/studytools"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
@@ -162,5 +163,58 @@ func TestColdStartAndRepeatedStock(t *testing.T) {
 	other, err := makePlan(ctx, db, lex, "ja", 4)
 	if err != nil || len(other.UnreadByCategory) != 0 {
 		t.Fatalf("cross-language stock: %v %v", other, err)
+	}
+}
+
+// Exercise the same reviewed dialogue pairs against the pinned dictionary.
+// An in-memory alias in lexicon(t) alone cannot prove that mobile collections
+// can be reused in a naturally inflected sentence after rebuilding the graph.
+func TestReviewWithPublishedDictionary(t *testing.T) {
+	path := os.Getenv("STUDY_LOOKUP_DB")
+	if path == "" {
+		t.Skip("requires the built study dictionary")
+	}
+	ctx := t.Context()
+	lex, err := database.OpenLexicon(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lex.Close()
+	ja, err := os.ReadFile("../../../contracts/practice-ja.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ lang, source, next, key, id string }{
+		{"en", draft, newEnglish, "rail", "en-b7d22e9d5bfec7315b5381a3"},
+		{"ja", string(ja), newJapanese, "ja:arrive", "ja-08f2ede9c8dd6386049733a6"},
+	} {
+		t.Run(tc.lang, func(t *testing.T) {
+			resolve := strings.NewReplacer(tc.key, tc.id, "ja:hurry", "ja-dd9b4640060b262d53300ecd")
+			db := studyDB(t, filepath.Join(t.TempDir(), "practice.sqlite"))
+			first, err := Parse(ctx, lex, strings.NewReader(resolve.Replace(tc.source)), "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := database.Save(ctx, db, first); err != nil {
+				t.Fatal(err)
+			}
+			recordReview(t, db, first, 1)
+			err = Refill(ctx, db, lex, tc.lang, 1, func(ctx context.Context, prompt string) (string, error) {
+				if !strings.Contains(prompt, tc.id) || !strings.Contains(prompt, first.Situation) {
+					t.Fatalf("missing target or previous context in %s", prompt)
+				}
+				hints, err := studytools.Suggestions(ctx, lex, studytools.SituationQuery{Lang: tc.lang, Sense: tc.id})
+				if err != nil || hints.Target.ID != tc.id || hints.PartOfSpeech == "" || len(hints.Neighbors) != 5 {
+					t.Fatalf("incomplete sense context: %+v %v", hints, err)
+				}
+				return resolve.Replace(tc.next), nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n, err := database.Unread(ctx, db, tc.lang); err != nil || n != 1 {
+				t.Fatalf("review not stocked: %d %v", n, err)
+			}
+		})
 	}
 }
