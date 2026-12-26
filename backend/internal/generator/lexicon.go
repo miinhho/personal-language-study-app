@@ -11,22 +11,46 @@ import (
 
 // Concepts come from the pipeline's read-only artifact, never from model output.
 type Sense struct {
-	ID       string  `json:"id"`
-	Lemma    string  `json:"lemma"`
-	Gloss    string  `json:"gloss"`
-	Reading  string  `json:"reading,omitempty"`
-	Relation string  `json:"relation,omitempty"`
-	Score    float64 `json:"score,omitempty"`
+	ID       string   `json:"id"`
+	Lemma    string   `json:"lemma"`
+	Gloss    string   `json:"gloss"`
+	Reading  string   `json:"reading,omitempty"`
+	Relation string   `json:"relation,omitempty"`
+	Score    float64  `json:"score,omitempty"`
+	CueScore *float64 `json:"cueScore,omitempty"`
 }
 type Lookup struct {
 	Lang      string `json:"lang" jsonschema:"en or ja"`
 	Lemma     string `json:"lemma,omitempty" jsonschema:"Dictionary form, common inflection, reading or exact sense ID"`
+	Cue       string `json:"cue,omitempty" jsonschema:"Optional context lemma or sense ID in the same language for ranking lemma results"`
 	RelatedTo string `json:"relatedTo,omitempty" jsonschema:"Sense ID instead of lemma to list related senses"`
 	Offset    int    `json:"offset,omitempty" jsonschema:"Skip this many results. Use 50 for the second page."`
 }
 
+// Drive the join from matching IDs. An outer IN subquery scans hundreds of
+// thousands of unrelated senses for each lookup.
+const lemmaMatches = `WITH matches(id,priority) AS (
+    SELECT ?2,0
+    UNION ALL SELECT id,1 FROM senses WHERE lang=?1 AND lemma IN (?2,?3)
+    UNION ALL SELECT sense,2 FROM forms WHERE lemma IN (?2,?3)
+)
+SELECT s.id,s.lemma,s.gloss,s.reading,`
+
+const lemmaOrder = `
+FROM matches m CROSS JOIN senses s ON s.id=m.id
+WHERE s.lang=?1 GROUP BY s.id
+ORDER BY min(m.priority),s.lemma=?2 DESC,s.id`
+
+func folded(lang, term string) string {
+	if lang == "en" {
+		return strings.ToLower(term)
+	}
+	return term
+}
+
 func Search(ctx context.Context, db *sql.DB, q Lookup) ([]Sense, error) {
 	q.Lemma = strings.Join(strings.Fields(q.Lemma), " ")
+	q.Cue = strings.Join(strings.Fields(q.Cue), " ")
 	q.RelatedTo = strings.TrimSpace(q.RelatedTo)
 	if (q.Lang != "en" && q.Lang != "ja") || (q.Lemma == "") == (q.RelatedTo == "") || q.Offset < 0 {
 		return nil, errors.New("provide lang (en/ja), either lemma or relatedTo, and a nonnegative offset")
@@ -34,27 +58,25 @@ func Search(ctx context.Context, db *sql.DB, q Lookup) ([]Sense, error) {
 	var rows *sql.Rows
 	var err error
 	if q.RelatedTo != "" {
+		if q.Cue != "" {
+			return nil, errors.New("cue requires a lemma")
+		}
 		rows, err = db.QueryContext(ctx, `SELECT s.id,s.lemma,s.gloss,s.reading,r.kind,r.score
             FROM relations r JOIN senses s ON s.id=r.target
             WHERE s.lang=? AND r.source=? ORDER BY r.score DESC,s.id,r.kind LIMIT 50 OFFSET ?`,
 			q.Lang, q.RelatedTo, q.Offset)
 	} else {
-		// Drive this join from the matching IDs. Filtering all senses of a language
-		// with an outer IN subquery scans hundreds of thousands of unrelated rows.
-		folded := q.Lemma
-		if q.Lang == "en" {
-			folded = strings.ToLower(q.Lemma)
+		if q.Cue != "" {
+			cues, err := cueVectors(ctx, db, q)
+			if err != nil {
+				return nil, err
+			}
+			if len(cues) > 0 {
+				return rankedSenses(ctx, db, q, cues)
+			}
 		}
-		rows, err = db.QueryContext(ctx, `WITH matches(id,priority) AS (
-            SELECT ?2,0
-            UNION ALL SELECT id,1 FROM senses WHERE lang=?1 AND lemma IN (?2,?3)
-            UNION ALL SELECT sense,2 FROM forms WHERE lemma IN (?2,?3)
-        )
-        SELECT s.id,s.lemma,s.gloss,s.reading,'',0
-        FROM matches m CROSS JOIN senses s ON s.id=m.id
-        WHERE s.lang=?1 GROUP BY s.id
-        ORDER BY min(m.priority),s.lemma=?2 DESC,s.id LIMIT 50 OFFSET ?4`,
-			q.Lang, q.Lemma, folded, q.Offset)
+		rows, err = db.QueryContext(ctx, lemmaMatches+`'',0`+lemmaOrder+` LIMIT 50 OFFSET ?4`,
+			q.Lang, q.Lemma, folded(q.Lang, q.Lemma), q.Offset)
 	}
 	if err != nil {
 		return nil, err
