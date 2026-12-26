@@ -76,18 +76,26 @@ def japanese_forms(word, tags):
         elif tag == "adj-i" and word.endswith("い") and word != "いい":
             for ending in ("かった", "くて", "くない", "くなかった"):
                 yield word[:-1] + ending
+            for past in ("かった", "くなかった"):
+                yield word[:-1] + past + "ら"
             continue
         else:
             continue
         yield stem + wish
         yield stem + te
-        yield stem + te[:-1] + ("だ" if te.endswith("で") else "た")
+        # たら attaches to the established past, including the voiced だ
+        # ending of the corresponding て/で form.
+        past = stem + te[:-1] + ("だ" if te.endswith("で") else "た")
+        yield past
+        yield past + "ら"
         if negative is not None and tag != "v5r-i" and word not in {"ある", "有る", "在る"}:
             yield stem + negative + "ない"
             yield stem + negative + "なかった"
+            yield stem + negative + "なかったら"
         elif word == "ある":
             yield "ない"
             yield "なかった"
+            yield "なかったら"
         for ending in ("ます", "ました", "ません", "ませんでした"):
             yield stem + polite + ending
         # Desire uses the continuative stem, which differs from the polite

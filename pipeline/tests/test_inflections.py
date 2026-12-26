@@ -211,6 +211,28 @@ def test_japanese_common_constructions(lemma, tag, expected, excluded):
     assert not excluded & forms
 
 
+@pytest.mark.parametrize(
+    ("lemma", "tag", "expected", "excluded"),
+    [
+        ("冷める", "v1", {"冷めたら", "冷めなかったら"}, {"冷めったら"}),
+        ("泳ぐ", "v5g", {"泳いだら", "泳がなかったら"}, {"泳いたら"}),
+        ("行く", "v5k-s", {"行ったら"}, {"行いたら"}),
+        ("食べる", "v1", {"食べたら", "食べなかったら"}, {"食べったら"}),
+        ("ある", "v5r-i", {"あったら", "なかったら"}, {"あらなかったら"}),
+        ("来る", "vk", {"来たら", "来なかったら"}, {"来りたら"}),
+        ("くる", "vk", {"きたら", "こなかったら"}, {"くたら"}),
+        ("予約", "vs", {"予約したら", "予約しなかったら"}, {"予約たら"}),
+        ("為る", "vs-i", set(), {"為たら"}),
+        ("早い", "adj-i", {"早かったら", "早くなかったら"}, {"早いたら"}),
+        ("冷める", "n", set(), {"冷めたら"}),
+    ],
+)
+def test_japanese_conditionals_follow_confirmed_past(lemma, tag, expected, excluded):
+    forms = set(japanese_forms(lemma, [tag]))
+    assert expected <= forms
+    assert not excluded & forms
+
+
 def test_japanese_constructions_are_linked_to_the_original_sense():
     words = []
     for word, tag in (("ある", "v5r-i"), ("くださる", "v5aru"), ("食べる", "v1")):
