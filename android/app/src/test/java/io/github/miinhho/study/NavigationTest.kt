@@ -145,7 +145,7 @@ class NavigationTest {
             ui.onNodeWithContentDescription("전체 2문장 중 2번째 문장").assertExists()
             ui.onNodeWithContentDescription("재생").assertExists()
             ui.onNodeWithText(line.text).performSemanticsAction(SemanticsActions.SetSelection) { it(0, 4, true) }
-            ui.onNodeWithText("저장한 표현 보기").performScrollTo().performClick()
+            ui.onNodeWithText("저장한 표현 보기").performClick()
             ui.onNodeWithText("원래 대화 보기").performScrollTo().performClick()
             ui.onNodeWithContentDescription("전체 2문장 중 1번째 문장").assertExists()
             ui.onNodeWithContentDescription("뒤로").performClick()
