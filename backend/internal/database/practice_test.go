@@ -100,7 +100,7 @@ func TestAtomicPublicationAndUnread(t *testing.T) {
 	count(0)
 }
 
-func TestSaveGeneratedBatch(t *testing.T) {
+func TestSaveGeneratedBatchValidationAndStock(t *testing.T) {
 	ctx := t.Context()
 	db, err := Open(ctx, filepath.Join(t.TempDir(), "study.db"))
 	if err != nil {
@@ -134,26 +134,18 @@ func TestSaveGeneratedBatch(t *testing.T) {
 		}
 	}
 	reserve("owner", 2)
-	if err := SaveGeneratedBatch(ctx, db, nil, "owner", 2); err == nil {
+	if _, err := SaveUniqueGeneratedBatch(ctx, db, nil, "owner", 2); err == nil {
 		t.Fatal("accepted empty batch")
 	}
 	mixed := second
 	mixed.Lang = "ja"
-	if err := SaveGeneratedBatch(ctx, db, []wire.Practice{base, mixed}, "owner", 2); err == nil {
+	if _, err := SaveUniqueGeneratedBatch(ctx, db, []wire.Practice{base, mixed}, "owner", 2); err == nil {
 		t.Fatal("accepted mixed languages")
 	}
 	invalid := second
 	invalid.Title = ""
-	if err := SaveGeneratedBatch(ctx, db, []wire.Practice{base, invalid}, "owner", 2); err == nil {
+	if _, err := SaveUniqueGeneratedBatch(ctx, db, []wire.Practice{base, invalid}, "owner", 2); err == nil {
 		t.Fatal("accepted invalid second practice")
-	}
-	count("practices", 0)
-	count("outbox", 0)
-	count("refill_leases", 1)
-	duplicate := base
-	duplicate.ID = "duplicate"
-	if err := SaveGeneratedBatch(ctx, db, []wire.Practice{base, duplicate}, "owner", 2); err == nil {
-		t.Fatal("accepted duplicate dialogue")
 	}
 	count("practices", 0)
 	count("outbox", 0)
@@ -162,13 +154,13 @@ func TestSaveGeneratedBatch(t *testing.T) {
 	if err := Save(ctx, db, third); err != nil {
 		t.Fatal(err)
 	}
-	if err := SaveGeneratedBatch(ctx, db, []wire.Practice{base, second}, "owner", 2); err != nil {
-		t.Fatal(err)
+	if n, err := SaveUniqueGeneratedBatch(ctx, db, []wire.Practice{base, second}, "owner", 2); err != nil || n != 1 {
+		t.Fatalf("saved %d, want 1: %v", n, err)
 	}
 	count("practices", 2)
 	count("outbox", 2)
 	count("refill_leases", 0)
-	if err := SaveGeneratedBatch(ctx, db, []wire.Practice{second}, "owner", 2); err == nil {
+	if _, err := SaveUniqueGeneratedBatch(ctx, db, []wire.Practice{second}, "owner", 2); err == nil {
 		t.Fatal("reused consumed reservation")
 	}
 }

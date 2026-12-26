@@ -21,24 +21,14 @@ var ErrDuplicatePractice = errors.New("duplicate dialogue")
 
 // Save publishes an immutable practice and its delivery record in one transaction.
 func Save(ctx context.Context, db *sql.DB, p wire.Practice) error {
-	_, err := save(ctx, db, []wire.Practice{p}, "", 0, false)
-	return err
-}
-
-// SaveGeneratedBatch consumes one reservation and publishes at most the remaining
-// demand. All selected practices and their outbox records commit together.
-func SaveGeneratedBatch(ctx context.Context, db *sql.DB, ps []wire.Practice, owner string, target int) error {
-	_, err := saveGeneratedBatch(ctx, db, ps, owner, target, false)
+	_, err := save(ctx, db, []wire.Practice{p}, "", 0)
 	return err
 }
 
 // SaveUniqueGeneratedBatch publishes the unique dialogues in a generated batch.
-// Duplicates are skipped; other errors roll back the entire batch.
+// It consumes the reservation and publishes at most the remaining demand.
+// Duplicates are skipped. Other errors roll back the entire batch.
 func SaveUniqueGeneratedBatch(ctx context.Context, db *sql.DB, ps []wire.Practice, owner string, target int) (int, error) {
-	return saveGeneratedBatch(ctx, db, ps, owner, target, true)
-}
-
-func saveGeneratedBatch(ctx context.Context, db *sql.DB, ps []wire.Practice, owner string, target int, skipDuplicates bool) (int, error) {
 	if owner == "" || target <= 0 {
 		return 0, errors.New("missing refill reservation")
 	}
@@ -50,7 +40,7 @@ func saveGeneratedBatch(ctx context.Context, db *sql.DB, ps []wire.Practice, own
 			return 0, errors.New("mixed languages in practice batch")
 		}
 	}
-	return save(ctx, db, ps, owner, target, skipDuplicates)
+	return save(ctx, db, ps, owner, target)
 }
 
 type preparedPractice struct {
@@ -78,7 +68,7 @@ func preparePractice(p wire.Practice) (preparedPractice, error) {
 	return preparedPractice{p: p, payload: payload, fingerprint: fmt.Sprintf("%x", digest.Sum(nil))}, nil
 }
 
-func save(ctx context.Context, db *sql.DB, ps []wire.Practice, owner string, target int, skipDuplicates bool) (int, error) {
+func save(ctx context.Context, db *sql.DB, ps []wire.Practice, owner string, target int) (int, error) {
 	// Preserve the single-practice validation behavior even when stock is full.
 	first, err := preparePractice(ps[0])
 	if err != nil {
@@ -120,7 +110,7 @@ func save(ctx context.Context, db *sql.DB, ps []wire.Practice, owner string, tar
 				return 0, err
 			}
 		}
-		if skipDuplicates {
+		if owner != "" {
 			// Consuming the lease above acquired the SQLite writer lock. Check
 			// before inserting the situation so skipped items leave no orphan.
 			var exists bool
