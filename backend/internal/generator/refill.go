@@ -524,7 +524,7 @@ func (run reviewSession) validateDrafts(ctx context.Context, lex *sql.DB, lang s
 	return drafts, rejected, nil
 }
 
-func (run reviewSession) applyCorrections(ctx context.Context, lex *sql.DB, candidates []wire.Practice, decisions []string) error {
+func (run reviewSession) applyCorrectionsUncached(ctx context.Context, lex *sql.DB, candidates []wire.Practice, decisions []string) error {
 	if run.hasEnough(candidates, decisions) {
 		return nil
 	}
