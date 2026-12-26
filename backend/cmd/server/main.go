@@ -83,12 +83,16 @@ func run(ctx context.Context, args []string) error {
 	if *batch < 1 || *batch > 5 || (*batch != 1 && *target == 0 && *maintain == 0) {
 		return errors.New("-batch requires -target or -maintain and a value from 1 to 5")
 	}
-	var maintenanceOptions bool
+	var maintenanceOptions, explicitLow bool
 	flags.Visit(func(f *flag.Flag) {
 		maintenanceOptions = maintenanceOptions || f.Name == "low" || f.Name == "daily-calls"
+		explicitLow = explicitLow || f.Name == "low"
 	})
-	if (*maintain == 0 && maintenanceOptions) || (*maintain > 0 && (*low < 0 || *low >= *maintain || *dailyCalls < 2 || *dailyCalls > 200)) {
-		return errors.New("-low and -daily-calls require -maintain, with 0 <= low < target and 2 <= daily-calls <= 200")
+	if *maintain > 0 && !explicitLow {
+		*low = min(*low, *maintain-1)
+	}
+	if (*maintain == 0 && maintenanceOptions) || (*maintain > 0 && (*low < 0 || *low >= *maintain || *dailyCalls < 3 || *dailyCalls > 200)) {
+		return errors.New("-low and -daily-calls require -maintain, with 0 <= low < target and 3 <= daily-calls <= 200")
 	}
 	if *offset < 0 || (*offset > 0 && *lemma == "" && *related == "") {
 		return errors.New("-offset must be nonnegative and used with -lookup or -related")

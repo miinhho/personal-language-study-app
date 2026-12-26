@@ -72,6 +72,23 @@ func TestCallBudgetCountsEveryInvocationAndResetsAtUTCDate(t *testing.T) {
 	if _, err := bounded(t.Context(), ""); !errors.Is(err, errDailyCalls) || calls != 2 {
 		t.Fatalf("calls=%d err=%v", calls, err)
 	}
+	budget = &callBudget{limit: 3}
+	bounded = budget.wrap(func(context.Context, string) (string, error) {
+		calls++
+		return "", nil
+	})
+	if _, err := bounded(t.Context(), "Create one dialogue"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bounded(t.Context(), "editorial review"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bounded(t.Context(), "Create another dialogue"); !errors.Is(err, errDailyCalls) {
+		t.Fatalf("started a candidate without three calls remaining: %v", err)
+	}
+	if _, err := bounded(t.Context(), "lexical review"); err != nil || budget.used != 3 {
+		t.Fatalf("could not finish reviews: used=%d err=%v", budget.used, err)
+	}
 }
 
 func TestMaintenanceOptions(t *testing.T) {
@@ -79,6 +96,7 @@ func TestMaintenanceOptions(t *testing.T) {
 		{"-maintain", "10"},
 		{"-maintain", "5", "-low", "5", "--", "adapter"},
 		{"-maintain", "10", "-daily-calls", "1", "--", "adapter"},
+		{"-maintain", "10", "-daily-calls", "2", "--", "adapter"},
 		{"-maintain", "10", "-target", "10", "--", "adapter"},
 		{"-check", "-low", "0"},
 	} {

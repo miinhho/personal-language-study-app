@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
@@ -17,7 +18,7 @@ const (
 	maintenanceBackoff  = 30 * time.Minute
 )
 
-var errDailyCalls = errors.New("daily ACP call limit reached")
+var errDailyCalls = errors.New("daily ACP call limit reached or fewer than three calls remain for a new candidate")
 
 // The maintenance worker runs serially. Its budget counts every adapter
 // invocation, including reviews and repairs, and resets on process restart.
@@ -27,11 +28,15 @@ type callBudget struct {
 	limit int
 }
 
-func (b *callBudget) take(now time.Time) error {
+func (b *callBudget) resetDay(now time.Time) {
 	day := now.UTC().Format(time.DateOnly)
 	if day > b.day {
 		b.day, b.used = day, 0
 	}
+}
+
+func (b *callBudget) take(now time.Time) error {
+	b.resetDay(now)
 	if b.used >= b.limit {
 		return errDailyCalls
 	}
@@ -44,7 +49,14 @@ func (b *callBudget) wrap(generate generator.Generate) generator.Generate {
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
-		if err := b.take(time.Now()); err != nil {
+		now := time.Now()
+		b.resetDay(now)
+		// Refill's generation prompts begin with "Create ". Leave room for
+		// editorial and lexical reviews before starting another candidate.
+		if strings.HasPrefix(prompt, "Create ") && b.limit-b.used < 3 {
+			return "", errDailyCalls
+		}
+		if err := b.take(now); err != nil {
 			return "", err
 		}
 		return generate(ctx, prompt)
