@@ -1,0 +1,130 @@
+package generator
+
+import (
+	"errors"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
+)
+
+func TestPlanChecksUseBeforeEliminatingAlternatives(t *testing.T) {
+	ctx, lex := t.Context(), lexicon(t)
+	p := plan{Target: &reviewTarget{Sense: "rail", Lemma: "train", Evidence: &curriculumSense{Sense: "rail", Lemma: "train"}, Previous: []string{"여행"}}}
+	good := testSceneBrief("교통", "rail")
+	bad := testSceneBrief("교통", "rail")
+	bad.Decision.Response = "Which trainee?"
+	for _, cases := range [][]sceneBrief{{bad, good}, {good, bad}, {good, good}} {
+		got, err := p.feasibleOptions(ctx, lex, "en", sceneTestJSON(t, cases...), 1)
+		if err != nil || len(got) != 1 || got[0].Decision.Response != good.Decision.Response {
+			t.Fatal(got, err)
+		}
+	}
+	other := testSceneBrief("교통", "rail")
+	other.Decision.Condition = "역이 폐쇄될 예정"
+	other.Decision.Response = "Can I get off the train here?"
+	other.Decision.Outcome = "다른 역에서 내림"
+	if got, err := p.feasibleOptions(ctx, lex, "en", sceneTestJSON(t, other, good), 1); err != nil || len(got) != 2 {
+		t.Fatal(got, err)
+	}
+	var rejection *draftRejection
+	if _, err := p.feasibleOptions(ctx, lex, "en", sceneTestJSON(t, bad), 1); !errors.As(err, &rejection) {
+		t.Fatal(err)
+	}
+	if err := lex.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.feasibleOptions(ctx, lex, "en", sceneTestJSON(t, good), 1); !errors.Is(err, errLexicon) || errors.As(err, &rejection) {
+		t.Fatal(err)
+	}
+}
+
+func TestPlanningDistinguishesActualTaskAndHypothesis(t *testing.T) {
+	a := testSceneBrief("교통", "")
+	run := StockSource{}.session(nil, "en", "run")
+	run.scenes = []sceneBrief{a}
+	run.assigned["p"] = a
+	items := []wire.Practice{{ID: "p", Category: a.Category}}
+	writer, err := (plan{}).writingPrompt("en", []sceneBrief{a}, nil)
+	if err != nil || strings.Contains(writer, a.Decision.Response) || strings.Contains(writer, a.Decision.IfChanged) || !strings.Contains(writer, a.Decision.Outcome) {
+		t.Fatal(err, writer)
+	}
+	actual := run.releaseInstructions("judge", items, nil)
+	if strings.Contains(actual, a.Decision.Response) || strings.Contains(actual, a.Decision.IfChanged) || !strings.Contains(actual, a.Decision.Condition) || !strings.Contains(actual, a.Decision.Outcome) {
+		t.Fatal(actual)
+	}
+	stored := run.published(items)["p"]
+	history := taskExamples([]string{stored}, 1)
+	if len(history) != 1 || !strings.Contains(history[0], a.Decision.Outcome) || strings.Contains(history[0], a.Decision.IfChanged) {
+		t.Fatal(history)
+	}
+	if !strings.Contains(stored, a.Decision.IfChanged) {
+		t.Fatal("lost original task")
+	}
+	for _, mutate := range []func(*sceneBrief){
+		func(b *sceneBrief) { b.Decision = nil },
+		func(b *sceneBrief) { b.Decision.Response = " " },
+		func(b *sceneBrief) { b.Decision.IfChanged = b.Decision.Outcome },
+	} {
+		sc := testSceneBrief("교통", "")
+		mutate(&sc)
+		if _, err := parseScenes(sceneTestJSON(t, sc), plan{}, 1); err == nil {
+			t.Fatal("accepted incomplete decision")
+		}
+	}
+}
+
+func TestDecisionSurfaceComesFromSpeech(t *testing.T) {
+	ctx, lex := t.Context(), lexicon(t)
+	for _, tc := range []struct{ lang, id, lemma, text, want string }{
+		{"en", "rail", "train", "Which train?", "train"},
+		{"en", "rail", "train", "Which train set?", ""},
+		{"en", "rail", "train", "🚋 Two trains leave soon.", "trains"},
+		{"en", "rail", "train", "A train or another train?", ""},
+		{"ja", "ja:hurry", "急ぐ", "今は急いでください。", "急いで"},
+		{"ja", "ja:arrive", "間に合う", "まだ間に合います。", "間に合います"},
+		{"ja", "ja:arrive", "間に合う", "時間に合います。", ""},
+	} {
+		got, err := plannedSurface(ctx, lex, tc.lang, tc.text, curriculumSense{Sense: tc.id, Lemma: tc.lemma})
+		if err != nil || got != tc.want {
+			t.Errorf("%s: %q %v", tc.text, got, err)
+		}
+	}
+}
+func TestOptionalSuggestionCanYieldToNaturalSpeech(t *testing.T) {
+	a := testSceneBrief("교통", "rail")
+	a.Decision.Response = "Can we walk?"
+	p := plan{Curriculum: curriculum{Candidates: []curriculumSense{{Sense: "rail", Lemma: "train"}}}}
+	got, err := p.feasibleOptions(t.Context(), lexicon(t), "en", sceneTestJSON(t, a), 1)
+	if err != nil || len(got) != 1 || got[0].Sense != "" || got[0].Decision.Surface != "" {
+		t.Fatal(got, err)
+	}
+}
+func TestPlanningWithInstalledDictionary(t *testing.T) {
+	path := os.Getenv("STUDY_LOOKUP_DB")
+	if path == "" {
+		t.Skip("requires installed lexicon")
+	}
+	ctx := t.Context()
+	lex, err := database.OpenLexicon(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lex.Close()
+	for _, tc := range []struct{ lang, lemma, text, want string }{
+		{"en", "get it", "I get it now.", "get it"},
+		{"ja", "折る", "ここで折っておくね。", "折って"},
+		{"ja", "折る", "このチラシをじゃばらに折って、うちわ代わりにしよう。", "折って"},
+	} {
+		var id string
+		if err := lex.QueryRowContext(ctx, "SELECT id FROM senses WHERE lang=? AND lemma=? ORDER BY id LIMIT 1", tc.lang, tc.lemma).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		got, err := plannedSurface(ctx, lex, tc.lang, tc.text, curriculumSense{Sense: id, Lemma: tc.lemma})
+		if err != nil || got != tc.want {
+			t.Errorf("%s: %q %v", tc.text, got, err)
+		}
+	}
+}

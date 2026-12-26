@@ -23,7 +23,7 @@ func (a *pipelineAdapter) generate(_ context.Context, prompt string) (string, er
 	switch {
 	case strings.HasPrefix(prompt, "Plan "):
 		a.plans.Add(1)
-		return `[{"category":"교통","goal":"기차 승강장 확인","function":"정보 확인","grammarFocus":"Which ...?","setting":"역","learnerRole":"승객","partnerRole":"역 직원","stage":"탑승 전","register":"정중한 말투","difficulty":"초급","sense":"","progression":["기차 확인","승강장 질문","승강장 안내"]}]`, nil
+		return `[{"decision":{"condition":"운행 중","response":"Which platform?","outcome":"승강장을 확인한다","ifChanged":"운행이 끝나면 대체편을 찾는다"},"category":"교통","goal":"기차 승강장 확인","function":"정보 확인","grammarFocus":"Which ...?","setting":"역","learnerRole":"승객","partnerRole":"역 직원","stage":"탑승 전","register":"정중한 말투","difficulty":"초급","sense":""}]`, nil
 	case strings.Contains(prompt, "Writing data: "):
 		a.drafts.Add(1)
 		return `[{"index":0,"lines":[{"text":"Our train!","translation":"우리 기차야!","mine":false,"uses":[{"surface":"train","lemma":"train","sense":"en:train","meaning":"기차"}]},{"text":"Let's go!","translation":"가자!","mine":true,"uses":[]},{"text":"Which platform?","translation":"몇 번 승강장이야?","mine":false,"uses":[]},{"text":"Three.","translation":"3번이야.","mine":true,"uses":[]}]}]`, nil

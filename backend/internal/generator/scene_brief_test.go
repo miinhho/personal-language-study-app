@@ -10,11 +10,12 @@ import (
 
 func testSceneBrief(category, sense string) sceneBrief {
 	return sceneBrief{
+		Decision: &speakingDecision{Condition: "직원이 막차를 안내함", Response: "Which train should I take?", Surface: "train", Outcome: "탑승할 열차 결정", IfChanged: "운행이 끝나면 다른 노선을 묻는다"},
 		Category: category, Goal: "분실물 보관 여부 확인", Setting: "역 분실물 센터",
 		Function: "정보 확인하기", GrammarFocus: "Could you check ...?",
 		LearnerRole: "지갑을 잃어버린 승객", PartnerRole: "분실물 담당 직원",
 		Stage: "열차에서 내린 직후", Register: "정중한 존댓말", Difficulty: "초급",
-		Sense: sense, Progression: []string{"승객이 지갑을 설명한다", "직원이 보관 여부를 확인한다", "승객이 찾으러 갈 시간을 정한다"},
+		Sense: sense,
 	}
 }
 

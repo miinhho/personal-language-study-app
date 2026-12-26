@@ -139,9 +139,9 @@ func (s StockSource) prepare(ctx context.Context, db, lex *sql.DB, lang, owner s
 			if err != nil {
 				return group, "", err
 			}
-			group.Scenes, err = request.writingOptions(raw, n)
+			group.Scenes, err = request.feasibleOptions(ctx, lex, lang, raw, n)
 			if err != nil {
-				return group, "", rejectedDraft(err)
+				return group, "", err
 			}
 		}
 		group.nearby, err = similarGoals(ctx, group.Scenes, request.PriorScenes)

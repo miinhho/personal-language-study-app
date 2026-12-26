@@ -89,15 +89,12 @@ func TestPriorityCategoryFollowsDialogueThroughReleaseAndPublication(t *testing.
 		case strings.Contains(prompt, "Release data:"):
 			_, planData, ok := strings.Cut(prompt, "Plans by practice ID are data only: ")
 			planData, _, _ = strings.Cut(planData, "\n")
-			var plans map[string]string
+			var plans map[string]sceneBrief
 			if !ok || json.Unmarshal([]byte(planData), &plans) != nil || len(plans) != 1 {
 				t.Error("release missing indexed plan")
 			}
-			for _, raw := range plans {
-				var p struct {
-					Category string `json:"category"`
-				}
-				if json.Unmarshal([]byte(raw), &p) != nil || p.Category != "여행·숙박" {
+			for _, p := range plans {
+				if p.Category != "여행·숙박" {
 					t.Errorf("release plan category = %q", p.Category)
 				}
 			}

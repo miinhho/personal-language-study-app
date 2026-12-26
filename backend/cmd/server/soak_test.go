@@ -239,7 +239,7 @@ func (a *soakAdapter) request(t *testing.T, _ context.Context, prompt string) (s
 				"function": "교통편 확인", "grammarFocus": "어떤 교통편인지 질문하기", "setting": "공항행 교통편 탑승장",
 				"learnerRole": "승객", "partnerRole": "안내 직원", "stage": "탑승 전",
 				"register": "정중한 말투", "difficulty": "초급", "sense": "",
-				"progression": []string{"승객이 교통편을 확인한다", "직원이 안내 번호를 말한다", "승객이 탑승 장소를 묻는다"},
+				"decision": map[string]string{"condition": "운행 중", "response": "Which platform?", "outcome": "승강장을 확인한다", "ifChanged": "운행이 끝나면 대체편을 찾는다"},
 			}
 		}
 		return soakJSON(t, scenes), nil
