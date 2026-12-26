@@ -156,7 +156,7 @@ func (s StockSource) prepare(ctx context.Context, db, lex *sql.DB, lang, owner s
 			prompt, err = localization.prompt()
 			run.source.Request = localization.writer(run.source.Request)
 		} else {
-			prompt, err = request.writingPrompt(lang, group.Scenes, reviewHistory(request, group.Scenes, group.nearby))
+			prompt, err = request.writeSlots(lang, group.Scenes, reviewHistory(request, group.Scenes, group.nearby), n)
 		}
 	} else {
 		prompt, err = request.prompt(lang, n)
@@ -172,6 +172,9 @@ func (s StockSource) prepare(ctx context.Context, db, lex *sql.DB, lang, owner s
 		raw, err = group.selectOption(raw)
 		if err != nil {
 			return group, "", rejectedDraft(err)
+		}
+		if request.Target == nil {
+			group.Alternative = nil
 		}
 		group.nearby = nil
 	}

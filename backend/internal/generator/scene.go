@@ -90,7 +90,10 @@ func scenePrompt(p plan, lang string, n int) (string, error) {
 	if n > 1 {
 		assignment += " Use each categoryIndex from zero through the last index exactly once, in any order. The dialogue itself must make its category evident."
 	}
-	if p.compareTasks(n) {
+	if n == 1 && p.Target == nil {
+		n = 2
+		assignment += " There is ONE open slot. Give two independent options for the same underrepresented learner action. Use different decisions and different vocabulary. Prefer a response that stands on its own, with a concrete expression whose exact meaning is easy to demonstrate. Either option alone must work. Do not rely on a past conversation the learner cannot hear."
+	} else if p.compareTasks(n) {
 		n = 2
 		assignment += " Both options are for the SAME target sense. Offer two alternatives for ONE dialogue. Choose two different natural uses of this exact meaning, each serving a different decision. Compare condition, response and outcome with previousTasks. The learner should not be able to reuse the same exchange by just replacing names, times or objects. Vary who initiates when appropriate."
 	}
@@ -244,12 +247,12 @@ func (p plan) compareTasks(n int) bool {
 // Alternatives compete for one slot. An invalid alternative cannot invalidate
 // its sibling or change the assigned sense. Ordinary batches remain atomic here.
 func (p plan) writingOptions(raw string, n int) ([]sceneBrief, error) {
-	if !p.compareTasks(n) {
+	if n != 1 || (p.Target != nil && !p.compareTasks(n)) {
 		return parseScenes(raw, p, n)
 	}
 	var entries []json.RawMessage
 	if err := jsonv2.Unmarshal([]byte(raw), &entries); err != nil || len(entries) < 1 || len(entries) > 2 {
-		return nil, fmt.Errorf("expected one or two review options")
+		return nil, fmt.Errorf("expected one or two task options")
 	}
 	var options []sceneBrief
 	var invalid error

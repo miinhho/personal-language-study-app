@@ -180,3 +180,30 @@ func TestPlannedSenseMustBeSpokenByLearner(t *testing.T) {
 		t.Fatal("unassigned listening opportunity rejected", err)
 	}
 }
+
+func TestLastOpenSlotChoosesOneFeasibleTask(t *testing.T) {
+	a, b := testSceneBrief("교통", ""), testSceneBrief("일상", "")
+	b.Goal = "친구와 집안일 분담하기"
+	p := plan{}
+	ctx, lex := t.Context(), lexicon(t)
+	opts, err := p.feasibleOptions(ctx, lex, "en", sceneTestJSON(t, a, b), 1)
+	if err != nil || len(opts) != 2 {
+		t.Fatal(opts, err)
+	}
+	prompt, err := p.writeSlots("en", opts, nil, 1)
+	if err != nil || !strings.Contains(prompt, "ONE remaining slot") {
+		t.Fatal(err, prompt)
+	}
+	_, chosen, err := selectDialogue(`[{"index":1,"lines":[]}]`, opts)
+	if err != nil || len(chosen) != 1 || chosen[0].Goal != b.Goal {
+		t.Fatal(chosen, err)
+	}
+	a.Decision = nil
+	opts, err = p.feasibleOptions(ctx, lex, "en", sceneTestJSON(t, a, b), 1)
+	if err != nil || len(opts) != 1 || opts[0].Goal != b.Goal {
+		t.Fatal(opts, err)
+	}
+	if _, err := p.feasibleOptions(ctx, lex, "en", sceneTestJSON(t, a, b), 2); err == nil {
+		t.Fatal("lost a requested slot")
+	}
+}

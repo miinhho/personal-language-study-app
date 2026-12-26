@@ -54,7 +54,7 @@ func (p plan) feasibleOptions(ctx context.Context, lex *sql.DB, lang, raw string
 			}
 			d.Surface = surface
 		}
-		if p.Target != nil && len(valid) > 0 && sameDecision(valid[0], sc) {
+		if n == 1 && len(valid) > 0 && sameDecision(valid[0], sc) {
 			continue
 		}
 		valid = append(valid, sc)

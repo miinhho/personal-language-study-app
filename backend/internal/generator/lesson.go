@@ -36,6 +36,10 @@ func (p plan) evidence(id string) *curriculumSense {
 }
 
 func (p plan) writingPrompt(lang string, scenes []sceneBrief, nearby []string) (string, error) {
+	return p.writeSlots(lang, scenes, nearby, len(scenes))
+}
+
+func (p plan) writeSlots(lang string, scenes []sceneBrief, nearby []string, slots int) (string, error) {
 	tasks := make([]writingTask, len(scenes))
 	for i, scene := range scenes {
 		evidence := p.evidence(scene.Sense)
@@ -61,7 +65,10 @@ func (p plan) writingPrompt(lang string, scenes []sceneBrief, nearby []string) (
 	}
 	assignment := "Write one dialogue per task. Copy each task index once."
 	count := len(tasks)
-	if p.Target != nil && count > 1 {
+	if p.Target == nil && slots == 1 && count > 1 {
+		count = 1
+		assignment = "The tasks compete for ONE remaining slot. Choose the one that makes a natural exchange with fewer assumptions, a clear change in the situation and a precise dictionary sense you can verify. A proposal that depends on offstage facts, an awkward collocation or padding is a poor choice. Return one item with its original task index (0 or 1). Do not combine options."
+	} else if p.Target != nil && count > 1 {
 		count = 1
 		assignment = "The two tasks are alternatives. Choose ONE. Discard an option if the expression is not the native collocation for that action, even if the grammar fits. Compare what the learner must say after the partner responds with previousSituations. First compare the learner decision with the most recent previous task. If either would allow reuse of the old exchange with only noun or time substitutions, prefer the other task. Make the changed decision audible in the learner’s own words. Keep useful repetition of the target expression. Prefer a natural teachable exchange over contrived novelty. Return only the chosen task's original index (0 or 1) and its lines. Do not merge tasks."
 		if tasks[0].Revision != nil {
