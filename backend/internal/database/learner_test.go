@@ -2,10 +2,11 @@ package database
 
 import (
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
-func TestLearnerRatingsAreIndependentOfExposure(t *testing.T) {
+func TestLearnerExposureIgnoresGrades(t *testing.T) {
 	ctx := t.Context()
 	db, err := Open(ctx, filepath.Join(t.TempDir(), "study.db"))
 	if err != nil {
@@ -38,11 +39,16 @@ func TestLearnerRatingsAreIndependentOfExposure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if before.RatedSenses != 2 || before.KnownSenses != 1 || before.DifficultSenses != 1 ||
-		before.KnownRatio != 0.5 || after.RatedSenses != before.RatedSenses ||
-		after.KnownRatio != before.KnownRatio || after.DifficultSenses != before.DifficultSenses ||
-		after.ExposedSenses != 102 || after.UnratedSenses != 100 || after.UnratedRatio != 100.0/102 {
+	if before.ExposedSenses != 2 || after.ExposedSenses != 102 ||
+		!before.Seen["one"] || !before.Seen["two"] || len(after.Anchors) != 8 {
 		t.Fatalf("unexpected profiles: before=%+v after=%+v", before, after)
+	}
+	if _, err := db.Exec("DELETE FROM events WHERE kind='grade'"); err != nil {
+		t.Fatal(err)
+	}
+	withoutGrades, err := LearnerForGeneration(ctx, db, "en")
+	if err != nil || !reflect.DeepEqual(after, withoutGrades) {
+		t.Fatalf("grades affected exposure: %+v %+v %v", after, withoutGrades, err)
 	}
 }
 

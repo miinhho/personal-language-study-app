@@ -93,10 +93,7 @@ func TestChunkCollectionUsesPublishedSelectionWithoutDictionaryPersonalization(t
 	if err != nil || profile.ExposedSenses != 0 || len(profile.Anchors) != 0 {
 		t.Fatalf("chunk treated as vocabulary: %+v %v", profile, err)
 	}
-	history, err := HistoryForGeneration(ctx, db, "en", 10)
-	if err != nil || len(history.Reviews) != 0 {
-		t.Fatalf("chunk review target: %+v %v", history.Reviews, err)
-	}
+
 }
 
 func TestNestedChunksMigrationPreservesExistingSelections(t *testing.T) {

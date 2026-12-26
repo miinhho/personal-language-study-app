@@ -85,7 +85,7 @@ func TestAtomicPublicationAndUnread(t *testing.T) {
 	if err := Save(ctx, db, p); err != nil {
 		t.Fatal(err)
 	}
-	h, err := HistoryForGeneration(ctx, db, "en", 1)
+	h, err := ExposureHistory(ctx, db, "en")
 	if err != nil || len(h.RecentByCategory[p.Category]) != 1 || h.RecentByCategory[p.Category][0] != p.Situation {
 		t.Fatalf("missing scene for editorial review: %v, %v", h, err)
 	}

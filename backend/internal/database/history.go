@@ -5,15 +5,6 @@ import (
 	"database/sql"
 )
 
-// A practice can reach the PC through a collect before its open event arrives.
-// Keep these contexts separate from stock until the planner compares them.
-type ReviewHistory struct {
-	Priority     bool
-	Sense        string
-	Seen, Unread []string
-	Offered      []string // new learner contexts first encountered after this request
-}
-
 type GenerationHistory struct {
 	Interest         string
 	RecentTitles     []string
@@ -22,8 +13,11 @@ type GenerationHistory struct {
 	StockLemmas      []string
 	StockSenses      map[string]bool
 	UnreadByCategory map[string]int
-	Reviews          []ReviewHistory
 }
+
+// Older tasks without a focus list retain the original all-usage behavior.
+const focusUsagePredicate = `(coalesce(json_type(task.payload,'$.focusSenses'),'')!='array'
+    OR EXISTS(SELECT 1 FROM json_each(task.payload,'$.focusSenses') f WHERE f.value=u.sense))`
 
 // Count each recently selected dialogue once, regardless of playback loops.
 const interest = `WITH recent AS (
@@ -35,47 +29,9 @@ SELECT substr(s.category,1,100) FROM recent r JOIN practices p ON p.id=r.practic
 JOIN situations s ON s.id=p.situation WHERE p.lang=?1
 GROUP BY s.category ORDER BY count(*) DESC,max(r.last) DESC,s.category LIMIT 1`
 
-// Assess directions independently, in activity order. Include all contexts
-// for each candidate so a renamed category cannot disguise a repeated scene.
-// A difficult grade requests one opportunity even across its short FSRS delay.
-// A later lookup may arrive before the open. Only pre-request sources identify
-// old context, so the new dialogue stays reserved until that open arrives.
-const reviewContexts = `WITH learned AS (
-    SELECT word,json_extract(payload,'$.source.usage.sense') sense,min(occurred_at) collected_at
-    FROM events WHERE lang=?1 AND kind='collect' GROUP BY word,json_extract(payload,'$.source.usage.sense')
-), grades AS (
-    SELECT word,occurred_at graded_at,json_extract(payload,'$.rating') rating,json_extract(payload,'$.memory.due') due,
-        row_number() OVER (PARTITION BY word,json_extract(payload,'$.direction') ORDER BY occurred_at DESC,id DESC) AS rn
-    FROM events WHERE lang=?1 AND kind='grade'
-), candidates AS (
-    SELECT sense,max(CASE WHEN g.rating<=2 THEN 1 ELSE 0 END) difficult,min(g.due) due, max(g.word IS NOT NULL) priority,
-        max(CASE WHEN g.rating>2 AND g.due<=?2 AND g.due>g.graded_at THEN g.due
-                 ELSE coalesce(g.graded_at,l.collected_at) END) requested_at
-    FROM learned l LEFT JOIN grades g ON g.word=l.word AND g.rn=1
-    WHERE sense NOT LIKE 'manual:%' AND sense NOT LIKE 'chunk:%' AND (g.rating<=2 OR g.due<=?2 OR g.word IS NULL)
-    GROUP BY sense
-), contexts AS (
-    SELECT c.*,p.id,s.description,max(CASE
-        WHEN task.practice IS NULL THEN t.mine
-        WHEN json_extract(task.payload,'$.sense')=c.sense THEN t.mine ELSE 0 END) learner_turn,
-        (SELECT min(` + openedAt + `) FROM events e WHERE e.practice=p.id AND e.lang=?1) first_at,
-        (SELECT min(e.occurred_at) FROM events e WHERE e.practice=p.id AND e.lang=?1
-            AND e.occurred_at<=c.requested_at AND e.kind IN ('collect','lookup') AND json_extract(e.payload,'$.source.usage.sense')=c.sense) source_at
-    FROM candidates c JOIN usages u ON u.sense=c.sense
-    JOIN utterances t ON t.practice=u.practice AND t.line=u.line
-    JOIN practices p ON p.id=u.practice JOIN situations s ON s.id=p.situation
-    LEFT JOIN practice_tasks task ON task.practice=p.id
-    WHERE p.lang=?1
-    GROUP BY c.sense,p.id
-)
-SELECT sense,description,coalesce(first_at,source_at),priority,learner_turn,
-    coalesce(first_at>requested_at AND source_at IS NULL,0) FROM contexts
--- A learner can keep reading without grading again. Rotate eligible senses
--- by their latest dialogue activity, keeping each sense's newest scenes first.
-ORDER BY priority DESC,difficult DESC,max(coalesce(first_at,source_at)) OVER (PARTITION BY sense),
-    due,sense,coalesce(first_at,source_at) DESC,id`
-
-func HistoryForGeneration(ctx context.Context, db *sql.DB, lang string, now int64) (GenerationHistory, error) {
+// ExposureHistory returns recent scenes and unread stock for lesson planning.
+// Review grades and schedules do not affect lesson selection.
+func ExposureHistory(ctx context.Context, db *sql.DB, lang string) (GenerationHistory, error) {
 	var h GenerationHistory
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -174,33 +130,5 @@ func HistoryForGeneration(ctx context.Context, db *sql.DB, lang string, now int6
 	if err := rows.Err(); err != nil {
 		return h, err
 	}
-	rows, err = tx.QueryContext(ctx, reviewContexts, lang, now)
-	if err != nil {
-		return h, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var sense, scene string
-		var seen sql.NullInt64
-		var priority, learner, fresh bool
-		if err := rows.Scan(&sense, &scene, &seen, &priority, &learner, &fresh); err != nil {
-			return h, err
-		}
-		n := len(h.Reviews)
-		if n == 0 || h.Reviews[n-1].Sense != sense {
-			h.Reviews = append(h.Reviews, ReviewHistory{Sense: sense, Priority: priority})
-		}
-		candidate := &h.Reviews[len(h.Reviews)-1]
-		if seen.Valid && fresh && learner {
-			// Reopening an opportunity never signals a new need or a successful recall.
-			candidate.Offered = append(candidate.Offered, scene)
-		} else if seen.Valid {
-			candidate.Seen = append(candidate.Seen, scene)
-		} else if learner {
-			// Partner dialogue remains available for listening. Only a learner
-			// turn satisfies demand for a speaking opportunity.
-			candidate.Unread = append(candidate.Unread, scene)
-		}
-	}
-	return h, rows.Err()
+	return h, nil
 }
