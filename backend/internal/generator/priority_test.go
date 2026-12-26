@@ -215,3 +215,73 @@ func TestRejectedReviewTaskCanSwitchWithoutReplanning(t *testing.T) {
 		t.Fatalf("goal=%q plans=%d drafts=%d edits=%d err=%v", goal, plans, writes, edits, err)
 	}
 }
+
+func TestOneSpeakingOpportunityPerReviewSignal(t *testing.T) {
+	ctx, lex, db := t.Context(), lexicon(t), priorityStudyDB(t)
+	exec := func(q string) {
+		t.Helper()
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	demand := func(now int64, want bool) {
+		t.Helper()
+		for _, onlyPriority := range []bool{false, true} {
+			p, err := selectPlan(ctx, db, lex, "en", now, nil, onlyPriority)
+			if err != nil || (p.Target != nil) != want {
+				t.Fatalf("now=%d priority=%v got %v, want demand=%v err=%v", now, onlyPriority, p.Target, want, err)
+			}
+		}
+	}
+	exec(`INSERT INTO events VALUES('again','{"kind":"open","lang":"en","practiceId":"old","at":4}',4);
+ INSERT INTO utterances VALUES('stock',0,0,'train','기차','');
+ INSERT INTO usages VALUES('stock',0,0,5,'train','train','rail','기차');
+ INSERT INTO events VALUES('listen','{"kind":"play","lang":"en","practiceId":"stock","at":5}',5);`)
+	demand(5, true)
+	exec(`INSERT INTO situations VALUES(3,'교통','다른 노선');
+ INSERT INTO practices VALUES('new','en','변경',3,6,'new');
+ INSERT INTO utterances VALUES('new',0,1,'train','기차','');
+ INSERT INTO usages VALUES('new',0,0,5,'train','train','rail','기차');`)
+	demand(6, false)
+	exec(`INSERT INTO events VALUES('read','{"kind":"open","lang":"en","practiceId":"new","at":7}',7);`)
+	demand(7, false)
+	// A late delivery of an older grade doesn't move the window past the exposure.
+	exec(`INSERT INTO events VALUES('late','{"kind":"grade","lang":"en","wordId":"w","at":6,"rating":2,"memory":{"due":10}}',8);`)
+	demand(9, false)
+	demand(10, false) // same difficult grade, even after the short FSRS interval
+	exec(`INSERT INTO events VALUES('reread','{"kind":"open","lang":"en","practiceId":"new","at":11}',11);`)
+	demand(11, false)
+	exec(`INSERT INTO events VALUES('easy','{"kind":"grade","lang":"en","wordId":"w","at":12,"rating":4,"memory":{"due":20}}',12);`)
+	demand(12, false)
+	demand(20, true)
+}
+
+func TestLateProgressKeepsFirstOpeningAndUnopenedInventoryConsistent(t *testing.T) {
+	ctx, lex, db := t.Context(), lexicon(t), priorityStudyDB(t)
+	exec := func(q string) {
+		t.Helper()
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(stock int, want bool) {
+		t.Helper()
+		if n, err := database.Unread(ctx, db, "en"); err != nil || n != stock {
+			t.Fatalf("unread=%d err=%v", n, err)
+		}
+		p, err := planForPriorityRefill(ctx, db, lex, "en", 50, nil)
+		if err != nil || (p.Target != nil) != want {
+			t.Fatalf("target=%v err=%v", p.Target, err)
+		}
+	}
+	exec(`INSERT INTO utterances VALUES('stock',2,1,'train','기차','');
+ INSERT INTO usages VALUES('stock',2,0,5,'train','train','rail','기차');
+ INSERT INTO events VALUES('lookup','{"kind":"lookup","lang":"en","practiceId":"stock","at":5,"source":{"usage":{"sense":"other"}}}',6),
+ ('same','{"kind":"lookup","lang":"en","practiceId":"stock","at":5,"source":{"usage":{"sense":"rail"}}}',6),
+ ('bookmark','{"kind":"bookmark","lang":"en","practiceId":"stock","at":6,"progress":{"firstAt":8,"lastAt":9}}',7);`)
+	check(1, false)
+	exec(`INSERT INTO events VALUES('pos','{"kind":"position","lang":"en","practiceId":"stock","at":8,"progress":{"line":0,"firstAt":4,"lastAt":5}}',9);`)
+	check(0, false)
+	exec(`INSERT INTO events VALUES('earlier','{"kind":"open","lang":"en","practiceId":"stock","at":2,"progress":{"line":0,"firstAt":2,"lastAt":2}}',10);`)
+	check(0, true)
+}

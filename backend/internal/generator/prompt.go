@@ -131,7 +131,7 @@ func selectPlan(ctx context.Context, db, lexicon *sql.DB, lang string, now int64
 		seen, previous := reviewSituations(candidate.Seen)
 		target := reviewTarget{Sense: candidate.Sense, Previous: previous, Priority: candidate.Priority}
 		covered := false
-		for _, scene := range candidate.Unread {
+		for _, scene := range slices.Concat(candidate.Unread, candidate.Offered) {
 			if !seen[situationKey(scene)] {
 				covered = true
 				break

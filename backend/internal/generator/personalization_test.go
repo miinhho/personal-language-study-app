@@ -129,8 +129,15 @@ func TestLongHistoryFavorsRecentDistinctPracticeAndUncoveredSenses(t *testing.T)
 		t.Fatal(err)
 	}
 	p, err = makePlan(t.Context(), db, lex, "en", 30_000)
-	if err != nil || p.Target == nil || p.Target.Sense != "rail" || len(p.StockLemmas) != 0 {
-		t.Fatalf("opened practice still suppresses review: %v %+v", err, p.Target)
+	if err != nil || p.Target == nil || p.Target.Sense != "teach" || len(p.StockLemmas) != 0 {
+		t.Fatalf("opening an offered practice must not displace the uncovered sense: %v %+v", err, p.Target)
+	}
+	if _, err := db.Exec(`INSERT INTO events VALUES('grade','{"kind":"grade","lang":"en","wordId":"w1","at":30001,"rating":1,"memory":{"due":40000}}',30001)`); err != nil {
+		t.Fatal(err)
+	}
+	p, err = makePlan(t.Context(), db, lex, "en", 30001)
+	if err != nil || p.Target == nil || p.Target.Sense != "rail" || !p.Target.Priority {
+		t.Fatalf("new assessment did not renew demand: %v %+v", err, p.Target)
 	}
 }
 
