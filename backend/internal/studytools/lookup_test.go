@@ -95,6 +95,41 @@ func TestJapaneseSpellingBeforeGeneratedAliases(t *testing.T) {
 	}
 }
 
+func TestJapaneseVerbStemLookup(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	_, err = db.Exec(`CREATE TABLE senses(id TEXT PRIMARY KEY,lang,lemma,gloss,reading);
+        CREATE TABLE forms(lemma,reading,sense,ordinal);
+        CREATE TABLE usage_hints(sense,part_of_speech);
+        INSERT INTO senses VALUES ('a','ja','預ける','entrust','あずける'),
+          ('b','ja','名前','name','なまえ'),('c','ja','猫','cat','ねこ'),('d','ja','する','do','する');
+        INSERT INTO forms VALUES ('預けます','','a',0),('名前ます','','b',0),
+          ('猫ます','ねこます','c',1),('します','','d',0);
+        INSERT INTO usage_hints VALUES ('a','Ichidan verb'),('b','noun'),('c','Godan verb'),('d','suru verb');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ term, id string }{
+		{"預け", "a"}, {"し", "d"}, {"預", ""}, {"名前", ""}, {"猫", ""},
+	} {
+		hits, err := Search(t.Context(), db, Lookup{Lang: "ja", Lemma: tc.term})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Exact lemma matches are allowed. They must not be stem matches.
+		if tc.id == "" && (tc.term == "名前" || tc.term == "猫") {
+			if len(hits) != 1 || hits[0].Lemma != tc.term {
+				t.Errorf("%q: %v", tc.term, hits)
+			}
+		} else if tc.id == "" && len(hits) != 0 || tc.id != "" && (len(hits) != 1 || hits[0].ID != tc.id) {
+			t.Errorf("%q: %v", tc.term, hits)
+		}
+	}
+}
+
 func TestPipelineLookup(t *testing.T) {
 	path := os.Getenv("STUDY_LOOKUP_DB")
 	if path == "" {
@@ -113,6 +148,7 @@ func TestPipelineLookup(t *testing.T) {
 		{"ja", "乗り換えた", "乗り換える"}, {"ja", "取り消しました", "取り消す"},
 		{"ja", "予約しました", "予約"}, {"ja", "間に合わなかった", "間に合う"},
 		{"ja", "いそぐ", "急ぐ"}, {"ja", "行って", "行く"},
+		{"ja", "預け", "預ける"}, {"ja", "食べ", "食べる"},
 	} {
 		t.Run(tc.surface, func(t *testing.T) {
 			hits, err := Search(ctx, db, Lookup{Lang: tc.lang, Lemma: tc.surface})

@@ -13,12 +13,46 @@ import (
 
 // Drive the join from matching IDs. An outer IN subquery scans hundreds of
 // thousands of unrelated senses for each lookup.
-const lemmaMatches = `WITH matches(id,priority) AS (
+const matchCTE = `WITH matches(id,priority) AS (
     SELECT ?2,0
     UNION ALL SELECT id,1 FROM senses WHERE lang=?1 AND lemma IN (?2,?3)
     UNION ALL SELECT sense,2 FROM forms WHERE lemma IN (?2,?3)
-)
+`
+
+const matchSelect = `)
 SELECT s.id,s.lemma,s.gloss,s.reading,`
+
+const lemmaMatches = matchCTE + matchSelect
+
+// Only a generated polite form belonging to a verb can establish a stem.
+// This keeps nouns and authored expressions ending in ます out of the match.
+const stemMatches = `
+    UNION ALL SELECT f.sense,3 FROM forms f JOIN usage_hints h ON h.sense=f.sense
+    WHERE ?1='ja' AND length(?2)>0 AND f.lemma=?2||'ます' AND f.ordinal=0
+      AND (lower(h.part_of_speech) LIKE '% verb%' OR lower(h.part_of_speech) LIKE 'verb%')
+`
+
+func hasStemIndex(ctx context.Context, db *sql.DB, lang string) (bool, error) {
+	if lang != "ja" {
+		return false, nil
+	}
+	var available bool
+	err := db.QueryRowContext(ctx, `SELECT
+        EXISTS(SELECT 1 FROM pragma_table_info('forms') WHERE name='ordinal') AND
+        EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='usage_hints')`).Scan(&available)
+	return available, err
+}
+
+func matchingSQL(ctx context.Context, db *sql.DB, lang string) (string, error) {
+	available, err := hasStemIndex(ctx, db, lang)
+	if err != nil {
+		return "", err
+	}
+	if available {
+		return matchCTE + stemMatches + matchSelect, nil
+	}
+	return lemmaMatches, nil
+}
 
 const lemmaOrder = `
 FROM matches m CROSS JOIN senses s ON s.id=m.id
@@ -71,11 +105,26 @@ func ValidSurface(ctx context.Context, db *sql.DB, lang, sense, lemma, surface s
 		return false, err
 	}
 	term := LookupTerm(surface)
+	if term == "" {
+		return false, nil
+	}
 	lower := folded(lang, term)
 	if lower == folded(lang, lemma) {
 		return true, nil
 	}
 	err = db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM forms WHERE lemma IN (?,?) AND sense=?)", term, lower, sense).Scan(&valid)
+	if err != nil || valid {
+		return valid, err
+	}
+	available, err := hasStemIndex(ctx, db, lang)
+	if err != nil || !available {
+		return false, err
+	}
+	err = db.QueryRowContext(ctx, `SELECT EXISTS(
+        SELECT 1 FROM forms f JOIN usage_hints h ON h.sense=f.sense
+        WHERE f.lemma=? AND f.sense=? AND f.ordinal=0
+          AND (lower(h.part_of_speech) LIKE '% verb%' OR lower(h.part_of_speech) LIKE 'verb%')
+    )`, term+"ます", sense).Scan(&valid)
 	return valid, err
 }
 
@@ -86,11 +135,15 @@ func RelatedSenses(ctx context.Context, db *sql.DB, lang, id string, offset int)
 }
 
 func LemmaSenses(ctx context.Context, db *sql.DB, lang, lemma string, offset int) ([]lexicon.Sense, error) {
+	matches, err := matchingSQL(ctx, db, lang)
+	if err != nil {
+		return nil, err
+	}
 	order, err := matchOrder(ctx, db, lang, lemma)
 	if err != nil {
 		return nil, err
 	}
-	return scanSenses(db.QueryContext(ctx, lemmaMatches+`'',0`+order+` LIMIT 50 OFFSET ?4`,
+	return scanSenses(db.QueryContext(ctx, matches+`'',0`+order+` LIMIT 50 OFFSET ?4`,
 		lang, lemma, folded(lang, lemma), offset))
 }
 
@@ -160,11 +213,15 @@ func CueVectors(ctx context.Context, db *sql.DB, lang, cue string) ([][]byte, er
 }
 
 func Candidates(ctx context.Context, db *sql.DB, lang, lemma string) ([]lexicon.Candidate, error) {
+	matches, err := matchingSQL(ctx, db, lang)
+	if err != nil {
+		return nil, err
+	}
 	order, err := matchOrder(ctx, db, lang, lemma)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := db.QueryContext(ctx, lemmaMatches+`(SELECT vector FROM embeddings WHERE sense=s.id)`+order,
+	rows, err := db.QueryContext(ctx, matches+`(SELECT vector FROM embeddings WHERE sense=s.id)`+order,
 		lang, lemma, folded(lang, lemma))
 	if err != nil {
 		return nil, err

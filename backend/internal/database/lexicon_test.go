@@ -36,3 +36,38 @@ func TestValidSurface(t *testing.T) {
 		}
 	}
 }
+
+func TestJapaneseVerbStemRequiresGeneratedPoliteForm(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	_, err = db.Exec(`CREATE TABLE senses(id,lang,lemma);
+        CREATE TABLE forms(lemma, sense, ordinal);
+        CREATE TABLE usage_hints(sense, part_of_speech);
+        INSERT INTO senses VALUES ('a','ja','預ける'),('b','ja','名前'),('c','ja','猫'),('d','ja','する');
+        INSERT INTO forms VALUES ('預けます','a',0),('名ます','b',0),('犬ます','c',1),('します','d',0),('ます','d',0);
+        INSERT INTO usage_hints VALUES ('a','Ichidan verb'),('b','noun'),('c','Godan verb'),('d','suru verb');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		sense, lemma, surface string
+		want                  bool
+	}{
+		{"a", "預ける", "預け", true},
+		{"d", "する", "し", true},
+		{"a", "預ける", "預", false},
+		{"b", "名前", "名前", true},
+		{"b", "名前", "名", false},
+		{"c", "猫", "猫", true},
+		{"c", "猫", "犬", false},
+		{"d", "する", "", false},
+	} {
+		got, err := ValidSurface(t.Context(), db, "ja", tc.sense, tc.lemma, tc.surface)
+		if err != nil || got != tc.want {
+			t.Errorf("%+v: %v %v", tc, got, err)
+		}
+	}
+}
