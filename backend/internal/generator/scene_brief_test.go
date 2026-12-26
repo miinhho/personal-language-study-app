@@ -275,3 +275,12 @@ func TestTaskHistorySurvivesCategoryChangesAndResume(t *testing.T) {
 		t.Fatal(history)
 	}
 }
+
+func TestResumeUsesCurrentCollectionForSameTarget(t *testing.T) {
+	old := &reviewTarget{Sense: "a", Lemma: "b", Priority: true, PriorTasks: []string{"old"}}
+	current := &reviewTarget{Sense: "a", Lemma: "b", Previous: []string{"collected"}, PriorTasks: []string{"new"}}
+	p := (pendingGroup{Target: old}).restore(plan{Target: current, seen: map[string]bool{"new": true}})
+	if !p.Target.Priority || !p.seen["new"] || p.Target.Previous[0] != "collected" || p.Target.PriorTasks[0] != "new" || old.PriorTasks[0] != "old" {
+		t.Fatalf("stale or mutated target %+v", p.Target)
+	}
+}

@@ -31,7 +31,7 @@ func TestReviewPromptUsesExactDictionaryEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(blind, "기차 기다리기") || strings.Contains(blind, "첫차 예매") ||
+	if strings.Contains(blind, "otherSenses") || strings.Contains(blind, "teach skills") || strings.Contains(blind, "기차 기다리기") || strings.Contains(blind, "첫차 예매") ||
 		!strings.Contains(blind, "railway cars") || !strings.Contains(blind, clauseCheck) ||
 		!strings.Contains(prompt, clauseCheck) {
 		t.Fatalf("blind review must preserve translation rules and dictionary evidence without scene framing: %s", blind)
