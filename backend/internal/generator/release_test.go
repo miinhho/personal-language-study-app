@@ -139,7 +139,8 @@ func TestEvidencedRejectionSurvivesUnrelatedCitationCaseError(t *testing.T) {
 		reject       bool
 	}{
 		{"evidenced rejection", rejected, 1, true},
-		{"invalid approval", base, 2, false},
+		{"sentence initial case only", base, 1, false},
+		{"invalid approval", strings.Replace(base, "the large fits", "the medium fits", 1), 2, false},
 		{"unevidenced rejection", strings.Replace(rejected, `"metadata":{"ok":false,"evidence":"제목과 분류가 대화의 목적에 맞습니다."`, `"metadata":{"ok":false,"evidence":"no evidence"`, 1), 2, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
