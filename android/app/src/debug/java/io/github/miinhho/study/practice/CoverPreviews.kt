@@ -38,7 +38,7 @@ private fun CommunityCovers() = Covers(
 private fun Covers(vararg examples: Pair<String, String>) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         for (pair in examples.toList().chunked(2)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 pair.forEachIndexed { index, (category, title) ->
                     val lang = if (index == 0) "en" else "ja"
                     val example = Line(false, if (index == 0) "Hello!" else "こんにちは。", "안녕하세요.", emptyList())
