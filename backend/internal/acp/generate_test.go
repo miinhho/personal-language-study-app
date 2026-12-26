@@ -18,12 +18,18 @@ import (
 // The helper speaks raw JSON-RPC on the test binary's stdio. Check what the
 // agent actually receives, independently of the SDK's Go types.
 func TestAgentProcess(t *testing.T) {
-	mode := os.Getenv("STUDY_TEST_AGENT")
-	if mode == "" {
+	separator := slices.Index(os.Args, "--")
+	if separator < 0 || len(os.Args) != separator+3 {
 		return
 	}
-	if os.Getenv("GOOGLE_APPLICATION_CREDENTIALS") != "" {
-		t.Fatal("received relay credentials")
+	mode, path := os.Args[separator+1], os.Args[separator+2]
+	for _, key := range []string{"GOOGLE_APPLICATION_CREDENTIALS", "AWS_SECRET_ACCESS_KEY", "OPENAI_API_KEY"} {
+		if os.Getenv(key) != "" {
+			t.Fatalf("received %s", key)
+		}
+	}
+	if os.Getenv("CODEX_HOME") != "test-codex-home" {
+		t.Fatal("missing Codex home")
 	}
 	in := bufio.NewReader(os.Stdin)
 	// The SDK writes the JSON and its newline separately. Read whole frames
@@ -68,7 +74,7 @@ func TestAgentProcess(t *testing.T) {
 			}
 			s := p.MCPServers[0]
 			if s.Name != "study" || !filepath.IsAbs(s.Command) || s.Env == nil ||
-				!slices.Equal(s.Args, []string{"tools", "-lexicon", os.Getenv("STUDY_TEST_PATH")}) {
+				!slices.Equal(s.Args, []string{"tools", "-lexicon", path}) {
 				t.Fatalf("unexpected MCP config: %+v", s)
 			}
 			requested := make(map[string]string)
@@ -108,12 +114,13 @@ func TestAgentProcess(t *testing.T) {
 
 func TestGenerate(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "개인 사전.sqlite")
-	t.Setenv("STUDY_TEST_PATH", path)
 	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "private-test-value")
-	cmd := []string{os.Args[0], "-test.run=^TestAgentProcess$"}
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "private-test-value")
+	t.Setenv("OPENAI_API_KEY", "private-test-value")
+	t.Setenv("CODEX_HOME", "test-codex-home")
 	for _, mode := range []string{"end_turn", "max_tokens", "denied", "fallback", "missing", "hang"} {
 		t.Run(mode, func(t *testing.T) {
-			t.Setenv("STUDY_TEST_AGENT", mode)
+			cmd := []string{os.Args[0], "-test.run=^TestAgentProcess$", "--", mode, path}
 			timeout := 10 * time.Second
 			if mode == "hang" {
 				timeout = time.Second

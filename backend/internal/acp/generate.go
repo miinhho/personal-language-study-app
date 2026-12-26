@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -32,6 +31,31 @@ func (client) RequestPermission(context.Context, *acp1.RequestPermissionRequest)
 
 func (client) SessionUpdate(context.Context, *acp1.SessionNotification) error {
 	return nil // Turn.Text collects ordered message chunks for the active turn.
+}
+
+// adapterEnv keeps the runtime and login locations needed by the adapter.
+// Other application credentials and arbitrary environment variables stay local.
+func adapterEnv(environ []string) []string {
+	allowed := map[string]bool{
+		"PATH": true, "PATHEXT": true, "COMSPEC": true, "SYSTEMROOT": true, "WINDIR": true,
+		"SYSTEMDRIVE": true, "OS": true, "TEMP": true, "TMP": true, "TMPDIR": true,
+		"HOME": true, "USERPROFILE": true, "HOMEDRIVE": true, "HOMEPATH": true,
+		"USER": true, "LOGNAME": true, "USERNAME": true, "USERDOMAIN": true,
+		"APPDATA": true, "LOCALAPPDATA": true, "PROGRAMDATA": true,
+		"PROGRAMFILES": true, "PROGRAMFILES(X86)": true, "PROGRAMW6432": true,
+		"CODEX_PATH": true, "CODEX_HOME": true, "XDG_CONFIG_HOME": true,
+		"XDG_DATA_HOME": true, "XDG_CACHE_HOME": true, "XDG_RUNTIME_DIR": true,
+		"LANG": true, "LANGUAGE": true, "LC_ALL": true, "LC_CTYPE": true,
+		"SSL_CERT_FILE": true, "SSL_CERT_DIR": true, "NODE_EXTRA_CA_CERTS": true,
+	}
+	env := make([]string, 0, len(environ))
+	for _, entry := range environ {
+		name, _, ok := strings.Cut(entry, "=")
+		if ok && allowed[strings.ToUpper(name)] {
+			env = append(env, entry)
+		}
+	}
+	return env
 }
 
 // Generate launches a trusted adapter without invoking a shell. The caller must
@@ -61,13 +85,7 @@ func Generate(ctx context.Context, command []string, prompt, lexicon string) (st
 	defer cancel()
 	cmd := exec.Command(command[0], command[1:]...)
 	cmd.Dir = dir
-	// The adapter needs its own login, never the relay's credentials.
-	cmd.Env = slices.DeleteFunc(cmd.Environ(), func(entry string) bool {
-		name, _, _ := strings.Cut(entry, "=")
-		return strings.EqualFold(name, "GOOGLE_APPLICATION_CREDENTIALS") ||
-			strings.EqualFold(name, "OPENAI_API_KEY") || strings.EqualFold(name, "CODEX_API_KEY") ||
-			strings.EqualFold(name, "FIREBASE_CONFIG")
-	})
+	cmd.Env = adapterEnv(cmd.Environ())
 	agent, err := acp1.SpawnAgent(ctx, cmd, func(*acp1.ClientSideConnection) acp1.Client { return client{} })
 	if err != nil {
 		return "", fmt.Errorf("start ACP adapter: %w", err)
