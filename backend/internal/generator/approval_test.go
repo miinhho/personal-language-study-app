@@ -2,7 +2,9 @@ package generator
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -112,5 +114,32 @@ func TestApprovalCheckpointRequiresSameListenerPolicy(t *testing.T) {
 	}
 	if a, err := loadApproval(ctx, db, "en", "owner", payload, true); err != nil || a != nil {
 		t.Fatal(a, err)
+	}
+}
+
+func TestOldReviewPolicyCheckpointsAreNotReused(t *testing.T) {
+	ctx := t.Context()
+	db := studyDB(t, filepath.Join(t.TempDir(), "study.sqlite"))
+	if ok, err := database.ReserveGeneration(ctx, db, "en", "owner", 1); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	const payload = `{"group":1}`
+	if err := database.StageReview(ctx, db, "en", "owner", payload); err != nil {
+		t.Fatal(err)
+	}
+	oldApproval := fmt.Sprintf("%x", sha256.Sum256([]byte("approval-v2:false:"+payload)))
+	if err := database.SaveReviewCheckpoint(ctx, db, "en", "owner", payload, "approved", oldApproval, `{"items":[{"id":"a","lang":"en"}]}`); err != nil {
+		t.Fatal(err)
+	}
+	if a, err := loadApproval(ctx, db, "en", "owner", payload, false); err != nil || a != nil {
+		t.Fatalf("old approval reused: %v %v", a, err)
+	}
+	data := []byte(`{"Items":[],"Decisions":[],"Patches":[]}`)
+	oldCorrection := fmt.Sprintf("%x", sha256.Sum256(append([]byte("corrections-v1:"), data...)))
+	if err := database.SaveReviewCheckpoint(ctx, db, "en", "owner", payload, "approved", oldCorrection, `{"lines":[],"decisions":[]}`); err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := database.ReviewCheckpoint(ctx, db, "en", "owner", payload, "approved", reviewPolicyDigest("corrections", data)); err != nil || raw != "" {
+		t.Fatalf("old correction reused: %q %v", raw, err)
 	}
 }

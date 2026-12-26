@@ -27,10 +27,19 @@ type approvedReview struct {
 	Revisions map[string]*draftRevision  `json:"revisions,omitempty"`
 }
 
+// Bump this when source events, display, or review rules make cached decisions
+// insufficient for publication. It applies to corrections as well as approvals.
+const reviewPolicyVersion = "3"
+
+func reviewPolicyDigest(stage string, data []byte) string {
+	h := sha256.New()
+	fmt.Fprintf(h, "%s:policy-%s:", stage, reviewPolicyVersion)
+	h.Write(data)
+	return fmt.Sprintf("%x", h.Sum(nil))
+}
+
 func approvalDigest(payload string, listen bool) string {
-	// Change the version whenever the release policy changes in a way that
-	// makes an earlier approval insufficient for publication.
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("approval-v2:%t:%s", listen, payload))))
+	return reviewPolicyDigest("approval", []byte(fmt.Sprintf("%t:%s", listen, payload)))
 }
 
 func loadApproval(ctx context.Context, db *sql.DB, lang, owner, payload string, listen bool) (*approvedReview, error) {

@@ -2,7 +2,6 @@ package generator
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -43,7 +42,7 @@ func (r reviewSession) applyCorrections(ctx context.Context, lex *sql.DB, candid
 	if err != nil {
 		return err
 	}
-	digest := fmt.Sprintf("%x", sha256.Sum256(append([]byte("corrections-v1:"), data...)))
+	digest := reviewPolicyDigest("corrections", data)
 	// The approved slot is replaced by the final selection checkpoint. Its
 	// distinct digest prevents either kind of checkpoint being read as the other.
 	raw, err := database.ReviewCheckpoint(ctx, r.db, r.lang, r.owner, r.payload, "approved", digest)
