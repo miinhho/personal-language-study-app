@@ -177,7 +177,7 @@ func TestTargetHistoryPreservesDecisionsAcrossCategories(t *testing.T) {
 	p := plan{Target: &reviewTarget{Sense: "rail"}}
 	p.includeTargetTasks([]string{
 
-		`{"sense":"different-planned-sense","goal":"탑승","grammarFocus":"which","progression":["노선 선택","환승 결정"],"practiceId":"private"}`,
+		`{"sense":"different-planned-sense","goal":"탑승","grammarFocus":"which","progression":["노선 선택","환승 결정"],"practiceId":"private-practice-identifier"}`,
 		`{"sense":"rail","progression":["2"]}`, `{"sense":"rail","progression":["3"]}`, `{"sense":"rail","progression":["4"]}`,
 	})
 	prompt, err := scenePrompt(p, "en", 1)
@@ -185,7 +185,7 @@ func TestTargetHistoryPreservesDecisionsAcrossCategories(t *testing.T) {
 		t.Fatal(err)
 	}
 	recent := reviewHistory(p, nil, nil)
-	if len(recent) != 3 || !strings.Contains(recent[0], "환승 결정") || !strings.Contains(prompt, "환승 결정") || strings.Contains(prompt, "unrelated") || strings.Contains(prompt, "private") {
+	if len(recent) != 3 || !strings.Contains(recent[0], "환승 결정") || !strings.Contains(prompt, "환승 결정") || strings.Contains(prompt, "unrelated") || strings.Contains(prompt, "private-practice-identifier") {
 		t.Fatalf("unexpected target context %v: %s", recent, prompt)
 	}
 }
@@ -270,10 +270,10 @@ func TestReviewAlternativeSurvivesOnlyOneTaskRewrite(t *testing.T) {
 }
 
 func TestTaskHistorySurvivesCategoryChangesAndResume(t *testing.T) {
-	raw := []string{`{"goal":"계획 변경","learnerRole":"고객","partnerRole":"직원","progression":["직원이 제약을 알림","고객이 대안을 결정"],"practiceId":"private"}`}
+	raw := []string{`{"goal":"계획 변경","learnerRole":"고객","partnerRole":"직원","progression":["직원이 제약을 알림","고객이 대안을 결정"],"practiceId":"private-practice-identifier"}`}
 	p := plan{recentTasks: taskExamples(raw, 4)}
 	prompt, err := scenePrompt(p, "ja", 1)
-	if err != nil || !strings.Contains(prompt, "고객이 대안을 결정") || strings.Contains(prompt, "private") {
+	if err != nil || !strings.Contains(prompt, "고객이 대안을 결정") || strings.Contains(prompt, "private-practice-identifier") {
 		t.Fatal(err, prompt)
 	}
 	resumed := (pendingGroup{Version: 2}).restore(p)

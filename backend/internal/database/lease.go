@@ -8,8 +8,8 @@ import (
 )
 
 // Reserve a single request without holding a transaction over model I/O.
-// Allow seven three-minute adapter turns plus time for validation and publication.
-const refillLeaseDuration = 22 * time.Minute
+// Allow eight three-minute adapter turns (including annotation review) plus time for validation and publication.
+const refillLeaseDuration = 25 * time.Minute
 
 func ReserveGeneration(ctx context.Context, db *sql.DB, lang, owner string, target int) (bool, error) {
 	now := time.Now()

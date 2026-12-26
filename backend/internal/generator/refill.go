@@ -205,13 +205,14 @@ func (source StockSource) Refill(ctx context.Context, db, lexicon *sql.DB, lang 
 			}
 			continue
 		}
-		n = group.Count
+		n = min(n, group.Count)
 		replacing := min(n, replacementSlots)
 		repairs += replacing
 		ordinary := n - replacing
 		normalLeft = max(0, normalLeft-ordinary)
 		plan = group.restore(plan)
 		run := source.session(db, lang, group.RunID)
+		run.slots = n
 		run.scenes = group.Scenes
 		run.indexed = group.Version == 2
 		run.previous = group.Revisions
@@ -220,7 +221,7 @@ func (source StockSource) Refill(ctx context.Context, db, lexicon *sql.DB, lang 
 		}
 		run.payload, run.owner = payload, owner
 		run.nearby = group.nearby
-		accepted, rejected := run.review(ctx, lexicon, lang, plan, n, group.Raw)
+		accepted, rejected := run.review(ctx, lexicon, lang, plan, group.Count, group.Raw)
 		var rejection *draftRejection
 		if rejected != nil && !errors.As(rejected, &rejection) {
 			return rejected
@@ -245,7 +246,7 @@ func (source StockSource) Refill(ctx context.Context, db, lexicon *sql.DB, lang 
 		if len(group.Scenes) == 0 {
 			saved, err = database.FinishReview(ctx, db, lang, owner, payload, accepted, target)
 		} else {
-			next, errNext := group.queueRevisions(run.revisions, repairLimit-repairs)
+			next, errNext := group.queueRevisions(run.revisions, min(n-len(accepted), repairLimit-repairs))
 			if errNext != nil {
 				return errNext
 			}
@@ -257,6 +258,9 @@ func (source StockSource) Refill(ctx context.Context, db, lexicon *sql.DB, lang 
 		}
 		if saved < len(accepted) {
 			rejected = rejectedDraft(database.ErrDuplicatePractice)
+		}
+		if saved == n {
+			rejected = nil // A full publication leaves no failed demand to carry into the next group.
 		}
 		if rejected != nil {
 			slog.Info("draft rejected", "language", lang, "requested", n, "stored", saved, "repair", repairs)
@@ -482,7 +486,26 @@ func (run reviewSession) validateDrafts(ctx context.Context, lex *sql.DB, lang s
 
 	return drafts, rejected, nil
 }
+
+// A reserve candidate must not consume a call needed to publish the group.
+// Count only complete positive decisions. A zero slot limit means review all.
+func (run reviewSession) hasEnough(decisions []string) bool {
+	if run.slots <= 0 {
+		return false
+	}
+	remaining := run.slots
+	for _, reason := range decisions {
+		if reason == "" {
+			remaining--
+		}
+	}
+	return remaining <= 0
+}
+
 func (run reviewSession) applyCorrections(ctx context.Context, lex *sql.DB, candidates []wire.Practice, decisions []string) error {
+	if run.hasEnough(decisions) {
+		return nil
+	}
 	var patches []wire.Practice
 	var reasons []string
 	var indexes []int
@@ -536,6 +559,9 @@ func (run reviewSession) release(ctx context.Context, request plan, accepted []w
 			run.focus[accepted[i].ID] = focusSenses(accepted[i])
 		}
 		ready = append(ready, accepted[i])
+		if run.slots > 0 && len(ready) == run.slots {
+			break
+		}
 	}
 	if err := run.enrich(ctx, ready); err != nil {
 		return nil, err

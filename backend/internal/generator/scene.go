@@ -36,9 +36,13 @@ const activityGuide = `Choose the category from the main communicative purpose o
 취미·여가 covers recreational activities and entertainment. 생활 서비스 covers practical services such as repairs, cleaning and utilities.
 Keep the chosen purpose consistent with the category throughout the exchange. A place or object alone does not determine the category.`
 
+// All stages must distinguish a new piece of information from a claim
+// about the conversation itself. No stage sees another judge's verdict.
+const dialogueEvidence = `Track who can know each fact. Distinguish (1) a reference to words or an agreement in THIS exchange, which needs actual earlier speech, (2) a new report from a speaker about their own knowledge, observations or an outside event, which can be introduced now, and (3) another person's private constraint, which has to be elicited before relying on it. A proposal or next step can remain provisional. A claimed solution to a binding constraint needs a reason it works. Do not require proof of every ordinary practical detail. `
+
 const scenePlanningInstruction = `Plan %d distinct everyday conversations for a Korean speaker learning %s. Return only a JSON array of exactly %d objects, even for one scene. Use this shape:
 [{"decision":{"condition":"the specific information that changes the learner's next move","response":"one idiomatic learner utterance in the target language","outcome":"what can actually happen next and why","ifChanged":"change one condition and state the different move required"},"categoryIndex":0,"goal":"communicative goal","function":"communicative act practiced","grammarFocus":"one useful target-language grammar pattern","setting":"specific place and circumstances","learnerRole":"who the learner is","partnerRole":"who the other speaker is","stage":"what has already happened and when this exchange occurs","register":"relationship and level of politeness","difficulty":"appropriate language difficulty","sense":"exact candidate ID or empty string"}]
-Design for a listener hearing only this exchange. A dependency on earlier speech must be established naturally within these turns and serve a new purpose when recalled. If the expression or grammar would require merely echoing what was just said, pick a different construction before drafting. Start with decision. First find a native use of the intended expression together with the words it naturally combines with. Only then choose circumstances where a person would say that line. If another expression would be the natural choice, change the task. With a target, response must use its exact dictionary sense exactly once. Test that the outcome is possible under ALL constraints, including those introduced before the response. If an essential fact is missing, the response should seek it. The ifChanged case tests the design only and is not part of the scene. Use the target language for response and grammarFocus. Write descriptions in Korean, each at most 160 characters. %s Give each scene a concrete communicative goal and clear speaker roles. Describe the stage of the activity and the actual action and its timing. The outcome is the communicative result, such as agreeing on a feasible next step. The writer controls the sequence of turns and physical actions. Keep the whole exchange possible at this place and time. Keep roles and locations consistent. Avoid repeating the same topic within the batch.
+` + dialogueEvidence + `Design for a listener hearing only this exchange. A dependency on earlier speech must be established naturally within these turns and serve a new purpose when recalled. If the expression or grammar would require merely echoing what was just said, pick a different construction before drafting. Start with decision. First find a native use of the intended expression together with the words it naturally combines with. Only then choose circumstances where a person would say that line. If another expression would be the natural choice, change the task. With a target, response must use its exact dictionary sense exactly once. Test that the outcome is possible under ALL constraints, including those introduced before the response. If an essential fact is missing, the response should seek it. The ifChanged case tests the design only and is not part of the scene. Use the target language for response and grammarFocus. Write descriptions in Korean, each at most 160 characters. %s Give each scene a concrete communicative goal and clear speaker roles. Describe the stage of the activity and the actual action and its timing. The outcome is the communicative result, such as agreeing on a feasible next step. The writer controls the sequence of turns and physical actions. Keep the whole exchange possible at this place and time. Keep roles and locations consistent. Avoid repeating the same topic within the batch.
 Compare that dependency with recentTasks across all categories. Preserve useful language but design a different decision if changing props alone reproduces a prior exchange. In condition state who has the information the other speaker needs.
 Name the communicative function (the act the learner practices, at most 120 characters) and select one useful grammar pattern in the target language. Write the pattern itself in grammarFocus. Choose a pattern the learner can use naturally in the response. When previousTasks is present, reuse the target sense but change what the learner has to decide or negotiate. Compare the sequence of actions, not just the setting. For non-target scenes consult function practice history and vary underused functions. Reuse labels only when the function and grammar are genuinely the same. Do not assume a CEFR or JLPT level.
 Choose a different task from any failedGoals in this refill, even across categories. Avoid repeating recent or prior scenes. Compare goals, roles and stage, not just nouns or locations. If a target is provided, use its exact sense ID in an action the learner must say, with the partner responding. Choose a different goal or stage from its previous situations. Otherwise select a suitable ID from curriculum candidates or contrasts, or leave sense empty when none fits. For non-target scenes choose different senses across scenes. Never invent an ID. Adapt difficulty and register to the learner and the relationship. Keep healthcare tasks focused on describing symptoms, arranging care or asking the professional for clarification without inventing treatment instructions. Choose the relationship and speech level first. The grammar focus must fit the way these people normally speak throughout the scene. Never insert an isolated polite invitation into a casual exchange just to teach a pattern.
@@ -245,8 +249,33 @@ func (p plan) compareTasks(n int) bool {
 }
 
 // Alternatives compete for one slot. An invalid alternative cannot invalidate
-// its sibling or change the assigned sense. Ordinary batches remain atomic here.
+// its sibling or change the assigned sense. Validate ordinary proposals against
+// the original label indices, retaining only mutually compatible entries.
 func (p plan) writingOptions(raw string, n int) ([]sceneBrief, error) {
+	if n > 1 && p.Target == nil {
+		var entries []json.RawMessage
+		if err := jsonv2.Unmarshal([]byte(raw), &entries); err != nil || len(entries) > n || len(entries) == 0 {
+			return nil, fmt.Errorf("expected up to %d tasks", n)
+		}
+		p.assignedLabels = p.labels(n)
+		var valid []json.RawMessage
+		var result []sceneBrief
+		var last error
+		for _, entry := range entries {
+			batch, _ := json.Marshal(append(valid, entry))
+			scenes, err := parseScenes(string(batch), p, len(valid)+1)
+			if err != nil {
+				last = err
+				continue
+			}
+			valid = append(valid, entry)
+			result = scenes
+		}
+		if len(result) == 0 {
+			return nil, last
+		}
+		return result, nil
+	}
 	if n != 1 || (p.Target != nil && !p.compareTasks(n)) {
 		return parseScenes(raw, p, n)
 	}

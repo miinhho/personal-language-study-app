@@ -203,8 +203,8 @@ func TestLastOpenSlotChoosesOneFeasibleTask(t *testing.T) {
 	if err != nil || len(opts) != 1 || opts[0].Goal != b.Goal {
 		t.Fatal(opts, err)
 	}
-	if _, err := p.feasibleOptions(ctx, lex, "en", sceneTestJSON(t, a, b), 2); err == nil {
-		t.Fatal("lost a requested slot")
+	if got, err := p.feasibleOptions(ctx, lex, "en", sceneTestJSON(t, a, b), 2); err != nil || len(got) != 1 || got[0].Goal != b.Goal {
+		t.Fatal("invalid task discarded a usable sibling", got, err)
 	}
 }
 

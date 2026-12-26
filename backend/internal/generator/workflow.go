@@ -15,6 +15,7 @@ import (
 )
 
 type reviewSession struct {
+	slots          int
 	patches        map[string]string
 	performed      map[string]*performedTask
 	focus          map[string][]string
@@ -332,11 +333,12 @@ func (r reviewSession) correctMany(ctx context.Context, lex *sql.DB, items []wir
 
 func (r reviewSession) recordSelection(ctx context.Context, group pendingGroup, ready int, rejected error) error {
 	report := struct {
-		Ready     int    `json:"readyCount"`
-		Requested int    `json:"requestedCount"`
-		Failure   string `json:"failure,omitempty"`
-		RewriteOf string `json:"rewriteOf,omitempty"`
-	}{Ready: ready, Requested: group.Count, RewriteOf: group.ParentRunID}
+		Candidates int    `json:"candidateCount"`
+		Ready      int    `json:"readyCount"`
+		Requested  int    `json:"requestedCount"`
+		Failure    string `json:"failure,omitempty"`
+		RewriteOf  string `json:"rewriteOf,omitempty"`
+	}{Ready: ready, Requested: r.slots, Candidates: group.Count, RewriteOf: group.ParentRunID}
 	if rejected != nil {
 		report.Failure = fmt.Sprintf("%.1200s", rejected.Error())
 	}

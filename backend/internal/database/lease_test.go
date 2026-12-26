@@ -23,8 +23,8 @@ func TestRefillLeaseCoversGenerationAndReview(t *testing.T) {
 	if err := db.QueryRowContext(ctx, "SELECT expires_at FROM refill_leases WHERE lang='en'").Scan(&expires); err != nil {
 		t.Fatal(err)
 	}
-	if expires < before.Add(12*time.Minute).UnixMilli() || expires > after.Add(refillLeaseDuration).UnixMilli() {
-		t.Fatalf("lease expiry %v does not cover all four adapter turns", time.UnixMilli(expires))
+	if expires < before.Add(24*time.Minute).UnixMilli() || expires > after.Add(refillLeaseDuration).UnixMilli() {
+		t.Fatalf("lease expiry %v does not cover all eight adapter turns", time.UnixMilli(expires))
 	}
 	if _, err := ReserveGeneration(ctx, db, "en", "other", 1); err == nil {
 		t.Fatal("live lease was replaced")

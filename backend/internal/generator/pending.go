@@ -130,6 +130,11 @@ func (s StockSource) prepare(ctx context.Context, db, lex *sql.DB, lang, owner s
 			group.Rewritten = true
 			feedback = nil
 		} else {
+			// Review a bounded pool together. Publication capacity is computed
+			// separately from current stock, including after a restart.
+			if request.Target == nil && n > 1 {
+				n = min(5, n+(n+1)/2)
+			}
 			var planning, raw string
 			planning, err = scenePrompt(request, lang, n)
 			if err != nil {
@@ -140,6 +145,9 @@ func (s StockSource) prepare(ctx context.Context, db, lex *sql.DB, lang, owner s
 				return group, "", err
 			}
 			group.Scenes, err = request.feasibleOptions(ctx, lex, lang, raw, n)
+			if n > 1 && err == nil {
+				n = len(group.Scenes)
+			}
 			if err != nil {
 				return group, "", err
 			}

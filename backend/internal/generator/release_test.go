@@ -218,3 +218,25 @@ func TestReleasePrerequisiteEvidence(t *testing.T) {
 		})
 	}
 }
+
+func TestSurplusNeverConsumesTheLastReleaseCall(t *testing.T) {
+	db := studyDB(t, filepath.Join(t.TempDir(), "stock.db"))
+	calls := 0
+	source := StockSource{Planned: true, BeforeGroup: func(n int) error {
+		t.Fatalf("unnecessary reservation for %d calls", n)
+		return errors.New("insufficient budget")
+	}, Request: func(context.Context, string) (string, error) {
+		calls++
+		return releaseApproval(2), nil
+	}}
+	r := source.session(db, "en", "pool")
+	r.slots = 2
+	items := releaseFixtures(3)
+	if err := r.applyCorrections(t.Context(), nil, items, []string{"", "교정: 번역 수정", ""}); err != nil {
+		t.Fatal(err)
+	}
+	decisions, err := r.judge(t.Context(), items, nil)
+	if err != nil || calls != 1 || len(decisions) != 3 || decisions[0] != "" || decisions[1] != "" || decisions[2] == "" {
+		t.Fatal(calls, decisions, err)
+	}
+}

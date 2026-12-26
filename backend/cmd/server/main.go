@@ -63,7 +63,7 @@ func run(ctx context.Context, args []string) error {
 	maintain := flags.Int("maintain", 0, "continuously maintain unread stock up to 1-50 items. Follow with -- and an ACP command")
 	low := flags.Int("low", 5, "refill when unread stock is at or below this level with -maintain")
 	dailyCalls := flags.Int("daily-calls", 40, "maximum ACP calls per UTC day and language with -maintain (5-200)")
-	batch := flags.Int("batch", 1, "draft and review 1-5 dialogues per group with -target or -maintain")
+	batch := flags.Int("batch", 1, "publish up to 1-5 dialogues per group (review up to 5 candidates) with -target or -maintain")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}

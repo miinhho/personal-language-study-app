@@ -7,9 +7,11 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -152,8 +154,18 @@ func (r reviewSession) enrich(ctx context.Context, items []wire.Practice) error 
 	if check := r.source.BeforeGroup; check != nil && check(1) != nil {
 		return ctx.Err()
 	}
-	raw, err := r.source.Request(ctx, prompt)
+	proofCtx := ctx
+	if deadline, ok := ctx.Deadline(); ok {
+		var cancel context.CancelFunc
+		proofCtx, cancel = context.WithDeadline(ctx, deadline.Add(-15*time.Second))
+		defer cancel()
+		if proofCtx.Err() != nil {
+			return ctx.Err()
+		}
+	}
+	raw, err := r.source.Request(proofCtx, prompt)
 	if err != nil {
+		slog.Warn("optional annotation review unavailable", "language", r.lang)
 		return ctx.Err()
 	}
 	if r.source.Planned {

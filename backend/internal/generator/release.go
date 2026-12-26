@@ -24,9 +24,9 @@ func ReleasePrompt(practices []wire.Practice) (string, error) {
 		return "", err
 	}
 	return `You are a final independent bilingual judge of English and Japanese dialogues for Korean learners. Read each dialogue and its metadata as supplied. Judge each item separately from the text itself. The array position is the zero-based index.
-Reconstruct the common ground from spoken lines only. Plans are intended outcomes, never evidence. Return one turn per line in order, starting at zero. Format: {"line":0,"prior":"none","effect":"advance","evidence":"한국어로 근거와 변화 설명"}. Decide prior and effect independently. Keep prior a string. A supported turn is flat, for example {"line":2,"prior":"supported","source":0,"quote":"...","effect":"advance","evidence":"..."}.
+` + dialogueEvidence + `Reconstruct the common ground from spoken lines only. Plans are intended outcomes, never evidence. Return one turn per line in order, starting at zero. Format: {"line":0,"prior":"none","effect":"advance","evidence":"한국어로 근거와 변화 설명"}. Decide prior and effect independently. Keep prior a string. A supported turn is flat, for example {"line":2,"prior":"supported","source":0,"quote":"...","effect":"advance","evidence":"..."}.
 1. prior: What must this speaker already know for this turn to make sense? Evaluate both dependencies below even when the turn supplies a new fact or gives a direct answer.
-- Earlier speech: Does it assert or confirm that something was already said, listed, offered or agreed in this exchange? Check the actual list, speaker, polarity and quantity. An affirmative answer about a past speech act needs earlier words establishing that fact beyond the question itself. Use "unsupported" for an absent or contradicted claim.
+- Earlier speech: Does it assert or confirm that something was already said, listed, offered or agreed in this exchange? Check the actual list, speaker, polarity and quantity. For an affirmative claim about earlier speech in this exchange, the question alone cannot establish it. A firsthand report about a separate event uses "none" unless it also relies on a specific earlier turn here. Use "unsupported" for an absent or contradicted claim.
 - Prerequisites: Before giving a specific answer, choosing for someone or acting on their behalf, could this speaker distinguish the intended option? Vary an unstated private detail of the other person while holding the dialogue fixed. If that could change the correct response and the speaker has no access to it, use "unknown" and identify the missing detail and its consequence in evidence. A vague reply to a clarifying question may leave the original choice unresolved. Do not assume a private detail is shared just because the person asking knows it.
 - Use "supported" for an established dependency with "source" (earlier zero-based line number) and "quote" (exact substring establishing the relevant detail). Omit source and quote for other values. A missing prerequisite takes precedence over a supported fact.
 - Use "none" when no such dependency is needed. Speakers can report their own actions or knowledge, answer ordinary factual questions directly, point to a shared visible object, ask for missing information or give explicitly conditional advice. Require no citation for these. Separate the private input the asker must supply from ordinary public or professional knowledge the responder can supply. If the asker has identified the specific item, service or place, a knowledgeable reply may supply its properties or directions without the asker first explaining them. Do not require the dialogue to document the responder’s expertise. A direct answer about the world can establish a new fact now, but cannot supply its own unstated premise.
@@ -233,6 +233,14 @@ func (r reviewSession) judge(ctx context.Context, practices []wire.Practice, rec
 	}
 	if !r.source.Planned || len(retry) == 0 {
 		return nil, err
+	}
+	if reasons != nil {
+		for _, i := range retry {
+			reasons[i] = "incomplete release verdict"
+		}
+		if r.hasEnough(reasons) {
+			return reasons, nil
+		}
 	}
 	if r.source.BeforeGroup != nil {
 		if err := r.source.BeforeGroup(1); err != nil {

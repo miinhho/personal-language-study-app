@@ -2,10 +2,12 @@ package generator
 
 import (
 	"context"
+	"errors"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestOnlyConfirmedSpansReachThePublishedDialogue(t *testing.T) {
@@ -105,5 +107,22 @@ func TestOptionPromptStableForCheckpointReuse(t *testing.T) {
 		if initial != s.prompt(items, false) {
 			t.Fatal("option ordering changed checkpoint key")
 		}
+	}
+}
+
+func TestOptionalProofFailureDoesNotReopenAnApprovedDialogue(t *testing.T) {
+	calls := 0
+	r := StockSource{Request: func(context.Context, string) (string, error) { calls++; return "", errors.New("proof unavailable") }}.session(nil, "en", "proof")
+	r.extras["one"] = []spanCandidate{{Line: 0}}
+	items := []wire.Practice{{ID: "one", Lines: []wire.Line{{Text: "Yes."}}}}
+	short, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	for _, ctx := range []context.Context{short, t.Context()} {
+		if err := r.enrich(ctx, items); err != nil || len(items[0].Lines[0].Uses) > 0 {
+			t.Fatal(err, items)
+		}
+	}
+	if calls != 1 {
+		t.Fatal(calls)
 	}
 }

@@ -112,7 +112,7 @@ func TestEditorialPromptContainsOnlySceneEvidence(t *testing.T) {
 
 func TestEditorDoesNotSeePlannedOutcome(t *testing.T) {
 	prompt, err := editorialPrompt([]wire.Practice{{ID: "p"}}, nil, map[string]sceneBrief{"p": {Category: categories[0], Goal: "private goal", Progression: []string{"private outcome"}}}, false)
-	if err != nil || strings.Contains(prompt, "private") || !strings.Contains(prompt, `"assignedCategory":"`+categories[0]+`"`) {
+	if err != nil || strings.Contains(prompt, "private goal") || strings.Contains(prompt, "private outcome") || !strings.Contains(prompt, `"assignedCategory":"`+categories[0]+`"`) {
 		t.Fatal(prompt, err)
 	}
 }
