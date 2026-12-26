@@ -2,6 +2,7 @@ package io.github.miinhho.study
 
 import android.app.Application
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasScrollToIndexAction
@@ -81,7 +82,7 @@ class NavigationTest {
 
     @Test
     fun setupUidAppearsOnlyAfterIdentification() {
-        val uid = androidx.compose.runtime.mutableStateOf<String?>(null)
+        val uid = mutableStateOf<String?>(null)
         ui.setContent {
             StudyTheme("en") {
                 SettingsScreen("en", Settings(), "로그인", {}, {}, { uid.value = "local-test-owner" }, uid.value)
@@ -125,6 +126,30 @@ class NavigationTest {
             ui.onNodeWithContentDescription("전체 2문장 중 1번째 문장").assertExists()
             ui.onNodeWithContentDescription("뒤로").performClick()
             ui.onNodeWithText("원문 보기").assertExists()
+        } finally {
+            model.viewModelScope.cancel()
+            db.close()
+        }
+    }
+
+    @Test
+    fun recoveredLanguageLeavesTheFallbackDialogueAndShowsItsOwnHome() {
+        val context = RuntimeEnvironment.getApplication()
+        val db = Room.inMemoryDatabaseBuilder(context, StudyDatabase::class.java).build()
+        val repo = StudyRepository(db)
+        val model = StudyViewModel(context, repo)
+        val english = Json.decodeFromString<Practice>(File("../../contracts/practice.json").readText())
+        try {
+            runBlocking { repo.receive(english) }
+            val state = mutableStateOf(StudyState(lang = "en", practices = listOf(english)))
+            ui.setContent { StudyTheme(state.value.lang) { StudyApp(state.value, model) {} } }
+            ui.onNodeWithContentDescription("검색").performClick()
+            ui.onNodeWithText(english.title).performClick()
+            ui.onNodeWithText(english.lines.first().text).assertExists()
+
+            ui.runOnIdle { state.value = StudyState(lang = "ja") }
+            ui.onNodeWithText("JA").assertIsSelected()
+            ui.onNodeWithText("전체 탐색").assertExists()
         } finally {
             model.viewModelScope.cancel()
             db.close()

@@ -88,9 +88,10 @@ private data class Route(
 @Composable
 internal fun StudyApp(state: StudyState, model: StudyViewModel, connect: () -> Unit) {
     var books by rememberSaveable { mutableStateOf(false) }
-    var word by rememberSaveable { mutableStateOf<String?>(null) }
-    var picker by rememberSaveable { mutableStateOf(false) }
-    val stack = rememberNavBackStack(Route(Page.Home))
+    var word by rememberSaveable(state.lang) { mutableStateOf<String?>(null) }
+    var picker by rememberSaveable(state.lang) { mutableStateOf(false) }
+    // A recovered preference can switch languages while a detail screen is open.
+    val stack = key(state.lang) { rememberNavBackStack(Route(Page.Home)) }
     val browseState = rememberSaveableStateHolder()
     val messages = remember { SnackbarHostState() }
     LaunchedEffect(model) { model.messages.collect { messages.showSnackbar(it) } }

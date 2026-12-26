@@ -48,8 +48,9 @@ class StudyViewModel @Inject constructor(
     private val errors = MutableSharedFlow<String>(extraBufferCapacity = 1)
     val messages = errors.asSharedFlow()
 
+    // Keep the last successful read across stops so a retry cannot reset the language.
     private val preferences = store.data.retryReads()
-        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(), replay = 1)
+        .shareIn(viewModelScope, SharingStarted.Lazily, replay = 1)
     private val clock = MutableStateFlow(System.currentTimeMillis())
 
     private fun settings(raw: String?): Settings = try {

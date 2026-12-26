@@ -30,22 +30,27 @@ private val json = Json {
     explicitNulls = false
 }
 
-// Check decoded names before deserialization can overwrite a duplicate field.
-private fun JsonReader.checkNames(depth: Int = 0) {
+// The decoder overwrites duplicate fields and accepts quoted numbers and booleans.
+private fun JsonReader.checkPracticeJson(depth: Int = 0) {
     require(depth <= 5) // practice → lines → line → uses → usage → scalar
     when (peek()) {
         JsonToken.BEGIN_OBJECT -> {
             beginObject()
             val names = mutableSetOf<String>()
             while (hasNext()) {
-                require(names.add(nextName()))
-                checkNames(depth + 1)
+                val name = nextName()
+                require(names.add(name))
+                when (name) {
+                    "mine" -> require(peek() == JsonToken.BOOLEAN)
+                    "createdAt", "start", "end" -> require(peek() == JsonToken.NUMBER)
+                }
+                checkPracticeJson(depth + 1)
             }
             endObject()
         }
         JsonToken.BEGIN_ARRAY -> {
             beginArray()
-            while (hasNext()) checkNames(depth + 1)
+            while (hasNext()) checkPracticeJson(depth + 1)
             endArray()
         }
         else -> skipValue()
@@ -54,7 +59,7 @@ private fun JsonReader.checkNames(depth: Int = 0) {
 
 private fun decodePractice(payload: String): Practice {
     try {
-        JsonReader(payload.reader()).use { it.checkNames() }
+        JsonReader(payload.reader()).use { it.checkPracticeJson() }
     } catch (e: IOException) {
         throw IllegalArgumentException("Invalid practice JSON", e)
     }

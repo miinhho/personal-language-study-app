@@ -35,14 +35,19 @@ class ExchangeTest {
 
     @After fun close() = db.close()
 
-    @Test fun duplicateNamesAreRejectedBeforeStorageEvenWithEscapes() = runBlocking {
+    @Test fun duplicateNamesAndQuotedScalarsAreRejectedBeforeStorage() = runBlocking {
         fun invalid(id: String, key: String, replacement: String): Envelope {
             val payload = requireNotNull(sample.payload).replace(sample.id, id)
+            require(key in payload)
             return sample.copy(id = id, payload = payload.replace(key, replacement))
         }
         val relay = FakeRelay(listOf(
             invalid("bad-title", "\"title\":", "\"title\":\"other\",\"title\":"),
             invalid("bad-start", "\"start\":", "\"st\\u0061rt\":0,\"start\":"),
+            invalid("quoted-speaker", "false", "\"false\""),
+            invalid("quoted-time", "1780000000000", "\"1780000000000\""),
+            invalid("quoted-start", "\"start\": 10", "\"start\": \"10\""),
+            invalid("quoted-end", "\"end\": 17", "\"end\": \"17\""),
             sample.copy(id = "bad-json", payload = "{\"lines\":["),
             sample,
         ))
