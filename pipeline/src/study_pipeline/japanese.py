@@ -58,8 +58,17 @@ def japanese_forms(word, tags):
         elif tag == "vs":
             yield word + "する"
             stem, polite, negative, te, wish = word, "し", "し", "して", "しよう"
-        elif tag == "vs-i" and word.endswith("する"):
-            stem, polite, negative, te, wish = word[:-2], "し", "し", "して", "しよう"
+        elif tag in {"vs-i", "vs-s"} and word.endswith("する"):
+            # Special suru verbs can mix suru and godan negative forms.
+            # Generate their shared forms without guessing the negative.
+            negative = None if tag == "vs-s" else "し"
+            stem, polite, te, wish = word[:-2], "し", "して", "しよう"
+        elif tag == "vs-i" and word in {"為る", "爲る"}:
+            # The traditional spelling retains 為 in polite forms. The kana
+            # reading supplies the ordinary する conjugations separately.
+            for ending in ("ます", "ました", "ません", "ませんでした"):
+                yield word[:-1] + ending
+            continue
         elif tag == "vk" and word.endswith("来る"):
             stem, polite, negative, te, wish = word[:-1], "", "", "て", "よう"
         elif tag == "vk" and word.endswith("くる"):
@@ -73,7 +82,7 @@ def japanese_forms(word, tags):
         yield stem + wish
         yield stem + te
         yield stem + te[:-1] + ("だ" if te.endswith("で") else "た")
-        if tag != "v5r-i" and word not in {"ある", "有る", "在る"}:
+        if negative is not None and tag != "v5r-i" and word not in {"ある", "有る", "在る"}:
             yield stem + negative + "ない"
             yield stem + negative + "なかった"
         elif word == "ある":
