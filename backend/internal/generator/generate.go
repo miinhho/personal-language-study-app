@@ -109,6 +109,9 @@ func Parse(ctx context.Context, lexicon *sql.DB, src io.Reader, requested string
 			if required.Lines[i].Uses[j].Start == nil {
 				return p, fmt.Errorf("line %d: specify start for %q", i, u.Surface)
 			}
+			if p.Lang == "en" && !englishUsageBoundary(l.Text, u.Start, u.End) {
+				return p, fmt.Errorf("line %d: expression %q cuts through an English word", i, u.Surface)
+			}
 			if !contains(u.Meaning, unicode.Hangul) {
 				return p, fmt.Errorf("line %d: Korean meaning required", i)
 			}
