@@ -105,3 +105,22 @@ func TestCorrectionJapaneseReading(t *testing.T) {
 		}
 	}
 }
+
+func TestCorrectionPatchesRequireUniqueCompleteIndexes(t *testing.T) {
+	patches, err := correctionPatches(`[{"index":1,"edits":[]},{"index":0,"edits":[{"line":0,"field":"translation","value":"새 번역"}]}]`, 2)
+	if err != nil || !strings.Contains(patches[0], "새 번역") || patches[1] != `{"edits":[]}` {
+		t.Fatal(patches, err)
+	}
+	for _, raw := range []string{
+		`[{"index":0,"edits":[]},{"index":0,"edits":[]}]`,
+		`[{"index":0,"edits":[]},{"index":2,"edits":[]}]`,
+		`[{"index":0,"edits":[]},{"edits":[]}]`,
+		`[{"index":0,"edits":[]},{"index":1}]`,
+		`[{"index":0,"edits":[]},{"index":1,"edits":[],"extra":true}]`,
+		`[{"index":0,"edits":[]}]`,
+	} {
+		if _, err := correctionPatches(raw, 2); err == nil {
+			t.Errorf("accepted %s", raw)
+		}
+	}
+}

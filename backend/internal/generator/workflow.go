@@ -150,6 +150,67 @@ func (r reviewSession) correct(ctx context.Context, lex *sql.DB, p wire.Practice
 	return fixed, strings.TrimSpace(reasons[0]) == "", nil
 }
 
+// Correct at most one batch of five drafts, then check valid patches together.
+// A malformed patch cannot affect another draft or bypass its lexical review.
+func (r reviewSession) correctMany(ctx context.Context, lex *sql.DB, items []wire.Practice, reasons []string) ([]wire.Practice, []bool, error) {
+	if len(items) != len(reasons) || len(items) > 5 {
+		return nil, nil, errors.New("invalid correction batch")
+	}
+	fixed := append([]wire.Practice(nil), items...)
+	ok := make([]bool, len(items))
+	if len(items) == 0 {
+		return fixed, ok, nil
+	}
+	if len(items) == 1 {
+		var err error
+		fixed[0], ok[0], err = r.correct(ctx, lex, items[0], reasons[0])
+		return fixed, ok, err
+	}
+	if r.source.BeforeGroup != nil {
+		if err := r.source.BeforeGroup(3); err != nil {
+			return nil, nil, err
+		}
+	}
+	prompt, err := batchCorrectionPrompt(items, reasons)
+	if err != nil {
+		return nil, nil, err
+	}
+	raw, err := r.ask(ctx, "correction", prompt)
+	if err != nil {
+		return nil, nil, err
+	}
+	patches, err := correctionPatches(raw, len(items))
+	if err != nil {
+		return fixed, ok, nil
+	}
+	var valid []wire.Practice
+	var indexes []int
+	for i, patch := range patches {
+		p, err := applyCorrection(ctx, lex, items[i], patch)
+		if err != nil {
+			if errors.Is(err, errLexicon) || ctx.Err() != nil {
+				return nil, nil, err
+			}
+			continue
+		}
+		valid = append(valid, p)
+		indexes = append(indexes, i)
+	}
+	if len(valid) == 0 {
+		return fixed, ok, nil
+	}
+	decisions, err := r.lexical(ctx, lex, valid, nil, true)
+	if err != nil {
+		return nil, nil, err
+	}
+	for j, i := range indexes {
+		if strings.TrimSpace(decisions[j]) == "" {
+			fixed[i], ok[i] = valid[j], true
+		}
+	}
+	return fixed, ok, nil
+}
+
 func (r reviewSession) recordSelection(ctx context.Context, requested, ready int, rejected error) error {
 	report := struct {
 		Ready     int    `json:"readyCount"`

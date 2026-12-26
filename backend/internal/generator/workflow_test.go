@@ -4,12 +4,46 @@ import (
 	"context"
 	"errors"
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 )
+
+func TestCorrectManyValidatesAndRechecksEachDraft(t *testing.T) {
+	ctx, lex := t.Context(), lexicon(t)
+	p, err := ParseDraft(ctx, lex, draft, "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls, budget int
+	run := reviewSession{source: StockSource{
+		BeforeGroup: func(n int) error { budget += n; return nil },
+		Request: func(_ context.Context, prompt string) (string, error) {
+			calls++
+			switch {
+			case strings.Contains(prompt, "Correction data:"):
+				return `[{"index":2,"edits":[{"line":0,"field":"text","value":"금지"}]},{"index":0,"edits":[{"line":0,"field":"translation","value":"우리 기차다!"}]},{"index":1,"edits":[{"line":0,"field":"translation","value":"기차가 왔어요!"}]}]`, nil
+			case strings.Contains(prompt, "Review data:"):
+				if !strings.Contains(prompt, "우리 기차다!") || !strings.Contains(prompt, "기차가 왔어요!") {
+					return "", errors.New("missing corrected drafts")
+				}
+				return `[{"index":0,"accepted":true,"reason":""},{"index":1,"accepted":false,"reason":"교정: 의미 오류"}]`, nil
+			default:
+				return "", errors.New("unexpected prompt")
+			}
+		},
+	}}
+	fixed, ok, err := run.correctMany(ctx, lex, []wire.Practice{p, p, p}, []string{"교정: 번역", "교정: 번역", "교정: 번역"})
+	if err != nil || calls != 2 || budget != 3 || !ok[0] || ok[1] || ok[2] {
+		t.Fatal(ok, calls, budget, err)
+	}
+	if fixed[0].Lines[0].Translation != "우리 기차다!" || fixed[1].Lines[0].Translation != p.Lines[0].Translation {
+		t.Fatal("unapproved correction escaped")
+	}
+}
 
 func TestPlannedFlowCorrectsThenRechecks(t *testing.T) {
 	t.Setenv("STUDY_SCENE_PYTHON", "")
