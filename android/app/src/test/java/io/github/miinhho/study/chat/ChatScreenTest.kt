@@ -1,11 +1,15 @@
 package io.github.miinhho.study.chat
 
 import android.app.Application
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
@@ -45,22 +49,25 @@ class ChatScreenTest {
     private val folders = mutableListOf<String>()
     private val opened = mutableListOf<String>()
 
-    private fun show(words: List<Word> = emptyList(), sample: Practice = practice) {
+    private fun show(words: List<Word> = emptyList(), sample: Practice = practice, fontScale: Float? = null) {
         val state = StudyState(
             lang = "ja", practices = listOf(sample), words = words,
             settings = Settings(mask = true, reduceMotion = true),
         )
         ui.setContent {
-            StudyTheme("ja") {
-                ChatScreen(
-                    state, sample.id, null, {}, {}, { _, _ -> },
-                    log = { kind, _, source -> if (kind == "lookup") lookups.add(requireNotNull(source)) },
-                    collect = { saved.add(it); "item" },
-                    word = { opened.add(it) },
-                    picker = { folders.add(it) },
-                    settings = {},
-                    openSettings = {},
-                )
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale ?: density.fontScale)) {
+                StudyTheme("ja") {
+                    ChatScreen(
+                        state, sample.id, null, {}, {}, { _, _ -> },
+                        log = { kind, _, source -> if (kind == "lookup") lookups.add(requireNotNull(source)) },
+                        collect = { saved.add(it); "item" },
+                        word = { opened.add(it) },
+                        picker = { folders.add(it) },
+                        settings = {},
+                        openSettings = {},
+                    )
+                }
             }
         }
     }
@@ -76,7 +83,7 @@ class ChatScreenTest {
         ui.onNodeWithText("急いで来て！").performSemanticsAction(SemanticsActions.SetSelection) {
             it(0, 3, true)
         }
-        ui.onNodeWithText("急いで来て · 서둘러 오다").performScrollTo().performClick()
+        ui.onNodeWithText("急いで来て").performScrollTo().performClick()
         ui.onNodeWithText("急いで来て").assertExists()
         ui.onNodeWithText("단어장에 담기").performClick()
         ui.runOnIdle { assertEquals(listOf(Source("train", 0, chunk)), saved) }
@@ -96,10 +103,34 @@ class ChatScreenTest {
         ))
         show(sample = sample)
         ui.onNodeWithText(text).performSemanticsAction(SemanticsActions.SetSelection) { it(14, 18, true) }
-        ui.onNodeWithText("make it in time · 뜻 3-18").performScrollTo().performClick()
-        ui.onNodeWithText("time · 시간").performScrollTo().performClick()
-        ui.onNodeWithText("단어장에 담기").performScrollTo().performClick()
+        ui.onNodeWithText("make it in time").performScrollTo().performClick()
+        ui.onNodeWithText("단어장에 담기").assertIsDisplayed()
+        ui.onNodeWithText("time").performScrollTo().performClick()
+        ui.onNodeWithText("단어장에 담기").assertIsDisplayed().performClick()
         ui.runOnIdle { assertEquals(listOf(Source("train", 0, word)), saved) }
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h620dp-mdpi")
+    fun longJapaneseNestedOptionsRemainReachableAtLargeFontScale() {
+        val text = "声が震えたって、そんなに気にしなくていいよ。"
+        fun chunk(start: Int, end: Int, meaning: String): Usage {
+            val surface = text.substring(start, end)
+            return Usage(start, end, surface, surface, "chunk:train:0:$start:$end", meaning)
+        }
+        val chunks = listOf(chunk(0, 21, "목소리가 떨려도 그렇게 신경 쓰지 않아도 돼"),
+            chunk(0, 7, "목소리가 떨려도"), chunk(8, 21, "그렇게 신경 쓰지 않아도 돼"))
+        val word = Usage(12, 18, "気にしなくて", "気にしない", "worry", "신경 쓰지 않고")
+        val sample = practice.copy(lines = listOf(
+            Line(false, text, "목소리가 떨려도 그렇게 신경 쓰지 않아도 돼.", listOf(word), chunks = chunks),
+            practice.lines.last(),
+        ))
+        show(sample = sample, fontScale = 1.8f)
+        ui.onNodeWithText(text).performSemanticsAction(SemanticsActions.SetSelection) { it(12, 18, true) }
+        ui.onNodeWithText(chunks[0].surface).performScrollTo().performClick()
+        ui.onNodeWithText(chunks[1].surface).performScrollTo().performClick()
+        ui.onNodeWithText("단어장에 담기").assertIsDisplayed().performClick()
+        ui.runOnIdle { assertEquals(listOf(Source("train", 0, chunks[1])), saved) }
     }
 
     @Test

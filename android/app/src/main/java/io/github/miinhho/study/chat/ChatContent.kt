@@ -3,6 +3,7 @@ package io.github.miinhho.study.chat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -52,6 +53,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -66,6 +68,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
@@ -373,28 +376,35 @@ private fun ExpressionSheet(
         shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
     ) {
         Column(
-            Modifier.verticalScroll(rememberScrollState())
-                .padding(start = 22.dp, end = 22.dp, top = 11.dp, bottom = 23.dp),
+            Modifier.padding(start = 22.dp, end = 22.dp, top = 11.dp, bottom = 23.dp),
         ) {
-            Spacer(
-                Modifier.align(Alignment.CenterHorizontally).padding(bottom = 10.dp)
-                    .size(36.dp, 4.dp).background(MaterialTheme.colorScheme.outlineVariant, CircleShape),
-            )
             val original = LocalTextStyle.current.copy(localeList = LocaleList(lang))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(use.lemma, Modifier.weight(1f), style = original, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 36.sp)
-                IconButton({ action(ChatAction.Select(null)) }) { Icon(Icons.Default.Close, "닫기") }
-            }
-            if (use.lemma != use.surface) {
-                Text(use.surface, style = original, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            val context = if (use.sense.startsWith("manual:")) "문장 뜻 · " else ""
-            Text(context + use.meaning, Modifier.padding(top = 8.dp, bottom = 20.dp), fontSize = 16.sp)
-            if (alternatives.isNotEmpty()) {
-                Text("겹치는 표현", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                alternatives.forEach { source ->
-                    TextButton({ action(ChatAction.Select(source)) }) {
-                        Text("${source.usage.surface} · ${source.usage.meaning}", style = original)
+            val scroll = key(use.sense, use.start, use.end) { rememberScrollState() }
+            Column(Modifier.weight(1f, fill = false).verticalScroll(scroll)) {
+                Spacer(
+                    Modifier.align(Alignment.CenterHorizontally).padding(bottom = 10.dp)
+                        .size(36.dp, 4.dp).background(MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(use.lemma, Modifier.weight(1f), style = original, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 36.sp)
+                    IconButton({ action(ChatAction.Select(null)) }) { Icon(Icons.Default.Close, "닫기") }
+                }
+                if (use.lemma != use.surface) {
+                    Text(use.surface, style = original, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                val context = if (use.sense.startsWith("manual:")) "문장 뜻 · " else ""
+                Text(context + use.meaning, Modifier.padding(top = 8.dp, bottom = 16.dp), fontSize = 16.sp)
+                if (alternatives.isNotEmpty()) {
+                    Text("겹치는 표현", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                    alternatives.forEach { source ->
+                        Column(
+                            Modifier.fillMaxWidth().clickable(role = Role.Button) { action(ChatAction.Select(source)) }
+                                .heightIn(min = 48.dp).padding(vertical = 8.dp),
+                        ) {
+                            Text(source.usage.surface, style = original, fontSize = 16.sp, lineHeight = 23.sp)
+                            Text(source.usage.meaning, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
                 }
             }
