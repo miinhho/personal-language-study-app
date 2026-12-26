@@ -21,7 +21,7 @@ type draftRevision struct {
 	// learner-facing text. A rejected reviewed draft cannot be resubmitted.
 	ReconsiderTask bool           `json:"reconsiderTask,omitempty"`
 	InvalidDraft   bool           `json:"invalidDraft,omitempty"`
-	PreviousLines  jsontext.Value `json:"previousLines"`
+	PreviousLines  jsontext.Value `json:"previousLines,omitempty"`
 	Reason         string         `json:"reason"`
 }
 
@@ -115,8 +115,11 @@ func (g *pendingGroup) refreshRevisions(ctx context.Context, lex *sql.DB, lang s
 			// A suggested expression may itself be the cause of a rejected
 			// exchange. Retain the evidence, but only a review target is mandatory
 			// on a rewrite. Publication will reflect the actual annotated senses.
-			g.Revisions[scene.Category].Suggested = p.evidence(scene.Sense)
-			scene.Sense = ""
+			rev := g.Revisions[scene.Category]
+			if len(rev.PreviousLines) > 0 || !rev.InvalidDraft {
+				rev.Suggested = p.evidence(scene.Sense)
+				scene.Sense = ""
+			}
 		}
 		valid = append(valid, scene)
 		if len(valid) == limit {

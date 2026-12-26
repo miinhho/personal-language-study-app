@@ -162,3 +162,58 @@ func TestRewriteNeverRelaxesReviewSense(t *testing.T) {
 		t.Fatal(g, err)
 	}
 }
+
+func TestUnreadableGroupPreservesPlanAcrossRestart(t *testing.T) {
+	t.Setenv("STUDY_SCENE_PYTHON", "")
+	for _, broken := range []string{`[{"index":0,"lines":[]}]}`, `[{"index":0,"lines":[]},{"index":0,"lines":[]}]`} {
+		ctx, lex := t.Context(), lexicon(t)
+		path := filepath.Join(t.TempDir(), "study.db")
+		db := studyDB(t, path)
+		a, b := testSceneBrief("교통", ""), testSceneBrief("일상", "")
+		b.Goal = "집 앞 소음 확인"
+		stop := errors.New("interrupted before rewrite")
+		plans, writes := 0, 0
+		source := StockSource{Planned: true, Request: func(_ context.Context, prompt string) (string, error) {
+			switch {
+			case strings.HasPrefix(prompt, "Plan "):
+				plans++
+				return sceneTestJSON(t, a, b), nil
+			case strings.Contains(prompt, "Writing data:"):
+				writes++
+				if writes == 1 {
+					return broken, nil
+				}
+				if !strings.Contains(prompt, a.Goal) || !strings.Contains(prompt, b.Goal) || strings.Contains(prompt, `"previousLines"`) {
+					return "", errors.New("lost task or leaked ambiguous draft")
+				}
+				if writes == 2 {
+					return "", stop
+				}
+				return strings.TrimSuffix(plannedLines(t, draft), "]") + "," + strings.Replace(strings.TrimPrefix(plannedLines(t, tramDialogue), "["), `"index":0`, `"index":1`, 1), nil
+			case strings.Contains(prompt, "Editorial data:"):
+				return batchEditorAccept(t, draft, tramDialogue), nil
+			case strings.Contains(prompt, "Review data:"):
+				return `[{"index":0,"decision":"ok"},{"index":1,"decision":"ok"}]`, nil
+			case strings.Contains(prompt, "Release data:"):
+				return releaseApproval(2), nil
+			}
+			return "", errors.New("unexpected call")
+		}}
+		if err := source.Refill(ctx, db, lex, "en", 2, 2); !errors.Is(err, stop) {
+			t.Fatal(err)
+		}
+		if count, err := database.Unread(ctx, db, "en"); err != nil || count != 0 {
+			t.Fatal(count, err)
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		db = studyDB(t, path)
+		if err := source.Refill(ctx, db, lex, "en", 2, 2); err != nil {
+			t.Fatal(err)
+		}
+		if count, err := database.Unread(ctx, db, "en"); err != nil || count != 2 || plans != 1 || writes != 3 {
+			t.Fatal(count, err, plans, writes)
+		}
+	}
+}

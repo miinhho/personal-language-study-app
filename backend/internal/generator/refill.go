@@ -394,6 +394,13 @@ func (run reviewSession) validateDrafts(ctx context.Context, lex *sql.DB, lang s
 		var err error
 		items, err = bindDialogues(raw, lang, run.scenes)
 		if err != nil {
+			// The task assignments survived. No returned line can be safely
+			// attributed to a task, so retry only writing with the original IDs.
+			if run.revisions != nil {
+				for _, scene := range run.scenes {
+					run.revisions[scene.Category] = &draftRevision{InvalidDraft: true, Reason: "Unusable dialogue array. Write fresh lines for this task with its assigned index."}
+				}
+			}
 			return nil, nil, rejectedDraft(err)
 		}
 	} else if n > 1 {
