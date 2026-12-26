@@ -44,9 +44,9 @@ func TestImportReviewBeforeSave(t *testing.T) {
 		failure, manual, wantSave bool
 	}{
 		{"manual", "", false, true, true},
-		{"approved", `{"decision":"approve","feedback":""}`, false, false, true},
-		{"revise", `{"decision":"revise","feedback":"번역을 확인하세요."}`, false, false, false},
-		{"rejected", `{"decision":"reject","feedback":"상황이 맞지 않습니다."}`, false, false, false},
+		{"approved", `{"literal":"Meeting","setup":"","dialogue":"","cards":"","replace":false}`, false, false, true},
+		{"revise", `{"literal":"Meeting","setup":"","dialogue":"번역을 확인하세요.","cards":"","replace":false}`, false, false, false},
+		{"rejected", `{"literal":"Meeting","setup":"","dialogue":"상황이 맞지 않습니다.","cards":"","replace":true}`, false, false, false},
 		{"malformed", `{"decision":"approve"}`, false, false, false},
 		{"adapter failed", "", true, false, false},
 	} {

@@ -142,6 +142,28 @@ func contentRange(text, surface string, start *int) (int, int, error) {
 	return match, match + len(quote), nil
 }
 
+// The writer can capitalize a phrase as a standalone card. Resolve only
+// unambiguous ASCII case differences without changing the original utterance,
+// dictionary words, or any explicit coordinates. Review and store the exact slice.
+func phraseRange(text, surface string, start *int) (int, int, string, error) {
+	lo, hi, err := contentRange(text, surface, start)
+	if err == nil || start != nil {
+		return lo, hi, surface, err
+	}
+	fold := func(r rune) rune {
+		if r >= 'A' && r <= 'Z' {
+			return r + ('a' - 'A')
+		}
+		return r
+	}
+	lo, hi, err = contentRange(strings.Map(fold, text), strings.Map(fold, surface), nil)
+	if err != nil {
+		return 0, 0, "", err
+	}
+	units := utf16.Encode([]rune(text))
+	return lo, hi, string(utf16.Decode(units[lo:hi])), nil
+}
+
 func contentDictionary(ctx context.Context, lex *sql.DB, lang, path string, u wire.Usage) error {
 	if !contentKorean(u.Meaning) || strings.TrimSpace(u.Lemma) != u.Lemma || u.Lemma == "" ||
 		strings.TrimSpace(u.Sense) != u.Sense || u.Sense == "" || strings.HasPrefix(u.Sense, "chunk:") {
@@ -152,7 +174,15 @@ func contentDictionary(ctx context.Context, lex *sql.DB, lang, path string, u wi
 		return fmt.Errorf("%s: dictionary lookup: %w", path, err)
 	}
 	if !valid {
-		return contentError(path, "dictionary does not verify %q as %q for sense %q", u.Surface, u.Lemma, u.Sense)
+		choices, err := database.LemmaSenses(ctx, lex, lang, u.Lemma, 0)
+		if err != nil {
+			return fmt.Errorf("find replacement senses: %w", err)
+		}
+		var hints strings.Builder
+		for _, choice := range choices[:min(5, len(choices))] {
+			fmt.Fprintf(&hints, "\n%q %q %q", choice.ID, choice.Lemma, choice.Gloss)
+		}
+		return contentError(path, "dictionary does not verify %q as %q for sense %q. Use lookup to check all IDs. Possible senses for this lemma (verify context first):%s", u.Surface, u.Lemma, u.Sense, hints.String())
 	}
 	return nil
 }
@@ -205,14 +235,14 @@ func (c Content) practice(ctx context.Context, lex *sql.DB, lang, id string, cre
 		}
 		for j, chunk := range l.Chunks {
 			cp := fmt.Sprintf("%s.chunks[%d]", path, j)
-			start, end, err := contentRange(l.Text, chunk.Surface, chunk.Start)
+			start, end, quoted, err := phraseRange(l.Text, chunk.Surface, chunk.Start)
 			if err != nil {
 				return p, &ContentError{Path: cp, Err: err}
 			}
 			if !contentKorean(chunk.Meaning) {
 				return p, contentError(cp, "provide a Korean contextual meaning")
 			}
-			line.Chunks = append(line.Chunks, wire.Usage{Start: start, End: end, Surface: chunk.Surface, Lemma: chunk.Surface,
+			line.Chunks = append(line.Chunks, wire.Usage{Start: start, End: end, Surface: quoted, Lemma: quoted,
 				Sense: fmt.Sprintf("chunk:%s:%d:%d:%d", id, i, start, end), Meaning: chunk.Meaning})
 			learnerChunk = learnerChunk || l.Mine
 		}

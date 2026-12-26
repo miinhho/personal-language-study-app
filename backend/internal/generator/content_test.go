@@ -176,3 +176,35 @@ func TestParsePreservesWireImport(t *testing.T) {
 		t.Fatal("accepted a different requested language")
 	}
 }
+
+func TestReviewSeesOnlyOriginalPhrases(t *testing.T) {
+	c := contentTestDraft(categories()[0])
+	c.Lines[0].Chunks[0].Surface = "Bank on you"
+	p, err := c.practice(t.Context(), contentTestLex(t), "en", "p", 1, c.Category)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chunk := p.Lines[0].Chunks[0]
+	if chunk.Surface != "bank on you" || chunk.Lemma != chunk.Surface || contentFromPractice(p).Lines[0].Chunks[0].Surface != chunk.Surface {
+		t.Fatal(chunk)
+	}
+	if _, _, _, err := phraseRange("Go go", "GO", nil); err == nil {
+		t.Fatal("ambiguous quote")
+	}
+	if _, _, _, err := phraseRange("Go", "go", new(0)); err == nil {
+		t.Fatal("explicit coordinates must match")
+	}
+	if lo, hi, q, err := phraseRange("🚆 go home", "Go home", nil); err != nil || lo != 3 || hi != 10 || q != "go home" {
+		t.Fatal(lo, hi, q, err)
+	}
+}
+
+func TestUnknownSenseProvidesActualDictionaryChoices(t *testing.T) {
+	c := contentTestDraft(categories()[0])
+	c.Lines[0].Uses[0].Sense = "invented"
+	_, err := c.practice(t.Context(), contentTestLex(t), "en", "p", 1, c.Category)
+	var issue *ContentError
+	if !errors.As(err, &issue) || !strings.Contains(err.Error(), `"bank" "bank on" "rely on"`) {
+		t.Fatal(err)
+	}
+}

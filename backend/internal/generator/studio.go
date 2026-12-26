@@ -41,35 +41,50 @@ func (s StockSource) now() time.Time {
 	return time.Now()
 }
 
+// The reviewer supplies separate findings. Only the PC decides whether
+// every learner-facing view passed. Persist both findings and disposition.
 type verdict struct {
-	Decision string `json:"decision"`
-	Feedback string `json:"feedback"`
+	Decision string       `json:"decision"`
+	Feedback string       `json:"feedback"`
+	Review   reviewReport `json:"review"`
+}
+
+type reviewReport struct {
+	Literal  string  `json:"literal"`
+	Setup    *string `json:"setup"`
+	Dialogue *string `json:"dialogue"`
+	Cards    *string `json:"cards"`
+	Replace  *bool   `json:"replace"`
 }
 
 func readVerdict(raw string) (verdict, error) {
-	var record struct {
-		Decision string  `json:"decision"`
-		Feedback *string `json:"feedback"`
+	var report reviewReport
+	if err := json.Unmarshal([]byte(raw), &report, json.RejectUnknownMembers(true)); err != nil {
+		return verdict{}, fmt.Errorf("invalid review: %w", err)
 	}
-	var v verdict
-	if err := json.Unmarshal([]byte(raw), &record, json.RejectUnknownMembers(true)); err != nil {
-		return v, fmt.Errorf("invalid review: %w", err)
+	if strings.TrimSpace(report.Literal) == "" || report.Setup == nil || report.Dialogue == nil || report.Cards == nil || report.Replace == nil {
+		return verdict{}, errors.New("incomplete review")
 	}
-	if record.Feedback == nil {
-		return v, errors.New("review missing feedback field")
-	}
-	v = verdict{record.Decision, *record.Feedback}
-	switch v.Decision {
-	case "approve":
-		if v.Feedback == "" {
-			return v, nil
-		}
-	case "revise", "reject":
-		if strings.TrimSpace(v.Feedback) != "" {
-			return v, nil
+	var findings []string
+	for _, issue := range []string{*report.Setup, *report.Dialogue, *report.Cards} {
+		if issue != "" {
+			if strings.TrimSpace(issue) == "" {
+				return verdict{}, errors.New("blank review finding")
+			}
+			findings = append(findings, issue)
 		}
 	}
-	return v, errors.New("expected approve without concerns or revise/reject with actionable feedback")
+	v := verdict{Decision: "approve", Review: report, Feedback: strings.Join(findings, "\n")}
+	if *report.Replace && len(findings) == 0 {
+		return verdict{}, errors.New("replacement requires a reason")
+	}
+	if len(findings) > 0 {
+		v.Decision = "revise"
+		if *report.Replace {
+			v.Decision = "reject"
+		}
+	}
+	return v, nil
 }
 
 func reviewInput(ctx context.Context, db, lex *sql.DB, p wire.Practice) (string, error) {
@@ -118,15 +133,15 @@ func (j job) encode() (string, error) {
 	return string(data), err
 }
 
-func (s StockSource) call(ctx context.Context, db *sql.DB, lang string, j job, role, prompt string) (string, error) {
+func (s StockSource) call(ctx context.Context, day, role, prompt string) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	if s.now().Format(time.DateOnly) != j.Day {
+	if s.now().Format(time.DateOnly) != day {
 		return "", errDayEnded
 	}
 	if s.BeforeCall != nil {
-		if err := s.BeforeCall(ctx, j.Day); err != nil {
+		if err := s.BeforeCall(ctx, day); err != nil {
 			return "", err
 		}
 	}
@@ -134,7 +149,7 @@ func (s StockSource) call(ctx context.Context, db *sql.DB, lang string, j job, r
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", role, err)
 	}
-	return raw, database.RecordStage(ctx, db, lang, j.ID, role, raw)
+	return raw, nil
 }
 
 func (s StockSource) work(ctx context.Context, db, lex *sql.DB, lang, owner string, j job, payload string) (bool, error) {
@@ -177,8 +192,11 @@ func (s StockSource) work(ctx context.Context, db, lex *sql.DB, lang, owner stri
 			if err != nil {
 				return false, err
 			}
-			raw, err := s.call(ctx, db, lang, j, "producer", prompt)
+			raw, err := s.call(ctx, j.Day, "producer", prompt)
 			if err != nil {
+				return false, err
+			}
+			if err = database.RecordStage(ctx, db, lang, j.ID, "producer", raw); err != nil {
 				return false, err
 			}
 			var draft Content
@@ -214,19 +232,30 @@ func (s StockSource) work(ctx context.Context, db, lex *sql.DB, lang, owner stri
 			if err != nil {
 				return false, err
 			}
-			raw, err := s.call(ctx, db, lang, j, "reviewer", prompt)
+			raw, err := s.call(ctx, j.Day, "reviewer", prompt)
 			if err != nil {
 				return false, err
 			}
-			decision, err := readVerdict(raw)
+			decision, reviewErr := readVerdict(raw)
+			var record any = decision
+			if reviewErr != nil {
+				record = map[string]string{"invalidResponse": raw}
+			}
+			data, err := json.Marshal(record)
 			if err != nil {
+				return false, err
+			}
+			if err = database.RecordStage(ctx, db, lang, j.ID, "reviewer", string(data)); err != nil {
+				return false, err
+			}
+			if reviewErr != nil {
 				// A broken response is not a rejection. Preserve this draft for
 				// one new session, then release the slot rather than starving stock.
 				if j.InvalidReview {
 					return finish(nil)
 				}
 				j.InvalidReview = true
-				return false, errors.Join(err, checkpoint())
+				return false, errors.Join(reviewErr, checkpoint())
 			}
 			switch decision.Decision {
 			case "approve":

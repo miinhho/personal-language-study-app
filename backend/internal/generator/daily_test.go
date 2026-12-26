@@ -47,7 +47,7 @@ func writeLesson(t *testing.T, prompt string, n int) string {
 	return string(data)
 }
 
-const approveLesson = `{"decision":"approve","feedback":""}`
+const approveLesson = `{"literal":"Meeting","setup":"","dialogue":"","cards":"","replace":false}`
 
 func TestInterruptedRevisionResumesOnlyItsOwnSlot(t *testing.T) {
 	ctx := t.Context()
@@ -67,7 +67,7 @@ func TestInterruptedRevisionResumesOnlyItsOwnSlot(t *testing.T) {
 			}
 			return writeLesson(t, prompt, calls), nil
 		case 2:
-			return `{"decision":"revise","feedback":"Clarify the request"}`, nil
+			return `{"literal":"Meeting","setup":"","dialogue":"Clarify the request","cards":"","replace":false}`, nil
 		case 4:
 			return "", lost
 		case 5, 7, 9:
@@ -168,5 +168,21 @@ func TestNoReviewOrChargeForYesterdayAfterMidnight(t *testing.T) {
 	}}
 	if err := s.Daily(ctx, db, lex, "en"); err != nil || charged != 1 {
 		t.Fatal(charged, err)
+	}
+}
+
+func TestEveryReviewViewMustPass(t *testing.T) {
+	for _, field := range []string{"setup", "dialogue", "cards"} {
+		key := `"` + field + `":""`
+		issue := strings.Replace(approveLesson, key, `"`+field+`":"repair"`, 1)
+		if v, err := readVerdict(issue); err != nil || v.Decision != "revise" || v.Feedback != "repair" {
+			t.Fatal(v, err)
+		}
+		if _, err := readVerdict(strings.Replace(approveLesson, key+",", "", 1)); err == nil {
+			t.Fatal(field)
+		}
+	}
+	if _, err := readVerdict(strings.Replace(approveLesson, "false", "true", 1)); err == nil {
+		t.Fatal("unexplained rejection")
 	}
 }
