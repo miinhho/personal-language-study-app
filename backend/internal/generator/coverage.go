@@ -50,17 +50,17 @@ func allocateActs(history []string, n int) []string {
 		}
 		count[a]++
 	}
-	goals := make([]string, 0, n)
-	for i := range n {
-		a := slices.MinFunc(learnerActs, func(x, y string) int {
-			if d := cmp.Compare(count[x], count[y]); d != 0 {
-				return d
-			}
-			return cmp.Compare(last[x], last[y])
-		})
-		goals = append(goals, a)
-		count[a]++
-		last[a] = len(history) + i + 1
+	order := slices.Clone(learnerActs)
+	slices.SortStableFunc(order, func(x, y string) int {
+		if d := cmp.Compare(count[x], count[y]); d != 0 {
+			return d
+		}
+		return cmp.Compare(last[x], last[y])
+	})
+	// Offer each action once before repeating one, even if stock is skewed.
+	goals := make([]string, n)
+	for i := range goals {
+		goals[i] = order[i%len(order)]
 	}
 	return goals
 }

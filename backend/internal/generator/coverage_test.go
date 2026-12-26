@@ -76,3 +76,14 @@ func TestCoverageBalancesAcrossRefills(t *testing.T) {
 		t.Fatal("ignored recency")
 	}
 }
+
+func TestSkewedHistoryStillOffersDifferentActionsWithinBatch(t *testing.T) {
+	var history []string
+	for range 4 {
+		history = append(history, learnerActs[1:]...)
+	}
+	got := allocateActs(history, 3)
+	if got[0] != "explain" || got[1] == got[0] || got[2] == got[0] || got[2] == got[1] {
+		t.Fatal(got)
+	}
+}
