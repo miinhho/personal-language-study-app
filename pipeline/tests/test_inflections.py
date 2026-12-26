@@ -212,3 +212,13 @@ def test_american_cancel_forms_and_quiz_doubling():
     )
     forms = set(verb_forms("quiz", {"quiz": {"quizzed", "quizzing"}}))
     assert "quizzes" in forms and "quizes" not in forms
+
+
+@pytest.mark.parametrize(
+    ("lemma", "correct", "wrong"),
+    [("stomach", "stomachs", "stomaches"), ("watch", "watches", "watchs")],
+)
+def test_noun_and_verb_agree_on_final_ch(lemma, correct, wrong):
+    assert set(noun_aliases({lemma: [lemma]}, {})) == {(correct, lemma)}
+    forms = set(verb_forms(lemma, {}))
+    assert correct in forms and wrong not in forms

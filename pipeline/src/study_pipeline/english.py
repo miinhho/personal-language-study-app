@@ -22,6 +22,17 @@ HARD_CH = frozenset(
 )
 
 
+def regular_s(word):
+    """Spelling shared by regular plurals and third-person singular verbs."""
+    if len(word) > 1 and word.endswith("y") and word[-2] not in "aeiou":
+        return word[:-1] + "ies"
+    if word == "quiz":
+        return "quizzes"
+    if word not in HARD_CH and word.endswith(("ch", "sh", "s", "x", "z")):
+        return word + "es"
+    return word + "s"
+
+
 def noun_forms(lemma, supplied, plurals):
     if not lemma.islower():
         return set()
@@ -49,15 +60,7 @@ def noun_forms(lemma, supplied, plurals):
         return set()
     if lemma.endswith("s") and not lemma.endswith(("ss", "us")):
         return set()
-    if lemma.endswith("y") and lemma[-2] not in "aeiou":
-        return {lemma[:-1] + "ies"}
-    if lemma in HARD_CH:
-        return {lemma + "s"}
-    if lemma == "quiz":
-        return {"quizzes"}
-    if lemma.endswith(("ch", "sh", "s", "x", "z")):
-        return {lemma + "es"}
-    return {lemma + "s"}
+    return {regular_s(lemma)}
 
 
 def noun_aliases(nouns, irregular):
@@ -106,14 +109,7 @@ def verb_forms(lemma, irregular):
     else:
         consonant_y = len(head) > 1 and head.endswith("y") and head[-2] not in "aeiou"
         if head != "have":
-            if consonant_y:
-                forms.add(head[:-1] + "ies")
-            elif head == "quiz":
-                forms.add("quizzes")
-            elif head.endswith(("ch", "sh", "s", "x", "z")) or head in {"do", "go"}:
-                forms.add(head + "es")
-            else:
-                forms.add(head + "s")
+            forms.add(head + "es" if head in {"do", "go"} else regular_s(head))
         if not any(f.endswith("ing") for f in forms):
             drop_e = head.endswith("e") and not head.endswith(("ee", "oe", "ye"))
             forms.add((head[:-1] if drop_e else head) + "ing")
