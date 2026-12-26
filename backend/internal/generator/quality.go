@@ -31,6 +31,7 @@ func reviewPrompt(ctx context.Context, lexicon *sql.DB, practices []wire.Practic
 		Meaning      string   `json:"meaning"`
 		Gloss        string   `json:"dictionaryGloss"`
 		POS          string   `json:"partOfSpeech"`
+		Register     string   `json:"registerNote,omitempty"`
 	}
 	type line struct {
 		Mine        bool    `json:"mine"`
@@ -65,7 +66,7 @@ func reviewPrompt(ctx context.Context, lexicon *sql.DB, practices []wire.Practic
 				if err != nil {
 					return "", fmt.Errorf("draft %d alternatives: %w", i, err)
 				}
-				item := usage{Surface: u.Surface, Lemma: u.Lemma, Meaning: u.Meaning, Gloss: hit.Target.Gloss, POS: hit.PartOfSpeech}
+				item := usage{Surface: u.Surface, Lemma: u.Lemma, Meaning: u.Meaning, Gloss: hit.Target.Gloss, POS: hit.PartOfSpeech, Register: hit.RegisterNote}
 				for _, c := range choices {
 					if c.Lemma == u.Lemma && c.ID != u.Sense {
 						item.Alternatives = append(item.Alternatives, c.Gloss)

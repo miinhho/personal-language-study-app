@@ -6,7 +6,9 @@ import (
 	"database/sql"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"unicode"
@@ -44,6 +46,8 @@ type reviewTarget struct {
 }
 
 type plan struct {
+	attempted        map[string]int
+	assignedLabels   []string
 	FunctionPractice []database.FunctionPractice `json:"-"`
 	Curriculum       curriculum                  `json:"-"`
 	PriorScenes      []string                    `json:"-"`
@@ -122,6 +126,12 @@ func planForRefill(ctx context.Context, db, lexicon *sql.DB, lang string, now in
 			continue
 		}
 		hit, err := lessonEvidence(ctx, lexicon, lang, target.Sense)
+		if errors.Is(err, sql.ErrNoRows) {
+			// Keep historical grades intact when the installed dictionary edition
+			// lacks a collected sense. Other review targets remain eligible.
+			slog.Warn("review sense unavailable in current dictionary", "lang", lang, "sense", target.Sense)
+			continue
+		}
 		if err != nil {
 			return plan{}, fmt.Errorf("look up review sense %q in %s dictionary: %w", target.Sense, lang, err)
 		}
@@ -168,6 +178,9 @@ func (p plan) prompt(lang string, n int) (string, error) {
 }
 
 func (p plan) labels(n int) []string {
+	if len(p.assignedLabels) > 0 {
+		return slices.Clone(p.assignedLabels)
+	}
 	labels := slices.Clone(categories)
 	if p.Target == nil {
 		slices.SortStableFunc(labels, func(a, b string) int { return cmp.Compare(p.UnreadByCategory[a], p.UnreadByCategory[b]) })
@@ -175,6 +188,11 @@ func (p plan) labels(n int) []string {
 			i := slices.Index(labels, p.Interest)
 			copy(labels[1:i+1], labels[:i])
 			labels[0] = p.Interest
+		}
+		// On a replacement pass, try a different task before returning to
+		// an unsuccessful category. Preserve stock and interest order within ties.
+		if len(p.attempted) > 0 {
+			slices.SortStableFunc(labels, func(a, b string) int { return cmp.Compare(p.attempted[a], p.attempted[b]) })
 		}
 		if n > 1 {
 			return labels[:n]

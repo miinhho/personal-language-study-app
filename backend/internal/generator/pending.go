@@ -27,7 +27,13 @@ type pendingGroup struct {
 }
 
 func (g pendingGroup) restore(current plan) plan {
-	return plan{Curriculum: current.Curriculum, PriorScenes: current.PriorScenes, stockSenses: current.stockSenses, Target: g.Target, Interest: g.Interest, UnreadByCategory: g.Unread, seen: g.Seen,
+	var labels []string
+	if g.Version == 2 {
+		for _, scene := range g.Scenes {
+			labels = append(labels, scene.Category)
+		}
+	}
+	return plan{assignedLabels: labels, Curriculum: current.Curriculum, PriorScenes: current.PriorScenes, stockSenses: current.stockSenses, Target: g.Target, Interest: g.Interest, UnreadByCategory: g.Unread, seen: g.Seen,
 		deferred: g.Deferred, RecentByCategory: current.RecentByCategory}
 }
 

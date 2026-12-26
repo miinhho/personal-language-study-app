@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf16"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
@@ -52,10 +53,19 @@ func kanaReading(reading string) bool {
 // Parse accepts one practice. ACP supplies content only, while offline imports
 // may already have a stable ID and creation time.
 func Parse(ctx context.Context, lexicon *sql.DB, src io.Reader, requested string) (wire.Practice, error) {
-	return parse(ctx, lexicon, src, requested, false)
+	return parse(ctx, lexicon, src, requested, importedPractice)
 }
 
-func parse(ctx context.Context, lexicon *sql.DB, src io.Reader, requested string, draftMode bool) (wire.Practice, error) {
+type inputKind int
+
+const (
+	importedPractice inputKind = iota
+	legacyDraft
+	plannedDialogue
+)
+
+func parse(ctx context.Context, lexicon *sql.DB, src io.Reader, requested string, kind inputKind) (wire.Practice, error) {
+	draftMode := kind != importedPractice
 	var p wire.Practice
 	const maxBytes = 500_000
 	data, err := io.ReadAll(io.LimitReader(src, maxBytes+1))
@@ -121,6 +131,14 @@ func parse(ctx context.Context, lexicon *sql.DB, src io.Reader, requested string
 				start, end, err := uniqueSurfaceRange(l.Text, u.Surface)
 				if err != nil {
 					return p, fmt.Errorf("line %d use %d: %w", i, j, err)
+				}
+				if kind == plannedDialogue {
+					surface, err := resolveExcerpt(ctx, lexicon, requested, u)
+					if err != nil {
+						return p, fmt.Errorf("line %d use %d: %w", i, j, err)
+					}
+					p.Lines[i].Uses[j].Surface = surface
+					end = start + len(utf16.Encode([]rune(surface)))
 				}
 				p.Lines[i].Uses[j].Start, p.Lines[i].Uses[j].End = start, end
 			case offsets.Start == nil || offsets.End == nil:

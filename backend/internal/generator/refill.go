@@ -1,6 +1,7 @@
 package generator
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -97,6 +98,7 @@ func (source StockSource) Refill(ctx context.Context, db, lexicon *sql.DB, lang 
 	repairLimit := max(3, min(batch, normalLeft)+1)
 	var feedback error
 	targetFailures := make(map[string]int)
+	var attempts rejectedTasks
 	for normalLeft > 0 || (pending > 0 && repairs < repairLimit) {
 		stock, err = database.Unread(ctx, db, lang)
 		if err != nil || stock >= target {
@@ -128,6 +130,7 @@ func (source StockSource) Refill(ctx context.Context, db, lexicon *sql.DB, lang 
 				return err
 			}
 			plan.PriorScenes = historyGoals(rawScenes, plan.PriorScenes)
+			attempts.adjust(&plan)
 		}
 		group, payload, err := source.prepare(ctx, db, lang, owner, plan, n, feedback)
 		var planningRejection *draftRejection
@@ -161,6 +164,7 @@ func (source StockSource) Refill(ctx context.Context, db, lexicon *sql.DB, lang 
 		run := source.session(db, lang, group.RunID)
 		run.scenes = group.Scenes
 		run.indexed = group.Version == 2
+		run.payload, run.owner = payload, owner
 		run.nearby = group.nearby
 		accepted, rejected := run.review(ctx, lexicon, lang, plan, n, group.Raw)
 		var rejection *draftRejection
@@ -197,6 +201,7 @@ func (source StockSource) Refill(ctx context.Context, db, lexicon *sql.DB, lang 
 		if rejected != nil {
 			slog.Info("draft rejected", "language", lang, "requested", n, "stored", saved, "repair", repairs)
 			feedback = rejected
+			attempts.remember(group.Scenes, accepted)
 			if plan.Target != nil {
 				targetFailures[plan.Target.Sense]++
 				if targetFailures[plan.Target.Sense] >= maxTargetFailures {
@@ -338,7 +343,11 @@ func (run reviewSession) validateDrafts(ctx context.Context, lex *sql.DB, lang s
 		allowed[label] = true
 	}
 	for i, item := range items {
-		p, err := ParseDraft(ctx, lex, string(item), lang)
+		kind := legacyDraft
+		if run.indexed {
+			kind = plannedDialogue
+		}
+		p, err := parse(ctx, lex, bytes.NewReader(item), lang, kind)
 		if ctx.Err() != nil {
 			return nil, nil, ctx.Err()
 		}

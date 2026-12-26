@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf16"
 
+	"github.com/miinhho/personal-language-study-app/backend/internal/database"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
@@ -18,7 +19,7 @@ func ParseDraft(ctx context.Context, lexicon *sql.DB, raw string, lang string) (
 	if lang != "en" && lang != "ja" {
 		return wire.Practice{}, errors.New("expected en or ja")
 	}
-	return parse(ctx, lexicon, bytes.NewBufferString(raw), lang, true)
+	return parse(ctx, lexicon, bytes.NewBufferString(raw), lang, legacyDraft)
 }
 
 // Search from the next byte after the first start to detect overlapping matches.
@@ -35,4 +36,24 @@ func uniqueSurfaceRange(text, surface string) (int, int, error) {
 	}
 	start := len(utf16.Encode([]rune(text[:pos])))
 	return start, start + len(utf16.Encode([]rune(surface))), nil
+}
+
+// Only new writing tasks provide contextual quotes. Preserve explicit
+// offsets, imported content and old pending drafts verbatim.
+func resolveExcerpt(ctx context.Context, lex *sql.DB, lang string, u wire.Usage) (string, error) {
+	valid, err := database.ValidSurface(ctx, lex, lang, u.Sense, u.Lemma, u.Surface)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", errLexicon, err)
+	}
+	if valid {
+		return u.Surface, nil
+	}
+	form, err := database.ExcerptForm(ctx, lex, lang, u.Sense, u.Lemma, u.Surface)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", errLexicon, err)
+	}
+	if form == "" {
+		return "", fmt.Errorf("no registered form of %q at the start of %q for sense %q", u.Lemma, u.Surface, u.Sense)
+	}
+	return form, nil
 }

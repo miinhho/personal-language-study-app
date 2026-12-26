@@ -156,8 +156,8 @@ func SenseContext(ctx context.Context, db *sql.DB, lang, id string) (lexicon.Usa
 	}
 	query := "SELECT id,lemma,gloss,reading,'','','' FROM senses WHERE lang=? AND id=?"
 	if hints {
-		query = `SELECT id,lemma,gloss,reading,part_of_speech,register_note,synset_example
-		 FROM senses JOIN usage_hints ON sense=id WHERE lang=? AND id=?`
+		query = `SELECT id,lemma,gloss,reading,coalesce(part_of_speech,''),coalesce(register_note,''),coalesce(synset_example,'')
+		 FROM senses LEFT JOIN usage_hints ON sense=id WHERE lang=? AND id=?`
 	}
 	s := &result.Target
 	err := db.QueryRowContext(ctx, query, lang, id).Scan(&s.ID, &s.Lemma, &s.Gloss, &s.Reading,

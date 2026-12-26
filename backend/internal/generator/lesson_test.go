@@ -2,8 +2,12 @@ package generator
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
 func plannedLines(t *testing.T, raw string) string {
@@ -46,5 +50,84 @@ func TestWritingTaskCarriesOnlyTheSelectedEvidence(t *testing.T) {
 	task.Sense = "missing"
 	if _, err := p.writingPrompt("en", []sceneBrief{task}, nil); err == nil {
 		t.Fatal("accepted unknown sense")
+	}
+}
+
+func TestPlannedQuoteIsAnchoredToOneDictionaryEntry(t *testing.T) {
+	ctx, lex := t.Context(), lexicon(t)
+	raw := strings.Replace(draft, `"start":4,"end":9,"surface":"train"`, `"surface":"train!"`, 1)
+	raw = strings.Replace(raw, "Our train!", "😀 Our train!", 1)
+	p, err := parse(ctx, lex, strings.NewReader(raw), "en", plannedDialogue)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := p.Lines[0].Uses[0]
+	if u.Surface != "train" || u.Start != 7 || u.End != 12 || u.Sense != "rail" {
+		t.Fatal(u)
+	}
+	if _, err := ParseDraft(ctx, lex, raw, "en"); err == nil {
+		t.Fatal("legacy draft silently normalized")
+	}
+	for _, bad := range []string{
+		strings.Replace(raw, "train!", "training!", 2),
+		strings.Replace(raw, "train!", "next train!", 2),
+		strings.Replace(raw, `"sense":"rail"`, `"sense":"tram"`, 1),
+	} {
+		if _, err := parse(ctx, lex, strings.NewReader(bad), "en", plannedDialogue); err == nil {
+			t.Fatal(bad)
+		}
+	}
+}
+func TestExcerptLongestRegisteredInflection(t *testing.T) {
+	ctx, lex := t.Context(), lexicon(t)
+	for quote, want := range map[string]string{"trains outside": "trains", "train at platform": "train", "bad train": "", "it": ""} {
+		got, err := database.ExcerptForm(ctx, lex, "en", "rail", "train", quote)
+		if err != nil || got != want {
+			t.Fatal(quote, got, err)
+		}
+	}
+}
+
+func TestReplacementsRotateFailedTasksWithoutChangingPendingWork(t *testing.T) {
+	var attempts rejectedTasks
+	scenes := []sceneBrief{{Category: categories[0], Sense: "a"}, {Category: categories[1], Sense: "b"}}
+	attempts.remember(scenes, []wire.Practice{{Category: categories[1]}})
+	p := plan{Interest: categories[0], Curriculum: curriculum{Candidates: []curriculumSense{{Sense: "a"}, {Sense: "b"}}}}
+	attempts.adjust(&p)
+	if p.labels(2)[0] != categories[1] || len(p.Curriculum.Candidates) != 1 || p.Curriculum.Candidates[0].Sense != "b" {
+		t.Fatal(p)
+	}
+	staged := pendingGroup{Version: 2, Scenes: scenes}
+	if staged.restore(p).labels(2)[0] != categories[0] {
+		t.Fatal("lost staged category")
+	}
+	target := plan{Target: &reviewTarget{Sense: "a"}}
+	attempts.adjust(&target)
+	if target.attempted != nil || target.Target.Sense != "a" {
+		t.Fatal(target)
+	}
+}
+
+func TestMissingHistoricalSenseDoesNotDisableGeneration(t *testing.T) {
+	ctx, lex := t.Context(), lexicon(t)
+	db := studyDB(t, filepath.Join(t.TempDir(), "study.db"))
+	old, err := Parse(ctx, lex, strings.NewReader(draft), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old.Lines[0].Uses[0].Sense = "retired-id"
+	if err := database.Save(ctx, db, old); err != nil {
+		t.Fatal(err)
+	}
+	recordReview(t, db, old, 1)
+	p, err := planForRefill(ctx, db, lex, "en", 100, nil)
+	if err != nil || p.Target != nil {
+		t.Fatal(p.Target, err)
+	}
+	if err := lex.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := planForRefill(ctx, db, lex, "en", 100, nil); err == nil {
+		t.Fatal("database failures must not be mistaken for missing entries")
 	}
 }
