@@ -134,7 +134,7 @@ func focusDraft(ctx context.Context, lex *sql.DB, lang string, raw jsontext.Valu
 		if err != nil {
 			return wire.Practice{}, nil, fmt.Errorf("%w: %w", errLexicon, err)
 		}
-		optional = append(optional, spanCandidate{c.line, u, evidence.Gloss, evidence.PartOfSpeech})
+		optional = append(optional, spanCandidate{c.line, u, evidence.Gloss, evidence.PartOfSpeech, ""})
 	}
 	if main.ID == "" {
 		if firstErr != nil {

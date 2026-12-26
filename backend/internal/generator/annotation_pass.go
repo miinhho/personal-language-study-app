@@ -101,7 +101,11 @@ func (r annotationRow) valid(p wire.Practice, stage string, options []spanCandid
 			}
 		}
 		for _, vote := range votes {
-			if vote == nil || vote.resolve(options) < 0 || stage == "annotation_review" && !releaseKorean(vote.Test) {
+			if vote == nil {
+				return false
+			}
+			idx := vote.resolve(options)
+			if idx < 0 || (stage == "annotation_review" || !strings.HasPrefix(options[idx].Usage.Sense, "chunk:")) && !releaseKorean(vote.Test) {
 				return false
 			}
 		}

@@ -56,9 +56,7 @@ func TestOnlyConfirmedSpansReachThePublishedDialogue(t *testing.T) {
 						t.Fatal(prompt)
 					}
 					keep := tc.keep
-					if proofCalls == 2 {
-						keep = strings.ReplaceAll(keep, `"option":`, `"test":"노면전차라는 교통수단이다.","option":`)
-					}
+					keep = strings.ReplaceAll(keep, `"option":`, `"test":"노면전차라는 교통수단이다.","option":`)
 					return `[{"index":0,"keep":` + keep + `}]`, nil
 				}
 				if strings.Contains(prompt, "Tram") && strings.Contains(prompt, "노면전차") {

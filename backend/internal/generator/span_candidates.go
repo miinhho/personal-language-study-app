@@ -17,10 +17,11 @@ import (
 )
 
 type spanCandidate struct {
-	Line  int        `json:"line"`
-	Usage wire.Usage `json:"usage"`
-	Gloss string     `json:"gloss"`
-	POS   string     `json:"pos"`
+	Line     int        `json:"line"`
+	Usage    wire.Usage `json:"usage"`
+	Gloss    string     `json:"gloss"`
+	POS      string     `json:"pos"`
+	Referent string     `json:"referent,omitempty"`
 }
 
 type spanTerm struct {
@@ -220,7 +221,7 @@ func spanCandidates(ctx context.Context, lex *sql.DB, p wire.Practice) ([]spanCa
 		for _, hit := range hits[span.term] {
 			result = append(result, spanCandidate{span.line, wire.Usage{
 				Start: span.start, End: span.end, Surface: span.surface, Lemma: hit.lemma, Sense: hit.id,
-			}, hit.gloss, hit.pos})
+			}, hit.gloss, hit.pos, ""})
 		}
 	}
 	return result, nil

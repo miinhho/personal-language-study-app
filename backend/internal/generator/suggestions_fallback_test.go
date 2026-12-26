@@ -53,10 +53,13 @@ func TestEnrichRetainsApprovedPhraseWhenDictionaryProofFails(t *testing.T) {
 						`,"add":[{"line":0,"surface":"bank on","definition":"to rely on someone","meaning":"의지하다"}],` +
 						`"chunks":[{"line":0,"surface":"bank on","meaning":"믿고 의지하다"}]}`, nil
 				case 2:
-					return `{"index":0,"keep":[{"option":0,"line":0,"surface":"bank on","meaning":"의지하다"},` +
+					if strings.Contains(prompt, "to rely on someone") || strings.Contains(prompt, `"pos":"verb"`) {
+						t.Fatal("referent review leaked dictionary evidence")
+					}
+					return `{"index":0,"keep":[{"test":"누군가를 믿고 의지하는 동사","option":0,"line":0,"surface":"bank on","meaning":"의지하다"},` +
 						`{"option":1,"line":0,"surface":"bank on","meaning":"믿고 의지하다"}]}`, nil
 				case 3:
-					if !strings.Contains(prompt, "Audit each proposed card") {
+					if !strings.Contains(prompt, "to rely on someone") || !strings.Contains(prompt, `"referent":"누군가를 믿고 의지하는 동사"`) {
 						t.Fatal("missing bilingual review")
 					}
 					if dictionaryOK {
@@ -96,8 +99,8 @@ func TestContextualFallbackRequiresUniqueFirstProof(t *testing.T) {
 		{Usage: wire.Usage{End: 7, Surface: "bank on", Sense: "chunk:q", Meaning: "기대다"}},
 	}
 	for _, votes := range []string{
-		`{"option":0,"line":0,"surface":"bank on","meaning":"의지하다"},{"option":1,"line":0,"surface":"bank on","meaning":"믿다"},{"option":2,"line":0,"surface":"bank on","meaning":"기대다"}`,
-		`{"option":2,"line":0,"surface":"bank on","meaning":"기대다"},{"option":1,"line":0,"surface":"bank on","meaning":"믿다"},{"option":0,"line":0,"surface":"bank on","meaning":"의지하다"}`,
+		`{"test":"누군가를 믿고 의지하는 동사","option":0,"line":0,"surface":"bank on","meaning":"의지하다"},{"option":1,"line":0,"surface":"bank on","meaning":"믿다"},{"option":2,"line":0,"surface":"bank on","meaning":"기대다"}`,
+		`{"option":2,"line":0,"surface":"bank on","meaning":"기대다"},{"option":1,"line":0,"surface":"bank on","meaning":"믿다"},{"test":"누군가를 믿고 의지하는 동사","option":0,"line":0,"surface":"bank on","meaning":"의지하다"}`,
 	} {
 		s := suggestions{"p": append([]spanCandidate(nil), options...)}
 		_, fallback := s.confirmWithFallback(items, `{"index":0,"keep":[`+votes+`]}`)
@@ -106,7 +109,7 @@ func TestContextualFallbackRequiresUniqueFirstProof(t *testing.T) {
 		}
 	}
 	s := suggestions{"p": append([]spanCandidate(nil), options...)}
-	const row = `{"index":0,"keep":[{"option":0,"line":0,"surface":"bank on","meaning":"의지하다"},{"option":1,"line":0,"surface":"bank on","meaning":"믿다"}]}`
+	const row = `{"index":0,"keep":[{"test":"누군가를 믿고 의지하는 동사","option":0,"line":0,"surface":"bank on","meaning":"의지하다"},{"option":1,"line":0,"surface":"bank on","meaning":"믿다"}]}`
 	_, fallback := s.confirmWithFallback(items, row+"\n"+row)
 	if len(s) != 0 || len(fallback) != 0 {
 		t.Fatalf("duplicate dialogue retained an approval: %v %v", s, fallback)

@@ -61,7 +61,7 @@ func (s suggestions) addQuotes(p wire.Practice, quotes []chunkQuote) {
 		}) {
 			continue
 		}
-		s[p.ID] = append(s[p.ID], spanCandidate{i, u, "contextual phrase", "contextual phrase"})
+		s[p.ID] = append(s[p.ID], spanCandidate{i, u, "contextual phrase", "contextual phrase", ""})
 		count[i]++
 	}
 }
