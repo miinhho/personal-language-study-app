@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
 	"time"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
@@ -44,6 +43,14 @@ func (b *callBudget) take(now time.Time) error {
 	return nil
 }
 
+func (b *callBudget) beforeGroup() error {
+	b.resetDay(time.Now())
+	if b.limit-b.used < 3 {
+		return errDailyCalls
+	}
+	return nil
+}
+
 func (b *callBudget) wrap(generate generator.Generate) generator.Generate {
 	return func(ctx context.Context, prompt string) (string, error) {
 		if err := ctx.Err(); err != nil {
@@ -51,11 +58,6 @@ func (b *callBudget) wrap(generate generator.Generate) generator.Generate {
 		}
 		now := time.Now()
 		b.resetDay(now)
-		// Refill's generation prompts begin with "Create ". Leave room for
-		// editorial and lexical reviews before starting another candidate.
-		if strings.HasPrefix(prompt, "Create ") && b.limit-b.used < 3 {
-			return "", errDailyCalls
-		}
 		if err := b.take(now); err != nil {
 			return "", err
 		}
@@ -65,7 +67,7 @@ func (b *callBudget) wrap(generate generator.Generate) generator.Generate {
 
 // Open the dictionary only during a refill so it can be replaced on Windows
 // between passes. A single worker runs each pass to completion.
-func maintenancePass(ctx context.Context, db *sql.DB, lexicon, lang string, target, low, batch int, generate generator.Generate) (err error) {
+func maintenancePass(ctx context.Context, db *sql.DB, lexicon, lang string, target, low, batch int, source generator.StockSource) (err error) {
 	stock, err := database.Unread(ctx, db, lang)
 	if err != nil || stock > low {
 		return err
@@ -75,12 +77,12 @@ func maintenancePass(ctx context.Context, db *sql.DB, lexicon, lang string, targ
 		return fmt.Errorf("open dictionary: %w", err)
 	}
 	defer func() { err = errors.Join(err, lex.Close()) }()
-	return generator.Refill(ctx, db, lex, lang, target, batch, generate)
+	return source.Refill(ctx, db, lex, lang, target, batch)
 }
 
 func maintainStock(ctx context.Context, db *sql.DB, lexicon, lang string, target, low, batch, dailyCalls int, generate generator.Generate) error {
 	budget := &callBudget{limit: dailyCalls}
-	bounded := budget.wrap(generate)
+	bounded := generator.StockSource{Request: budget.wrap(generate), BeforeGroup: budget.beforeGroup}
 	for {
 		if err := ctx.Err(); err != nil {
 			return err

@@ -92,11 +92,19 @@ func TestRefillRequiresANewContextForTheAssessedSense(t *testing.T) {
 			}
 			repeated := strings.Replace(tc.next, tc.scene, strings.ReplaceAll(old.Situation, " ", "")+"!", 1)
 			for answer, want := range map[string]string{wrong: "missing required review sense", repeated: "repeated situation"} {
-				if err := run(answer); err == nil || !strings.Contains(err.Error(), want) {
+				request, err := makePlan(ctx, db, lex, tc.lang, 4)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, err = reviewGroup(ctx, lex, tc.lang, request, 1, answer, func(context.Context, string) (string, error) {
+					t.Fatal("wrong target should fail before reviewer")
+					return "", nil
+				})
+				if err == nil || !strings.Contains(err.Error(), want) {
 					t.Fatalf("wanted %q, got %v", want, err)
 				}
 				var practices, queued, leases int
-				err := db.QueryRow("SELECT (SELECT count(*) FROM practices),(SELECT count(*) FROM outbox),(SELECT count(*) FROM refill_leases)").Scan(&practices, &queued, &leases)
+				err = db.QueryRow("SELECT (SELECT count(*) FROM practices),(SELECT count(*) FROM outbox),(SELECT count(*) FROM refill_leases)").Scan(&practices, &queued, &leases)
 				if err != nil || practices != 1 || queued != 1 || leases != 0 {
 					t.Fatalf("after rejection: %d practices, %d queued, %d leases, %v", practices, queued, leases, err)
 				}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/generator"
 )
 
 func TestMaintenanceSkipsDictionaryAboveLowWatermark(t *testing.T) {
@@ -26,10 +27,10 @@ func TestMaintenanceSkipsDictionaryAboveLowWatermark(t *testing.T) {
 		t.Fatal("unexpected adapter call")
 		return "", nil
 	}
-	if err := maintenancePass(ctx, db, missing, "ja", 3, 0, 1, generate); err != nil {
+	if err := maintenancePass(ctx, db, missing, "ja", 3, 0, 1, generator.StockSource{Request: generate}); err != nil {
 		t.Fatalf("stock above low watermark should skip dictionary: %v", err)
 	}
-	if err := maintenancePass(ctx, db, missing, "ja", 3, 1, 1, generate); err == nil {
+	if err := maintenancePass(ctx, db, missing, "ja", 3, 1, 1, generator.StockSource{Request: generate}); err == nil {
 		t.Fatal("expected missing dictionary error at low watermark")
 	}
 	canceled, cancel := context.WithCancel(ctx)
@@ -77,13 +78,16 @@ func TestCallBudgetCountsEveryInvocationAndResetsAtUTCDate(t *testing.T) {
 		calls++
 		return "", nil
 	})
-	if _, err := bounded(t.Context(), "Create one dialogue"); err != nil {
+	if err := budget.beforeGroup(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bounded(t.Context(), "draft"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := bounded(t.Context(), "editorial review"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := bounded(t.Context(), "Create another dialogue"); !errors.Is(err, errDailyCalls) {
+	if err := budget.beforeGroup(); !errors.Is(err, errDailyCalls) {
 		t.Fatalf("started a candidate without three calls remaining: %v", err)
 	}
 	if _, err := bounded(t.Context(), "lexical review"); err != nil || budget.used != 3 {

@@ -3,6 +3,7 @@ package generator
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -194,10 +195,21 @@ func TestRefillBoundsInvalidAnswersAndResumesFromSavedStock(t *testing.T) {
 }
 
 func refillFixture(ctx context.Context, db, lex *sql.DB, lang string, target int, generate Generate) error {
+	var source string
 	return Refill(ctx, db, lex, lang, target, 1, func(ctx context.Context, prompt string) (string, error) {
+		if strings.Contains(prompt, "Editorial data:") {
+			var p struct{ Title, Category, Situation string }
+			if err := json.Unmarshal([]byte(source), &p); err != nil {
+				return "", err
+			}
+			result, err := json.Marshal([]any{map[string]any{"index": 0, "accepted": true, "reason": "", "title": p.Title, "category": p.Category, "situation": p.Situation, "tags": []string{}}})
+			return string(result), err
+		}
 		if strings.HasPrefix(prompt, "You are an independent") {
 			return `[{"index":0,"accepted":true,"reason":""}]`, nil
 		}
-		return generate(ctx, prompt)
+		var err error
+		source, err = generate(ctx, prompt)
+		return source, err
 	})
 }
