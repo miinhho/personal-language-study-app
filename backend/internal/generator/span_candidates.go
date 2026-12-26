@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"slices"
@@ -95,8 +96,12 @@ func spanCandidates(ctx context.Context, lex *sql.DB, p wire.Practice) ([]spanCa
 			for i, r := range runes {
 				units[i+1] = units[i] + utf16.RuneLen(r)
 			}
+			starts, err := japaneseSupportedStarts(ctx, lex, runes)
+			if err != nil {
+				return nil, err
+			}
 			for i := range runes {
-				if !japaneseSpanStart(runes, i) {
+				if !japaneseSpanStart(runes, i) && !starts[i] {
 					continue
 				}
 				for n := 2; n <= 24 && i+n <= len(runes); n++ {
@@ -225,6 +230,128 @@ func spanCandidates(ctx context.Context, lex *sql.DB, p wire.Practice) ([]spanCa
 		}
 	}
 	return result, nil
+}
+
+// Japanese has no spaces. Admit a new start after a conjugated predicate,
+// adverb or auxiliary only when the preceding spelling has dictionary
+// evidence. A particle such as から also needs a preceding predicate. This
+// avoids opening every kana boundary inside a compound or inflection.
+func japaneseSupportedStarts(ctx context.Context, lex *sql.DB, r []rune) (map[int]bool, error) {
+	var hasHints bool
+	if err := lex.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='usage_hints')").Scan(&hasHints); err != nil {
+		return nil, err
+	}
+	out := make(map[int]bool)
+	if !hasHints {
+		return out, nil
+	}
+	type contextSpan struct {
+		end  int
+		term string
+	}
+	var spans []contextSpan
+	terms := make(map[string]bool)
+	add := func(end int, term string) {
+		if utf8.RuneCountInString(term) < 2 {
+			return
+		}
+		if !terms[term] && len(terms) >= 3200 {
+			return
+		}
+		terms[term] = true
+		spans = append(spans, contextSpan{end, term})
+	}
+	for i := 1; i < len(r); i++ {
+		if japaneseSpanStart(r, i) || !unicode.Is(unicode.Hiragana, r[i-1]) {
+			continue
+		}
+		// Kana starts are especially ambiguous. The common te/de connection
+		// can precede a kana adjective; other new starts must be written
+		// with kanji or katakana.
+		if !unicode.Is(unicode.Han, r[i]) && !unicode.Is(unicode.Katakana, r[i]) &&
+			!(unicode.Is(unicode.Hiragana, r[i]) && strings.ContainsRune("てで", r[i-1])) {
+			continue
+		}
+		for j := i - 1; j >= max(0, i-16); j-- {
+			if !japaneseSpanStart(r, j) && !(j > 0 && strings.ContainsRune("てで", r[j-1])) {
+				continue
+			}
+			term := string(r[j:i])
+			if strings.ContainsFunc(term, func(c rune) bool {
+				return !(unicode.Is(unicode.Han, c) || unicode.Is(unicode.Hiragana, c) || unicode.Is(unicode.Katakana, c) || c == 'ー')
+			}) {
+				continue
+			}
+			add(i, term)
+		}
+		for _, particle := range []string{"から", "ので", "のに", "けど", "なら"} {
+			pr := []rune(particle)
+			if i <= len(pr) || string(r[i-len(pr):i]) != particle {
+				continue
+			}
+			end := i - len(pr)
+			for j := end - 1; j >= max(0, end-16); j-- {
+				if !japaneseSpanStart(r, j) && !(j > 0 && strings.ContainsRune("てで", r[j-1])) {
+					continue
+				}
+				term := string(r[j:end])
+				if !strings.ContainsFunc(term, func(c rune) bool {
+					return !(unicode.Is(unicode.Han, c) || unicode.Is(unicode.Hiragana, c) || unicode.Is(unicode.Katakana, c) || c == 'ー')
+				}) {
+					add(i, term)
+				}
+			}
+		}
+	}
+	keys := make([]string, 0, len(terms))
+	for term := range terms {
+		keys = append(keys, term)
+	}
+	slices.Sort(keys)
+	supported := make(map[string]bool)
+	for len(keys) > 0 {
+		n := min(400, len(keys))
+		data, err := json.Marshal(keys[:n])
+		if err != nil {
+			return nil, err
+		}
+		rows, err := lex.QueryContext(ctx, `WITH terms AS (SELECT value term FROM json_each(?)),
+			matches AS (
+			 SELECT t.term,s.id FROM terms t CROSS JOIN senses s ON s.lemma=t.term WHERE s.lang='ja'
+			 UNION SELECT t.term,f.sense FROM terms t CROSS JOIN forms f ON f.lemma=t.term
+			)
+			SELECT m.term,s.lemma,coalesce(h.part_of_speech,'') FROM matches m
+			CROSS JOIN senses s ON s.id=m.id CROSS JOIN usage_hints h ON h.sense=s.id WHERE s.lang='ja'`, string(data))
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var term, lemma, pos string
+			if err := rows.Scan(&term, &lemma, &pos); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			pos = strings.ToLower(pos)
+			primary := strings.SplitN(pos, ",", 2)[0]
+			if strings.Contains(primary, "verb") || strings.Contains(primary, "adjective") ||
+				strings.Contains(primary, "adverb") || strings.Contains(primary, "auxiliary") ||
+				(strings.Contains(pos, "suru") && term != lemma && strings.HasPrefix(term, lemma)) {
+				supported[term] = true
+			}
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, err
+		}
+		keys = keys[n:]
+	}
+	for _, span := range spans {
+		if supported[span.term] {
+			out[span.end] = true
+		}
+	}
+	return out, nil
 }
 
 // Short kana strings can match readings of unrelated kanji words across
