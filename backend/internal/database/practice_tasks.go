@@ -48,3 +48,41 @@ func TasksForSense(ctx context.Context, db *sql.DB, lang, sense string) ([]strin
 	}
 	return result, rows.Err()
 }
+
+// TaskCoverage lists performed acts for unread practices and the 24 most
+// recently encountered distinct practices. Repeated activity never adds a
+// second entry for the same practice. Missing legacy task data is skipped.
+func TaskCoverage(ctx context.Context, db *sql.DB, lang string) ([]string, error) {
+	if !studyLanguage(lang) {
+		return nil, errors.New("invalid task coverage language")
+	}
+	rows, err := db.QueryContext(ctx, `WITH encountered AS (
+        SELECT e.practice,max(e.occurred_at) last_at FROM events e
+        JOIN practices p ON p.id=e.practice AND p.lang=e.lang
+        WHERE e.lang=?1 AND (e.kind IN ('lookup','collect') OR (`+openedAt+`) IS NOT NULL)
+        GROUP BY e.practice
+    ), recent AS (
+        SELECT practice FROM encountered ORDER BY last_at DESC,practice DESC LIMIT 24
+    ), selected AS (
+        SELECT p.id FROM practices p WHERE p.lang=?1 AND `+unopened+`
+        UNION SELECT practice FROM recent
+    )
+    SELECT json_extract(t.payload,'$.performed.act') FROM selected s
+    JOIN practices p ON p.id=s.id JOIN practice_tasks t ON t.practice=p.id
+    LEFT JOIN encountered e ON e.practice=p.id
+    WHERE json_type(t.payload,'$.performed.act')='text' AND trim(json_extract(t.payload,'$.performed.act'))<>''
+    ORDER BY coalesce(e.last_at,p.created_at) DESC,p.created_at DESC,p.id DESC`, lang)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := make([]string, 0)
+	for rows.Next() {
+		var act string
+		if err := rows.Scan(&act); err != nil {
+			return nil, err
+		}
+		result = append(result, act)
+	}
+	return result, rows.Err()
+}

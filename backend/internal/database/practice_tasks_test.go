@@ -107,6 +107,59 @@ func TestTasksForSensePrioritizesCollectionAndViewedContexts(t *testing.T) {
 	}
 }
 
+func TestTaskCoverageIncludesUnreadAndRecentDistinctPractices(t *testing.T) {
+	ctx := t.Context()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for i := range 30 {
+		id := fmt.Sprint(i)
+		p := reviewPractice(id, "Reply "+id)
+		p.CreatedAt = int64(i + 1)
+		if err := Save(ctx, db, p); err != nil {
+			t.Fatal(err)
+		}
+		// One legacy practice has no task; both unread practices share an act.
+		if i != 27 {
+			act := "act" + id
+			if i >= 28 {
+				act = "unread"
+			}
+			payload, _ := json.Marshal(map[string]any{"practiceId": id, "performed": map[string]string{"act": act}})
+			if _, err := db.ExecContext(ctx, `INSERT INTO practice_tasks VALUES (?,?)`, id, string(payload)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if i < 28 {
+			payload := fmt.Sprintf(`{"kind":"open","lang":"en","practiceId":"%s","at":%d}`, id, i+1)
+			if _, err := db.ExecContext(ctx, `INSERT INTO events(id,payload,received_at) VALUES (?,?,1)`, "open"+id, payload); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for i := range 30 {
+		payload := fmt.Sprintf(`{"kind":"repeat","lang":"en","practiceId":"0","at":%d,"progress":{"firstAt":1,"lastAt":%d}}`, 1000+i, 1000+i)
+		if _, err := db.ExecContext(ctx, `INSERT INTO events(id,payload,received_at) VALUES (?,?,1)`, fmt.Sprint("repeat", i), payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := TaskCoverage(ctx, db, "en")
+	if err != nil || len(got) != 25 {
+		t.Fatalf("coverage: %v %v", got, err)
+	}
+	if got[0] != "act0" || got[1] != "unread" || got[2] != "unread" || got[3] != "act26" || got[len(got)-1] != "act5" {
+		t.Fatalf("coverage order: %v", got)
+	}
+	if got, err := TaskCoverage(ctx, db, "ja"); err != nil || len(got) != 0 {
+		t.Fatal(got, err)
+	}
+	if _, err := TaskCoverage(ctx, db, "bad"); err == nil {
+		t.Fatal("invalid language accepted")
+	}
+}
+
 func TestFocusSensesIgnoreIncidentalAnnotations(t *testing.T) {
 	ctx := t.Context()
 	db, err := Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
