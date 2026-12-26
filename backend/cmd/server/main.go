@@ -164,10 +164,9 @@ func run(ctx context.Context, args []string) error {
 		}
 		return importPractice(ctx, db, lex, src, review)
 	case *target > 0:
-		source := generator.StockSource{Planned: true, Request: func(ctx context.Context, prompt string) (string, error) {
+		return targetStock(ctx, db, lex, *lang, *target, *batch, func(ctx context.Context, prompt string) (string, error) {
 			return acp.Generate(ctx, flags.Args(), prompt, *lexicon)
-		}}
-		return source.Refill(ctx, db, lex, *lang, *target, *batch)
+		})
 	case *qualityStats:
 		stats, err := database.StageStats(ctx, db, *lang)
 		if err != nil {

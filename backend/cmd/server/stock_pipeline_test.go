@@ -1,0 +1,130 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+)
+
+// This adapter follows the planned protocol and records actual stage calls.
+// It deliberately fails one editorial request when requested.
+type pipelineAdapter struct {
+	plans, drafts, editors, lexical, releases atomic.Int32
+	failEditor                                atomic.Bool
+}
+
+func (a *pipelineAdapter) generate(_ context.Context, prompt string) (string, error) {
+	switch {
+	case strings.HasPrefix(prompt, "Plan "):
+		a.plans.Add(1)
+		return `[{"category":"교통","goal":"기차 승강장 확인","function":"정보 확인","grammarFocus":"Which ...?","setting":"역","learnerRole":"승객","partnerRole":"역 직원","stage":"탑승 전","register":"정중한 말투","difficulty":"초급","sense":"","progression":["기차 확인","승강장 질문","승강장 안내"]}]`, nil
+	case strings.Contains(prompt, "Writing data: "):
+		a.drafts.Add(1)
+		return `[{"index":0,"lines":[{"text":"Our train!","translation":"우리 기차야!","mine":false,"uses":[{"surface":"train","lemma":"train","sense":"en:train","meaning":"기차"}]},{"text":"Let's go!","translation":"가자!","mine":true,"uses":[]},{"text":"Which platform?","translation":"몇 번 승강장이야?","mine":false,"uses":[]},{"text":"Three.","translation":"3번이야.","mine":true,"uses":[]}]}]`, nil
+	case strings.Contains(prompt, "Editorial data: "):
+		a.editors.Add(1)
+		if a.failEditor.Swap(false) {
+			return "", errors.New("simulated transport failure")
+		}
+		return `[{"index":0,"accepted":true,"reason":"","title":"기차 승강장 확인","category":"교통","situation":"역에서 기차 승강장을 확인하는 상황","tags":[]}]`, nil
+	case strings.Contains(prompt, "Review data: "):
+		a.lexical.Add(1)
+		return `[{"index":0,"accepted":true,"reason":""}]`, nil
+	case strings.Contains(prompt, "Release data: "):
+		a.releases.Add(1)
+		check := map[string]any{"ok": true, "evidence": "질문과 응답이 일치합니다."}
+		data, err := json.Marshal([]any{map[string]any{"index": 0, "accepted": true, "reason": "", "checks": map[string]any{
+			"roles": check, "naturalness": check, "translation": check, "metadata": check,
+		}}})
+		return string(data), err
+	default:
+		return "", errors.New("unexpected pipeline prompt")
+	}
+}
+
+func TestMaintenanceBudgetResumesStagedDraftOnNextDay(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "study.sqlite")
+	lexicon := soakLexicon(t)
+	db, err := database.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &pipelineAdapter{}
+	a.failEditor.Store(true)
+	source := maintenanceSource(ctx, db, "en", 5, a.generate)
+	err = maintenancePass(ctx, db, lexicon, "en", 1, 0, 1, source)
+	if err == nil || !strings.Contains(err.Error(), "simulated transport failure") {
+		t.Fatalf("expected interruption, got %v", err)
+	}
+	if pending, err := database.PendingReview(ctx, db, "en"); err != nil || pending == "" {
+		t.Fatalf("draft not staged: %v", err)
+	}
+	if a.plans.Load() != 1 || a.drafts.Load() != 1 || a.editors.Load() != 1 || a.lexical.Load() != 1 {
+		t.Fatal("planned review stages did not run")
+	}
+	if err := maintenancePass(ctx, db, lexicon, "en", 1, 0, 1, source); !errors.Is(err, errDailyCalls) {
+		t.Fatalf("expected insufficient daily budget, got %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err = database.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	// Simulate the previous UTC day's budget without waiting for midnight.
+	if _, err := db.ExecContext(ctx, "UPDATE daily_call_budget SET utc_day='2000-01-01' WHERE lang='en'"); err != nil {
+		t.Fatal(err)
+	}
+	source = maintenanceSource(ctx, db, "en", 5, a.generate)
+	if err := maintenancePass(ctx, db, lexicon, "en", 1, 0, 1, source); err != nil {
+		t.Fatal(err)
+	}
+	if a.plans.Load() != 1 || a.drafts.Load() != 1 || a.editors.Load() != 2 || a.lexical.Load() != 2 || a.releases.Load() != 1 {
+		t.Fatal("resume regenerated the draft or skipped review")
+	}
+	if n, err := database.Unread(ctx, db, "en"); err != nil || n != 1 {
+		t.Fatalf("stock %d: %v", n, err)
+	}
+	if p, err := database.PendingReview(ctx, db, "en"); err != nil || p != "" {
+		t.Fatalf("pending not cleared: %v", err)
+	}
+	if active, err := database.MaintenanceActive(ctx, db, "en"); err != nil || active {
+		t.Fatalf("maintenance still active: %v", err)
+	}
+	if calls, err := database.DailyCalls(ctx, db, "en"); err != nil || calls != 3 {
+		t.Fatalf("new day calls %d: %v", calls, err)
+	}
+}
+
+func TestTargetUsesPlannedPipelineWithoutDailyBudget(t *testing.T) {
+	ctx := t.Context()
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	lex, err := database.OpenLexicon(ctx, soakLexicon(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lex.Close()
+	a := &pipelineAdapter{}
+	if err := targetStock(ctx, db, lex, "en", 1, 1, a.generate); err != nil {
+		t.Fatal(err)
+	}
+	if a.plans.Load() != 1 || a.drafts.Load() != 1 || a.editors.Load() != 1 || a.lexical.Load() != 1 || a.releases.Load() != 1 {
+		t.Fatal("target did not run the planned pipeline")
+	}
+	if n, err := database.DailyCalls(ctx, db, "en"); err != nil || n != 0 {
+		t.Fatalf("target charged budget %d: %v", n, err)
+	}
+}

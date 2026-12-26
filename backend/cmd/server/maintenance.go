@@ -60,6 +60,18 @@ func (b *callBudget) wrap(generate generator.Generate) generator.Generate {
 	}
 }
 
+func maintenanceSource(ctx context.Context, db *sql.DB, lang string, dailyCalls int, generate generator.Generate) generator.StockSource {
+	budget := &callBudget{db: db, lang: lang, limit: dailyCalls}
+	return generator.StockSource{Planned: true, Request: budget.wrap(generate), BeforeGroup: func(calls int) error {
+		return budget.beforeGroup(ctx, calls)
+	}}
+}
+
+// targetStock runs the same planned pipeline as maintenance without a daily budget.
+func targetStock(ctx context.Context, db, lex *sql.DB, lang string, target, batch int, generate generator.Generate) error {
+	return (generator.StockSource{Planned: true, Request: generate}).Refill(ctx, db, lex, lang, target, batch)
+}
+
 // Open the dictionary only during a refill so it can be replaced on Windows
 // between passes. A single worker runs each pass to completion.
 func maintenancePass(ctx context.Context, db *sql.DB, lexicon, lang string, target, low, batch int, source generator.StockSource) (err error) {
@@ -102,10 +114,7 @@ func maintenancePass(ctx context.Context, db *sql.DB, lexicon, lang string, targ
 }
 
 func maintainStock(ctx context.Context, db *sql.DB, lexicon, lang string, target, low, batch, dailyCalls int, generate generator.Generate) error {
-	budget := &callBudget{db: db, lang: lang, limit: dailyCalls}
-	bounded := generator.StockSource{Planned: true, Request: budget.wrap(generate), BeforeGroup: func(calls int) error {
-		return budget.beforeGroup(ctx, calls)
-	}}
+	bounded := maintenanceSource(ctx, db, lang, dailyCalls, generate)
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
