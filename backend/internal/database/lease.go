@@ -8,12 +8,14 @@ import (
 )
 
 // Reserve a single request without holding a transaction over model I/O.
-// Allow the adapter's three-minute timeout plus time for validation.
+// Allow two three-minute adapter turns plus time for validation and publication.
+const refillLeaseDuration = 7 * time.Minute
+
 func ReserveGeneration(ctx context.Context, db *sql.DB, lang, owner string, target int) (bool, error) {
 	now := time.Now()
 	res, err := db.ExecContext(ctx, `INSERT INTO refill_leases(lang,owner,expires_at) VALUES(?,?,?)
         ON CONFLICT(lang) DO UPDATE SET owner=excluded.owner,expires_at=excluded.expires_at
-        WHERE refill_leases.expires_at <= ?`, lang, owner, now.Add(5*time.Minute).UnixMilli(), now.UnixMilli())
+        WHERE refill_leases.expires_at <= ?`, lang, owner, now.Add(refillLeaseDuration).UnixMilli(), now.UnixMilli())
 	if err != nil {
 		return false, err
 	}
