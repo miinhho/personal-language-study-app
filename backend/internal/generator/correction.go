@@ -124,7 +124,7 @@ func applyCorrection(ctx context.Context, lex *sql.DB, p wire.Practice, raw stri
 			}
 			valid, err := database.ValidSurface(ctx, lex, p.Lang, u.Sense, u.Lemma, u.Surface)
 			if err != nil {
-				return wire.Practice{}, fmt.Errorf("line %d: verify correction sense: %w", i, err)
+				return wire.Practice{}, fmt.Errorf("%w: line %d: verify correction sense: %w", errLexicon, i, err)
 			}
 			if !valid {
 				return wire.Practice{}, fmt.Errorf("line %d: unverified correction sense", i)
