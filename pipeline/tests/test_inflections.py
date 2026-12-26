@@ -5,9 +5,70 @@ from io import BytesIO
 
 import pytest
 
-from study_pipeline.english import english, verb_aliases, verb_forms
+from study_pipeline.english import english, noun_aliases, verb_aliases, verb_forms
 from study_pipeline.japanese import japanese, japanese_forms
 from study_pipeline.lexicon import SCHEMA
+
+
+def test_plural_aliases_respect_dictionary_forms_and_skip_existing_plurals():
+    nouns = {
+        word: [word]
+        for word in (
+            "ticket box city boy bus child woman mouse men man sheep news species "
+            "Paris London luggage trains train station"
+        ).split()
+    }
+    irregular = {"bus": {"busses"}, "child": {"children"}, "man": {"men"}, "mouse": {"mice"}}
+    assert set(noun_aliases(nouns, irregular)) == {
+        ("tickets", "ticket"),
+        ("boxes", "box"),
+        ("cities", "city"),
+        ("boys", "boy"),
+        ("buses", "bus"),
+        ("busses", "bus"),
+        ("children", "child"),
+        ("women", "woman"),
+        ("mice", "mouse"),
+        ("men", "man"),
+        ("trains", "train"),
+        ("stations", "station"),
+    }
+
+
+def test_plural_lookup_includes_rail_sense_and_keeps_noun_forms_off_verbs():
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.executescript(SCHEMA)
+        english(
+            db,
+            BytesIO(b"""
+            <Lexicon>
+              <LexicalEntry><Lemma writtenForm="train" partOfSpeech="n"/>
+                <Sense id="rail" synset="a"/><Sense id="trail" synset="b"/></LexicalEntry>
+              <LexicalEntry><Lemma writtenForm="train" partOfSpeech="v"/>
+                <Sense id="teach" synset="c"/></LexicalEntry>
+              <LexicalEntry><Lemma writtenForm="mouse" partOfSpeech="n"/>
+                <Form writtenForm="mice"/><Sense id="animal" synset="d"/></LexicalEntry>
+              <LexicalEntry><Lemma writtenForm="mouse" partOfSpeech="v"/>
+                <Sense id="hunt" synset="e"/></LexicalEntry>
+              <Synset id="a"><Definition>rail</Definition></Synset>
+              <Synset id="b"><Definition>trail</Definition></Synset>
+              <Synset id="c"><Definition>teach</Definition></Synset>
+              <Synset id="d"><Definition>animal</Definition></Synset>
+              <Synset id="e"><Definition>hunt</Definition></Synset>
+            </Lexicon>"""),
+        )
+        assert set(
+            db.execute("""
+            SELECT f.lemma,s.gloss FROM forms f JOIN senses s ON f.sense=s.id
+            WHERE f.ordinal=0 AND f.lemma IN ('trains','mice','mouses')
+        """)
+        ) == {
+            ("trains", "rail"),
+            ("trains", "trail"),
+            ("trains", "teach"),
+            ("mice", "animal"),
+            ("mouses", "hunt"),
+        }
 
 
 @pytest.mark.parametrize(

@@ -7,6 +7,56 @@ from xml.etree.ElementTree import iterparse
 
 from .lexicon import ALIAS, EDGE, clean, key
 
+# Common invariant, collective and mass nouns without a number marker in OEWN.
+NO_REGULAR_PLURAL = frozenset(
+    "advice aircraft baggage cattle deer equipment furniture homework information "
+    "luggage moose money offspring people police reindeer rice salmon sheep software "
+    "traffic trout".split()
+)
+
+
+def noun_forms(lemma, supplied, plurals):
+    if not lemma.islower():
+        return set()
+    # OEWN records only some variants, and lists participles for the noun cry.
+    if lemma == "cry":
+        return {"cries"}
+    forms = supplied - {lemma}
+    if lemma in {"bus", "gas"}:
+        return forms | {lemma + "es"}
+    if lemma == "brother":
+        return forms | {"brothers"}
+    if supplied:
+        return forms
+    if not lemma.isascii() or not lemma.isalpha() or len(lemma) < 2:
+        return set()
+    if lemma in plurals or lemma in NO_REGULAR_PLURAL:
+        return set()
+    if lemma == "person":
+        return {"people", "persons"}
+    if lemma.endswith("woman"):
+        return {lemma[:-3] + "men"}
+    if lemma.endswith("child"):
+        return {lemma + "ren"}
+    if lemma.endswith(("foot", "tooth", "man")) and not lemma.endswith("human"):
+        return set()
+    if lemma.endswith("s") and not lemma.endswith(("ss", "us")):
+        return set()
+    if lemma.endswith("y") and lemma[-2] not in "aeiou":
+        return {lemma[:-1] + "ies"}
+    if lemma.endswith(("ch", "sh", "s", "x", "z")):
+        return {lemma + "es"}
+    return {lemma + "s"}
+
+
+def noun_aliases(nouns, irregular):
+    # Some plurals (men, teeth, data) are also entries in their own right.
+    plurals = {form for forms in irregular.values() for form in forms}
+    for lemma, senses in nouns.items():
+        forms = noun_forms(lemma, irregular.get(lemma, set()), plurals)
+        yield from product(sorted(forms), senses)
+
+
 UNCHANGED_PAST = frozenset(
     "beset broadcast burst cast cost crosscut cut hit hurt inset let offset put read reset set "
     "shut slit split spread sublet typeset underbid undercut upset".split()
@@ -97,20 +147,26 @@ def english(db: sqlite3.Connection, stream):
     links = []
     verbs = defaultdict(list)
     irregular = defaultdict(set)
+    nouns = defaultdict(list)
+    noun_irregular = defaultdict(set)
     for _, element in iterparse(stream):
         if element.tag == "LexicalEntry":
             attrs = element.find("Lemma").attrib
             lemma = clean(attrs["writtenForm"])
             is_verb = attrs.get("partOfSpeech") == "v"
-            if is_verb:
+            is_noun = attrs.get("partOfSpeech") == "n"
+            if is_verb or is_noun:
+                forms = irregular if is_verb else noun_irregular
                 for form in element.findall("Form"):
-                    irregular[lemma].add(clean(form.attrib["writtenForm"]))
+                    forms[lemma].add(clean(form.attrib["writtenForm"]))
             for sense in element.findall("Sense"):
                 count += 1
                 sid = key("en", sense.attrib["id"])
                 members[sense.attrib["synset"]].append((sid, lemma))
                 if is_verb:
                     verbs[lemma].append((sense.attrib["id"], sid))
+                elif is_noun:
+                    nouns[lemma].append(sid)
         elif element.tag == "Synset":
             group = element.attrib["id"]
             definitions[group] = clean(element.findtext("Definition"))
@@ -140,6 +196,7 @@ def english(db: sqlite3.Connection, stream):
         ((sid, *contexts[group]) for group, items in members.items() for sid, _ in items),
     )
     db.executemany(ALIAS, verb_aliases(verbs, irregular))
+    db.executemany(ALIAS, noun_aliases(nouns, noun_irregular))
     db.executemany(
         EDGE,
         (
