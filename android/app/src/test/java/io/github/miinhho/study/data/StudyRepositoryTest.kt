@@ -1,8 +1,15 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.data
 
 import android.app.Application
 import android.database.sqlite.SQLiteException
 import androidx.room.Room
+import io.github.miinhho.study.model.Fsrs
+import io.github.miinhho.study.model.Line
+import io.github.miinhho.study.model.Memory
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.StudyState
+import io.github.miinhho.study.model.Usage
 import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.produceIn

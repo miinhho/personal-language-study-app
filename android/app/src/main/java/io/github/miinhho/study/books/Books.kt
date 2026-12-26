@@ -1,4 +1,4 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.books
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -34,6 +34,11 @@ import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.miinhho.study.model.Folder
+import io.github.miinhho.study.model.StudyState
+import io.github.miinhho.study.model.Word
+import io.github.miinhho.study.model.dueWords
+import io.github.miinhho.study.model.isManual
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -200,8 +205,6 @@ internal fun FolderRow(
         }
     }
 }
-
-internal val Word.isManual: Boolean get() = sense.startsWith("manual:")
 
 @Composable
 internal fun WordRow(word: Word, checked: Boolean? = null, click: () -> Unit) {

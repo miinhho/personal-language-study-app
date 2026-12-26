@@ -1,4 +1,4 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.sync
 
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldPath

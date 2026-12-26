@@ -1,4 +1,4 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.review
 
 import android.app.Application
 import androidx.compose.runtime.getValue
@@ -7,6 +7,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import io.github.miinhho.study.chat.rangeSource
+import io.github.miinhho.study.model.Folder
+import io.github.miinhho.study.model.Fsrs
+import io.github.miinhho.study.model.Line
+import io.github.miinhho.study.model.Memory
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Settings
+import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.StudyState
+import io.github.miinhho.study.model.Usage
+import io.github.miinhho.study.model.Word
+import io.github.miinhho.study.ui.StudyTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test

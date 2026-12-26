@@ -1,4 +1,4 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.practice
 
 import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable

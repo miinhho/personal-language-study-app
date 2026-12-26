@@ -1,6 +1,15 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.data
 
 import androidx.room.withTransaction
+import io.github.miinhho.study.model.Event
+import io.github.miinhho.study.model.Folder
+import io.github.miinhho.study.model.Fsrs
+import io.github.miinhho.study.model.Memory
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Progress
+import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.StudyState
+import io.github.miinhho.study.model.validate
 import java.time.Instant
 import java.time.ZoneId
 import java.util.UUID

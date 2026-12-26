@@ -1,5 +1,8 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.practice
 
+import io.github.miinhho.study.model.Line
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.StudyState
 import java.text.Collator
 import java.time.Instant
 import java.time.ZoneId

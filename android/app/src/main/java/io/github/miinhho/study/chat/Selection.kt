@@ -1,5 +1,8 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.chat
 
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.Usage
 import java.text.BreakIterator
 import java.util.Locale
 

@@ -1,9 +1,15 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.sync
 
 import android.app.Application
 import androidx.room.Room
 import com.google.firebase.FirebaseApp
 import com.google.firebase.firestore.FirebaseFirestore
+import io.github.miinhho.study.BuildConfig
+import io.github.miinhho.study.data.StudyDatabase
+import io.github.miinhho.study.data.StudyRepository
+import io.github.miinhho.study.model.Event
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Source
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL

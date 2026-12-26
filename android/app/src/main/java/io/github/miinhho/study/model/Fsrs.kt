@@ -1,9 +1,9 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.model
 
-import kotlinx.serialization.Serializable
 import kotlin.math.exp
 import kotlin.math.pow
 import kotlin.math.round
+import kotlinx.serialization.Serializable
 
 @Serializable
 data class Memory(

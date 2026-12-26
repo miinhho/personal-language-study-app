@@ -1,7 +1,11 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
+import io.github.miinhho.study.model.Line
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Settings
+import io.github.miinhho.study.model.StudyState
 
 @Preview(widthDp = 360, heightDp = 800)
 @Composable

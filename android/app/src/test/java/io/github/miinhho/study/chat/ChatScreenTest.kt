@@ -1,4 +1,4 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.chat
 
 import android.app.Application
 import androidx.compose.ui.semantics.SemanticsActions
@@ -9,6 +9,14 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
+import io.github.miinhho.study.model.Line
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Settings
+import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.StudyState
+import io.github.miinhho.study.model.Usage
+import io.github.miinhho.study.model.Word
+import io.github.miinhho.study.ui.StudyTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test

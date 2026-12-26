@@ -1,4 +1,4 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.sync
 
 import android.app.Activity
 import android.content.Context
@@ -6,17 +6,16 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.NoCredentialException
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
-import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
-import androidx.work.WorkerParameters
 import com.google.firebase.firestore.FirebaseFirestoreException
-import com.google.firebase.messaging.FirebaseMessagingService
-import com.google.firebase.messaging.RemoteMessage
+import io.github.miinhho.study.BuildConfig
+import io.github.miinhho.study.StudyApplication
+import io.github.miinhho.study.SyncWorker
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -135,15 +134,4 @@ object Sync {
             denied
         }
     }
-}
-
-class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result =
-        if (Sync.run(applicationContext as StudyApplication)) Result.success() else Result.retry()
-}
-
-class StudyMessagingService : FirebaseMessagingService() {
-    override fun onNewToken(token: String) = Sync.refreshTopic()
-    override fun onMessageReceived(message: RemoteMessage) = Sync.schedule(this)
-    override fun onDeletedMessages() = Sync.schedule(this)
 }

@@ -1,4 +1,4 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.model
 
 // A fresh Room memory uses zero for "due immediately". It became
 // reviewable at collection, so it mustn't jump ahead of overdue cards.

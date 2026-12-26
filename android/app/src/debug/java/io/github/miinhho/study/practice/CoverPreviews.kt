@@ -1,4 +1,4 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.practice
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -8,6 +8,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import io.github.miinhho.study.model.Line
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.ui.StudyTheme
 
 @Preview(name = "상황별 표지 · 생활", widthDp = 664, heightDp = 696)
 @Composable

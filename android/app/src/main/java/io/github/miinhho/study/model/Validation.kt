@@ -1,4 +1,4 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.model
 
 private val documentId = Regex("(?!__.*__$)[A-Za-z0-9_-]{1,128}")
 

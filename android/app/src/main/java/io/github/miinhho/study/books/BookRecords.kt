@@ -1,5 +1,10 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.books
 
+import io.github.miinhho.study.model.Event
+import io.github.miinhho.study.model.Folder
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.StudyState
+import io.github.miinhho.study.model.Word
 import java.text.Collator
 import java.time.LocalDate
 import java.time.YearMonth

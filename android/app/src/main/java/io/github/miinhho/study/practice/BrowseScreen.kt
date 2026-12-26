@@ -1,4 +1,4 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.practice
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -56,6 +56,11 @@ import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.miinhho.study.books.today
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Progress
+import io.github.miinhho.study.model.StudyState
+import io.github.miinhho.study.ui.TopBar
 import java.time.Instant
 import java.time.ZoneId
 

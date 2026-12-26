@@ -1,7 +1,12 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.chat
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
+import io.github.miinhho.study.model.Line
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Settings
+import io.github.miinhho.study.model.Usage
+import io.github.miinhho.study.ui.StudyTheme
 
 private val train = Practice(
     "train", "en", "막차를 탈 수 있을까?", "여행·이동", "친구와 역으로 가는 길", 1,

@@ -1,4 +1,4 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.data
 
 import androidx.room.Embedded
 import androidx.room.Entity
@@ -6,6 +6,10 @@ import androidx.room.ForeignKey
 import androidx.room.ForeignKey.Companion.CASCADE
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import io.github.miinhho.study.model.Memory
+import io.github.miinhho.study.model.Progress
+import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.Usage
 
 // A practice and its ordered lines/usages are an immutable, versioned unit.
 // Its primary key doubles as the durable receipt for duplicate deliveries.

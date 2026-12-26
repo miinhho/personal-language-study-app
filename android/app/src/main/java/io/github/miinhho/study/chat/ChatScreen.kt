@@ -1,4 +1,4 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.chat
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.SnackbarDuration
@@ -20,6 +20,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.miinhho.study.model.Event
+import io.github.miinhho.study.model.Settings
+import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.StudyState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch

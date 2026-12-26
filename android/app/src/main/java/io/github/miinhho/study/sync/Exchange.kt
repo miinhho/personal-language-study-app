@@ -1,7 +1,9 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.sync
 
 import android.util.JsonReader
 import android.util.JsonToken
+import io.github.miinhho.study.data.StudyRepository
+import io.github.miinhho.study.model.Practice
 import java.io.IOException
 import kotlinx.serialization.json.Json
 

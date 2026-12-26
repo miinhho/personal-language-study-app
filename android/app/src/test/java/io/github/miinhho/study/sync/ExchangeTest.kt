@@ -1,7 +1,14 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.sync
 
 import android.app.Application
 import androidx.room.Room
+import io.github.miinhho.study.data.EventRow
+import io.github.miinhho.study.data.OutboxRow
+import io.github.miinhho.study.data.StudyDatabase
+import io.github.miinhho.study.data.StudyRepository
+import io.github.miinhho.study.model.Event
+import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.Usage
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.flow.first

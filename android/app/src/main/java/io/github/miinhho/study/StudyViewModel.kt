@@ -10,6 +10,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import io.github.miinhho.study.data.StudyRepository
+import io.github.miinhho.study.model.Settings
+import io.github.miinhho.study.model.Source
 import java.io.IOException
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException

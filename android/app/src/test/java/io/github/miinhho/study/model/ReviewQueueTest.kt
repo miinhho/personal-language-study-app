@@ -1,4 +1,4 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.model
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

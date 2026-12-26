@@ -1,4 +1,4 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.model
 
 import kotlinx.serialization.Serializable
 
@@ -105,3 +105,5 @@ data class Settings(
         else -> 1f
     }
 }
+
+internal val Word.isManual: Boolean get() = sense.startsWith("manual:")

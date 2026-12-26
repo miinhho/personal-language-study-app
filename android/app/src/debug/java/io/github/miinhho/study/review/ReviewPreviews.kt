@@ -1,7 +1,14 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.review
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
+import io.github.miinhho.study.model.Line
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.StudyState
+import io.github.miinhho.study.model.Usage
+import io.github.miinhho.study.model.Word
+import io.github.miinhho.study.ui.StudyTheme
 
 @Preview(name = "복습 · 앞면", widthDp = 380, heightDp = 724)
 @Composable

@@ -1,4 +1,6 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.practice
+
+import io.github.miinhho.study.model.Practice
 
 // These hints choose artwork only. Unknown categories retain their original names and filters.
 internal enum class CoverMotif(vararg val hints: String) {
