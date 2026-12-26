@@ -12,7 +12,7 @@ import (
 )
 
 func TestProductionPromptKeepsAssignmentAndRevisionTogether(t *testing.T) {
-	a := Assignment{Category: "교통", Sense: "rail", Lemma: "train", Gloss: "railway vehicle", PreviousSituations: []string{"표를 사는 중"}}
+	a := Assignment{Category: "교통", RecentSituations: []string{"표를 사는 중"}}
 	a.Learner.Seen = map[string]bool{"private": true}
 	initial, err := productionPrompt("en", a, nil, "")
 	if err != nil {
@@ -38,7 +38,7 @@ func TestProductionPromptKeepsAssignmentAndRevisionTogether(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &data); err != nil {
 		t.Fatal(err)
 	}
-	if data.Lang != "en" || data.Assignment.Category != a.Category || data.Assignment.Sense != "rail" || data.Prior.Title != prior.Title || data.Feedback != feedback {
+	if data.Lang != "en" || data.Assignment.Category != a.Category || len(data.Assignment.RecentSituations) != 1 || data.Prior.Title != prior.Title || data.Feedback != feedback {
 		t.Fatalf("lost revision context: %+v", data)
 	}
 }

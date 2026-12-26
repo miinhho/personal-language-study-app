@@ -12,23 +12,30 @@ import (
 const refillLeaseDuration = 16 * time.Minute
 
 func ReserveGeneration(ctx context.Context, db *sql.DB, lang, owner string, target int) (bool, error) {
+	if err := AcquireGeneration(ctx, db, lang, owner); err != nil {
+		return false, err
+	}
+	stock, err := Unread(ctx, db, lang)
+	return stock < target, err
+}
+
+// AcquireGeneration serializes planning and individual publications per language.
+func AcquireGeneration(ctx context.Context, db *sql.DB, lang, owner string) error {
 	now := time.Now()
 	res, err := db.ExecContext(ctx, `INSERT INTO refill_leases(lang,owner,expires_at) VALUES(?,?,?)
         ON CONFLICT(lang) DO UPDATE SET owner=excluded.owner,expires_at=excluded.expires_at
         WHERE refill_leases.expires_at <= ?`, lang, owner, now.Add(refillLeaseDuration).UnixMilli(), now.UnixMilli())
 	if err != nil {
-		return false, err
+		return err
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
-		return false, err
+		return err
 	}
 	if n == 0 {
-		return false, fmt.Errorf("refill already in progress for %s", lang)
+		return fmt.Errorf("refill already in progress for %s", lang)
 	}
-	// An import or another scheduler may have filled demand before acquisition.
-	stock, err := Unread(ctx, db, lang)
-	return stock < target, err
+	return nil
 }
 
 // SaveUniqueGeneratedBatch normally consumes the reservation. On cancellation or failure

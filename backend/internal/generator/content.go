@@ -166,7 +166,7 @@ func contentSort(usages []wire.Usage) {
 	})
 }
 
-func (c Content) practice(ctx context.Context, lex *sql.DB, lang, id string, createdAt int64, category, sense string) (wire.Practice, error) {
+func (c Content) practice(ctx context.Context, lex *sql.DB, lang, id string, createdAt int64, category string) (wire.Practice, error) {
 	p := wire.Practice{ID: id, Lang: lang, Tags: c.Tags, Title: c.Title, Category: c.Category, Situation: c.Situation, CreatedAt: createdAt}
 	if lang != "en" && lang != "ja" {
 		return p, contentError("lang", "expected en or ja")
@@ -180,7 +180,7 @@ func (c Content) practice(ctx context.Context, lex *sql.DB, lang, id string, cre
 	if len(c.Lines) < 2 || len(c.Lines) > 8 {
 		return p, contentError("lines", "expected 2–8 lines")
 	}
-	var learnerUse, learnerChunk, learnerSense bool
+	var learnerUse, learnerChunk bool
 	for i, l := range c.Lines {
 		path := fmt.Sprintf("lines[%d]", i)
 		if strings.TrimSpace(l.Text) == "" || !utf8.ValidString(l.Text) || !contentKorean(l.Translation) {
@@ -202,7 +202,6 @@ func (c Content) practice(ctx context.Context, lex *sql.DB, lang, id string, cre
 			}
 			line.Uses = append(line.Uses, use)
 			learnerUse = learnerUse || l.Mine
-			learnerSense = learnerSense || (l.Mine && u.Sense == sense)
 		}
 		for j, chunk := range l.Chunks {
 			cp := fmt.Sprintf("%s.chunks[%d]", path, j)
@@ -223,9 +222,6 @@ func (c Content) practice(ctx context.Context, lex *sql.DB, lang, id string, cre
 	}
 	if !learnerUse || !learnerChunk {
 		return p, contentError("lines", "include at least one dictionary use and one contextual chunk on learner turns")
-	}
-	if sense != "" && !learnerSense {
-		return p, contentError("lines", "assigned sense %q must occur on a learner turn", sense)
 	}
 	if err := p.Validate(); err != nil {
 		return p, &ContentError{Path: "practice", Err: err}

@@ -10,7 +10,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -28,7 +27,19 @@ func categories() []string {
 // Generate starts a fresh ACP session. The reviewer never sees the writer's
 // instructions or any earlier verdict.
 type Generate func(context.Context, string) (string, error)
-type StockSource struct{ Request Generate }
+type StockSource struct {
+	// BeforeCall atomically charges this plan day just before an ACP request.
+	BeforeCall func(context.Context, string) error
+	Request    Generate
+	Now        func() time.Time
+}
+
+func (s StockSource) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
+}
 
 type verdict struct {
 	Decision string `json:"decision"`
@@ -54,15 +65,15 @@ func readVerdict(raw string) (verdict, error) {
 			return v, nil
 		}
 	case "revise", "reject":
-		if contentKorean(v.Feedback) {
+		if strings.TrimSpace(v.Feedback) != "" {
 			return v, nil
 		}
 	}
-	return v, errors.New("expected approve without concerns or revise/reject with Korean feedback")
+	return v, errors.New("expected approve without concerns or revise/reject with actionable feedback")
 }
 
 func reviewInput(ctx context.Context, db, lex *sql.DB, p wire.Practice) (string, error) {
-	h, err := database.HistoryForGeneration(ctx, db, p.Lang, time.Now().UnixMilli())
+	h, err := database.ExposureHistory(ctx, db, p.Lang)
 	if err != nil {
 		return "", err
 	}
@@ -91,6 +102,8 @@ func ReviewImport(ctx context.Context, db, lex *sql.DB, p wire.Practice, generat
 // A job contains the entire draft or the feedback needed to repair it.
 // Persist the next action before spending another model call.
 type job struct {
+	Day           string `json:"day"`
+	Slot          int    `json:"slot"`
 	ID            string
 	CreatedAt     int64
 	Assignment    Assignment
@@ -105,31 +118,26 @@ func (j job) encode() (string, error) {
 	return string(data), err
 }
 
-func (s StockSource) call(ctx context.Context, db *sql.DB, lang, id, role, prompt string) (string, error) {
+func (s StockSource) call(ctx context.Context, db *sql.DB, lang string, j job, role, prompt string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if s.now().Format(time.DateOnly) != j.Day {
+		return "", errDayEnded
+	}
+	if s.BeforeCall != nil {
+		if err := s.BeforeCall(ctx, j.Day); err != nil {
+			return "", err
+		}
+	}
 	raw, err := s.Request(ctx, prompt)
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", role, err)
 	}
-	return raw, database.RecordStage(ctx, db, lang, id, role, raw)
+	return raw, database.RecordStage(ctx, db, lang, j.ID, role, raw)
 }
 
-func (j job) stillNeeded(ctx context.Context, db *sql.DB, lang string) (bool, error) {
-	if j.Assignment.Sense == "" {
-		return true, nil
-	}
-	h, err := database.HistoryForGeneration(ctx, db, lang, time.Now().UnixMilli())
-	if err != nil {
-		return false, err
-	}
-	for _, r := range h.Reviews {
-		if r.Sense == j.Assignment.Sense {
-			return planReviewUncovered(r), nil
-		}
-	}
-	return false, nil
-}
-
-func (s StockSource) work(ctx context.Context, db, lex *sql.DB, lang, owner string, target int, j job, payload string) (bool, error) {
+func (s StockSource) work(ctx context.Context, db, lex *sql.DB, lang, owner string, j job, payload string) (bool, error) {
 	checkpoint := func() error {
 		next, err := j.encode()
 		if err != nil {
@@ -141,34 +149,42 @@ func (s StockSource) work(ctx context.Context, db, lex *sql.DB, lang, owner stri
 		payload = next
 		return nil
 	}
-	discard := func() (bool, error) {
-		_, err := database.FinishReview(ctx, db, lang, owner, payload, nil, target)
-		return false, err
+	finish := func(p *wire.Practice) (bool, error) {
+		if s.now().Format(time.DateOnly) != j.Day {
+			return false, errDayEnded
+		}
+		var scene string
+		if p != nil {
+			data, err := json.Marshal(map[string]string{"practiceId": p.ID, "category": p.Category, "publishedTitle": p.Title, "publishedSituation": p.Situation})
+			if err != nil {
+				return false, err
+			}
+			scene = string(data)
+		}
+		return database.FinishSlot(ctx, db, lang, j.Day, owner, payload, j.Slot, p, scene)
 	}
 	if payload == "" {
 		if err := checkpoint(); err != nil {
 			return false, err
 		}
-	} else if ok, err := j.stillNeeded(ctx, db, lang); err != nil {
-		return false, err
-	} else if !ok {
-		return discard()
 	}
-
 	for {
+		if s.now().Format(time.DateOnly) != j.Day {
+			return false, errDayEnded
+		}
 		if j.Draft == nil || j.Feedback != "" {
 			prompt, err := productionPrompt(lang, j.Assignment, j.Draft, j.Feedback)
 			if err != nil {
 				return false, err
 			}
-			raw, err := s.call(ctx, db, lang, j.ID, "producer", prompt)
+			raw, err := s.call(ctx, db, lang, j, "producer", prompt)
 			if err != nil {
 				return false, err
 			}
 			var draft Content
 			if err = json.Unmarshal([]byte(raw), &draft, json.RejectUnknownMembers(true)); err != nil {
 				if j.Revised {
-					return discard()
+					return finish(nil)
 				}
 				j.Revised = true
 				j.Feedback = "Return one complete JSON dialogue matching the contract. " + err.Error()
@@ -183,14 +199,14 @@ func (s StockSource) work(ctx context.Context, db, lex *sql.DB, lang, owner stri
 				return false, err
 			}
 		}
-		p, err := j.Draft.practice(ctx, lex, lang, j.ID, j.CreatedAt, j.Assignment.Category, j.Assignment.Sense)
+		p, err := j.Draft.practice(ctx, lex, lang, j.ID, j.CreatedAt, j.Assignment.Category)
 		if err != nil {
 			var defect *ContentError
 			if !errors.As(err, &defect) {
 				return false, err
 			}
 			if j.Revised {
-				return discard()
+				return finish(nil)
 			}
 			j.Feedback = err.Error()
 		} else {
@@ -198,7 +214,7 @@ func (s StockSource) work(ctx context.Context, db, lex *sql.DB, lang, owner stri
 			if err != nil {
 				return false, err
 			}
-			raw, err := s.call(ctx, db, lang, j.ID, "reviewer", prompt)
+			raw, err := s.call(ctx, db, lang, j, "reviewer", prompt)
 			if err != nil {
 				return false, err
 			}
@@ -207,29 +223,19 @@ func (s StockSource) work(ctx context.Context, db, lex *sql.DB, lang, owner stri
 				// A broken response is not a rejection. Preserve this draft for
 				// one new session, then release the slot rather than starving stock.
 				if j.InvalidReview {
-					return discard()
+					return finish(nil)
 				}
 				j.InvalidReview = true
 				return false, errors.Join(err, checkpoint())
 			}
 			switch decision.Decision {
 			case "approve":
-				if ok, err := j.stillNeeded(ctx, db, lang); err != nil {
-					return false, err
-				} else if !ok {
-					return discard()
-				}
-				scene, err := publication(p, j.Assignment.Sense)
-				if err != nil {
-					return false, err
-				}
-				saved, err := database.FinishReviewWithScenes(ctx, db, lang, owner, payload, []wire.Practice{p}, target, j.ID, map[string]string{p.ID: scene})
-				return len(saved) > 0, err
+				return finish(&p)
 			case "reject":
-				return discard()
+				return finish(nil)
 			case "revise":
 				if j.Revised {
-					return discard()
+					return finish(nil)
 				}
 				j.Feedback = decision.Feedback
 			}
@@ -241,49 +247,61 @@ func (s StockSource) work(ctx context.Context, db, lex *sql.DB, lang, owner stri
 	}
 }
 
-func publication(p wire.Practice, target string) (string, error) {
-	var focus []string
-	for _, line := range p.Lines {
-		if line.Mine {
-			for _, u := range line.Uses {
-				if (target == "" || u.Sense == target) && !slices.Contains(focus, u.Sense) {
-					focus = append(focus, u.Sense)
-				}
-			}
-		}
-	}
-	data, err := json.Marshal(map[string]any{"practiceId": p.ID, "sense": target, "focusSenses": focus, "category": p.Category, "publishedTitle": p.Title, "publishedSituation": p.Situation})
-	return string(data), err
-}
+var errDayEnded = errors.New("local date changed during generation")
 
-func (s StockSource) Refill(ctx context.Context, db, lex *sql.DB, lang string, target, batch int) error {
-	return s.fill(ctx, db, lex, lang, target, batch, false)
-}
-func (s StockSource) RefillPriority(ctx context.Context, db, lex *sql.DB, lang string, target int) error {
-	return s.fill(ctx, db, lex, lang, target, 1, true)
-}
-
-func (s StockSource) fill(ctx context.Context, db, lex *sql.DB, lang string, target, batch int, priority bool) (err error) {
-	if (lang != "en" && lang != "ja") || target < 1 || target > 50 || batch < 1 || batch > 5 {
-		return errors.New("expected en or ja, target 1-50 and batch 1-5")
+// Daily freezes the day's assignments once, including a zero allotment.
+// A new date abandons any unfinished slots. Opening content later in the
+// day does not expand the plan.
+func (s StockSource) Daily(ctx context.Context, db, lex *sql.DB, lang string) (err error) {
+	if lang != "en" && lang != "ja" {
+		return errors.New("expected en or ja")
 	}
-	stock, err := database.Unread(ctx, db, lang)
-	if err != nil || stock >= target {
-		return err
-	}
-	if s.Request == nil {
-		return errors.New("generation source is missing")
-	}
+	day := s.now().Format(time.DateOnly)
 	owner := rand.Text()
 	defer func() { err = errors.Join(err, database.ReleaseGeneration(ctx, db, lang, owner)) }()
-	var queue []Assignment
-	var deferReview bool
-	// Allow replacements for rejected or duplicate content, but never let a
-	// failing provider spin indefinitely, even in unmetered manual mode.
-	for attempts := target - stock + 2; attempts > 0; attempts-- {
-		needed, err := database.ReserveGeneration(ctx, db, lang, owner, target)
-		if err != nil || !needed {
+	for s.now().Format(time.DateOnly) == day {
+		if err := database.AcquireGeneration(ctx, db, lang, owner); err != nil {
 			return err
+		}
+		plan, err := database.DailyPlan(ctx, db, lang, day)
+		if err != nil {
+			return err
+		}
+		if plan == nil {
+			quota, err := database.DailyQuota(ctx, db, lang, day)
+			if err != nil {
+				return err
+			}
+			var rows []string
+			if quota > 0 {
+				if lex == nil {
+					return errors.New("daily demand changed while opening dictionary")
+				}
+				assignments, err := planLessons(ctx, db, lex, lang, quota)
+				if err != nil {
+					return err
+				}
+				for _, a := range assignments {
+					row, err := json.Marshal(a)
+					if err != nil {
+						return err
+					}
+					rows = append(rows, string(row))
+				}
+			}
+			plan, err = database.StartDay(ctx, db, lang, day, owner, rows)
+			if err != nil {
+				return err
+			}
+		}
+		if plan.Slot >= len(plan.Assignments) {
+			return nil
+		}
+		if lex == nil {
+			return errors.New("missing dictionary for unfinished daily plan")
+		}
+		if s.Request == nil {
+			return errors.New("generation source is missing")
 		}
 		payload, err := database.PendingReview(ctx, db, lang)
 		if err != nil {
@@ -294,46 +312,32 @@ func (s StockSource) fill(ctx context.Context, db, lex *sql.DB, lang string, tar
 			if err = json.Unmarshal([]byte(payload), &j, json.RejectUnknownMembers(true)); err != nil {
 				return err
 			}
-			if j.ID == "" || j.CreatedAt <= 0 {
-				return errors.New("invalid pending lesson")
+			if j.ID == "" || j.CreatedAt <= 0 || j.Day != day || j.Slot != plan.Slot {
+				return errors.New("pending lesson does not match daily plan")
 			}
 		} else {
-			if len(queue) == 0 {
-				stock, err = database.Unread(ctx, db, lang)
-				if err != nil || stock >= target {
-					return err
-				}
-				if deferReview {
-					if priority {
-						return errors.New("priority assignment not published")
-					}
-					var a Assignment
-					a, err = generalLesson(ctx, db, lex, lang)
-					queue = []Assignment{a}
-				} else {
-					queue, err = planLessons(ctx, db, lex, lang, min(batch, target-stock), priority)
-				}
-				if err != nil || len(queue) == 0 {
-					return err
-				}
+			j = job{ID: rand.Text(), CreatedAt: s.now().UnixMilli(), Day: day, Slot: plan.Slot}
+			if err = json.Unmarshal([]byte(plan.Assignments[plan.Slot]), &j.Assignment); err != nil {
+				return err
 			}
-			j = job{ID: rand.Text(), CreatedAt: time.Now().UnixMilli(), Assignment: queue[0]}
-			queue = queue[1:]
+			// Include earlier publications from this same day in the writer's context.
+			h, err := database.ExposureHistory(ctx, db, lang)
+			if err != nil {
+				return err
+			}
+			j.Assignment.StockLemmas = h.StockLemmas[:min(20, len(h.StockLemmas))]
+			j.Assignment.RecentSituations = h.RecentSituations[:min(12, len(h.RecentSituations))]
+			if plan.Failures > 0 {
+				j.Feedback = "The previous attempt was not published. Choose a different premise and conversational goal within this category."
+			}
 		}
-		saved, err := s.work(ctx, db, lex, lang, owner, target, j, payload)
+		_, err = s.work(ctx, db, lex, lang, owner, j, payload)
+		if errors.Is(err, errDayEnded) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}
-		if saved && priority {
-			return nil
-		}
-		if !saved && j.Assignment.Sense != "" {
-			deferReview = true
-		}
 	}
-	stock, err = database.Unread(ctx, db, lang)
-	if err != nil || stock >= target {
-		return err
-	}
-	return fmt.Errorf("generation budget exhausted with %d unread of %d requested", stock, target)
+	return nil
 }

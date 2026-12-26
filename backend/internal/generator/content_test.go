@@ -62,7 +62,7 @@ func TestContentValidation(t *testing.T) {
 	lex := contentTestLex(t)
 	category := categories()[0]
 	c := contentTestDraft(category)
-	p, err := c.practice(t.Context(), lex, "en", "p", 1, category, "bank")
+	p, err := c.practice(t.Context(), lex, "en", "p", 1, category)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,27 +70,25 @@ func TestContentValidation(t *testing.T) {
 		t.Fatalf("unexpected resolved ranges: %+v", p.Lines[0])
 	}
 	projected := contentFromPractice(p)
-	if _, err := projected.practice(t.Context(), lex, "en", "p", 1, category, "bank"); err != nil {
+	if _, err := projected.practice(t.Context(), lex, "en", "p", 1, category); err != nil {
 		t.Fatalf("review projection did not round trip: %v", err)
 	}
 	for _, tc := range []struct {
-		name  string
-		edit  func(*Content)
-		sense string
+		name string
+		edit func(*Content)
 	}{
-		{"category", func(c *Content) { c.Category = "다른 분류" }, ""},
-		{"translation", func(c *Content) { c.Lines[0].Translation = "I can rely on you." }, ""},
-		{"wrong sense", func(c *Content) { c.Lines[0].Uses[0].Sense = "train" }, ""},
-		{"wrong surface", func(c *Content) { c.Lines[0].Chunks[0].Surface = "bank on me" }, ""},
-		{"no learner chunk", func(c *Content) { c.Lines[0].Mine = false; c.Lines[1].Mine = true }, ""},
-		{"no learner target", func(c *Content) { c.Lines[0].Mine = false; c.Lines[1].Mine = true }, "bank"},
-		{"duplicate range", func(c *Content) { c.Lines[0].Chunks[0].Surface = "bank on" }, ""},
-		{"English reading", func(c *Content) { c.Lines[0].Reading = "あ" }, ""},
+		{"category", func(c *Content) { c.Category = "다른 분류" }},
+		{"translation", func(c *Content) { c.Lines[0].Translation = "I can rely on you." }},
+		{"wrong sense", func(c *Content) { c.Lines[0].Uses[0].Sense = "train" }},
+		{"wrong surface", func(c *Content) { c.Lines[0].Chunks[0].Surface = "bank on me" }},
+		{"no learner chunk", func(c *Content) { c.Lines[0].Mine = false; c.Lines[1].Mine = true }},
+		{"duplicate range", func(c *Content) { c.Lines[0].Chunks[0].Surface = "bank on" }},
+		{"English reading", func(c *Content) { c.Lines[0].Reading = "あ" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := contentTestDraft(category)
 			tc.edit(&c)
-			_, err := c.practice(t.Context(), lex, "en", "p", 1, category, tc.sense)
+			_, err := c.practice(t.Context(), lex, "en", "p", 1, category)
 			var input *ContentError
 			if !errors.As(err, &input) {
 				t.Fatalf("expected input error, got %v", err)
@@ -100,7 +98,7 @@ func TestContentValidation(t *testing.T) {
 	if err := lex.Close(); err != nil {
 		t.Fatal(err)
 	}
-	_, err = c.practice(t.Context(), lex, "en", "p", 1, category, "bank")
+	_, err = c.practice(t.Context(), lex, "en", "p", 1, category)
 	var input *ContentError
 	if err == nil || errors.As(err, &input) {
 		t.Fatalf("database failure must remain an infrastructure error: %v", err)
@@ -136,12 +134,12 @@ func TestContentJapaneseReading(t *testing.T) {
 				Chunks: []ContentChunk{{Surface: "間に合うよ", Meaning: "시간에 맞출 수 있어"}}},
 			{Text: "よかった。", Reading: "よかった。", Translation: "다행이다.", Uses: []ContentUse{}, Chunks: []ContentChunk{}},
 		}}
-	if _, err := c.practice(t.Context(), lex, "ja", "p", 1, category, "arrive"); err != nil {
+	if _, err := c.practice(t.Context(), lex, "ja", "p", 1, category); err != nil {
 		t.Fatal(err)
 	}
 	for _, bad := range []string{"間に合うよ。", "", "まにgo"} {
 		c.Lines[0].Reading = bad
-		if _, err := c.practice(t.Context(), lex, "ja", "p", 1, category, "arrive"); err == nil {
+		if _, err := c.practice(t.Context(), lex, "ja", "p", 1, category); err == nil {
 			t.Fatalf("accepted non-kana reading %q", bad)
 		}
 	}
@@ -151,7 +149,7 @@ func TestParsePreservesWireImport(t *testing.T) {
 	lex := contentTestLex(t)
 	category := categories()[0]
 	c := contentTestDraft(category)
-	p, err := c.practice(t.Context(), lex, "en", "original", 123, category, "bank")
+	p, err := c.practice(t.Context(), lex, "en", "original", 123, category)
 	if err != nil {
 		t.Fatal(err)
 	}
