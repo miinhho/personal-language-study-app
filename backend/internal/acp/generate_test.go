@@ -1,10 +1,12 @@
 package acp
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,7 +25,13 @@ func TestAgentProcess(t *testing.T) {
 	if os.Getenv("GOOGLE_APPLICATION_CREDENTIALS") != "" {
 		t.Fatal("received relay credentials")
 	}
-	in := json.NewDecoder(os.Stdin)
+	in := bufio.NewReader(os.Stdin)
+	// The SDK writes the JSON and its newline separately. Read whole frames
+	// and keep the adapter alive until the client closes its side of stdio.
+	shutdown := func() {
+		_, _ = io.Copy(io.Discard, in)
+		os.Exit(0)
+	}
 	for _, method := range []string{"initialize", "session/new", "session/set_mode", "session/prompt"} {
 		var req struct {
 			ID     json.RawMessage
@@ -38,7 +46,11 @@ func TestAgentProcess(t *testing.T) {
 				Prompt []struct{ Type, Text string }
 			}
 		}
-		if err := in.Decode(&req); err != nil || req.Method != method {
+		frame, err := in.ReadBytes('\n')
+		if err != nil {
+			t.Fatalf("reading %s: %v", method, err)
+		}
+		if err := json.Unmarshal(frame, &req); err != nil || req.Method != method {
 			t.Fatalf("expected %s, got %s (%v)", method, req.Method, err)
 		}
 		p := req.Params
@@ -65,7 +77,7 @@ func TestAgentProcess(t *testing.T) {
 			}
 			if mode == "denied" {
 				fmt.Printf(`{"jsonrpc":"2.0","id":%s,"error":{"code":-32602,"message":"mode unavailable"}}`+"\n", req.ID)
-				os.Exit(0)
+				shutdown()
 			}
 		case "session/prompt":
 			if p.SessionID != "test" || len(p.Prompt) != 1 || p.Prompt[0].Type != "text" || p.Prompt[0].Text != "일상" {
@@ -83,7 +95,7 @@ func TestAgentProcess(t *testing.T) {
 		}
 		fmt.Printf(`{"jsonrpc":"2.0","id":%s,"result":%s}`+"\n", req.ID, result)
 	}
-	os.Exit(0)
+	shutdown()
 }
 
 func TestGenerate(t *testing.T) {
