@@ -21,6 +21,7 @@ import (
 
 // Content is the complete learner-facing material authored by the agent.
 type Content struct {
+	Tags      []string      `json:"tags,omitempty"`
 	Title     string        `json:"title"`
 	Category  string        `json:"category"`
 	Situation string        `json:"situation"`
@@ -166,7 +167,7 @@ func contentSort(usages []wire.Usage) {
 }
 
 func (c Content) practice(ctx context.Context, lex *sql.DB, lang, id string, createdAt int64, category, sense string) (wire.Practice, error) {
-	p := wire.Practice{ID: id, Lang: lang, Title: c.Title, Category: c.Category, Situation: c.Situation, CreatedAt: createdAt}
+	p := wire.Practice{ID: id, Lang: lang, Tags: c.Tags, Title: c.Title, Category: c.Category, Situation: c.Situation, CreatedAt: createdAt}
 	if lang != "en" && lang != "ja" {
 		return p, contentError("lang", "expected en or ja")
 	}
@@ -235,7 +236,7 @@ func (c Content) practice(ctx context.Context, lex *sql.DB, lang, id string, cre
 // contentFromPractice removes storage coordinates and synthetic chunk IDs from
 // the review projection while keeping exact positions for repeated quotes.
 func contentFromPractice(p wire.Practice) Content {
-	c := Content{Title: p.Title, Category: p.Category, Situation: p.Situation}
+	c := Content{Tags: p.Tags, Title: p.Title, Category: p.Category, Situation: p.Situation}
 	for _, line := range p.Lines {
 		l := ContentLine{Mine: line.Mine, Text: line.Text, Translation: line.Translation, Reading: line.Reading,
 			Uses: []ContentUse{}, Chunks: []ContentChunk{}}

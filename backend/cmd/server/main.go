@@ -20,7 +20,6 @@ import (
 	"github.com/miinhho/personal-language-study-app/backend/internal/generator"
 	"github.com/miinhho/personal-language-study-app/backend/internal/relay"
 	"github.com/miinhho/personal-language-study-app/backend/internal/studytools"
-	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
 func main() {
@@ -63,7 +62,7 @@ func run(ctx context.Context, args []string) error {
 	maintain := flags.Int("maintain", 0, "continuously maintain unread stock up to 1-50 items. Follow with -- and an ACP command")
 	low := flags.Int("low", 5, "refill when unread stock is at or below this level with -maintain")
 	dailyCalls := flags.Int("daily-calls", 40, "maximum ACP calls per UTC day and language with -maintain (5-200)")
-	batch := flags.Int("batch", 1, "publish up to 1-5 dialogues per group (review up to 5 candidates) with -target or -maintain")
+	batch := flags.Int("batch", 1, "plan 1-5 assignments at a time with -target or -maintain; each dialogue is reviewed individually")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -193,35 +192,8 @@ func importPractice(ctx context.Context, db, lex *sql.DB, src io.Reader, review 
 		return err
 	}
 	if review != nil {
-		prompt, err := generator.ReviewPrompt(ctx, lex, []wire.Practice{p})
-		if err != nil {
+		if err := generator.ReviewImport(ctx, db, lex, p, review); err != nil {
 			return err
-		}
-		report, err := review(ctx, prompt)
-		if err != nil {
-			return fmt.Errorf("review import: %w", err)
-		}
-		reasons, err := generator.CheckReview(report, 1)
-		if err != nil {
-			return fmt.Errorf("review import: %w", err)
-		}
-		if reasons[0] != "" {
-			return fmt.Errorf("review rejected import: %s", reasons[0])
-		}
-		prompt, err = generator.ReleasePrompt([]wire.Practice{p})
-		if err != nil {
-			return err
-		}
-		report, err = review(ctx, prompt)
-		if err != nil {
-			return fmt.Errorf("release review import: %w", err)
-		}
-		reasons, err = generator.CheckRelease(report, []wire.Practice{p})
-		if err != nil {
-			return fmt.Errorf("release review import: %w", err)
-		}
-		if reasons[0] != "" {
-			return fmt.Errorf("release review rejected import: %s", reasons[0])
 		}
 	}
 	if err := database.Save(ctx, db, p); err != nil {

@@ -21,7 +21,7 @@ type collectionTarget struct {
 }
 
 func exactSelection(l wire.Line, surface string) (bool, error) {
-	start, end, err := uniqueSurfaceRange(l.Text, surface)
+	start, end, err := contentRange(l.Text, surface, nil)
 	if err != nil {
 		return false, err
 	}

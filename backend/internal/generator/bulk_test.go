@@ -198,11 +198,7 @@ func TestBulkPractices(t *testing.T) {
 		t.Skip("requires the local lexicon and writes data/bulk45.jsonl")
 	}
 	ctx := t.Context()
-	lex, err := database.OpenLexicon(ctx, "../../../pipeline/data/lexicon.sqlite")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer lex.Close()
+	lex := toolLexicon(t)
 	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "bulk.sqlite"))
 	if err != nil {
 		t.Fatal(err)
@@ -277,7 +273,26 @@ func TestBulkPractices(t *testing.T) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "bulk45.jsonl"), output.Bytes(), 0600); err != nil {
+	path := os.Getenv("STUDY_BULK_OUTPUT")
+	if path == "" {
+		path = filepath.Join(dir, "bulk45.jsonl")
+	}
+	// Keep an existing private fixture intact, even if it differs from this run.
+	if previous, err := os.ReadFile(path); err == nil {
+		if !bytes.Equal(previous, output.Bytes()) {
+			t.Fatalf("%s already exists with different content; preserve it and move it before regenerating", path)
+		}
+		return
+	} else if !os.IsNotExist(err) {
 		t.Fatal(err)
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, writeErr := f.Write(output.Bytes())
+	closeErr := f.Close()
+	if writeErr != nil || closeErr != nil {
+		t.Fatalf("write %s: %v; close: %v", path, writeErr, closeErr)
 	}
 }
