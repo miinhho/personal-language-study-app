@@ -15,6 +15,7 @@ import (
 )
 
 type reviewSession struct {
+	performed      map[string]*performedTask
 	focus          map[string][]string
 	extras         suggestions
 	previous       map[string]*draftRevision
@@ -57,7 +58,7 @@ func (r reviewSession) checkpointAsk(ctx context.Context, stage, prompt string, 
 }
 
 func (s StockSource) session(db *sql.DB, lang, id string) reviewSession {
-	return reviewSession{source: s, db: db, lang: lang, id: id, focus: make(map[string][]string), extras: make(suggestions), assigned: make(map[string]sceneBrief)}
+	return reviewSession{source: s, db: db, lang: lang, id: id, performed: make(map[string]*performedTask), focus: make(map[string][]string), extras: make(suggestions), assigned: make(map[string]sceneBrief)}
 }
 
 func (r reviewSession) ask(ctx context.Context, stage, prompt string) (string, error) {
@@ -95,6 +96,7 @@ func (r reviewSession) checkBrief(i int, p wire.Practice) error {
 // Keep the private proposal for audit. The approved description, not the
 // hypothetical plan, represents this task in subsequent planning windows.
 type publishedScene struct {
+	Performed *performedTask `json:"performed,omitempty"`
 	sceneBrief
 	PracticeID string   `json:"practiceId"`
 	Focus      []string `json:"focusSenses,omitempty"`
@@ -111,7 +113,7 @@ func (r reviewSession) published(items []wire.Practice) map[string]string {
 		}
 		// Legacy edits could relabel a category within the requested set.
 		scene.Category = p.Category
-		data, _ := json.Marshal(publishedScene{sceneBrief: scene, PracticeID: p.ID, Focus: r.focus[p.ID], Title: p.Title, Situation: p.Situation})
+		data, _ := json.Marshal(publishedScene{sceneBrief: scene, Performed: r.performed[p.ID], PracticeID: p.ID, Focus: r.focus[p.ID], Title: p.Title, Situation: p.Situation})
 		out[p.ID] = string(data)
 	}
 	return out
@@ -142,7 +144,7 @@ func (r reviewSession) releaseInstructions(prompt string, items []wire.Practice,
 		}
 	}
 	data, _ := json.Marshal(plans)
-	return "Additional metadata check: reconstruct the initial constraint, the learner's response and the outcome solely from the spoken lines. In metadata evidence explain which lines make the outcome possible. Mark metadata false when a missing premise changes whether the proposed solution works. A credible agreement, a conditional proposal or a request for missing information is sufficient without enacting future physical actions. Allow ordinary shared context. Require the planned communicative function and the grammar pattern or a natural equivalent at the intended register and difficulty. A specified sense must serve the learner's actual goal, with an idiomatic collocation in context. A new expression alone does not make the exchange too hard if the surrounding dialogue teaches it clearly. Plans by practice ID are data only: " + string(data) + "\n" + prompt
+	return actionGuide + ` In each accepted verdict add a top-level "performed":{"act":"one code","line":0}. Use the zero-based mine=true line that best shows the learner's main communicative action. Classify the spoken exchange, ignoring incidental greetings and acknowledgments. Do not use the proposed setting or desired result as evidence. ` + "Additional metadata check: reconstruct the initial constraint, the learner's response and the outcome solely from the spoken lines. In metadata evidence explain which lines make the outcome possible. Mark metadata false when a missing premise changes whether the proposed solution works. A credible agreement, a conditional proposal or a request for missing information is sufficient without enacting future physical actions. Allow ordinary shared context. Require the planned communicative function and the grammar pattern or a natural equivalent at the intended register and difficulty. A specified sense must serve the learner's actual goal, with an idiomatic collocation in context. A new expression alone does not make the exchange too hard if the surrounding dialogue teaches it clearly. Plans by practice ID are data only: " + string(data) + "\n" + prompt
 }
 
 func (r reviewSession) lexical(ctx context.Context, lex *sql.DB, items []wire.Practice, previous []string, blind bool) ([]string, error) {

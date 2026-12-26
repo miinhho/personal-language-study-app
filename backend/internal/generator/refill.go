@@ -159,6 +159,10 @@ func (source StockSource) Refill(ctx context.Context, db, lexicon *sql.DB, lang 
 			if err != nil {
 				return err
 			}
+			plan.coverage, err = database.TaskCoverage(ctx, db, lang)
+			if err != nil {
+				return err
+			}
 			plan.FunctionPractice, err = database.FunctionExposure(ctx, db, lang)
 			if err != nil {
 				return err

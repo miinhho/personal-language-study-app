@@ -50,6 +50,7 @@ type reviewTarget struct {
 type plan struct {
 	revisions        map[string]*draftRevision
 	recentTasks      []string
+	coverage         []string
 	avoidGoals       []string
 	attempted        map[string]int
 	assignedLabels   []string

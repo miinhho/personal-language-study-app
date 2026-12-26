@@ -73,15 +73,16 @@ func scenePrompt(p plan, lang string, n int) (string, error) {
 		target = &copy
 	}
 	data, err := json.Marshal(struct {
-		Categories  []string                    `json:"categories"`
-		Target      *reviewTarget               `json:"target,omitempty"`
-		Recent      map[string][]string         `json:"recentSituationsByCategory,omitempty"`
-		Failed      []string                    `json:"failedGoals,omitempty"`
-		Prior       []string                    `json:"priorScenes,omitempty"`
-		Curriculum  curriculum                  `json:"curriculum"`
-		RecentTasks []string                    `json:"recentTasks,omitempty"`
-		Functions   []database.FunctionPractice `json:"functionPractice,omitempty"`
-	}{labels, target, recent, p.avoidGoals, sceneExamples(p.PriorScenes, 12), p.Curriculum, p.recentTasks, p.FunctionPractice})
+		PracticeGoals []string                    `json:"practiceGoals"`
+		Categories    []string                    `json:"categories"`
+		Target        *reviewTarget               `json:"target,omitempty"`
+		Recent        map[string][]string         `json:"recentSituationsByCategory,omitempty"`
+		Failed        []string                    `json:"failedGoals,omitempty"`
+		Prior         []string                    `json:"priorScenes,omitempty"`
+		Curriculum    curriculum                  `json:"curriculum"`
+		RecentTasks   []string                    `json:"recentTasks,omitempty"`
+		Functions     []database.FunctionPractice `json:"functionPractice,omitempty"`
+	}{allocateActs(p.coverage, n), labels, target, recent, p.avoidGoals, sceneExamples(p.PriorScenes, 12), p.Curriculum, p.recentTasks, p.FunctionPractice})
 	if err != nil {
 		return "", err
 	}
@@ -93,6 +94,7 @@ func scenePrompt(p plan, lang string, n int) (string, error) {
 		n = 2
 		assignment += " Both options are for the SAME target sense. Offer two alternatives for ONE dialogue. Choose two different natural uses of this exact meaning, each serving a different decision. Compare condition, response and outcome with previousTasks. The learner should not be able to reuse the same exchange by just replacing names, times or objects. Vary who initiates when appropriate."
 	}
+	assignment += " PracticeGoals are the least covered learner actions, one per conversation in any pairing with categories. Design around these before selecting props. Each goal describes the learner, not their partner. A fixed target sense takes priority over the suggested action if they conflict. " + actionGuide
 	return fmt.Sprintf(scenePlanningInstruction, n, language, n, assignment, data), nil
 }
 
@@ -221,6 +223,9 @@ func taskExamples(raw []string, limit int) []string {
 			task += fmt.Sprintf(" | %.160s → %.160s", d.Condition, d.Outcome)
 		} else {
 			task += fmt.Sprintf(" | %.360s", strings.Join(scene.Progression, " → "))
+		}
+		if a := scene.Performed; a != nil {
+			task += fmt.Sprintf(" | %s: %.180s → %.180s", a.Act, a.Move, a.Result)
 		}
 		if !slices.Contains(tasks, task) {
 			tasks = append(tasks, task)

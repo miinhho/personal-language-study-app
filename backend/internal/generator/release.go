@@ -101,7 +101,7 @@ func coherentTurns(turns []turnReview, lines []wire.Line) (bool, error) {
 // CheckRelease validates the complete structured judgment before returning any
 // decisions. A nonempty reason identifies a rejected item.
 func CheckRelease(raw string, practices []wire.Practice) ([]string, error) {
-	reasons, _, err := decodeRelease(raw, practices)
+	reasons, _, err := decodeRelease(raw, practices, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -111,7 +111,7 @@ func CheckRelease(raw string, practices []wire.Practice) ([]string, error) {
 // Decode the array before validating individual decisions. An entry that can be
 // bound to exactly one draft can be retried without voting again on its siblings.
 // Ambiguous indices invalidate the batch and do not authorize a second vote.
-func decodeRelease(raw string, practices []wire.Practice) ([]string, []int, error) {
+func decodeRelease(raw string, practices []wire.Practice, performed map[string]*performedTask) ([]string, []int, error) {
 	if len(raw) > 500_000 {
 		return nil, nil, fmt.Errorf("invalid release report size")
 	}
@@ -137,7 +137,7 @@ func decodeRelease(raw string, practices []wire.Practice) ([]string, []int, erro
 	var retry []int
 	var issue error
 	for i, entry := range ordered {
-		reason, err := releaseDecision(entry, practices[i])
+		reason, err := releaseDecision(entry, practices[i], performed)
 		if err != nil {
 			retry = append(retry, i)
 			issue = fmt.Errorf("release entry %d: %w", i, err)
@@ -151,7 +151,7 @@ func decodeRelease(raw string, practices []wire.Practice) ([]string, []int, erro
 	return reasons, retry, issue
 }
 
-func releaseDecision(entry json.RawMessage, p wire.Practice) (string, error) {
+func releaseDecision(entry json.RawMessage, p wire.Practice, performed map[string]*performedTask) (string, error) {
 	if entry == nil {
 		return "", fmt.Errorf("missing entry")
 	}
@@ -160,12 +160,13 @@ func releaseDecision(entry json.RawMessage, p wire.Practice) (string, error) {
 		Evidence *string `json:"evidence"`
 	}
 	var r struct {
-		Keep     json.RawMessage `json:"keep,omitempty"`
-		Turns    []turnReview    `json:"turns"`
-		Index    *int            `json:"index"`
-		Accepted *bool           `json:"accepted"`
-		Reason   *string         `json:"reason"`
-		Checks   *struct {
+		Performed json.RawMessage `json:"performed,omitempty"`
+		Keep      json.RawMessage `json:"keep,omitempty"`
+		Turns     []turnReview    `json:"turns"`
+		Index     *int            `json:"index"`
+		Accepted  *bool           `json:"accepted"`
+		Reason    *string         `json:"reason"`
+		Checks    *struct {
 			Roles       *check `json:"roles"`
 			Naturalness *check `json:"naturalness"`
 			Translation *check `json:"translation"`
@@ -198,6 +199,9 @@ func releaseDecision(entry json.RawMessage, p wire.Practice) (string, error) {
 	if !allOK && !releaseKorean(*r.Reason) {
 		return "", fmt.Errorf("rejected release entry requires a Korean reason")
 	}
+	if allOK && performed != nil {
+		performed[p.ID] = observedTask(r.Performed, p, r.Turns)
+	}
 	return *r.Reason, nil
 }
 
@@ -223,7 +227,7 @@ func (r reviewSession) judge(ctx context.Context, practices []wire.Practice, rec
 	if err != nil {
 		return nil, err
 	}
-	reasons, retry, err := decodeRelease(raw, practices)
+	reasons, retry, err := decodeRelease(raw, practices, r.performed)
 	if reasons != nil {
 		r.extras.confirm(practices, raw, retry)
 	}
@@ -259,7 +263,7 @@ func (r reviewSession) judge(ctx context.Context, practices []wire.Practice, rec
 	if err != nil {
 		return nil, err
 	}
-	fixed, err := CheckRelease(raw, subset)
+	fixed, _, err := decodeRelease(raw, subset, r.performed)
 	if err != nil {
 		return nil, err
 	}
