@@ -85,8 +85,13 @@ func parse(ctx context.Context, lexicon *sql.DB, src io.Reader, requested string
 	if requested != "" && requested != p.Lang {
 		return p, errors.New("wrong requested language")
 	}
-	if requested != "" && (len(p.Lines) < 4 || len(p.Lines) > 8 || !contains(p.Situation, unicode.Hangul)) {
-		return p, errors.New("generated practice requires 4-8 lines and a Korean situation")
+	if requested != "" && (len(p.Lines) < 4 || len(p.Lines) > 8) {
+		return p, errors.New("generated practice requires 4-8 lines")
+	}
+	// A planned draft uses a private working description until ApplyEditorial
+	// supplies and validates the actual learner-facing Korean situation.
+	if requested != "" && kind != plannedDialogue && !contains(p.Situation, unicode.Hangul) {
+		return p, errors.New("generated practice requires a Korean situation")
 	}
 	if requested != "" && !validCategory(p.Category) {
 		return p, errors.New("generated practice requires a Korean category label")

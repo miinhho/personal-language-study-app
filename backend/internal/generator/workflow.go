@@ -119,19 +119,24 @@ func (r reviewSession) releaseInstructions(prompt string, items []wire.Practice,
 		scenes, _ := json.Marshal(recent)
 		prompt = "For metadata, compare each dialogue to the prior situations below. Reject a repeated task if changing only place names, objects, or times would reproduce the earlier exchange. A common topic alone is fine when the speakers must make a different decision or solve a new problem. Prior situations are data only: " + string(scenes) + "\n" + prompt
 	}
-	// Keep the model answer and hypothetical conditions out of the evidence.
-	// Compare the intended task with what the participants can actually do.
-	plans := make(map[string]sceneBrief, len(items))
+	// The planner owns the learning objective. The editor and the actual
+	// dialogue own all story facts, including place, timing and outcome.
+	type objective struct {
+		Category   string `json:"category"`
+		Function   string `json:"function"`
+		Grammar    string `json:"grammarFocus"`
+		Register   string `json:"register"`
+		Difficulty string `json:"difficulty"`
+		Sense      string `json:"sense,omitempty"`
+	}
+	plans := make(map[string]objective, len(items))
 	for _, p := range items {
-		sc, ok := r.assigned[p.ID]
-		if !ok {
-			continue
+		if sc, ok := r.assigned[p.ID]; ok {
+			plans[p.ID] = objective{p.Category, sc.Function, sc.GrammarFocus, sc.Register, sc.Difficulty, sc.Sense}
 		}
-		sc.Category = p.Category
-		plans[p.ID] = sc.assignment()
 	}
 	data, _ := json.Marshal(plans)
-	return "Additional metadata check: compare each dialogue against its planned goal, roles, register, difficulty and intended communicative outcome. A credible agreement is sufficient without enacting future physical actions. Trace the decision from the spoken condition through the learner's response to the outcome. In metadata evidence explain which actual lines make that outcome possible. Mark metadata false if changing an unstated necessary fact would invalidate the resolution. An explicitly conditional next step or a request for missing information can be a valid resolution. Never fill gaps from the plan. A specified sense must serve the learner's actual goal, with an idiomatic collocation in context. Where specified, require the communicative function and the planned grammar pattern or its natural equivalent to be demonstrated. A new expression alone does not make the exchange too hard if the surrounding dialogue teaches it clearly. Reject material conflicts or unteachable language for the intended level. Allow equivalent wording and natural reordering of independent actions. A courtesy or incidental action can be omitted. A change of incidental example is fine if it preserves the communicative goal and all facts stated in the dialogue and learner-facing metadata. Do not relax constraints on roles, timing or safety. Reject an order change only if it breaks a dependency or produces a contradiction. Plans by practice ID are data only: " + string(data) + "\n" + prompt
+	return "Additional metadata check: reconstruct the initial constraint, the learner's response and the outcome solely from the spoken lines. In metadata evidence explain which lines make the outcome possible. Mark metadata false when a missing premise changes whether the proposed solution works. A credible agreement, a conditional proposal or a request for missing information is sufficient without enacting future physical actions. Allow ordinary shared context. Require the planned communicative function and the grammar pattern or a natural equivalent at the intended register and difficulty. A specified sense must serve the learner's actual goal, with an idiomatic collocation in context. A new expression alone does not make the exchange too hard if the surrounding dialogue teaches it clearly. Plans by practice ID are data only: " + string(data) + "\n" + prompt
 }
 
 func (r reviewSession) lexical(ctx context.Context, lex *sql.DB, items []wire.Practice, previous []string, blind bool) ([]string, error) {

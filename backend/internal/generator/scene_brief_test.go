@@ -157,17 +157,18 @@ func TestOlderUnplannedScenesReachReleaseJudge(t *testing.T) {
 	}
 }
 
-func TestPlanningBindsFixedCategoriesOnly(t *testing.T) {
+func TestPlanningDoesNotInferCategoriesFromArrayPosition(t *testing.T) {
 	p := plan{}
-	a, c := testSceneBrief("", ""), testSceneBrief("", "")
-	c.Goal = "환승 방법 문의"
 	labels := p.labels(2)
-	got, err := parseScenes(sceneTestJSON(t, a, c), p, 2)
-	if err != nil || got[0].Category != labels[0] || got[1].Category != labels[1] {
+	a, c := testSceneBrief(labels[0], ""), testSceneBrief(labels[1], "")
+	c.Goal = "환승 방법 문의"
+	got, err := parseScenes(sceneTestJSON(t, c, a), p, 2)
+	if err != nil || got[0].Category != labels[1] || got[1].Category != labels[0] {
 		t.Fatal(got, err)
 	}
-	if _, err := parseScenes(sceneTestJSON(t, a), p, 1); err == nil {
-		t.Fatal("missing category with multiple choices")
+	a.Category = ""
+	if _, err := parseScenes(sceneTestJSON(t, a, c), p, 2); err == nil {
+		t.Fatal("missing category displaced another assignment")
 	}
 }
 

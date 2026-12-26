@@ -38,9 +38,9 @@ func TestMalformedReleaseKeepsValidSiblings(t *testing.T) {
 		return "[" + retryReject + "," + acceptedRelease + "]", nil
 	}}
 	r := src.session(db, "en", "scoped-release")
-	r.scenes = []sceneBrief{{Goal: "보완할 목표"}}
+	r.scenes = []sceneBrief{{Function: "보완할 목표"}}
 	r.assigned["bad-report"] = r.scenes[0]
-	r.assigned["frozen-rejection"] = sceneBrief{Goal: "frozen-rejection"}
+	r.assigned["frozen-rejection"] = sceneBrief{Function: "frozen-rejection"}
 	got, err := r.judge(t.Context(), fixtures, []string{"최근 상황"})
 	if err != nil || calls != 2 || budget != 1 || !slices.Equal(got, []string{"화자 오류", "", "", "추가 오류"}) {
 		t.Fatal(got, err, calls, budget)

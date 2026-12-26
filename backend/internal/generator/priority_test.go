@@ -173,6 +173,7 @@ func TestRejectedReviewTaskCanSwitchWithoutReplanning(t *testing.T) {
 	learner := strings.NewReplacer(`"mine":false`, `"mine":true`, `"mine":true`, `"mine":false`).Replace(draft)
 	a, alt := testSceneBrief("교통", "rail"), testSceneBrief("여행·숙박", "rail")
 	alt.Goal = "도착 후 분실물 신고하기"
+	alt.Function = "분실물 신고"
 	plans, writes, edits := 0, 0, 0
 	src := StockSource{Planned: true, Request: func(_ context.Context, prompt string) (string, error) {
 		switch {
@@ -197,7 +198,7 @@ func TestRejectedReviewTaskCanSwitchWithoutReplanning(t *testing.T) {
 		case strings.Contains(prompt, "Review data:"):
 			return `[{"index":0,"accepted":true,"reason":""}]`, nil
 		case strings.Contains(prompt, "Release data:"):
-			if !strings.Contains(prompt, alt.Goal) {
+			if !strings.Contains(prompt, alt.Function) || strings.Contains(prompt, alt.Goal) {
 				t.Error("wrong release plan")
 			}
 			return releaseApproval(1), nil

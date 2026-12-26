@@ -85,7 +85,7 @@ func TestPlannedFlowCorrectsThenRechecks(t *testing.T) {
 		case strings.Contains(prompt, "Correction data:"):
 			return `{"edits":[{"line":0,"field":"translation","value":"우리 기차다!"}]}`, nil
 		case strings.Contains(prompt, "Release data:"):
-			if !strings.Contains(prompt, "우리 기차다!") || strings.Contains(prompt, "첫 문장 번역 수정") || !strings.Contains(prompt, "분실물 보관 여부 확인") {
+			if !strings.Contains(prompt, "우리 기차다!") || strings.Contains(prompt, "첫 문장 번역 수정") || strings.Contains(prompt, "분실물 보관 여부 확인") || !strings.Contains(prompt, "정보 확인하기") {
 				return "", errors.New("judge saw wrong draft or verdict")
 			}
 			return releaseApproval(1), nil

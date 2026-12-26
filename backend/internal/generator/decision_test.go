@@ -1,6 +1,7 @@
 package generator
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"strings"
@@ -52,7 +53,7 @@ func TestPlanningDistinguishesActualTaskAndHypothesis(t *testing.T) {
 		t.Fatal(err, writer)
 	}
 	actual := run.releaseInstructions("judge", items, nil)
-	if strings.Contains(actual, a.Decision.Response) || strings.Contains(actual, a.Decision.IfChanged) || !strings.Contains(actual, a.Decision.Condition) || !strings.Contains(actual, a.Decision.Outcome) {
+	if strings.Contains(actual, a.Decision.Response) || strings.Contains(actual, a.Decision.IfChanged) || strings.Contains(actual, a.Decision.Condition) || strings.Contains(actual, a.Decision.Outcome) || strings.Contains(actual, a.Goal) || !strings.Contains(actual, a.Function) {
 		t.Fatal(actual)
 	}
 	stored := run.published(items)["p"]
@@ -126,5 +127,30 @@ func TestPlanningWithInstalledDictionary(t *testing.T) {
 		if err != nil || got != tc.want {
 			t.Errorf("%s: %q %v", tc.text, got, err)
 		}
+	}
+}
+
+func TestPrivateWorkingDescriptionIsNotPublishedMetadata(t *testing.T) {
+	ctx, lex := t.Context(), lexicon(t)
+	raw := strings.Replace(draft, "기차를 기다리며", "Waiting for the train", 1)
+	if _, err := parse(ctx, lex, strings.NewReader(raw), "en", legacyDraft); err == nil {
+		t.Fatal("accepted untranslated public metadata")
+	}
+	p, err := parse(ctx, lex, strings.NewReader(raw), "en", plannedDialogue)
+	if err != nil {
+		t.Fatal(err)
+	}
+	valid := batchEditorAccept(t, draft)
+	var reports []map[string]any
+	if err := json.Unmarshal([]byte(valid), &reports); err != nil {
+		t.Fatal(err)
+	}
+	reports[0]["situation"] = "Waiting for the train"
+	bad, err := json.Marshal(reports)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, reasons, err := ApplyEditorial(string(bad), []wire.Practice{p}); err != nil || len(reasons) != 1 || reasons[0] == "" {
+		t.Fatal("accepted non-Korean editorial description")
 	}
 }
