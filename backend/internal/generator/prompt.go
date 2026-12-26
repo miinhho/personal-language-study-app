@@ -80,14 +80,14 @@ func makePlan(ctx context.Context, db, lexicon *sql.DB, lang string, now int64) 
 		if covered {
 			continue
 		}
-		hits, err := Search(ctx, lexicon, Lookup{Lang: lang, Lemma: target.Sense})
+		hit, err := database.SenseContext(ctx, lexicon, lang, target.Sense)
 		if err != nil {
 			return plan{}, err
 		}
-		if len(hits) == 0 || hits[0].ID != target.Sense {
+		if hit.Target.ID != target.Sense {
 			return plan{}, fmt.Errorf("review sense %q missing from %s dictionary", target.Sense, lang)
 		}
-		target.Lemma = hits[0].Lemma
+		target.Lemma = hit.Target.Lemma
 		p.Target = &target
 		p.seen = seen
 		break

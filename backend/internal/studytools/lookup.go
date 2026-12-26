@@ -1,4 +1,4 @@
-package generator
+package studytools
 
 import (
 	"context"
@@ -7,10 +7,10 @@ import (
 	"strings"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
-	dictionary "github.com/miinhho/personal-language-study-app/backend/internal/lexicon"
+	"github.com/miinhho/personal-language-study-app/backend/internal/lexicon"
 )
 
-type Sense = dictionary.Sense
+type Sense = lexicon.Sense
 
 type Lookup struct {
 	Lang      string `json:"lang" jsonschema:"en or ja"`
@@ -44,20 +44,20 @@ func Search(ctx context.Context, db *sql.DB, q Lookup) ([]Sense, error) {
 			if err != nil {
 				return nil, err
 			}
-			return dictionary.Rank(matches, cues, q.Offset)
+			return lexicon.Rank(matches, cues, q.Offset)
 		}
 	}
 	return database.LemmaSenses(ctx, db, q.Lang, q.Lemma, q.Offset)
 }
 
-type situationQuery struct {
+type SituationQuery struct {
 	Lang  string `json:"lang" jsonschema:"en or ja"`
 	Sense string `json:"sense" jsonschema:"Exact sense ID from lookup or the requested review target"`
 }
 
-func suggestions(ctx context.Context, db *sql.DB, q situationQuery) (dictionary.UsageContext, error) {
+func Suggestions(ctx context.Context, db *sql.DB, q SituationQuery) (lexicon.UsageContext, error) {
 	if (q.Lang != "en" && q.Lang != "ja") || q.Sense == "" {
-		return dictionary.UsageContext{}, errors.New("supply lang (en/ja) and a sense ID from lookup")
+		return lexicon.UsageContext{}, errors.New("supply lang (en/ja) and a sense ID from lookup")
 	}
 	item, err := database.SenseContext(ctx, db, q.Lang, q.Sense)
 	if errors.Is(err, sql.ErrNoRows) {

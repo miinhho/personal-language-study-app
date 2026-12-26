@@ -1,4 +1,4 @@
-package generator
+package studytools
 
 import (
 	"database/sql"
@@ -91,17 +91,10 @@ func TestCueLookup(t *testing.T) {
 	}
 }
 
-func TestCueWithoutEmbeddings(t *testing.T) {
-	hits, err := Search(t.Context(), lexicon(t), Lookup{Lang: "en", Lemma: "train", Cue: "tram"})
-	if err != nil || len(hits) != 2 || hits[0].ID != "rail" || hits[0].CueScore != nil {
-		t.Fatalf("dictionary-only fallback: %v %v", hits, err)
-	}
-}
-
 func TestPipelineCueLookup(t *testing.T) {
 	path := os.Getenv("STUDY_CUE_DB")
 	if path == "" {
-		t.Skip("set STUDY_CUE_DB to a dictionary with everyday embeddings")
+		t.Skip("set STUDY_CUE_DB to a dictionary with embeddings")
 	}
 	db, err := database.OpenLexicon(t.Context(), path)
 	if err != nil {

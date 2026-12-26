@@ -18,6 +18,7 @@ import (
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
 	"github.com/miinhho/personal-language-study-app/backend/internal/generator"
 	"github.com/miinhho/personal-language-study-app/backend/internal/relay"
+	"github.com/miinhho/personal-language-study-app/backend/internal/studytools"
 )
 
 func main() {
@@ -100,10 +101,10 @@ func run(ctx context.Context, args []string) error {
 		}
 		defer lex.Close()
 		if tools {
-			return generator.ServeTools(ctx, lex)
+			return studytools.ServeTools(ctx, lex)
 		}
 		if *lemma != "" || *related != "" {
-			senses, err := generator.Search(ctx, lex, generator.Lookup{
+			senses, err := studytools.Search(ctx, lex, studytools.Lookup{
 				Lang: *lang, Lemma: *lemma, RelatedTo: *related, Cue: *cue, Offset: *offset,
 			})
 			if err != nil {

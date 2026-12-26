@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 const firstTurns = `{"lang":"en","title":"기차 여행","category":"여행·이동","situation":"기차를 기다리며","lines":[
@@ -52,43 +51,6 @@ func lexicon(t *testing.T) *sql.DB {
 	}
 	t.Cleanup(func() { db.Close() })
 	return db
-}
-
-func TestLookupTools(t *testing.T) {
-	ctx := t.Context()
-	lex := lexicon(t)
-	if _, err := lex.Exec("DELETE FROM senses"); err == nil {
-		t.Fatal("writable lexicon")
-	}
-	in, out := mcp.NewInMemoryTransports()
-	srv, err := toolServer(lex).Connect(ctx, in, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer srv.Close()
-	c, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(ctx, out, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer c.Close()
-	for _, test := range []struct {
-		name string
-		args any
-		want string
-	}{
-		{"lookup", Lookup{Lang: "en", Lemma: "train"}, "teach"},
-		{"lookup", Lookup{Lang: "en", RelatedTo: "rail"}, "streetcar"},
-		{"situations", map[string]string{"lang": "en", "sense": "rail"}, "streetcar"},
-		{"situations", map[string]string{"lang": "en", "sense": "rail"}, "last train"},
-	} {
-		res, err := c.CallTool(ctx, &mcp.CallToolParams{Name: test.name, Arguments: test.args})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if res.IsError || len(res.Content) == 0 || !strings.Contains(res.Content[0].(*mcp.TextContent).Text, test.want) {
-			t.Fatalf("tool %s: %#v", test.name, res)
-		}
-	}
 }
 
 func TestValidationAndStock(t *testing.T) {

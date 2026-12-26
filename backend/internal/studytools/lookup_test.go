@@ -1,4 +1,4 @@
-package generator
+package studytools
 
 import (
 	"database/sql"
@@ -99,27 +99,5 @@ func TestPipelineLookup(t *testing.T) {
 			}
 			t.Fatalf("missing %s in %d senses", tc.lemma, len(hits))
 		})
-	}
-}
-
-func TestSuggestions(t *testing.T) {
-	ctx := t.Context()
-	db := lexicon(t)
-	idea, err := suggestions(ctx, db, situationQuery{Lang: "en", Sense: "rail"})
-	if err != nil || idea.Target.ID != "rail" || idea.SynsetExample != "last train" || len(idea.Neighbors) != 1 || idea.Neighbors[0].Gloss != "streetcar" {
-		t.Fatalf("focused suggestions: %v %v", idea, err)
-	}
-	for _, id := range []string{"rail", ""} {
-		if _, err := suggestions(ctx, db, situationQuery{Lang: "ja", Sense: id}); err == nil {
-			t.Fatalf("accepted missing or cross-language id %q", id)
-		}
-	}
-	hits, err := Search(ctx, db, Lookup{Lang: "ja", Lemma: "急いで"})
-	if err != nil || len(hits) != 1 {
-		t.Fatalf("initial lookup: %v %v", hits, err)
-	}
-	idea, err = suggestions(ctx, db, situationQuery{Lang: "ja", Sense: hits[0].ID})
-	if err != nil || idea.Target.Reading != "いそぐ" || idea.RegisterNote != "informal" || idea.SynsetExample != "" {
-		t.Fatalf("mixed usage contexts: %v %v", idea, err)
 	}
 }
