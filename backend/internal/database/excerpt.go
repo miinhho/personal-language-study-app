@@ -6,44 +6,48 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
 // ExcerptForm anchors a generated quote at its first character. Only the
-// requested dictionary entry and its registered forms can supply the end.
+// longest registered prefix is eligible. A competing longer entry must not
+// be silently shortened to satisfy the requested sense.
 // The caller still checks word boundaries and the exact sense in context.
 func ExcerptForm(ctx context.Context, db *sql.DB, lang, id, lemma, quote string) (string, error) {
 	if quote == "" || utf8.RuneCountInString(quote) > 120 {
 		return "", nil
 	}
 	prefixes := make([]string, 0, utf8.RuneCountInString(quote))
-	for end := range quote {
-		if end > 0 && strings.TrimSpace(quote[:end]) == quote[:end] {
+	ends := make([]int, 0, cap(prefixes))
+	for end, r := range quote {
+		if end > 0 && (lang != "en" || !unicode.IsLetter(r)) && strings.TrimSpace(quote[:end]) == quote[:end] {
 			prefixes = append(prefixes, folded(lang, LookupTerm(quote[:end])))
+			ends = append(ends, end)
 		}
 	}
-	if len(prefixes) == 0 {
-		return "", nil
-	}
+	prefixes = append(prefixes, folded(lang, LookupTerm(quote)))
+	ends = append(ends, len(quote))
 	raw, err := json.Marshal(prefixes)
 	if err != nil {
 		return "", err
 	}
 	var pos int
 	err = db.QueryRowContext(ctx, `SELECT CAST(j.key AS INTEGER)
- FROM json_each(?) j JOIN senses s ON s.id=? AND s.lang=? AND s.lemma=?
- WHERE j.value=? OR EXISTS(SELECT 1 FROM forms f WHERE f.lemma=j.value AND f.sense=s.id)
- ORDER BY CAST(j.key AS INTEGER) DESC LIMIT 1`, string(raw), id, lang, lemma, folded(lang, lemma)).Scan(&pos)
+ FROM json_each(?1) j
+ WHERE EXISTS(SELECT 1 FROM senses s WHERE s.lang=?2 AND s.lemma=j.value)
+    OR EXISTS(SELECT 1 FROM forms f JOIN senses s ON s.id=f.sense WHERE f.lemma=j.value AND s.lang=?2)
+ ORDER BY CAST(j.key AS INTEGER) DESC LIMIT 1`, string(raw), lang).Scan(&pos)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
 	if err != nil {
 		return "", err
 	}
-	for end := range quote {
-		if end > 0 && folded(lang, LookupTerm(quote[:end])) == prefixes[pos] {
-			return quote[:end], nil
-		}
+	form := quote[:ends[pos]]
+	ok, err := ValidSurface(ctx, db, lang, id, lemma, form)
+	if !ok || err != nil {
+		return "", err
 	}
-	return "", nil
+	return form, nil
 }

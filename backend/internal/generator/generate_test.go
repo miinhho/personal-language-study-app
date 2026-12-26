@@ -34,6 +34,7 @@ func lexicon(t *testing.T) *sql.DB {
     INSERT INTO senses VALUES('rail','en','train','railway cars',''),('teach','en','train','teach skills',''),('tram','en','tram','streetcar','');
     INSERT INTO senses VALUES('ja:arrive','ja','間に合う','arrive in time','まにあう'),('ja:hurry','ja','急ぐ','hurry','いそぐ');
     INSERT INTO senses VALUES('ja:suffice','ja','間に合う','to suffice','まにあう');
+    INSERT INTO senses VALUES('train-set','en','train set','model railway','');
     INSERT INTO forms VALUES('間に合います','ja:suffice');
     INSERT INTO forms VALUES('急いで','ja:hurry'),('間に合います','ja:arrive'),('trains','rail');
     INSERT INTO relations VALUES('rail','tram','similar',0.91);

@@ -105,6 +105,10 @@ func parse(ctx context.Context, lexicon *sql.DB, src io.Reader, requested string
 		return p, err
 	}
 	for i, l := range p.Lines {
+		if kind == plannedDialogue && p.Lang == "en" {
+			// Kana readings are part of the Japanese projection only.
+			p.Lines[i].Reading = ""
+		}
 		if required.Lines[i].Mine == nil {
 			return p, fmt.Errorf("line %d: specify mine", i)
 		}

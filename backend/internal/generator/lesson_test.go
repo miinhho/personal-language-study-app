@@ -57,12 +57,13 @@ func TestPlannedQuoteIsAnchoredToOneDictionaryEntry(t *testing.T) {
 	ctx, lex := t.Context(), lexicon(t)
 	raw := strings.Replace(draft, `"start":4,"end":9,"surface":"train"`, `"surface":"train!"`, 1)
 	raw = strings.Replace(raw, "Our train!", "😀 Our train!", 1)
+	raw = strings.Replace(raw, `"mine":false`, `"mine":false,"reading":"カナ"`, 1)
 	p, err := parse(ctx, lex, strings.NewReader(raw), "en", plannedDialogue)
 	if err != nil {
 		t.Fatal(err)
 	}
 	u := p.Lines[0].Uses[0]
-	if u.Surface != "train" || u.Start != 7 || u.End != 12 || u.Sense != "rail" {
+	if p.Lines[0].Reading != "" || u.Surface != "train" || u.Start != 7 || u.End != 12 || u.Sense != "rail" {
 		t.Fatal(u)
 	}
 	if _, err := ParseDraft(ctx, lex, raw, "en"); err == nil {
@@ -80,7 +81,7 @@ func TestPlannedQuoteIsAnchoredToOneDictionaryEntry(t *testing.T) {
 }
 func TestExcerptLongestRegisteredInflection(t *testing.T) {
 	ctx, lex := t.Context(), lexicon(t)
-	for quote, want := range map[string]string{"trains outside": "trains", "train at platform": "train", "bad train": "", "it": ""} {
+	for quote, want := range map[string]string{"trains outside": "trains", "train at platform": "train", "bad train": "", "train set for sale": "", "train set": "", "it": ""} {
 		got, err := database.ExcerptForm(ctx, lex, "en", "rail", "train", quote)
 		if err != nil || got != want {
 			t.Fatal(quote, got, err)
