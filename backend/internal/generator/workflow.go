@@ -198,7 +198,7 @@ func (r reviewSession) assess(ctx context.Context, lex *sql.DB, drafts []wire.Pr
 	if err != nil || !r.source.Planned {
 		return edited, reasons, nil, err
 	}
-	decisions, err := r.initialLexical(ctx, lex, drafts, refs...)
+	decisions, err := r.initialLexical(ctx, lex, edited, refs...)
 	return edited, reasons, decisions, err
 }
 

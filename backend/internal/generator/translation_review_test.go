@@ -28,15 +28,54 @@ func TestSourceComparisonKeepsDraftAndEditorIndependent(t *testing.T) {
 		if !strings.Contains(prompt, "우리 버스야!") || !strings.Contains(prompt, "우리 기차야!") || !strings.Contains(prompt, "상대방에게 물어") || strings.Contains(prompt, "기차 여행") {
 			t.Fatal("expected both readings and intent without editorial framing")
 		}
-		return `[{"index":0,"decision":"교정: 교통수단 오류","edits":[{"line":0,"field":"translation","value":"우리 기차야!"}]}]`, nil
+		if !strings.Contains(prompt, `"translation":"우리 기차야!"`) || !strings.Contains(prompt, `"rendering":["우리 버스야!"`) {
+			t.Fatal("incorrect primary translation or missing writer alternative")
+		}
+		return approvalForPrompt(t, prompt, ""), nil
 	}}.session(studyDB(t, filepath.Join(t.TempDir(), "study.db")), "en", "comparison")
 	run.indexed = true
 	edited, _, decisions, err := run.assess(ctx, lex, drafts, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if decisions[0] != "교정: 교통수단 오류" || !strings.Contains(run.patches[p.ID], "우리 기차야!") || edited[0].Lines[0].Translation != "우리 버스야!" {
-		t.Fatal("expected a proposed correction without mutating the writer's draft")
+	if decisions[0] != "" || len(run.patches) != 0 || edited[0].Lines[0].Translation != "우리 기차야!" || drafts[0].Lines[0].Translation != "우리 버스야!" || edited[0].ID != p.ID {
+		t.Fatal("expected the source reading without mutating the writer's draft")
+	}
+	edited[0].Lines[0].Uses[0].Meaning = "변경"
+	if drafts[0].Lines[0].Uses[0].Meaning == "변경" {
+		t.Fatal("annotation mutation leaked to draft")
+	}
+}
+
+func TestIncompleteEditorReadingCannotLeakAcrossDrafts(t *testing.T) {
+	ctx, lex := t.Context(), lexicon(t)
+	p, err := ParseDraft(ctx, lex, draft, "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Lines[0].Translation = "기차가 왔네!"
+	drafts := []wire.Practice{p, p}
+	raw := batchEditorAccept(t, draft, draft)
+	last := strings.LastIndex(raw, "가자!")
+	bad := raw[:last] + "Go!" + raw[last+len("가자!"):]
+	if result, _, err := readEditorial(bad, drafts, make([]sourceReading, 2)); err == nil || result != nil {
+		t.Fatal("incomplete editor reading allowed")
+	}
+	if drafts[0].Lines[0].Translation != "기차가 왔네!" || drafts[1].Lines[0].Translation != "기차가 왔네!" {
+		t.Fatal("a rejected batch modified another draft")
+	}
+	rejected := `[{"index":0,"accepted":false,"reason":"역할이 불분명하다."}]`
+	result, reasons, err := readEditorial(rejected, drafts[:1], make([]sourceReading, 1))
+	if err != nil || reasons[0] == "" || result[0].Lines[0].Translation != "기차가 왔네!" {
+		t.Fatal("expected unchanged rejected draft", err)
+	}
+	recheck, err := reviewPrompt(ctx, lex, drafts, true)
+	if err != nil || !strings.Contains(recheck, koreanExchange) {
+		t.Fatal("missing question and answer check on correction", err)
+	}
+	release, err := ReleasePrompt(drafts[:1])
+	if err != nil || !strings.Contains(release, koreanExchange) {
+		t.Fatal("missing question and answer check on release", err)
 	}
 }
 
@@ -48,7 +87,7 @@ func TestApprovalNeedsAlignedSourceEvidence(t *testing.T) {
 	refs := make([]sourceReading, 2)
 	drafts := []wire.Practice{p, p}
 	accepted := batchEditorAccept(t, draft)
-	for _, bad := range []string{strings.Replace(accepted, `"가자!",`, "", 1), strings.Replace(accepted, "가자!", "Let's go!", 1)} {
+	for _, bad := range []string{strings.Replace(accepted, `"가자!",`, "", 1), strings.Replace(accepted, "가자!", "Let's go!", 1), strings.Replace(accepted, "가자!", "가자走!", 1)} {
 		if _, _, err := readEditorial(bad, drafts[:1], refs[:1]); err == nil {
 			t.Fatal("accepted an incomplete or untranslated source reading")
 		}
