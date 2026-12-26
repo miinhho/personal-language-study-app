@@ -15,7 +15,7 @@ def test_plural_aliases_respect_dictionary_forms_and_skip_existing_plurals():
         word: [word]
         for word in (
             "ticket box city boy bus child woman mouse men man sheep news species "
-            "Paris London luggage trains train station"
+            "Paris London luggage trains train station stomach monarch epoch church quiz"
         ).split()
     }
     irregular = {"bus": {"busses"}, "child": {"children"}, "man": {"men"}, "mouse": {"mice"}}
@@ -32,6 +32,11 @@ def test_plural_aliases_respect_dictionary_forms_and_skip_existing_plurals():
         ("men", "man"),
         ("trains", "train"),
         ("stations", "station"),
+        ("stomachs", "stomach"),
+        ("monarchs", "monarch"),
+        ("epochs", "epoch"),
+        ("churches", "church"),
+        ("quizzes", "quiz"),
     }
 
 

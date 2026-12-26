@@ -14,6 +14,13 @@ NO_REGULAR_PLURAL = frozenset(
     "traffic trout".split()
 )
 
+# Final ch pronounced /k/ takes -s. OEWN does not supply pronunciations
+# or explicit plural forms for these entries.
+HARD_CH = frozenset(
+    "amphibrach biotech cromlech dibrach diptych distich eparch epoch ethnarch exarch "
+    "hierarch loch matriarch monarch oligarch patriarch stomach symposiarch tech triptych".split()
+)
+
 
 def noun_forms(lemma, supplied, plurals):
     if not lemma.islower():
@@ -44,6 +51,10 @@ def noun_forms(lemma, supplied, plurals):
         return set()
     if lemma.endswith("y") and lemma[-2] not in "aeiou":
         return {lemma[:-1] + "ies"}
+    if lemma in HARD_CH:
+        return {lemma + "s"}
+    if lemma == "quiz":
+        return {"quizzes"}
     if lemma.endswith(("ch", "sh", "s", "x", "z")):
         return {lemma + "es"}
     return {lemma + "s"}
