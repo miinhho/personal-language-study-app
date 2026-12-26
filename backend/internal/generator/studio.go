@@ -10,6 +10,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -88,6 +89,9 @@ func readVerdict(raw string, turns int) (verdict, error) {
 		for _, listener := range listeners {
 			if strings.TrimSpace(listener) == "" {
 				return verdict{}, errors.New("blank listener")
+			}
+			if !slices.Contains(report.Participants, listener) {
+				return verdict{}, errors.New("listener absent from participant audit")
 			}
 			if listener != listeners[0] {
 				findings = append(findings, fmt.Sprintf("%d번째 발화 안에서 말을 건 대상이 달라집니다. 한 사람에게 이어서 말하도록 고치세요.", i+1))
@@ -307,7 +311,10 @@ func (s StockSource) work(ctx context.Context, db, lex *sql.DB, lang, owner stri
 					return finish(nil)
 				}
 				j.InvalidReview = true
-				return false, errors.Join(reviewErr, checkpoint())
+				if err := checkpoint(); err != nil {
+					return false, errors.Join(reviewErr, err)
+				}
+				continue
 			}
 			switch decision.Decision {
 			case "approve":

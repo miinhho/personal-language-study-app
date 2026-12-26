@@ -138,11 +138,6 @@ func TestBrokenVerdictsCannotBlockRemainingLessons(t *testing.T) {
 		}
 		return approveLesson, nil
 	}}
-	for range 2 {
-		if err := source.Daily(ctx, db, lex, "en"); err == nil {
-			t.Fatal("invalid verdict accepted")
-		}
-	}
 	if err := source.Daily(ctx, db, lex, "en"); err != nil {
 		t.Fatal(err)
 	}
@@ -346,10 +341,40 @@ func TestCategoryConflictNeedsReplacementAndQuotedAudienceIsSeparate(t *testing.
 
 func TestOneBubbleCannotAddressTwoListeners(t *testing.T) {
 	raw := strings.Replace(approveLesson, `[["친구"]`, `[["친구","직원"]`, 1)
+	if _, err := readVerdict(raw, 2); err == nil {
+		t.Fatal("inconsistent cast accepted")
+	}
+	raw = strings.Replace(raw, `"participants":["친구","나"]`, `"participants":["친구","나","직원"]`, 1)
 	if v, err := readVerdict(raw, 2); err != nil || v.Decision != "revise" {
 		t.Fatal(v, err)
 	}
 	if _, err := readVerdict(approveLesson, 3); err == nil {
 		t.Fatal("missing line accepted")
+	}
+}
+
+func TestInconsistentListenerAcrossTurnsRequiresFreshReview(t *testing.T) {
+	raw := strings.Replace(approveLesson, `[["친구"],["나"]]`, `[["친구"],["나"],["직원"]]`, 1)
+	if _, err := readVerdict(raw, 3); err == nil {
+		t.Fatal("unknown live listener accepted")
+	}
+}
+
+func TestInconsistentCastRetriesReviewOnly(t *testing.T) {
+	db, lex := dailyTestDB(t)
+	written, reviews := 0, 0
+	source := StockSource{Request: func(_ context.Context, prompt string) (string, error) {
+		if strings.HasPrefix(prompt, "Produce one") {
+			written++
+			return writeLesson(t, prompt, written), nil
+		}
+		reviews++
+		if reviews == 1 {
+			return strings.Replace(approveLesson, `[["친구"]`, `[["직원"]`, 1), nil
+		}
+		return approveLesson, nil
+	}}
+	if err := source.Daily(t.Context(), db, lex, "en"); err != nil || written != 3 || reviews != 4 {
+		t.Fatal(written, reviews, err)
 	}
 }
