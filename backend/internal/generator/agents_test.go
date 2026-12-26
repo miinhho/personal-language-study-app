@@ -28,6 +28,9 @@ func TestProductionPromptKeepsAssignmentAndRevisionTogether(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !strings.HasPrefix(revised, editorInstructions) || strings.Contains(revised, producerInstructions) {
+		t.Fatal("editor received a fresh writing task")
+	}
 	_, raw, _ = strings.Cut(revised, "Production data: ")
 	var data struct {
 		Lang       string
@@ -38,7 +41,7 @@ func TestProductionPromptKeepsAssignmentAndRevisionTogether(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &data); err != nil {
 		t.Fatal(err)
 	}
-	if data.Lang != "en" || data.Assignment.Category != a.Category || len(data.Assignment.RecentSituations) != 1 || data.Prior.Title != prior.Title || data.Feedback != feedback {
+	if data.Lang != "en" || data.Assignment.Category != a.Category || len(data.Assignment.RecentSituations) != 0 || data.Prior.Title != prior.Title || data.Feedback != feedback {
 		t.Fatalf("lost revision context: %+v", data)
 	}
 }
