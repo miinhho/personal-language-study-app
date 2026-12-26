@@ -202,15 +202,16 @@ func TestRefillRepairBudgetAndLease(t *testing.T) {
 func TestRefillMalformedGroupIsBounded(t *testing.T) {
 	ctx, lex := t.Context(), lexicon(t)
 	db := studyDB(t, filepath.Join(t.TempDir(), "study.db"))
+	// One initial pair, a replacement pair, then one remaining repair slot.
 	calls := 0
 	err := Refill(ctx, db, lex, "en", 2, 2, func(_ context.Context, _ string) (string, error) {
 		calls++
-		if calls > 4 {
+		if calls > 3 {
 			t.Fatal("exceeded repair budget")
 		}
 		return "invalid JSON", nil
 	})
-	if err == nil || calls != 4 {
+	if err == nil || calls != 3 {
 		t.Fatalf("calls=%d: %v", calls, err)
 	}
 }
@@ -429,5 +430,57 @@ func TestEditorialMetadataReachesReviewAndStorage(t *testing.T) {
 	var title, situation string
 	if err := db.QueryRow("SELECT p.title,s.description FROM practices p JOIN situations s ON s.id=p.situation").Scan(&title, &situation); err != nil || title != "승강장 찾기" || situation != "기차 승강장을 확인할 때" {
 		t.Fatalf("stored %q, %q: %v", title, situation, err)
+	}
+}
+
+func TestReplacementPairSharesReview(t *testing.T) {
+	db := studyDB(t, filepath.Join(t.TempDir(), "study.db"))
+	calls := 0
+	err := Refill(t.Context(), db, lexicon(t), "en", 2, 2, func(_ context.Context, prompt string) (string, error) {
+		calls++
+		switch calls {
+		case 1:
+			return "invalid", nil
+		case 2:
+			return "[" + draft + "," + tramDialogue + "]", nil
+		case 3:
+			return batchEditorAccept(t, draft, tramDialogue), nil
+		case 4:
+			return `[{"index":0,"accepted":true,"reason":""},{"index":1,"accepted":true,"reason":""}]`, nil
+		case 5:
+			return releaseApproval(2), nil
+		}
+		return "", errors.New("unexpected extra call")
+	})
+	stock, e := database.Unread(t.Context(), db, "en")
+	if err != nil || e != nil || stock != 2 || calls != 5 {
+		t.Fatalf("stock=%d calls=%d err=%v %v", stock, calls, err, e)
+	}
+}
+
+func TestRefillCombinesSingleRepairWithRemainingDemand(t *testing.T) {
+	db := studyDB(t, filepath.Join(t.TempDir(), "study.db"))
+	stop := errors.New("observed next group")
+	calls := 0
+	err := Refill(t.Context(), db, lexicon(t), "en", 3, 2, func(_ context.Context, prompt string) (string, error) {
+		calls++
+		switch calls {
+		case 1:
+			return "[" + draft + "," + newEnglish + "]", nil
+		case 2:
+			return strings.TrimSuffix(batchEditorAccept(t, draft), "]") + `,{"index":1,"accepted":false,"reason":"시점 모순"}]`, nil
+		case 3:
+			return `[{"index":0,"accepted":true,"reason":""}]`, nil
+		case 4:
+			return releaseApproval(1), nil
+		case 5:
+			if !strings.Contains(prompt, "array of exactly 2") || !strings.Contains(prompt, "시점 모순") {
+				t.Fatal(prompt)
+			}
+		}
+		return "", stop
+	})
+	if !errors.Is(err, stop) || calls != 5 {
+		t.Fatal(err, calls)
 	}
 }

@@ -1,6 +1,7 @@
 package generator
 
 import (
+	"context"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"fmt"
@@ -100,4 +101,25 @@ func releaseKorean(s string) bool {
 		return false
 	}
 	return !strings.ContainsFunc(s, unicode.IsControl)
+}
+
+// A malformed report is not a verdict. Retry only the judge once without
+// revealing its prior answer. Valid rejections are never put to another vote.
+func (r reviewSession) judge(ctx context.Context, prompt string, count int) ([]string, error) {
+	for attempt := 0; ; attempt++ {
+		raw, err := r.ask(ctx, "release", prompt)
+		if err != nil {
+			return nil, err
+		}
+		reasons, err := CheckRelease(raw, count)
+		if err == nil || !r.source.Planned || attempt != 0 {
+			return reasons, err
+		}
+		if r.source.BeforeGroup != nil {
+			if err := r.source.BeforeGroup(1); err != nil {
+				return nil, err
+			}
+		}
+		prompt = fmt.Sprintf("Return exactly %d entries. Write every evidence field and any rejection reason in Korean, even when the source is Japanese. Keep each under 240 characters.\n", count) + prompt
+	}
 }

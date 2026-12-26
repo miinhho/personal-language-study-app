@@ -1,7 +1,10 @@
 package generator
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -71,5 +74,42 @@ func TestCheckRelease(t *testing.T) {
 	}
 	if _, err := CheckRelease("[]", -1); err == nil {
 		t.Fatal("accepted negative count")
+	}
+}
+
+func TestMalformedReleaseRetriesOnlyTheJudge(t *testing.T) {
+	rejected := strings.Replace(acceptedRelease, `"accepted":true,"reason":""`, `"accepted":false,"reason":"제목 오류"`, 1)
+	rejected = strings.Replace(rejected, `"metadata":{"ok":true`, `"metadata":{"ok":false`, 1)
+	for _, tc := range []struct {
+		name, first, next string
+		budget            bool
+		calls             int
+		wantErr           bool
+	}{
+		{"recover", "[]", releaseApproval(1), true, 2, false},
+		{"stop", "[]", "[]", true, 2, true},
+		{"limit", "[]", "", false, 1, true},
+		{"reject", "[" + rejected + "]", "", true, 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := studyDB(t, filepath.Join(t.TempDir(), "study.db"))
+			calls := 0
+			s := StockSource{Planned: true, BeforeGroup: func(n int) error {
+				if n != 1 || !tc.budget {
+					return errors.New("budget")
+				}
+				return nil
+			}, Request: func(context.Context, string) (string, error) {
+				calls++
+				if calls == 1 {
+					return tc.first, nil
+				}
+				return tc.next, nil
+			}}
+			results, err := s.session(db, "en", "release-test").judge(t.Context(), "judge", 1)
+			if (err != nil) != tc.wantErr || calls != tc.calls || (tc.name == "reject" && results[0] != "제목 오류") {
+				t.Fatal(results, err, calls)
+			}
+		})
 	}
 }

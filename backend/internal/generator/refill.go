@@ -69,8 +69,8 @@ func appendFeedback(prompt string, feedback error, instruction string) string {
 
 const maxTargetFailures = 2
 
-// Refill caps normal generation at the initial deficit. Allow enough single
-// repairs for a whole failed group and a retry, at most six per invocation.
+// Refill caps normal generation at the initial deficit. Repairs share a batch
+// but consume the same per-item allowance as individual replacements.
 func Refill(ctx context.Context, db, lexicon *sql.DB, lang string, target, batch int, generate Generate) error {
 	return StockSource{Request: generate}.Refill(ctx, db, lexicon, lang, target, batch)
 }
@@ -102,11 +102,10 @@ func (source StockSource) Refill(ctx context.Context, db, lexicon *sql.DB, lang 
 		if err != nil || stock >= target {
 			return err
 		}
-		repair := pending > 0 && repairs < repairLimit
-		n := min(batch, normalLeft, target-stock)
-		if repair {
-			n = 1
-		}
+		// Fill unused replacement slots with ordinary demand. A review
+		// target may still reduce the group to one item in prepare.
+		replacementSlots := min(pending, repairLimit-repairs)
+		n := min(batch, normalLeft+replacementSlots, target-stock)
 		needed, err := database.ReserveGeneration(ctx, db, lang, owner, target)
 		if err != nil || !needed {
 			return err
@@ -154,11 +153,10 @@ func (source StockSource) Refill(ctx context.Context, db, lexicon *sql.DB, lang 
 			continue
 		}
 		n = group.Count
-		if repair {
-			repairs++
-		} else {
-			normalLeft = max(0, normalLeft-n)
-		}
+		replacing := min(n, replacementSlots)
+		repairs += replacing
+		ordinary := n - replacing
+		normalLeft = max(0, normalLeft-ordinary)
 		plan = group.restore(plan)
 		run := source.session(db, lang, group.RunID)
 		run.scenes = group.Scenes
@@ -205,10 +203,7 @@ func (source StockSource) Refill(ctx context.Context, db, lexicon *sql.DB, lang 
 				}
 			}
 		}
-		if !repair {
-			pending += n
-		}
-		pending -= saved
+		pending = max(0, pending+ordinary-saved)
 		if rejected == nil {
 			feedback = nil
 		}
@@ -332,20 +327,29 @@ func (run reviewSession) review(ctx context.Context, lex *sql.DB, lang string, r
 			return nil, err
 		}
 	}
-	var accepted []wire.Practice
-	triedCorrection := false
-	for i, reason := range decisions {
-		if run.source.Planned && !triedCorrection && strings.HasPrefix(reason, "교정:") {
-			triedCorrection = true
-			fixed, ok, err := run.correct(ctx, lex, candidates[i], reason)
-			if err != nil {
-				return nil, err
-			}
-			if ok {
-				candidates[i] = fixed
-				reason = ""
+	if run.source.Planned {
+		var patches []wire.Practice
+		var reasons []string
+		var indexes []int
+		for i, reason := range decisions {
+			if strings.HasPrefix(reason, "교정:") {
+				patches = append(patches, candidates[i])
+				reasons = append(reasons, reason)
+				indexes = append(indexes, i)
 			}
 		}
+		fixed, ok, err := run.correctMany(ctx, lex, patches, reasons)
+		if err != nil {
+			return nil, err
+		}
+		for j, i := range indexes {
+			if ok[j] {
+				candidates[i], decisions[i] = fixed[j], ""
+			}
+		}
+	}
+	var accepted []wire.Practice
+	for i, reason := range decisions {
 		if reason != "" {
 			rejected = errors.Join(rejected, fmt.Errorf("review %q: %s", candidates[i].Title, reason))
 			continue
@@ -358,11 +362,7 @@ func (run reviewSession) review(ctx context.Context, lex *sql.DB, lang string, r
 			return nil, err
 		}
 		prompt = run.releaseInstructions(prompt, accepted)
-		report, err := run.ask(ctx, "release", prompt)
-		if err != nil {
-			return nil, err
-		}
-		results, err := CheckRelease(report, len(accepted))
+		results, err := run.judge(ctx, prompt, len(accepted))
 		if err != nil {
 			return nil, err
 		}
