@@ -141,4 +141,27 @@ internal interface StudyDao {
 
     @Query("DELETE FROM outbox WHERE id = :id")
     suspend fun acknowledge(id: String)
+
+    @Query("SELECT * FROM generation_settings")
+    fun generationSettings(): Flow<List<GenerationRow>>
+
+    @Query("SELECT * FROM generation_settings WHERE lang = :lang")
+    suspend fun generationSettings(lang: String): GenerationRow?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertGeneration(row: GenerationRow): Long
+
+    // A delayed or replayed update cannot replace a newer setting.
+    @Query("""
+        UPDATE generation_settings SET daily = :daily, unreadLimit = :unreadLimit, at = :at, id = :id
+        WHERE lang = :lang AND (at < :at OR (at = :at AND id < :id))
+    """)
+    suspend fun updateGeneration(lang: String, daily: Int, unreadLimit: Int, at: Long, id: String)
+
+    @Query("""
+        SELECT r.lang AS lang, COUNT(*) AS count FROM practices r
+        LEFT JOIN progress p ON p.practiceId = r.id
+        WHERE p.firstAt IS NULL GROUP BY r.lang
+    """)
+    fun unreadCounts(): Flow<List<UnreadCount>>
 }

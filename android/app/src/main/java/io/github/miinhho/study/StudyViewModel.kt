@@ -12,7 +12,9 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.miinhho.study.data.StudyRepository
 import io.github.miinhho.study.model.Settings
+import io.github.miinhho.study.model.GenerationSettings
 import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.sync.Sync
 import java.io.IOException
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -42,6 +44,7 @@ class StudyViewModel @Inject constructor(
     @ApplicationContext context: Context,
     private val repository: StudyRepository,
 ) : ViewModel() {
+    private val appContext = context
     private val store = context.preferences
     private val language = stringPreferencesKey("language")
     private val json = Json { ignoreUnknownKeys = true }
@@ -87,6 +90,11 @@ class StudyViewModel @Inject constructor(
     fun change(lang: String, transform: Settings.() -> Settings) = update {
         val key = stringPreferencesKey(lang)
         store.edit { it[key] = json.encodeToString(settings(it[key]).transform()) }
+    }
+
+    fun changeGeneration(lang: String, transform: GenerationSettings.() -> GenerationSettings) = update {
+        this.changeGeneration(lang, transform)
+        Sync.schedule(appContext)
     }
 
     suspend fun collect(source: Source) = repository.collect(source)

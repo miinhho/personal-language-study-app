@@ -24,14 +24,25 @@ import javax.inject.Singleton
         MembershipRow::class,
         EventRow::class,
         OutboxRow::class,
+        GenerationRow::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class StudyDatabase : RoomDatabase() {
     internal abstract fun study(): StudyDao
 
     companion object {
+        val generationSettings = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS generation_settings (
+                        lang TEXT NOT NULL PRIMARY KEY, daily INTEGER NOT NULL,
+                        unreadLimit INTEGER NOT NULL, at INTEGER NOT NULL, id TEXT NOT NULL
+                    )
+                """.trimIndent())
+            }
+        }
         // Version 1 recorded local history before transport was enabled.
         val enableSync = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -56,6 +67,6 @@ object DatabaseModule {
     @Singleton
     fun database(@ApplicationContext context: Context): StudyDatabase =
         Room.databaseBuilder(context, StudyDatabase::class.java, "study.db")
-            .addMigrations(StudyDatabase.enableSync)
+            .addMigrations(StudyDatabase.enableSync, StudyDatabase.generationSettings)
             .build()
 }

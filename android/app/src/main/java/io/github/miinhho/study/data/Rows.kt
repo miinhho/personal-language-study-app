@@ -95,3 +95,17 @@ internal data class EventRow(
     foreignKeys = [ForeignKey(EventRow::class, ["id"], ["id"], onDelete = CASCADE)],
 )
 internal data class OutboxRow(@PrimaryKey val id: String)
+
+// The latest generation preference for each language is independent of study history.
+@Entity(tableName = "generation_settings")
+internal data class GenerationRow(
+    @PrimaryKey val lang: String,
+    val daily: Int,
+    val unreadLimit: Int,
+    val at: Long,
+    val id: String,
+) {
+    fun model() = io.github.miinhho.study.model.GenerationSettings(daily, unreadLimit)
+}
+
+internal data class UnreadCount(val lang: String, val count: Int)

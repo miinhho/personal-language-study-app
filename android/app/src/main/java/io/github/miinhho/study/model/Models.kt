@@ -81,7 +81,15 @@ data class Event(
     val direction: String? = null,
     val algorithm: String? = null,
     val parameters: String? = null,
+    val generation: GenerationSettings? = null,
 )
+
+@Serializable
+data class GenerationSettings(val daily: Int = 3, val unreadLimit: Int = 21) {
+    init {
+        require(daily in 0..10 && unreadLimit in 1..100)
+    }
+}
 
 data class StudyState(
     val lang: String = "en",
@@ -92,7 +100,12 @@ data class StudyState(
     val events: List<Event> = emptyList(),
     val settings: Settings = Settings(),
     val now: Long = System.currentTimeMillis(),
-)
+    val generationSettings: Map<String, GenerationSettings> = emptyMap(),
+    val unreadCounts: Map<String, Int> = emptyMap(),
+) {
+    fun generation(lang: String): GenerationSettings = generationSettings[lang] ?: GenerationSettings()
+    fun unreadCount(lang: String): Int = unreadCounts[lang] ?: 0
+}
 
 @Serializable
 data class Settings(

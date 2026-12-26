@@ -5,6 +5,7 @@ import io.github.miinhho.study.model.expressions
 import androidx.room.withTransaction
 import io.github.miinhho.study.model.Event
 import io.github.miinhho.study.model.Folder
+import io.github.miinhho.study.model.GenerationSettings
 import io.github.miinhho.study.model.Fsrs
 import io.github.miinhho.study.model.Memory
 import io.github.miinhho.study.model.Practice
@@ -24,12 +25,15 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 
 @Singleton
 class StudyRepository @Inject constructor(private val db: StudyDatabase) {
     private val dao = db.study()
     private val json = Json { encodeDefaults = true }
+    private val generationChanges = Mutex()
 
     // Both tables are append-only. A rowid cursor lives only for this subscription,
     // never in persistent storage. Late arrivals can have older or equal timestamps.
@@ -66,6 +70,10 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
         }, Event::at),
     ) { practices, progress, words, folders, events ->
         StudyState(lang, practices, progress, words, folders, events)
+    }.combine(dao.generationSettings()) { state, rows ->
+        state.copy(generationSettings = rows.associate { it.lang to it.model() })
+    }.combine(dao.unreadCounts()) { state, counts ->
+        state.copy(unreadCounts = counts.associate { it.lang to it.count })
     }.flowOn(Dispatchers.Default)
 
     suspend fun receive(practice: Practice) {
@@ -99,6 +107,29 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
         dao.insert(EventRow(event.id, event.lang, event.kind, event.at, json.encodeToString(event)))
         dao.insert(OutboxRow(event.id))
     }
+
+    /** Commit the preference and its outbox event together, including while offline. */
+    suspend fun changeGeneration(lang: String, transform: GenerationSettings.() -> GenerationSettings) =
+        generationChanges.withLock {
+            require(lang == "en" || lang == "ja")
+            db.withTransaction {
+                val previous = dao.generationSettings(lang)
+                val old = previous?.model() ?: GenerationSettings()
+                val next = old.transform()
+                if (next == old) return@withTransaction
+                val now = Instant.now()
+                // Persist the clock with the setting, so same-millisecond edits and
+                // clock rollback remain ordered across process restarts.
+                val at = maxOf(now.toEpochMilli(), previous?.let { Math.addExact(it.at, 1L) } ?: Long.MIN_VALUE)
+                val id = UUID.randomUUID().toString()
+                val day = now.atZone(ZoneId.systemDefault()).toLocalDate().toString()
+                val row = GenerationRow(lang, next.daily, next.unreadLimit, at, id)
+                if (dao.insertGeneration(row) == -1L) {
+                    dao.updateGeneration(lang, next.daily, next.unreadLimit, at, id)
+                }
+                record(Event(id, lang, "generation", at, day, generation = next))
+            }
+        }
 
     suspend fun open(practiceId: String, line: Int? = null) = db.withTransaction {
         val practice = practice(practiceId)
