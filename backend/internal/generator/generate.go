@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 	"unicode"
-	"unicode/utf16"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
@@ -104,6 +103,8 @@ func parse(ctx context.Context, lexicon *sql.DB, src io.Reader, requested string
 	if err := json.Unmarshal(data, &required); err != nil {
 		return p, err
 	}
+	var omitted error
+	retained := 0
 	for i, l := range p.Lines {
 		if kind == plannedDialogue && p.Lang == "en" {
 			// Kana readings are part of the Japanese projection only.
@@ -128,29 +129,36 @@ func parse(ctx context.Context, lexicon *sql.DB, src io.Reader, requested string
 		if err := json.Unmarshal(rawUses, &positions); err != nil {
 			return p, err
 		}
+		resolved := l.Uses[:0]
 		for j, u := range l.Uses {
 			offsets := positions[j]
 			switch {
 			case offsets.Start == nil && offsets.End == nil && draftMode:
-				start, end, err := uniqueSurfaceRange(l.Text, u.Surface)
+				u, err = inferUsage(ctx, lexicon, p.Lang, l.Text, u, kind)
 				if err != nil {
-					return p, fmt.Errorf("line %d use %d: %w", i, j, err)
-				}
-				if kind == plannedDialogue {
-					surface, err := resolveExcerpt(ctx, lexicon, requested, u)
-					if err != nil {
-						return p, fmt.Errorf("line %d use %d: %w", i, j, err)
+					failure := fmt.Errorf("line %d use %d: %w", i, j, err)
+					if kind != plannedDialogue || errors.Is(err, errLexicon) || ctx.Err() != nil {
+						return p, failure
 					}
-					p.Lines[i].Uses[j].Surface = surface
-					end = start + len(utf16.Encode([]rune(surface)))
+					// The planner and review target still require their exact senses.
+					// Discard only an inferred annotation, never the underlying speech.
+					if omitted == nil {
+						omitted = failure
+					}
+					continue
 				}
-				p.Lines[i].Uses[j].Start, p.Lines[i].Uses[j].End = start, end
 			case offsets.Start == nil || offsets.End == nil:
 				return p, fmt.Errorf("line %d: specify both offsets for %q", i, u.Surface)
 			case bytes.Equal(bytes.TrimSpace(offsets.Start), []byte("null")) || bytes.Equal(bytes.TrimSpace(offsets.End), []byte("null")):
 				return p, fmt.Errorf("line %d: offsets cannot be null", i)
 			}
+			resolved = append(resolved, u)
 		}
+		p.Lines[i].Uses = resolved
+		retained += len(resolved)
+	}
+	if retained == 0 && omitted != nil {
+		return p, omitted
 	}
 	if err := p.Validate(); err != nil {
 		return p, err

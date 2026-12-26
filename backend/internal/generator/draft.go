@@ -57,3 +57,23 @@ func resolveExcerpt(ctx context.Context, lex *sql.DB, lang string, u wire.Usage)
 	}
 	return form, nil
 }
+
+// Infer from the original quote only. A registered prefix may narrow a
+// contextual quote, but a discontinuous expression cannot become a span.
+func inferUsage(ctx context.Context, lex *sql.DB, lang, text string, u wire.Usage, kind inputKind) (wire.Usage, error) {
+	start, end, err := uniqueSurfaceRange(text, u.Surface)
+	if err != nil {
+		return u, err
+	}
+	u.Start, u.End = start, end
+	if kind != plannedDialogue {
+		return u, nil
+	}
+	surface, err := resolveExcerpt(ctx, lex, lang, u)
+	if err != nil {
+		return u, err
+	}
+	u.Surface = surface
+	u.End = start + len(utf16.Encode([]rune(surface)))
+	return u, checkUsageBoundary(ctx, lex, lang, text, u)
+}

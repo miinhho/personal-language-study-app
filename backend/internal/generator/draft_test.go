@@ -1,6 +1,7 @@
 package generator
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -96,5 +97,49 @@ func TestOnlyDraftsMayOmitUnusedExpressionLists(t *testing.T) {
 	noExpression := strings.Replace(raw, `,"uses":[{"start":4,"end":9,"surface":"train","lemma":"train","sense":"rail","meaning":"기차"}]`, "", 1)
 	if _, err := ParseDraft(ctx, lex, noExpression, "en"); err == nil {
 		t.Fatal("accepted empty dialogue annotations")
+	}
+}
+
+func TestOnlyPlannedInferredCandidatesCanBeOmitted(t *testing.T) {
+	ctx, lex := t.Context(), lexicon(t)
+	const candidate = `{"surface":"bring it back","sense":"return","lemma":"bring back","meaning":"돌려주다"}`
+	const primary = `{"surface":"train","lemma":"train","sense":"rail","meaning":"기차"}`
+	raw := strings.Replace(draft, "Our train!", "🚆 I'll bring it back on the train.", 1)
+	raw = strings.Replace(raw, `{"start":4,"end":9,`+primary[1:], candidate+","+primary, 1)
+	p, err := parse(ctx, lex, strings.NewReader(raw), "en", plannedDialogue)
+	if err != nil || p.Lines[0].Text != "🚆 I'll bring it back on the train." || len(p.Lines[0].Uses) != 1 {
+		t.Fatal(p, err)
+	}
+	u := p.Lines[0].Uses[0]
+	if u.Surface != "train" || u.Sense != "rail" || u.Start != 29 || u.End != 34 {
+		t.Fatal(u)
+	}
+	for _, kind := range []inputKind{legacyDraft, importedPractice} {
+		if _, err := parse(ctx, lex, strings.NewReader(raw), "en", kind); err == nil {
+			t.Fatalf("optional filtering escaped to kind %d", kind)
+		}
+	}
+	explicit := strings.Replace(raw, candidate, `{"start":8,"end":21,`+candidate[1:], 1)
+	if _, err := parse(ctx, lex, strings.NewReader(explicit), "en", plannedDialogue); err == nil {
+		t.Fatal("accepted explicit unresolved annotation")
+	}
+	only := strings.Replace(raw, ","+primary, "", 1)
+	if _, err := parse(ctx, lex, strings.NewReader(only), "en", plannedDialogue); err == nil || !strings.Contains(err.Error(), "no registered form") {
+		t.Fatal("lost the original diagnostic", err)
+	}
+	r := StockSource{Planned: true}.session(nil, "en", "test")
+	r.indexed = true
+	r.scenes = []sceneBrief{testSceneBrief("교통", "return")}
+	for _, req := range []plan{{}, {Target: &reviewTarget{Sense: "return", Lemma: "bring back"}}} {
+		ok, rejected, err := r.validateDrafts(ctx, lex, "en", req, 1, plannedLines(t, raw))
+		if err != nil || len(ok) > 0 || rejected == nil || !strings.Contains(rejected.Error(), "return") {
+			t.Fatal(ok, rejected, err)
+		}
+	}
+	if err := lex.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := parse(ctx, lex, strings.NewReader(raw), "en", plannedDialogue); !errors.Is(err, errLexicon) {
+		t.Fatal("dictionary error was hidden", err)
 	}
 }
