@@ -1,0 +1,29 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function owner(uid) {
+      return request.auth != null && uid == 'study-owner' && request.auth.uid == uid;
+    }
+
+    // The PC creates practices with the server SDK. The mobile client can
+    // acknowledge an existing practice but cannot alter its contents.
+    match /users/{uid}/practices/{id} {
+      allow read: if owner(uid);
+      allow update: if owner(uid)
+        && resource.data.version is int && resource.data.version == 1
+        && request.resource.data.version is int
+        && resource.data.payload is string && resource.data.payload.size() > 0
+        && resource.data.acked == false && request.resource.data.acked == true
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['acked']);
+    }
+
+    match /users/{uid}/events/{id} {
+      allow read: if owner(uid);
+      allow create: if owner(uid) && id.matches('[A-Za-z0-9_-]{1,128}')
+        && request.resource.data.keys().hasOnly(['version', 'payload', 'acked'])
+        && request.resource.data.version is int && request.resource.data.version == 1
+        && request.resource.data.payload is string && request.resource.data.payload.size() > 0
+        && request.resource.data.acked == false;
+    }
+  }
+}

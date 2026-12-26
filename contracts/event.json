@@ -1,0 +1,15 @@
+{
+  "id": "open-train",
+  "kind": "open",
+  "lang": "en",
+  "at": 1780000000000,
+  "day": "2026-05-28",
+  "practiceId": "en-train",
+  "progress": {
+    "practiceId": "en-train",
+    "firstAt": 1780000000000,
+    "lastAt": 1780000000000,
+    "line": 0,
+    "offset": 0
+  }
+}

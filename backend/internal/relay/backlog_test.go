@@ -1,0 +1,160 @@
+package relay
+
+import (
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"os"
+	"testing"
+	"time"
+
+	"cloud.google.com/go/firestore"
+	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+func TestBacklog(t *testing.T) {
+	if os.Getenv("STUDY_TEST_TOKEN") == "" {
+		t.Skip("run npm test in firebase/ to launch isolated emulators")
+	}
+	if os.Getenv("FIRESTORE_EMULATOR_HOST") != "127.0.0.1:8080" {
+		t.Fatal("local emulator required")
+	}
+	const project = "demo-study"
+	uid := fmt.Sprintf("backlog-%d", time.Now().UnixNano())
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	db := testDB(t)
+	r, closeClient, err := connect(ctx, db, project, uid)
+	check(t, err)
+	defer closeClient()
+
+	var p wire.Practice
+	fixture(t, "contracts/practice.json", &p)
+	for i := range batchSize + 2 {
+		p.ID = fmt.Sprintf("item-%03d", i)
+		p.Lines[1].Text = fmt.Sprintf("Let's catch train %d.", i)
+		check(t, database.Save(ctx, db, p))
+	}
+	// Even a due retry must yield to work with an earlier next_attempt.
+	_, err = db.Exec("UPDATE outbox SET next_attempt=1 WHERE id='item-000'")
+	check(t, err)
+	check(t, r.send(ctx, false))
+	var attempted, first int
+	check(t, db.QueryRow("SELECT sum(attempts),sum(attempts*(id='item-000')) FROM outbox").Scan(&attempted, &first))
+	if attempted != batchSize || first != 0 {
+		t.Fatalf("first pass attempted %d rows, including %d delayed retries", attempted, first)
+	}
+	check(t, r.send(ctx, false))
+	check(t, db.QueryRow("SELECT count(*) FROM outbox WHERE attempts=1").Scan(&attempted))
+	if attempted != batchSize+2 {
+		t.Fatal("automatic retry skipped or repeated a delivery", attempted)
+	}
+
+	events := r.user.Collection("events")
+	var e wire.Event
+	fixture(t, "contracts/event.json", &e)
+	e.PracticeID, e.Progress.PracticeID = p.ID, p.ID
+	post := func(i int) *firestore.DocumentRef {
+		e.ID = fmt.Sprintf("open-%03d", i)
+		body, err := json.Marshal(e)
+		check(t, err)
+		ref := events.Doc(e.ID)
+		_, err = ref.Create(ctx, envelope{Version: wire.Version, Payload: string(body)})
+		check(t, err)
+		return ref
+	}
+	// A DB interruption partway through the backlog must leave the rest
+	// pending. After recovery the listener must reconnect without any new write.
+	for i := range 2 * batchSize {
+		post(i)
+	}
+	// RAISE(FAIL) keeps the marker inserted by the trigger but prevents the
+	// event insert. Wait for that marker so recovery cannot race the failure.
+	_, err = db.Exec(`CREATE TABLE interruption (id TEXT);
+		CREATE TRIGGER stop_insert BEFORE INSERT ON events
+		WHEN NEW.id='open-008' BEGIN
+			INSERT INTO interruption VALUES(NEW.id);
+			SELECT RAISE(FAIL, 'temporary failure');
+		END`)
+	check(t, err)
+	serve, stop := context.WithCancel(ctx)
+	defer stop()
+	done := make(chan error, 1)
+	go func() { done <- Run(serve, db, project, uid) }()
+	waitACK := func(ref *firestore.DocumentRef) {
+		t.Helper()
+		for {
+			doc, err := ref.Get(ctx)
+			check(t, err)
+			if doc.Data()["acked"] == true {
+				return
+			}
+			select {
+			case err := <-done:
+				t.Fatal("service stopped before ACK", ref.ID, err)
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
+	}
+	waitACK(events.Doc("open-007"))
+	for {
+		var failed bool
+		check(t, db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM interruption)").Scan(&failed))
+		if failed {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	blocked, err := events.Doc("open-008").Get(ctx)
+	check(t, err)
+	if blocked.Data()["acked"] != false {
+		t.Fatal("ACK before durable commit")
+	}
+	_, err = db.Exec("DROP TRIGGER stop_insert")
+	check(t, err)
+	waitACK(events.Doc(fmt.Sprintf("open-%03d", 2*batchSize-1)))
+	tail := post(2 * batchSize)
+	waitACK(tail)
+	// Losing a previously committed ACK must not duplicate the event.
+	_, err = tail.Update(ctx, []firestore.Update{{Path: "acked", Value: false}})
+	check(t, err)
+	waitACK(tail)
+	stop()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("listener did not shut down after cancellation")
+	}
+	var count int
+	check(t, db.QueryRow("SELECT count(*) FROM events").Scan(&count))
+	if count != 2*batchSize+1 {
+		t.Fatal("lost or duplicated events", count)
+	}
+
+	// Keep a full page of future-version records, but still clean up the
+	// following pages. Resume from a cursor pointing at a deleted document.
+	for i := range batchSize {
+		_, err := events.Doc(fmt.Sprintf("open-%03d", i)).Update(ctx, []firestore.Update{{Path: "version", Value: 2}})
+		check(t, err)
+	}
+	now := time.Now().Add(8 * 24 * time.Hour)
+	cursors := make(map[string]cleanup)
+	for page := range 3 {
+		r.maintain(ctx, cursors, now)
+		if _, err := tail.Get(ctx); page < 2 && err != nil {
+			t.Fatal("cleanup exceeded page budget", err)
+		} else if page == 2 && status.Code(err) != codes.NotFound {
+			t.Fatal("expired ACK behind retained records was not pruned", err)
+		}
+	}
+	if _, err := events.Doc("open-000").Get(ctx); err != nil || !cursors["events"].due.After(now) {
+		t.Fatal("retained document or next scheduled pass missing", err)
+	}
+}

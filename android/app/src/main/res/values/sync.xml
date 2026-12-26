@@ -1,0 +1,9 @@
+<resources>
+    <!-- A private release overlay supplies the personal project's configuration. -->
+    <string name="study_project_id" translatable="false"></string>
+    <string name="study_app_id" translatable="false"></string>
+    <string name="study_api_key" translatable="false"></string>
+    <string name="study_sender_id" translatable="false"></string>
+    <string name="study_web_client_id" translatable="false"></string>
+    <string name="study_owner_uid" translatable="false"></string>
+</resources>

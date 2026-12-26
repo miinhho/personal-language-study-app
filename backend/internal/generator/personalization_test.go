@@ -1,0 +1,128 @@
+package generator
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+)
+
+func studyDB(t *testing.T, path string) *sql.DB {
+	t.Helper()
+	db, err := database.Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	return db
+}
+
+func TestRefillReservationAcrossProcesses(t *testing.T) {
+	ctx, lex := t.Context(), lexicon(t)
+	path := filepath.Join(t.TempDir(), "study.db")
+	first, second := studyDB(t, path), studyDB(t, path)
+	// Independent connections can still accept imports during generation.
+	err := Refill(ctx, first, lex, "en", 1, func(context.Context, string) (string, error) {
+		err := Refill(ctx, second, lex, "en", 1, func(context.Context, string) (string, error) {
+			t.Fatal("duplicate generation request")
+			return "", nil
+		})
+		if err == nil || !strings.Contains(err.Error(), "already in progress") {
+			t.Fatalf("second scheduler: %v", err)
+		}
+		imported, err := Parse(ctx, lex, strings.NewReader(firstTurns+"]}"), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := database.Save(ctx, second, imported); err != nil {
+			t.Fatal(err)
+		}
+		return draft, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := database.Unread(ctx, first, "en"); err != nil || n != 1 {
+		t.Fatalf("import filled demand, stock=%d err=%v", n, err)
+	}
+}
+
+func TestRefillRecovery(t *testing.T) {
+	ctx, lex := t.Context(), lexicon(t)
+	db := studyDB(t, filepath.Join(t.TempDir(), "study.db"))
+	canceled, cancel := context.WithCancel(ctx)
+	defer cancel()
+	err := Refill(canceled, db, lex, "en", 1, func(context.Context, string) (string, error) {
+		cancel()
+		return "", context.Canceled
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	for _, takeover := range []bool{false, true} {
+		err := Refill(ctx, db, lex, "en", 1, func(context.Context, string) (string, error) {
+			if takeover {
+				_, err := db.Exec("UPDATE refill_leases SET owner='next'")
+				return draft, err
+			}
+			_, err := db.Exec("UPDATE refill_leases SET expires_at=0")
+			return draft, err
+		})
+		if err == nil || !strings.Contains(err.Error(), "expired") {
+			t.Fatalf("takeover=%t: stale publication accepted or retry blocked: %v", takeover, err)
+		}
+	}
+	var owner string
+	if err := db.QueryRow("SELECT owner FROM refill_leases WHERE lang='en'").Scan(&owner); err != nil || owner != "next" {
+		t.Fatalf("stale client removed live owner: %q %v", owner, err)
+	}
+	if _, err := db.Exec("UPDATE refill_leases SET expires_at=0"); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	if err := Refill(ctx, db, lex, "en", 1, func(context.Context, string) (string, error) {
+		calls++
+		return draft, nil
+	}); err != nil || calls != 1 {
+		t.Fatalf("abandoned reservation: %d calls %v", calls, err)
+	}
+}
+
+func TestLongHistoryFavorsRecentDistinctPracticeAndUncoveredSenses(t *testing.T) {
+	db := studyDB(t, filepath.Join(t.TempDir(), "study.db"))
+	// A heavily repeated old topic and one recent dialogue on repeat must
+	// not outweigh a sustained change in interest. Delivery order is reversed.
+	_, err := db.Exec(`INSERT INTO situations VALUES(1,'일상','오래된 관심사'),(2,'여행·이동','새 관심사');
+        WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<101)
+        INSERT INTO practices SELECT 'p'||i, 'en','제목'||i, CASE WHEN i BETWEEN 78 AND 100 THEN 2 ELSE 1 END, i,'f'||i FROM n;
+        INSERT INTO events SELECT 'open'||id,json_object('kind','open','lang','en','practiceId',id,'at',created_at),200-created_at FROM practices;
+        WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<10000)
+        INSERT INTO events SELECT 'repeat'||i,json_object('kind','repeat','lang','en','practiceId','p101','at',101+i),20000-i FROM n;
+        INSERT INTO events VALUES
+          ('a','{"kind":"collect","lang":"en","practiceId":"p101","at":200,"wordId":"w1","source":{"usage":{"sense":"rail"}}}',200),
+          ('b','{"kind":"collect","lang":"en","practiceId":"p101","at":201,"wordId":"w2","source":{"usage":{"sense":"teach"}}}',201),
+          ('c','{"kind":"collect","lang":"ja","at":202,"wordId":"w3","source":{"usage":{"sense":"japanese"}}}',202),
+          ('d','{"kind":"collect","lang":"en","at":203,"wordId":"w4","source":{"usage":{"sense":"manual:free"}}}',203);
+        INSERT INTO practices VALUES('waiting','en','재고',1,102,'waiting');
+        INSERT INTO utterances VALUES('waiting',0,1,'train','기차','');
+        INSERT INTO usages VALUES('waiting',0,0,5,'train','train','rail','기차');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prompt, err := buildPrompt(t.Context(), db, "en", 30_000)
+	if err != nil || !strings.Contains(prompt, `"interest":"여행·이동"`) || !strings.Contains(prompt, `"reviewSenses":["teach"]`) ||
+		strings.Contains(prompt, `"제목90"`) || !strings.Contains(prompt, `"제목91"`) {
+		t.Fatalf("unexpected profile: %v %s", err, prompt)
+	}
+	if _, err := db.Exec(`INSERT INTO events VALUES('e','{"kind":"open","lang":"en","practiceId":"waiting","at":204}',204)`); err != nil {
+		t.Fatal(err)
+	}
+	prompt, err = buildPrompt(t.Context(), db, "en", 30_000)
+	if err != nil || !strings.Contains(prompt, `"rail"`) {
+		t.Fatalf("opened practice still suppresses review: %v %s", err, prompt)
+	}
+}

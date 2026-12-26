@@ -1,0 +1,226 @@
+// Package wire defines the immutable v1 transfer records.
+package wire
+
+import (
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf16"
+	"unicode/utf8"
+)
+
+const Version = 1
+
+type Practice struct {
+	ID        string   `json:"id"`
+	Lang      string   `json:"lang"`
+	Title     string   `json:"title"`
+	Category  string   `json:"category"`
+	Situation string   `json:"situation"`
+	CreatedAt int64    `json:"createdAt"`
+	Lines     []Line   `json:"lines"`
+	Tags      []string `json:"tags,omitempty"`
+}
+
+type Line struct {
+	Mine        bool    `json:"mine"`
+	Text        string  `json:"text"`
+	Translation string  `json:"translation"`
+	Uses        []Usage `json:"uses"`
+	Reading     string  `json:"reading,omitempty"`
+}
+
+type Usage struct {
+	Start   int    `json:"start"`
+	End     int    `json:"end"`
+	Surface string `json:"surface"`
+	Lemma   string `json:"lemma"`
+	Sense   string `json:"sense"`
+	Meaning string `json:"meaning"`
+}
+
+type Source struct {
+	PracticeID string `json:"practiceId"`
+	Line       int    `json:"line"`
+	Usage      Usage  `json:"usage"`
+}
+
+type Progress struct {
+	PracticeID string `json:"practiceId"`
+	FirstAt    *int64 `json:"firstAt,omitempty"`
+	LastAt     *int64 `json:"lastAt,omitempty"`
+	Line       int    `json:"line"`
+	Offset     int    `json:"offset"`
+	SavedAt    *int64 `json:"savedAt,omitempty"`
+}
+
+type Folder struct {
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	WordIDs []string `json:"wordIds"`
+}
+
+type Memory struct {
+	WordID     string  `json:"wordId"`
+	Direction  string  `json:"direction"`
+	Stability  float64 `json:"stability"`
+	Difficulty float64 `json:"difficulty"`
+	LastReview *int64  `json:"lastReview,omitempty"`
+	Due        int64   `json:"due"`
+	Rating     int     `json:"rating"`
+	Algorithm  string  `json:"algorithm"`
+	Parameters string  `json:"parameters"`
+}
+
+type Event struct {
+	ID         string    `json:"id"`
+	Lang       string    `json:"lang"`
+	Kind       string    `json:"kind"`
+	At         int64     `json:"at"`
+	Day        string    `json:"day"`
+	PracticeID string    `json:"practiceId,omitempty"`
+	WordID     string    `json:"wordId,omitempty"`
+	Source     *Source   `json:"source,omitempty"`
+	Progress   *Progress `json:"progress,omitempty"`
+	Folder     *Folder   `json:"folder,omitempty"`
+	Memory     *Memory   `json:"memory,omitempty"`
+	Rating     int       `json:"rating,omitempty"`
+	Direction  string    `json:"direction,omitempty"`
+	Algorithm  string    `json:"algorithm,omitempty"`
+	Parameters string    `json:"parameters,omitempty"`
+}
+
+var idPattern = regexp.MustCompile("^[A-Za-z0-9_-]{1,128}$")
+var reservedID = regexp.MustCompile("^__.*__$")
+
+func validDocumentID(id string) bool {
+	return idPattern.MatchString(id) && !reservedID.MatchString(id)
+}
+
+func validLanguage(s string) bool { return s == "en" || s == "ja" }
+
+func filled(fields ...string) bool {
+	for _, v := range fields {
+		if strings.TrimSpace(v) == "" || !utf8.ValidString(v) {
+			return false
+		}
+	}
+	return true
+}
+
+func unique(fields []string) bool {
+	seen := make(map[string]bool, len(fields))
+	for _, field := range fields {
+		if seen[field] {
+			return false
+		}
+		seen[field] = true
+	}
+	return true
+}
+
+func (u Usage) valid() bool {
+	return u.Start >= 0 && u.End > u.Start && filled(u.Surface, u.Lemma, u.Sense, u.Meaning) &&
+		u.End-u.Start == len(utf16.Encode([]rune(u.Surface)))
+}
+
+// Matches compares UTF-16 units directly so neither half of a surrogate pair
+// can accidentally match a replacement character.
+func (u Usage) Matches(units []uint16) bool {
+	return u.Start >= 0 && u.End > u.Start && u.End <= len(units) &&
+		slices.Equal(units[u.Start:u.End], utf16.Encode([]rune(u.Surface)))
+}
+
+func (p Practice) Validate() error {
+	if !validDocumentID(p.ID) || !validLanguage(p.Lang) || !filled(p.Title, p.Category, p.Situation) ||
+		p.CreatedAt <= 0 || len(p.Lines) < 2 || !filled(p.Tags...) || !unique(p.Tags) {
+		return errors.New("invalid practice metadata")
+	}
+	var mine, other, used bool
+	for i, l := range p.Lines {
+		if !filled(l.Text, l.Translation) || l.Uses == nil {
+			return fmt.Errorf("line %d: missing original, translation or uses", i)
+		}
+		mine = mine || l.Mine
+		other = other || !l.Mine
+		units := utf16.Encode([]rune(l.Text))
+		cursor := 0
+		for _, u := range l.Uses {
+			if !u.valid() || u.Start < cursor || !u.Matches(units) {
+				return fmt.Errorf("line %d: incorrect or overlapping UTF-16 range [%d,%d)", i, u.Start, u.End)
+			}
+			cursor = u.End
+			used = true
+		}
+	}
+	if !mine || !other || !used {
+		return errors.New("both speakers and at least one expression required")
+	}
+	return nil
+}
+
+// Duplicate keys and case-folded names could validate in Go but index
+// differently in SQLite, which queries the sender's original payload.
+func DecodeEvent(data []byte) (Event, error) {
+	var e Event
+	err := json.Unmarshal(data, &e, json.RejectUnknownMembers(true))
+	return e, err
+}
+
+func (m *Memory) valid(word string) bool {
+	if m == nil || m.WordID != word || !filled(word, m.Direction, m.Algorithm, m.Parameters) {
+		return false
+	}
+	if m.LastReview == nil {
+		return m.Rating == 0 && m.Due == 0 && m.Stability == 0 && m.Difficulty == 0
+	}
+	return *m.LastReview > 0 && m.Due > *m.LastReview && m.Rating >= 1 && m.Rating <= 4 &&
+		m.Stability > 0 && m.Difficulty >= 1 && m.Difficulty <= 10
+}
+
+func (e Event) Validate() error {
+	_, err := time.Parse(time.DateOnly, e.Day)
+	if err != nil || !validDocumentID(e.ID) || !validLanguage(e.Lang) || e.At <= 0 {
+		return errors.New("invalid event metadata")
+	}
+	practice := validDocumentID(e.PracticeID)
+	if e.Kind != "grade" && (e.Rating != 0 || e.Direction != "" || e.Algorithm != "" || e.Parameters != "") {
+		return errors.New("unexpected grading fields")
+	}
+	if e.Kind != "collect" && e.Kind != "grade" && (e.WordID != "" || e.Memory != nil) {
+		return errors.New("unexpected memory")
+	}
+	switch e.Kind {
+	case "open", "position", "bookmark", "repeat", "play":
+		p := e.Progress
+		if practice && e.Folder == nil && e.Source == nil && p != nil && p.PracticeID == e.PracticeID &&
+			p.Line >= 0 && p.Offset >= 0 && (p.FirstAt == nil) == (p.LastAt == nil) &&
+			(e.Kind != "open" || (p.LastAt != nil && *p.LastAt == e.At)) {
+			return nil
+		}
+	case "lookup", "collect":
+		s := e.Source
+		if practice && e.Folder == nil && e.Progress == nil && s != nil && s.PracticeID == e.PracticeID &&
+			s.Line >= 0 && s.Usage.valid() && (e.Kind == "lookup" || e.Memory.valid(e.WordID)) {
+			return nil
+		}
+	case "folder", "deleteFolder":
+		f := e.Folder
+		if e.PracticeID == "" && e.Progress == nil && e.Source == nil && f != nil && filled(f.ID, f.Name) &&
+			f.WordIDs != nil && filled(f.WordIDs...) && unique(f.WordIDs) {
+			return nil
+		}
+	case "grade":
+		m := e.Memory
+		if e.PracticeID == "" && e.Progress == nil && e.Source == nil && e.Folder == nil &&
+			m.valid(e.WordID) && m.LastReview != nil && *m.LastReview == e.At &&
+			m.Rating == e.Rating && m.Direction == e.Direction && m.Algorithm == e.Algorithm && m.Parameters == e.Parameters {
+			return nil
+		}
+	}
+	return fmt.Errorf("invalid %q event", e.Kind)
+}

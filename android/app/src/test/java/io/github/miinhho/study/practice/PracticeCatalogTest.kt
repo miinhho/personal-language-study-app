@@ -1,0 +1,104 @@
+package io.github.miinhho.study
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PracticeCatalogTest {
+    private val usage = Usage(7, 13, "got up", "get up", "rise", "일어나다")
+    private val reply = Line(true, "I just got up.", "방금 일어났어.", listOf(usage))
+    private val train = Practice(
+        "train", "en", "막차를 놓칠 것 같아", "여행·이동", "역으로 가는 길", 50,
+        listOf(Line(false, "Which platform?", "몇 번 승강장이야?", emptyList())),
+        tags = listOf("교통"),
+    )
+    private val morning = Practice(
+        "morning", "en", "늦잠을 잔 아침", "일상", "약속 시간 직전", 10,
+        listOf(Line(false, "Are you ready?", "준비됐어?", emptyList()), reply),
+    )
+    private val word = Word("w", "en", "get up", "rise", "일어나다", 1, "2026-12-01", emptyList())
+    private val state = StudyState(practices = listOf(morning, train), now = 100)
+
+    @Test
+    fun coldStartAndOpenedExclusion() {
+        val gated = state.copy(
+            practices = state.practices + train.copy(id = "ja", lang = "ja") + train.copy(id = "empty", lines = emptyList()),
+        )
+        assertEquals(listOf(train, morning), PracticeCatalog(gated).list(0))
+        val progress = mapOf(
+            "morning" to Progress("morning", savedAt = 2),
+            "train" to Progress("train", firstAt = 1, lastAt = 5, savedAt = 4),
+        )
+        val catalog = PracticeCatalog(gated.copy(progress = progress))
+        assertEquals(listOf(morning), catalog.list(0))
+        assertEquals(listOf(train), catalog.list(1))
+        assertEquals(listOf(train, morning), catalog.list(2))
+        assertTrue(PracticeCatalog(gated.copy(progress = progress), train.category).fresh.isEmpty())
+    }
+
+    @Test
+    fun dueOrDifficultUsageBeatsRecencyAndShowsMatchingLine() {
+        fun catalog(memory: Memory) = PracticeCatalog(state.copy(words = listOf(word.copy(memory = memory))))
+        val due = catalog(Memory("w", due = 100, rating = 3))
+        assertEquals(morning, due.list(0).first())
+        assertEquals(reply, due.suggestions.getValue("morning").example)
+        assertEquals("get up", due.suggestions.getValue("morning").keyword)
+        assertEquals(train, due.list(0, PracticeOrder.NEWEST).first())
+        assertEquals(morning, catalog(Memory("w", due = 150, rating = 2)).list(0).first())
+        assertEquals(train, catalog(Memory("w", due = 150, rating = 3)).list(0).first())
+    }
+
+    @Test
+    fun coldStartExampleContainsItsDisplayedExpression() {
+        val suggestion = PracticeCatalog(state).suggestions.getValue(morning.id)
+        assertEquals(reply, suggestion.example)
+        assertEquals(usage.lemma, suggestion.exampleKeyword)
+        assertEquals(0, suggestion.score)
+    }
+
+    @Test
+    fun otherSensesAndLanguagesDoNotBoostMatches() {
+        val words = listOf(word.copy(sense = "organize"), word.copy(lang = "ja"))
+        assertEquals(train, PracticeCatalog(state.copy(words = words)).list(0).first())
+    }
+
+    @Test
+    fun sharedTagsCarryInterestAcrossCategories() {
+        val prior = train.copy(id = "prior", category = "업무", tags = listOf("아침"))
+        val relevant = morning.copy(tags = listOf("아침"))
+        val catalog = PracticeCatalog(
+            state.copy(
+                practices = listOf(prior, relevant, train),
+                progress = mapOf(prior.id to Progress(prior.id, firstAt = 3, lastAt = 4)),
+            ),
+        )
+        assertEquals(listOf(relevant, train), catalog.list(0))
+    }
+
+    @Test
+    fun lastOpenUsesRecordedLocalDateAndNotDeliveryTime() {
+        val progress = mapOf(
+            "train" to Progress("train", firstAt = 1, lastAt = 7),
+            "morning" to Progress("morning", firstAt = 2, lastAt = 6),
+        )
+        val events = listOf(
+            Event("b", "en", "open", 7, "2026-12-05", "train"),
+            Event("a", "en", "open", 1, "2026-12-04", "train"),
+        )
+        val catalog = PracticeCatalog(state.copy(progress = progress, events = events))
+        assertTrue(catalog.fresh.isEmpty())
+        assertEquals(listOf(train, morning), catalog.list(1))
+        assertEquals("2026-12-05", catalog.lastDay(train))
+    }
+
+    @Test
+    fun searchIncludesTranslationLemmaAndContextMeaning() {
+        val catalog = PracticeCatalog(state)
+        for (query in listOf(" just GOT ", "방금", "GET UP", "일어나다")) {
+            assertEquals(query, listOf(PracticeMatch(morning, reply)), catalog.search(query))
+        }
+        assertEquals(PracticeMatch(morning, morning.lines.first()), catalog.search("늦잠").single())
+        assertEquals(listOf(train, morning), catalog.search(" ").map { it.practice })
+        assertTrue(catalog.search("知らない").isEmpty())
+    }
+}
