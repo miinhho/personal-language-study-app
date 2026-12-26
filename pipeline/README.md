@@ -50,6 +50,17 @@ uv run --locked python -X utf8 -m evaluation.check_lookup ../backend/bin/study.e
 `--strict`는 기존 48건에서 단서가 있을 때 언어별 평균 역순위가 개선되는지 검사한다.
 두 평가 모두 별도로 고른 24건의 결과도 보고한다. 이 작은 평가만으로 대화의 자연스러움을 판단할 수 없다.
 
+입력과 검색 방식의 영향을 구분하려면 같은 디렉터리에서 다음 명령을 실행한다.
+
+```powershell
+uv run --locked python -m benchmarks.inputs
+$env:OPENBLAS_NUM_THREADS = "1"
+uv run --locked python -m benchmarks.search --queries 256 --batch 32 --k 20
+```
+
+첫 검사는 표제어만, 풀이만, 두 항목을 함께 인코딩한 경우를 같은 의미 쌍에서 비교한다.
+두 번째 검사는 각 언어의 전체 벡터에서 고정 표본을 질의한다. 자기 자신을 제외한 상위 20개 의미를 기준으로 NumPy와 FAISS의 정확 검색 및 HNSW 근사 검색을 비교한다. 이 수치는 중복 표제어를 제외한 최종 관계망의 품질과 구분한다.
+
 ## 테스트
 
 ```powershell
