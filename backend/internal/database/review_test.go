@@ -48,12 +48,12 @@ func TestReviewCheckpointLeaseAndCascade(t *testing.T) {
 	if got, err := ReviewCheckpoint(ctx, db, "en", "owner", payload, "editor", strings.Repeat("b", 64)); err != nil || got != "" {
 		t.Fatalf("mismatched checkpoint: %q %v", got, err)
 	}
-	for _, stage := range []string{"lexical", "approved", "coverage", "annotations", "listener"} {
+	for _, stage := range []string{"lexical", "approved", "coverage", "annotations", "listener", "annotation_review"} {
 		if err := SaveReviewCheckpoint(ctx, db, "en", "owner", payload, stage, digest, response); err != nil {
 			t.Fatalf("save %s: %v", stage, err)
 		}
 	}
-	for _, stage := range []string{"editor", "lexical", "approved", "coverage", "annotations", "listener"} {
+	for _, stage := range []string{"editor", "lexical", "approved", "coverage", "annotations", "listener", "annotation_review"} {
 		if got, err := ReviewCheckpoint(ctx, db, "en", "owner", payload, stage, digest); err != nil || got != response {
 			t.Fatalf("independent %s checkpoint: %q %v", stage, got, err)
 		}
@@ -143,6 +143,9 @@ func TestListenerCheckpointMigrationPreservesAnnotation(t *testing.T) {
 		t.Fatalf("preserved annotation: %q %v", got, err)
 	}
 	if err := SaveReviewCheckpoint(ctx, db, "ja", "owner", payload, "listener", digest, response); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveReviewCheckpoint(ctx, db, "ja", "owner", payload, "annotation_review", digest, response); err != nil {
 		t.Fatal(err)
 	}
 }

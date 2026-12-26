@@ -64,7 +64,7 @@ func SaveReviewCheckpoint(ctx context.Context, db *sql.DB, lang, owner, payload,
 
 func validCheckpointKey(lang, owner, stage, digest string) bool {
 	switch stage {
-	case "editor", "lexical", "approved", "coverage", "annotations", "listener":
+	case "editor", "lexical", "approved", "coverage", "annotations", "listener", "annotation_review":
 		return studyLanguage(lang) && owner != "" && len(digest) == 64
 	default:
 		return false
