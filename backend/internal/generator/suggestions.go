@@ -158,7 +158,7 @@ func (s suggestions) propose(ctx context.Context, lex *sql.DB, items []wire.Prac
 	return nil
 }
 
-// The two independent passes operate on a frozen transcript. Neither can
+// Independent passes operate on a frozen transcript. Neither can
 // amend a publication decision or change the wording used for review.
 func (r reviewSession) enrich(ctx context.Context, lex *sql.DB, items []wire.Practice) error {
 	if len(items) == 0 || r.source.Annotate == nil {
@@ -204,7 +204,18 @@ func (r reviewSession) enrich(ctx context.Context, lex *sql.DB, items []wire.Pra
 	if err != nil {
 		return err
 	}
-	repairs := extras.confirm(items, raw)
+	repairs, fallbacks := extras.confirmWithFallback(items, raw)
+	// Quarantine dictionary links until a separate bilingual check. A
+	// valid translation can otherwise mask a link to an unrelated domain.
+	for id, cards := range extras {
+		extras[id] = slices.DeleteFunc(cards, func(c spanCandidate) bool {
+			if strings.HasPrefix(c.Usage.Sense, "chunk:") {
+				return false
+			}
+			repairs[id] = append(repairs[id], c)
+			return true
+		})
+	}
 	if len(repairs) > 0 {
 		evidence, err := r.annotationPass(proofCtx, items, repairs, "annotation_review")
 		if err != nil {
@@ -215,6 +226,17 @@ func (r reviewSession) enrich(ctx context.Context, lex *sql.DB, items []wire.Pra
 			extras[id] = append(extras[id], verified...)
 		}
 	}
+	// Both cards passed the first proof. Retain the contextual phrase only
+	// when the separate bilingual proof did not verify its dictionary link.
+	for id, phrases := range fallbacks {
+		for _, phrase := range phrases {
+			if !slices.ContainsFunc(repairs[id], func(c spanCandidate) bool {
+				return c.Line == phrase.Line && c.Usage.Start == phrase.Usage.Start && c.Usage.End == phrase.Usage.End
+			}) {
+				extras[id] = append(extras[id], phrase)
+			}
+		}
+	}
 	for i := range items {
 		extras.attach(&items[i])
 	}
@@ -222,6 +244,7 @@ func (r reviewSession) enrich(ctx context.Context, lex *sql.DB, items []wire.Pra
 }
 
 type annotationVote struct {
+	Test    string `json:"test,omitempty"`
 	Option  *int   `json:"option"`
 	Line    *int   `json:"line"`
 	Surface string `json:"surface"`
@@ -252,7 +275,13 @@ func (v annotationVote) resolve(options []spanCandidate) int {
 }
 
 func (s suggestions) confirm(items []wire.Practice, raw string) suggestions {
+	repairs, _ := s.confirmWithFallback(items, raw)
+	return repairs
+}
+
+func (s suggestions) confirmWithFallback(items []wire.Practice, raw string) (suggestions, suggestions) {
 	repairs := make(suggestions)
+	fallbacks := make(suggestions)
 	var reports []annotationRow
 	pending := maps.Clone(s)
 	clear(s)
@@ -267,6 +296,7 @@ func (s suggestions) confirm(items []wire.Practice, raw string) suggestions {
 		if seen[index] {
 			delete(s, id)
 			delete(repairs, id)
+			delete(fallbacks, id)
 			continue
 		}
 		seen[index] = true
@@ -276,6 +306,7 @@ func (s suggestions) confirm(items []wire.Practice, raw string) suggestions {
 		}
 		type occurrence struct{ line, start, end int }
 		picks := make(map[occurrence]int)
+		phrases := make(map[occurrence]int)
 		for _, vote := range keep {
 			idx := vote.resolve(pending[id])
 			if idx < 0 {
@@ -283,6 +314,13 @@ func (s suggestions) confirm(items []wire.Practice, raw string) suggestions {
 			}
 			c := pending[id][idx]
 			key := occurrence{c.Line, c.Usage.Start, c.Usage.End}
+			if strings.HasPrefix(c.Usage.Sense, "chunk:") {
+				if prev, exists := phrases[key]; !exists {
+					phrases[key] = idx
+				} else if prev != idx {
+					phrases[key] = -1
+				}
+			}
 			prev, exists := picks[key]
 			switch {
 			case !exists:
@@ -323,6 +361,11 @@ func (s suggestions) confirm(items []wire.Practice, raw string) suggestions {
 			if j, ok := picks[key]; ok {
 				if j == i {
 					s[id] = append(s[id], c)
+					if !strings.HasPrefix(c.Usage.Sense, "chunk:") {
+						if phrase, ok := phrases[key]; ok && phrase >= 0 {
+							fallbacks[id] = append(fallbacks[id], pending[id][phrase])
+						}
+					}
 				}
 			} else if fix := fixes[i]; fix != "" {
 				c.Usage.Meaning = fix
@@ -330,7 +373,7 @@ func (s suggestions) confirm(items []wire.Practice, raw string) suggestions {
 			}
 		}
 	}
-	return repairs
+	return repairs, fallbacks
 }
 
 func (s suggestions) attach(p *wire.Practice) {

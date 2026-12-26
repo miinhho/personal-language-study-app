@@ -58,7 +58,7 @@ func TestRetryOnlyUnansweredDialogueAndRejoinOriginalIndexes(t *testing.T) {
 func TestProofRejectsMalformedKeepAndPreservesEmptyVote(t *testing.T) {
 	for _, keep := range []string{`[0]`, `[null]`, `[{}]`, `null`, `[]`} {
 		row := annotationRow{Keep: []byte(keep)}
-		if row.valid(wire.Practice{}, true) != (keep == "[]") {
+		if row.valid(wire.Practice{}, "annotations", nil) != (keep == "[]") {
 			t.Error(keep)
 		}
 	}
@@ -150,5 +150,22 @@ func TestDictionaryApprovalHasPriorityRegardlessOfOrder(t *testing.T) {
 		} else if len(s["p"]) != 1 || s["p"][0].Usage.Sense != "dict" {
 			t.Fatal(order)
 		}
+	}
+}
+
+func TestBilingualProofBindsEvidenceToOfferedCard(t *testing.T) {
+	options := []spanCandidate{{Line: 0, Usage: wire.Usage{Surface: "rail", Meaning: "철도"}}}
+	for _, tc := range []struct {
+		test string
+		want bool
+	}{{"", false}, {"unverified", false}, {"열차가 다니는 철도를 가리킨다.", true}} {
+		row := annotationRow{Keep: []byte(`[{"line":0,"surface":"rail","meaning":"철도","test":"` + tc.test + `"}]`)}
+		if row.valid(wire.Practice{}, "annotation_review", options) != tc.want {
+			t.Error(tc)
+		}
+	}
+	row := annotationRow{Keep: []byte("[]"), Repairs: []annotationVote{{Option: new(1), Line: new(0), Surface: "rail", Meaning: "철길"}}}
+	if row.valid(wire.Practice{}, "annotations", options) {
+		t.Fatal("checkpointed a repair to a nonexistent card")
 	}
 }

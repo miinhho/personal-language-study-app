@@ -36,6 +36,7 @@ func TestOnlyConfirmedSpansReachThePublishedDialogue(t *testing.T) {
 			}
 			p.Lines[2].Text = "Tram?"
 			items := []wire.Practice{p}
+			proofCalls := 0
 			s := StockSource{Request: func(_ context.Context, prompt string) (string, error) {
 				if strings.Contains(prompt, "Review data:") {
 					return `[{"index":0,"decision":"ok"}]`, nil
@@ -47,7 +48,18 @@ func TestOnlyConfirmedSpansReachThePublishedDialogue(t *testing.T) {
 					return `[{"index":0,"decision":"ok","translations":{"0":null},"add":` + tc.add + `}]`, nil
 				}
 				if strings.Contains(prompt, "Options by dialogue") {
-					return `[{"index":0,"keep":` + tc.keep + `}]`, nil
+					proofCalls++
+					if proofCalls == 2 && strings.HasPrefix(tc.name, "wrong") {
+						return `[{"index":0,"keep":[]}]`, nil
+					}
+					if proofCalls == 2 && tc.want == 1 && !strings.Contains(prompt, "Bilingual context") {
+						t.Fatal(prompt)
+					}
+					keep := tc.keep
+					if proofCalls == 2 {
+						keep = strings.ReplaceAll(keep, `"option":`, `"test":"노면전차라는 교통수단이다.","option":`)
+					}
+					return `[{"index":0,"keep":` + keep + `}]`, nil
 				}
 				if strings.Contains(prompt, "Tram") && strings.Contains(prompt, "노면전차") {
 					t.Error("optional proof contaminated release")
@@ -70,6 +82,9 @@ func TestOnlyConfirmedSpansReachThePublishedDialogue(t *testing.T) {
 			}
 			if err != nil || len(ready) != 1 {
 				t.Fatal(err)
+			}
+			if (tc.want == 1 || strings.HasPrefix(tc.name, "wrong")) && proofCalls != 2 {
+				t.Fatal(proofCalls)
 			}
 			got := ready[0]
 			if !slices.Equal(run.focus[got.ID], []string{"rail"}) {

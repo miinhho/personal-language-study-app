@@ -59,19 +59,23 @@ type annotationRow struct {
 	Keep         jsontext.Value   `json:"keep,omitzero"`
 }
 
-func (r annotationRow) valid(p wire.Practice, proof bool) bool {
-	if proof {
+func (r annotationRow) valid(p wire.Practice, stage string, options []spanCandidate) bool {
+	if stage != "coverage" {
 		var votes []*annotationVote
 		if r.Keep.Kind() != '[' || json.Unmarshal(r.Keep, &votes) != nil {
 			return false
 		}
 		for _, fix := range r.Repairs {
-			if fix.Option == nil || *fix.Option < 0 || fix.Line == nil || *fix.Line < 0 || *fix.Line >= len(p.Lines) || fix.Surface == "" || !releaseKorean(fix.Meaning) {
+			if fix.Option == nil || *fix.Option < 0 || *fix.Option >= len(options) || fix.Line == nil || !releaseKorean(fix.Meaning) {
+				return false
+			}
+			c := options[*fix.Option]
+			if c.Line != *fix.Line || c.Usage.Surface != fix.Surface {
 				return false
 			}
 		}
 		for _, vote := range votes {
-			if vote == nil || vote.Line == nil || vote.Surface == "" || vote.Meaning == "" {
+			if vote == nil || vote.resolve(options) < 0 || stage == "annotation_review" && !releaseKorean(vote.Test) {
 				return false
 			}
 		}
@@ -127,6 +131,9 @@ func (r reviewSession) annotationPass(ctx context.Context, items []wire.Practice
 	proof := stage != "coverage"
 	prompt := func(rows []wire.Practice) string {
 		data := candidates.prompt(rows, proof)
+		if stage == "annotation_review" && data != "" {
+			return `Audit each proposed card against the already reviewed bilingual dialogue. In each keep object FIRST include an extra "test" field in Korean. Identify the actual referent and grammatical role in this exchange, then say what substituting the literal dictionary definition would mean here. A metonymic association, shared translation, or related topic is insufficient. The referent must be the SAME kind of entity as the definition, with matching domain and syntactic function. A finished item is distinct from raw material, a preposition taking an object is distinct from an adverb, a specialized field requires explicit evidence. If the substitution changes the meaning, or there is doubt, omit the option. For contextual phrases test the revised wording directly against the original span. Bilingual context by dialogue and line index: ` + bilingualContext(rows) + "\n" + data
+		}
 		if data != "" && stage == "annotations" {
 			return "When an exact reusable contextual phrase has an inaccurate, unnatural or underspecified Korean gloss, omit it from keep and give a corrected translation in a separate repairs array on that same dialogue. For each repair copy the original option number, line, surface and provide a new meaning. Preserve speaker, time, question polarity, negation, and scope. Reject fragments and wrong dictionary senses outright; never repair them. Never omit a useful clause merely because a longer one includes it. Use [] when no repair is needed. " + data
 		}
@@ -158,7 +165,7 @@ func (r reviewSession) annotationPass(ctx context.Context, items []wire.Practice
 			if proof && len(candidates[p.ID]) == 0 {
 				continue
 			}
-			if row, ok := accepted[i]; ok && row.Index != nil && *row.Index == i && row.valid(items[i], proof) {
+			if row, ok := accepted[i]; ok && row.Index != nil && *row.Index == i && row.valid(items[i], stage, candidates[items[i].ID]) {
 				rows = append(rows, row)
 			} else {
 				indexes = append(indexes, i)
@@ -199,7 +206,7 @@ func (r reviewSession) annotationPass(ctx context.Context, items []wire.Practice
 				continue
 			}
 			seen[i] = true
-			if row.valid(items[i], proof) {
+			if row.valid(items[i], stage, candidates[items[i].ID]) {
 				row.Index = new(i)
 				accepted[i] = row
 			}
@@ -214,4 +221,15 @@ func (r reviewSession) annotationPass(ctx context.Context, items []wire.Practice
 			}
 		}
 	}
+}
+
+func bilingualContext(items []wire.Practice) string {
+	lines := make([][]string, len(items))
+	for i, p := range items {
+		for _, l := range p.Lines {
+			lines[i] = append(lines[i], l.Translation)
+		}
+	}
+	data, _ := json.Marshal(lines)
+	return string(data)
 }

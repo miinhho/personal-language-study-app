@@ -1,0 +1,114 @@
+package generator
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
+)
+
+func TestEnrichRetainsApprovedPhraseWhenDictionaryProofFails(t *testing.T) {
+	lex, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lex.Close()
+	if _, err := lex.Exec(`CREATE TABLE senses(id,lang,lemma,gloss);
+		CREATE TABLE forms(lemma,sense);
+		CREATE TABLE usage_hints(sense,part_of_speech);
+		INSERT INTO senses VALUES ('bank','en','bank on','to rely on someone');
+		INSERT INTO usage_hints VALUES ('bank','verb');`); err != nil {
+		t.Fatal(err)
+	}
+	for _, dictionaryOK := range []bool{false, true} {
+		t.Run(fmt.Sprint(dictionaryOK), func(t *testing.T) {
+			p := wire.Practice{
+				ID: "p", Lang: "en", Title: "Help", Category: "friends",
+				Situation: "Asking for help", CreatedAt: 1,
+				Lines: []wire.Line{
+					{Mine: true, Text: "You can bank on me.", Translation: "저를 믿으셔도 돼요.", Uses: []wire.Usage{}},
+					{Text: "Sure.", Translation: "물론이죠.", Uses: []wire.Usage{
+						{Start: 0, End: 4, Surface: "Sure", Lemma: "sure", Sense: "sure", Meaning: "물론"},
+					}},
+				},
+			}
+			translations := map[int]any{}
+			for i := range boundaryOptions(p.Lines[0], 0, p.Lang, 0) {
+				translations[i] = nil
+			}
+			values, err := json.Marshal(translations)
+			if err != nil {
+				t.Fatal(err)
+			}
+			calls := 0
+			source := StockSource{Annotate: func(_ context.Context, prompt string) (string, error) {
+				calls++
+				switch calls {
+				case 1:
+					return `{"index":0,"translations":` + string(values) +
+						`,"add":[{"line":0,"surface":"bank on","definition":"to rely on someone","meaning":"의지하다"}],` +
+						`"chunks":[{"line":0,"surface":"bank on","meaning":"믿고 의지하다"}]}`, nil
+				case 2:
+					return `{"index":0,"keep":[{"option":0,"line":0,"surface":"bank on","meaning":"의지하다"},` +
+						`{"option":1,"line":0,"surface":"bank on","meaning":"믿고 의지하다"}]}`, nil
+				case 3:
+					if !strings.Contains(prompt, "Audit each proposed card") {
+						t.Fatal("missing bilingual review")
+					}
+					if dictionaryOK {
+						return `{"index":0,"keep":[{"test":"의지하는 행동을 가리키는 동사다.","option":0,"line":0,"surface":"bank on","meaning":"의지하다"}]}`, nil
+					}
+					return `{"index":0,"keep":[]}`, nil
+				default:
+					t.Fatal("unexpected review")
+					return "", nil
+				}
+			}}
+			run := source.session(nil, "en", "test")
+			items := []wire.Practice{p}
+			if err := run.enrich(t.Context(), lex, items); err != nil || calls != 3 {
+				t.Fatalf("enrich: %v, calls %d", err, calls)
+			}
+			line := items[0].Lines[0]
+			if dictionaryOK {
+				if len(line.Uses) != 1 || len(line.Chunks) != 0 || line.Uses[0].Sense != "bank" {
+					t.Fatalf("expected dictionary only: %+v", line)
+				}
+			} else if len(line.Uses) != 0 || len(line.Chunks) != 1 || line.Chunks[0].Meaning != "믿고 의지하다" {
+				t.Fatalf("expected approved phrase only: %+v", line)
+			}
+			if err := items[0].Validate(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestContextualFallbackRequiresUniqueFirstProof(t *testing.T) {
+	items := []wire.Practice{{ID: "p"}}
+	options := []spanCandidate{
+		{Usage: wire.Usage{End: 7, Surface: "bank on", Sense: "dict", Meaning: "의지하다"}},
+		{Usage: wire.Usage{End: 7, Surface: "bank on", Sense: "chunk:p", Meaning: "믿다"}},
+		{Usage: wire.Usage{End: 7, Surface: "bank on", Sense: "chunk:q", Meaning: "기대다"}},
+	}
+	for _, votes := range []string{
+		`{"option":0,"line":0,"surface":"bank on","meaning":"의지하다"},{"option":1,"line":0,"surface":"bank on","meaning":"믿다"},{"option":2,"line":0,"surface":"bank on","meaning":"기대다"}`,
+		`{"option":2,"line":0,"surface":"bank on","meaning":"기대다"},{"option":1,"line":0,"surface":"bank on","meaning":"믿다"},{"option":0,"line":0,"surface":"bank on","meaning":"의지하다"}`,
+	} {
+		s := suggestions{"p": append([]spanCandidate(nil), options...)}
+		_, fallback := s.confirmWithFallback(items, `{"index":0,"keep":[`+votes+`]}`)
+		if len(fallback["p"]) != 0 {
+			t.Fatalf("ambiguous phrase was retained: %+v", fallback)
+		}
+	}
+	s := suggestions{"p": append([]spanCandidate(nil), options...)}
+	const row = `{"index":0,"keep":[{"option":0,"line":0,"surface":"bank on","meaning":"의지하다"},{"option":1,"line":0,"surface":"bank on","meaning":"믿다"}]}`
+	_, fallback := s.confirmWithFallback(items, row+"\n"+row)
+	if len(s) != 0 || len(fallback) != 0 {
+		t.Fatalf("duplicate dialogue retained an approval: %v %v", s, fallback)
+	}
+}
