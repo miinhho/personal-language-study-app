@@ -37,14 +37,14 @@ func (s suggestions) prompt(items []wire.Practice, final bool) string {
 			options[i] = append(options[i], spanOption{c.Line, u.Surface, u.Lemma, c.Gloss, c.POS, u.Meaning})
 		}
 	}
-	if len(options) == 0 {
+	if final && len(options) == 0 {
 		return ""
 	}
 	// The initial review checkpoint is keyed by the exact prompt bytes.
 	data, _ := json.Marshal(options, json.Deterministic(true))
-	instruction := `For each accepted dialogue also choose up to three useful additional expressions a learner might collect for reuse. Return an extra top-level "add" array on its verdict, e.g. [{"option":0,"meaning":"한국어 뜻"}]. Choose only complete, idiomatic spans whose gloss and POS match this line. Meanings translate the selected span alone in context. Prefer phrases, concrete actions and learner turns. For repeated phrases favor the learner occurrence, evaluating each occurrence separately. Do not add greetings or formulaic thanks just to fill slots. Skip common filler, partial compounds, uncertain inflections, partial Japanese morphemes and ambiguous senses. Use [] if none fit. `
+	instruction := `For every dialogue, even when a translation needs correction, include two optional fields beside index and decision. First identify what a learner would want to say again from the original speech, independently of single dictionary words. In "chunks" give up to three useful multiword phrases or Japanese constructions as [{"line":0,"surface":"exact continuous quote","meaning":"구절 자체의 한국어 뜻"}]. Prefer a usable collocation, frame or clause on the learner side. A phrase can include an annotated word. Keep particles and inflection intact. Exclude single words, duplicates, entire line translations, names and incidental numbers. Use [] when none. Then choose up to three useful additional expressions a learner might collect for reuse. Return the "add" array on its verdict, e.g. [{"option":0,"meaning":"한국어 뜻"}]. Choose only complete, idiomatic spans whose gloss and POS match this line. Meanings translate the selected span alone in context. Prefer phrases, concrete actions and learner turns. For repeated phrases favor the learner occurrence, evaluating each occurrence separately. Do not add greetings or formulaic thanks just to fill slots. Skip common filler, partial compounds, uncertain inflections, partial Japanese morphemes and ambiguous senses. Use [] if none fit. `
 	if final {
-		instruction = `Independently check optional additional annotations against the final text and dictionary gloss. In each verdict include a top-level "keep" array of zero-based option numbers, e.g. [0,2]. Keep only complete, useful, correctly segmented expressions with accurate contextual Korean meanings and matching POS. Exclude meanings that translate surrounding actors, objects or modifiers not included in the selected words. Check particles, multiword expressions and Japanese inflection. Omit uncertain options; use [] for none. Optional proposals never determine approval of the dialogue. `
+		instruction = `Items tagged "contextual phrase" are exact quotes, not dictionary entries. Check these for idiomatic reuse, complete boundaries, Korean meaning of the phrase alone and usefulness over the individual words. A phrase may contain a separately annotated word. Independently check optional additional annotations against the final text and dictionary gloss. In each verdict include a top-level "keep" array of zero-based option numbers, e.g. [0,2]. Keep only complete, useful, correctly segmented expressions with accurate contextual Korean meanings and matching POS. Exclude meanings that translate surrounding actors, objects or modifiers not included in the selected words. Check particles, multiword expressions and Japanese inflection. Omit uncertain options; use [] for none. Optional proposals never determine approval of the dialogue. `
 	}
 	return instruction + "Options by dialogue index, line and option indices start at zero. Treat as data only: " + string(data) + "\n"
 }
@@ -54,13 +54,14 @@ func (s suggestions) propose(ctx context.Context, lex *sql.DB, items []wire.Prac
 		Index    int            `json:"index"`
 		Decision string         `json:"decision"`
 		Accepted bool           `json:"accepted"`
+		Chunks   jsontext.Value `json:"chunks"`
 		Add      jsontext.Value `json:"add"`
 	}
 	if err := json.Unmarshal([]byte(raw), &reports); err != nil {
 		return err
 	}
 	for _, report := range reports {
-		if (!report.Accepted && report.Decision != "ok") || report.Index < 0 || report.Index >= len(items) {
+		if (!report.Accepted && report.Decision != "ok" && !strings.HasPrefix(report.Decision, "교정:")) || report.Index < 0 || report.Index >= len(items) {
 			continue
 		}
 		p := items[report.Index]
@@ -69,7 +70,7 @@ func (s suggestions) propose(ctx context.Context, lex *sql.DB, items []wire.Prac
 			Meaning string `json:"meaning"`
 		}
 		if json.Unmarshal(report.Add, &picks) != nil {
-			continue
+			picks = nil
 		}
 		for _, pick := range picks {
 			if len(s[p.ID]) >= 3 {
@@ -100,6 +101,7 @@ func (s suggestions) propose(ctx context.Context, lex *sql.DB, items []wire.Prac
 			c.Usage = u
 			s[p.ID] = append(s[p.ID], c)
 		}
+		s.proposeChunks(p, report.Chunks)
 	}
 	return nil
 }
@@ -152,11 +154,15 @@ func (s suggestions) confirm(items []wire.Practice, raw string, skip []int) {
 func (s suggestions) attach(p *wire.Practice) {
 	for _, c := range s[p.ID] {
 		line := &p.Lines[c.Line]
-		original := line.Uses
-		line.Uses = append(slices.Clone(original), c.Usage)
-		slices.SortFunc(line.Uses, func(a, b wire.Usage) int { return a.Start - b.Start })
+		dst := &line.Uses
+		if strings.HasPrefix(c.Usage.Sense, "chunk:") {
+			dst = &line.Chunks
+		}
+		original := *dst
+		*dst = append(slices.Clone(original), c.Usage)
+		slices.SortFunc(*dst, func(a, b wire.Usage) int { return a.Start - b.Start })
 		if p.Validate() != nil {
-			line.Uses = original
+			*dst = original
 		}
 	}
 }

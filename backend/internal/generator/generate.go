@@ -82,6 +82,14 @@ func parse(ctx context.Context, lexicon *sql.DB, src io.Reader, requested string
 	if err := json.Unmarshal(data, &p, json.RejectUnknownMembers(true)); err != nil {
 		return p, err
 	}
+	// Only the independently reviewed enrichment step can supply chunks.
+	if requested != "" {
+		for _, line := range p.Lines {
+			if len(line.Chunks) > 0 {
+				return p, errors.New("unreviewed chunks in draft")
+			}
+		}
+	}
 	if requested != "" && requested != p.Lang {
 		return p, errors.New("wrong requested language")
 	}

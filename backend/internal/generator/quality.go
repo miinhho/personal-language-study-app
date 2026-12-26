@@ -282,6 +282,7 @@ func CheckReview(raw string, count int) ([]string, error) {
 		return nil, fmt.Errorf("negative draft count")
 	}
 	var reports []struct {
+		Chunks   json.RawMessage `json:"chunks,omitempty"`
 		Add      json.RawMessage `json:"add,omitempty"`
 		Decision *string         `json:"decision,omitempty"`
 		Index    *int            `json:"index"`
