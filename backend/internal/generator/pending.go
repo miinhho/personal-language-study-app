@@ -2,6 +2,7 @@ package generator
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
@@ -12,6 +13,8 @@ import (
 // Keep the original task constraints across restarts. Recent scenes, however,
 // are read again so editorial review sees the latest published inventory.
 type pendingGroup struct {
+	RunID    string
+	Scenes   []sceneBrief
 	Version  int
 	Count    int
 	Raw      string
@@ -23,7 +26,7 @@ type pendingGroup struct {
 }
 
 func (g pendingGroup) restore(current plan) plan {
-	return plan{stockSenses: current.stockSenses, Target: g.Target, Interest: g.Interest, UnreadByCategory: g.Unread, seen: g.Seen,
+	return plan{Curriculum: current.Curriculum, PriorScenes: current.PriorScenes, stockSenses: current.stockSenses, Target: g.Target, Interest: g.Interest, UnreadByCategory: g.Unread, seen: g.Seen,
 		deferred: g.Deferred, RecentByCategory: current.RecentByCategory}
 }
 
@@ -37,6 +40,9 @@ func (s StockSource) prepare(ctx context.Context, db *sql.DB, lang, owner string
 		calls := 3
 		if payload == "" {
 			calls++
+			if s.Planned {
+				calls++
+			}
 		}
 		if err := s.BeforeGroup(calls); err != nil {
 			return group, "", err
@@ -46,6 +52,12 @@ func (s StockSource) prepare(ctx context.Context, db *sql.DB, lang, owner string
 		if err := json.Unmarshal([]byte(payload), &group, json.RejectUnknownMembers(true)); err != nil {
 			return group, "", err
 		}
+		if group.RunID == "" {
+			group.RunID = rand.Text()
+		}
+		if len(group.Scenes) > 0 && len(group.Scenes) != group.Count {
+			return group, "", errors.New("staged scene count mismatch")
+		}
 		if group.Version != 1 || group.Count < 1 || group.Count > 5 || (group.Target != nil && group.Count != 1) {
 			return group, "", errors.New("invalid staged review group")
 		}
@@ -54,15 +66,35 @@ func (s StockSource) prepare(ctx context.Context, db *sql.DB, lang, owner string
 	if request.Target != nil {
 		n = 1
 	}
+	group.RunID = rand.Text()
+	run := s.session(db, lang, group.RunID)
+	if s.Planned {
+		request.PriorScenes = request.PriorScenes[:min(12, len(request.PriorScenes))]
+		planning, err := scenePrompt(request, lang, n)
+		if err != nil {
+			return group, "", err
+		}
+		raw, err := run.ask(ctx, "plan", planningFeedback(planning, feedback))
+		if err != nil {
+			return group, "", err
+		}
+		group.Scenes, err = parseScenes(raw, request, n)
+		if err != nil {
+			return group, "", rejectedDraft(err)
+		}
+	}
 	prompt, err := request.prompt(lang, n)
 	if err != nil {
 		return group, "", err
 	}
-	raw, err := s.Request(ctx, repairPrompt(prompt, feedback))
+	if len(group.Scenes) > 0 {
+		prompt += "\n" + sceneInstructions(group.Scenes)
+	}
+	raw, err := run.ask(ctx, "draft", repairPrompt(prompt, feedback))
 	if err != nil {
 		return group, "", err
 	}
-	group = pendingGroup{Version: 1, Count: n, Raw: raw, Target: request.Target, Interest: request.Interest,
+	group = pendingGroup{RunID: group.RunID, Scenes: group.Scenes, Version: 1, Count: n, Raw: raw, Target: request.Target, Interest: request.Interest,
 		Unread: request.UnreadByCategory, Seen: request.seen, Deferred: request.deferred}
 	encoded, err := json.Marshal(group)
 	if err != nil {
@@ -73,5 +105,8 @@ func (s StockSource) prepare(ctx context.Context, db *sql.DB, lang, owner string
 }
 
 func sameTarget(a, b *reviewTarget) bool {
-	return a != nil && b != nil && a.Sense == b.Sense && a.Lemma == b.Lemma
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Sense == b.Sense && a.Lemma == b.Lemma
 }

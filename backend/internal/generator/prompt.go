@@ -43,6 +43,10 @@ type reviewTarget struct {
 }
 
 type plan struct {
+	FunctionPractice []database.FunctionPractice `json:"-"`
+	Curriculum       curriculum                  `json:"-"`
+	PriorScenes      []string                    `json:"-"`
+
 	stockSenses      map[string]bool
 	deferred         map[string]int
 	UnreadByCategory map[string]int      `json:"unreadByCategory,omitempty"`
