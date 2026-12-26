@@ -10,25 +10,56 @@ import (
 // Propose both sides of subordinate clauses, and the predicate under
 // polite requests and coordinated actions. These are competing hypotheses;
 // grammar, reuse and meanings must still be checked in context.
+const englishAuxiliary = `(?:am|is|are|was|were|has|have|had|do|does|did|can|will|would|could|may|might|must|should)(?:n[’']t)?`
+
 var (
-	finite      = regexp.MustCompile(`(?i) (?:am|is|are|was|were|has|have|had|do|does|did|can|will|would|could|may|might|must|should)(?:n[’']t)? `)
-	subordinate = regexp.MustCompile(`(?i) (when|while|before|after|because|if|since|unless|until|although|once|as soon as) `)
-	actionStart = regexp.MustCompile(`(?i)(?:^(?:(?:could|can|would|will|may|shall|should|do|did) (?:i|we|you|they|he|she) |(?:i|we|you|they|he|she)(?:['’](?:d|ll)| (?:can|could|would|will|should|must)) )| (?:and|or|to) )`)
+	finite     = regexp.MustCompile(`(?i) ` + englishAuxiliary + ` `)
+	clauseLink = regexp.MustCompile(`(?i)(?:^| )(so that|as soon as|when|while|before|after|because|if|since|unless|until|although|once|whether|that|so|and|but|or) `)
+	// Only split ambiguous connectors before an apparent subject and finite
+	// predicate. A noun phrase ("after dinner") or degree adverb ("so much")
+	// alone cannot support a detached clause.
+	clauseSubject     = regexp.MustCompile(`(?i)^(?:i|you|we|they|he|she|it|there)(?:['’](?:m|re|s|ve|ll|d))? [a-z]`)
+	nominalPredicate  = regexp.MustCompile(`(?i)^(?:a|an|the|our|my|your|their|his|her|this|that|these|those) (?:[a-z'-]+ ){1,3}(?:[a-z]+ed|` + englishAuxiliary + `)(?: |$)`)
+	nominalComplement = regexp.MustCompile(`(?i)^(?:it|this|that|he|she|they|we|you|i) (?:is|are|was|were|am) ((?:a|an|the) .+)$`)
+	actionStart       = regexp.MustCompile(`(?i)(?:^(?:(?:could|can|would|will|may|shall|should|do|did) (?:i|we|you|they|he|she) |(?:i|we|you|they|he|she)(?:['’](?:d|ll)| (?:can|could|would|will|should|must)) )| (?:and|or|to) )`)
 )
 
 func englishBoundaries(text string, add func(string)) {
 	text = strings.TrimSpace(text)
-	// A finite auxiliary can separate a multiword subject (including
-	// nominalized actions) from its complete predicate.
+	// Test the dependent clause before splitting the main predicate. A
+	// later auxiliary may belong to the subordinate subject, not the matrix.
+	for _, loc := range clauseLink.FindAllStringSubmatchIndex(text, 4) {
+		marker := strings.ToLower(text[loc[2]:loc[3]])
+		body := strings.TrimSuffix(text[loc[1]:], "?")
+		finiteBody := clauseSubject.MatchString(body) || nominalPredicate.MatchString(body)
+		switch marker {
+		case "so", "so that", "that", "whether", "and", "or", "but":
+			if !finiteBody {
+				continue
+			}
+		}
+		if loc[0] > 0 {
+			add(text[:loc[0]])
+		}
+		add(text[loc[2]:])
+		if !finiteBody {
+			continue
+		}
+		add(body)
+		if noun := nominalComplement.FindStringSubmatch(body); noun != nil {
+			add(noun[1])
+		}
+		if loc[0] == 0 {
+			return
+		}
+		text = text[:loc[0]]
+		break
+	}
 	if loc := finite.FindStringIndex(text); loc != nil {
 		add(text[:loc[0]])
 		if !strings.HasSuffix(text, "?") {
 			add(text[loc[0]+1:])
 		}
-	}
-	for _, loc := range subordinate.FindAllStringIndex(text, 3) {
-		add(text[:loc[0]])
-		add(text[loc[0]+1:])
 	}
 	for _, loc := range actionStart.FindAllStringIndex(text, 4) {
 		action := strings.TrimRight(text[loc[1]:], "?")
