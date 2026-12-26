@@ -10,6 +10,7 @@ import io.github.miinhho.study.data.StudyRepository
 import io.github.miinhho.study.model.Event
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.expressions
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -102,14 +103,28 @@ class FirebaseEmulatorTest {
         check(practices.map { it.id }.distinct().size == practices.size) { "Duplicate practice ID" }
         val counts = practices.groupingBy { it.lang }.eachCount()
         check(counts.keys == setOf("en", "ja")) { "Expected English and Japanese practices" }
-        val selections = listOf("en", "ja").associateWith { lang ->
+        val selections = listOf("en", "ja").flatMap { lang ->
             val sense = System.getenv("STUDY_LIVE_SENSE_${lang.uppercase()}")
-            practices.asSequence().filter { it.lang == lang }.flatMap { practice ->
+            val all = practices.filter { it.lang == lang }
+            val ordinary = all.asSequence().flatMap { practice ->
                 practice.lines.asSequence().flatMapIndexed { index, line ->
                     line.uses.asSequence().map { Source(practice.id, index, it) }
                 }
-            }.firstOrNull { sense == null || it.usage.sense == sense }
+            }.toList()
+            val chunks = all.flatMap { practice ->
+                practice.lines.flatMapIndexed { index, line ->
+                    line.chunks.map { Source(practice.id, index, it) }
+                }
+            }
+            val chosen = ordinary.firstOrNull { sense == null || it.usage.sense == sense }
                 ?: error("No matching $lang sense in fixture: $sense")
+            val overlap = chunks.firstNotNullOfOrNull { chunk ->
+                ordinary.firstOrNull { word ->
+                    word.practiceId == chunk.practiceId && word.line == chunk.line &&
+                        word.usage.start < chunk.usage.end && chunk.usage.start < word.usage.end
+                }?.let { listOf(it, chunk) }
+            }
+            ((overlap ?: chunks.take(1)) + chosen).distinctBy { it.usage.sense }
         }
         val directory = File(System.getenv("STUDY_LIVE_RETURN_DIR") ?: "../../data/audit6/return").canonicalFile
         check(directory.isDirectory || directory.mkdirs()) { "Cannot create $directory" }
@@ -150,13 +165,15 @@ class FirebaseEmulatorTest {
                     assertTrue(read("practices/${practice.id}").getJSONObject("acked").getBoolean("booleanValue"))
                     local.open(practice.id)
                 }
-                for ((_, source) in selections) {
+                for (source in selections) {
                     val word = local.collect(source)
                     local.grade(word, 2) // Hard
+                    val state = local.observe(practices.first { it.id == source.practiceId }.lang).first()
+                    assertTrue(state.words.any { it.id == word && source in it.sources && it.memory?.rating == 2 })
                 }
                 assertTrue(exchange(local, relay))
                 val events = local.pending(limit = practices.size + 5)
-                assertEquals(practices.size + 4, events.size)
+                assertEquals(practices.size + selections.size * 2, events.size)
                 assertEquals(setOf("en", "ja"), events.filter { it.kind == "grade" && it.rating == 2 }.map { it.lang }.toSet())
                 for (event in events) {
                     val payload = read("events/${event.id}").getJSONObject("payload").getString("stringValue")

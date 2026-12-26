@@ -21,7 +21,10 @@ data class Line(
     val translation: String,
     val uses: List<Usage>,
     val reading: String = "",
+    val chunks: List<Usage> = emptyList(),
 )
+
+internal val Line.expressions: List<Usage> get() = uses + chunks
 
 @Serializable
 data class Usage(

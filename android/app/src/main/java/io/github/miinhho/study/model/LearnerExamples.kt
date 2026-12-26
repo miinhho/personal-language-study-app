@@ -13,7 +13,7 @@ internal fun StudyState.learnerExample(word: Word, linked: Collection<Source>): 
         )
         .mapNotNull { practice ->
             practice.lines.withIndex().firstNotNullOfOrNull { (index, line) ->
-                if (!line.mine || (practice.id to index) in linkedLines) null else line.uses.firstOrNull { it.lemma == word.lemma && it.sense == word.sense }
+                if (!line.mine || (practice.id to index) in linkedLines) null else line.expressions.firstOrNull { it.lemma == word.lemma && it.sense == word.sense }
                     ?.let { Source(practice.id, index, it) }
             }
         }

@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
@@ -44,15 +45,15 @@ class ChatScreenTest {
     private val folders = mutableListOf<String>()
     private val opened = mutableListOf<String>()
 
-    private fun show(words: List<Word> = emptyList()) {
+    private fun show(words: List<Word> = emptyList(), sample: Practice = practice) {
         val state = StudyState(
-            lang = "ja", practices = listOf(practice), words = words,
+            lang = "ja", practices = listOf(sample), words = words,
             settings = Settings(mask = true, reduceMotion = true),
         )
         ui.setContent {
             StudyTheme("ja") {
                 ChatScreen(
-                    state, practice.id, null, {}, {}, { _, _ -> },
+                    state, sample.id, null, {}, {}, { _, _ -> },
                     log = { kind, _, source -> if (kind == "lookup") lookups.add(requireNotNull(source)) },
                     collect = { saved.add(it); "item" },
                     word = { opened.add(it) },
@@ -62,6 +63,23 @@ class ChatScreenTest {
                 )
             }
         }
+    }
+
+    @Test
+    fun overlappingWordOffersChunkInExpressionSheet() {
+        val chunk = Usage(0, 5, "急いで来て", "急いで来て", "chunk:train:0:0:5", "서둘러 오다")
+        val sample = practice.copy(lines = listOf(
+            Line(false, "急いで来て！", "서둘러 와!", listOf(hurry), chunks = listOf(chunk)),
+            practice.lines.last(),
+        ))
+        show(sample = sample)
+        ui.onNodeWithText("急いで来て！").performSemanticsAction(SemanticsActions.SetSelection) {
+            it(0, 3, true)
+        }
+        ui.onNodeWithText("急いで来て · 서둘러 오다").performScrollTo().performClick()
+        ui.onNodeWithText("急いで来て").assertExists()
+        ui.onNodeWithText("단어장에 담기").performClick()
+        ui.runOnIdle { assertEquals(listOf(Source("train", 0, chunk)), saved) }
     }
 
     @Test

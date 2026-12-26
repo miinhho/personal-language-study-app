@@ -49,6 +49,22 @@ fun ChatSelectionPreview() {
     }
 }
 
+@Preview(widthDp = 380, heightDp = 724)
+@Composable
+fun ChatChunkSelectionPreview() {
+    val sample = train.copy(
+        lines = train.lines.toMutableList().apply {
+            this[0] = this[0].copy(
+                uses = listOf(Usage(18, 22, "time", "time", "time", "시간")),
+                chunks = listOf(Usage(15, 22, "in time", "in time", "chunk:train:0:15:22", "제시간에")),
+            )
+        },
+    )
+    StudyTheme("en") {
+        ChatContent(sample, Settings(), false, Playback(), sample.rangeSource(0, 15, 22)) {}
+    }
+}
+
 @Preview(widthDp = 320, heightDp = 620, fontScale = 1.3f)
 @Composable
 fun ChatMaskedPreview() {

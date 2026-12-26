@@ -156,7 +156,10 @@ internal fun ChatContent(
                 if (selected == null) {
                     Controls(practice, settings.speed, playback, bookmarked, action)
                 } else {
-                    ExpressionSheet(practice.lang, selected.usage, collected, saving, Modifier.heightIn(max = sheetLimit), action)
+                    ExpressionSheet(
+                        practice.lang, selected.usage, practice.alternatives(selected),
+                        collected, saving, Modifier.heightIn(max = sheetLimit), action,
+                    )
                 }
             }
         }
@@ -357,6 +360,7 @@ private fun Controls(
 private fun ExpressionSheet(
     lang: String,
     use: Usage,
+    alternatives: List<Source>,
     collected: Boolean,
     saving: Boolean,
     modifier: Modifier,
@@ -386,6 +390,14 @@ private fun ExpressionSheet(
             }
             val context = if (use.sense.startsWith("manual:")) "문장 뜻 · " else ""
             Text(context + use.meaning, Modifier.padding(top = 8.dp, bottom = 20.dp), fontSize = 16.sp)
+            if (alternatives.isNotEmpty()) {
+                Text("겹치는 표현", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                alternatives.forEach { source ->
+                    TextButton({ action(ChatAction.Select(source)) }) {
+                        Text("${source.usage.surface} · ${source.usage.meaning}", style = original)
+                    }
+                }
+            }
             Button(
                 { action(ChatAction.Save) },
                 Modifier.fillMaxWidth().heightIn(min = 50.dp),

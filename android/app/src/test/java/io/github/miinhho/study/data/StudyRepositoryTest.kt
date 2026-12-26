@@ -4,6 +4,7 @@ import android.app.Application
 import android.database.sqlite.SQLiteException
 import androidx.room.Room
 import io.github.miinhho.study.model.Fsrs
+import io.github.miinhho.study.model.Event
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Memory
 import io.github.miinhho.study.model.Practice
@@ -265,6 +266,30 @@ class StudyRepositoryTest {
         val words = state().words
         assertEquals(3, words.size)
         assertEquals(source, words.single { it.id == id }.sources.single())
+    }
+
+    @Test
+    fun overlappingChunkAndWordPersistAndReceiveSeparateGrades() = runBlocking {
+        val word = Usage(0, 3, "急いで", "急ぐ", "hurry", "서두르다")
+        val chunk = Usage(0, 5, "急いで来て", "急いで来て", "chunk:chunked:0:0:5", "서둘러 오다")
+        val sample = practice.copy(
+            id = "chunked",
+            lines = listOf(Line(true, "急いで来て。", "서둘러 와.", listOf(word), chunks = listOf(chunk)), practice.lines.last()),
+        )
+        repository.receive(sample)
+        val first = repository.collect(Source(sample.id, 0, word))
+        val second = repository.collect(Source(sample.id, 0, chunk))
+        assertTrue(first != second)
+        repository.grade(first, 3)
+        repository.grade(second, 2)
+        val restored = StudyRepository(db).observe("ja").first()
+        assertEquals(sample, restored.practices.single())
+        assertEquals(3, restored.words.single { it.id == first }.memory?.rating)
+        assertEquals(2, restored.words.single { it.id == second }.memory?.rating)
+        val events = repository.pending()
+        assertEquals(setOf(word, chunk), events.filter { it.kind == "collect" }.map { it.source!!.usage }.toSet())
+        assertEquals(setOf(first, second), events.filter { it.kind == "grade" }.map { it.wordId }.toSet())
+        assertEquals(events, Json.decodeFromString<List<Event>>(Json.encodeToString(events)))
     }
 
     @Test
