@@ -86,5 +86,9 @@ def validate(db, k):
     ):
         raise ValueError("Corrupt graph")
     check_neighbors(db, k)
+    missing = db.execute("""SELECT s.id FROM senses s LEFT JOIN usage_hints h ON h.sense=s.id
+                            WHERE h.sense IS NULL LIMIT 1""").fetchone()
+    if missing:
+        raise ValueError(f"Missing usage hints for {missing[0]}")
     for batch in batched(db.execute("SELECT vector FROM embeddings"), 2048):
         matrix([v for (v,) in batch])

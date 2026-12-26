@@ -27,6 +27,7 @@ def dictionary(tmp_path, monkeypatch):
             "INSERT INTO senses VALUES(?,?,?,'definition','')",
             [(f"{lang}{i}", lang, f"term{i}") for lang in ("en", "ja") for i in range(3)],
         )
+        db.execute("INSERT INTO usage_hints SELECT id,'','','' FROM senses")
 
         return {"en": 3, "ja": 3}
 
@@ -63,18 +64,27 @@ def test_existing_sense_cannot_silently_change_or_disappear(dictionary):
     assert path.read_bytes() == before
 
 
-def test_failed_publish_leaves_previous_file_and_valid_checkpoint(dictionary, monkeypatch):
+@pytest.mark.parametrize(
+    ("damage", "error"),
+    [
+        ("UPDATE embeddings SET vector=x'00' WHERE sense='ja2'", "384"),
+        ("DELETE FROM usage_hints WHERE sense='en1'", "Missing usage hints for en1"),
+    ],
+)
+def test_failed_publish_leaves_previous_file_and_valid_checkpoint(
+    dictionary, monkeypatch, damage, error
+):
     path, model = dictionary
     build.rebuild(path)
     before = path.read_bytes()
 
     def fail(db, k):
-        db.execute("UPDATE embeddings SET vector=x'00' WHERE sense='ja2'")
+        db.execute(damage)
         validate(db, k)
 
     with monkeypatch.context() as m:
         m.setattr(build, "validate", fail)
-        with pytest.raises(ValueError, match="384"):
+        with pytest.raises(ValueError, match=error):
             build.rebuild(path)
     assert path.read_bytes() == before
     build.rebuild(path)

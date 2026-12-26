@@ -5,6 +5,7 @@ import json
 import os
 import sqlite3
 from contextlib import closing
+from itertools import batched
 from time import perf_counter
 
 from study_pipeline.sources import DATA
@@ -16,6 +17,8 @@ if __name__ == "__main__":
 
 import faiss
 import numpy as np
+
+from study_pipeline.validation import matrix
 
 SEED = 42
 M = 16
@@ -34,10 +37,12 @@ def load(db, lang):
         (lang,),
     )
     vectors = np.empty((count, 384), dtype="<f4")
-    for row, (blob,) in zip(vectors, rows, strict=True):
-        row[:] = np.frombuffer(blob, dtype="<f4", count=384)
-    if not np.allclose(np.einsum("ij,ij->i", vectors, vectors), 1.0, atol=2e-5):
-        raise ValueError(f"{lang}: expected unit vectors")
+    offset = 0
+    for batch in batched(rows, 2048):
+        vectors[offset : offset + len(batch)] = matrix([blob for (blob,) in batch])
+        offset += len(batch)
+    if offset != count:
+        raise ValueError(f"{lang}: embedding count changed during load")
     return vectors, total
 
 
