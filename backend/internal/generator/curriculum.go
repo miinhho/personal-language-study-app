@@ -108,5 +108,27 @@ func rankedCurriculum(src map[string]curriculumSense, limit int) []curriculumSen
 		}
 		return cmp.Compare(a.Sense, b.Sense)
 	})
-	return out[:min(len(out), limit)]
+	// One dictionary synset can contribute many spellings of the same
+	// definition. Offer a range of anchors before offering second choices
+	// for any one anchor. Keep the best scoring representative of each
+	// definition in this planning window, without merging dictionary IDs.
+	type definition struct{ gloss, pos string }
+	used := make(map[definition]bool)
+	depth := make(map[string]int)
+	ranks := make(map[string]int)
+	choices := out[:0]
+	for _, candidate := range out {
+		key := definition{candidate.Gloss, candidate.PartOfSpeech}
+		if used[key] {
+			continue
+		}
+		used[key] = true
+		ranks[candidate.Sense] = depth[candidate.Anchor]
+		depth[candidate.Anchor]++
+		choices = append(choices, candidate)
+	}
+	slices.SortStableFunc(choices, func(a, b curriculumSense) int {
+		return cmp.Compare(ranks[a.Sense], ranks[b.Sense])
+	})
+	return choices[:min(len(choices), limit)]
 }

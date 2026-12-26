@@ -200,3 +200,20 @@ func TestCurriculumPipelineLexicon(t *testing.T) {
 		}
 	}
 }
+
+func TestRankedCurriculumSharesWindowAcrossAnchorsAndDefinitions(t *testing.T) {
+	pool := map[string]curriculumSense{
+		"a": {Sense: "a", Anchor: "one", Gloss: "resolve", Score: 1},
+		"b": {Sense: "b", Anchor: "one", Gloss: "resolve", Score: 1},
+		"c": {Sense: "c", Anchor: "one", Gloss: "explain", Score: 0.98},
+		"d": {Sense: "d", Anchor: "two", Gloss: "travel", Score: 0.95},
+		"e": {Sense: "e", Anchor: "two", Gloss: "travel", PartOfSpeech: "noun", Score: 0.9},
+	}
+	got := rankedCurriculum(pool, 4)
+	if len(got) != 4 || got[0].Sense != "a" || got[1].Sense != "d" || got[2].Sense != "c" || got[3].Sense != "e" {
+		t.Fatal(got)
+	}
+	if len(pool) != 5 || len(rankedCurriculum(pool, 2)) != 2 {
+		t.Fatal("planning changed dictionary pool or exceeded limit")
+	}
+}
