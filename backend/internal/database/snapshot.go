@@ -158,6 +158,15 @@ func studySchema(ctx context.Context, db *sql.DB) error {
 		if err != nil {
 			return err
 		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+	}
+	if current >= 8 {
+		rows, err := db.QueryContext(ctx, `SELECT practice,line,start_unit,end_unit,surface,lemma,sense,meaning FROM chunks LIMIT 0`)
+		if err != nil {
+			return err
+		}
 		return rows.Close()
 	}
 	return nil

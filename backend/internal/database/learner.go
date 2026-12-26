@@ -58,7 +58,7 @@ func LearnerForGeneration(ctx context.Context, db *sql.DB, lang string) (Learner
 	    FROM events WHERE lang=?1 AND kind IN ('lookup','collect')
 	), exposure AS (
 	    SELECT sense,coalesce(max(lemma),'') lemma,coalesce(max(at),0) last_seen FROM activity
-	    WHERE sense IS NOT NULL AND sense<>'' GROUP BY sense
+	    WHERE sense IS NOT NULL AND sense<>'' AND sense NOT LIKE 'chunk:%' GROUP BY sense
 	), rated AS (
 	    SELECT c.sense,g.rating,
 	      row_number() OVER (PARTITION BY c.sense ORDER BY

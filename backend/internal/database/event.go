@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"unicode/utf16"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
@@ -53,6 +54,16 @@ func ValidateEvent(ctx context.Context, db *sql.DB, e wire.Event) error {
 	if u.Sense == fmt.Sprintf("manual:%s:%d:%d:%d", e.PracticeID, line, u.Start, u.End) &&
 		u.Lemma == u.Surface && u.Meaning == translation {
 		return nil
+	}
+	if strings.HasPrefix(u.Sense, "chunk:") {
+		var found int
+		err := db.QueryRowContext(ctx, `SELECT 1 FROM chunks WHERE practice=? AND line=?
+            AND start_unit=? AND end_unit=? AND surface=? AND lemma=? AND sense=? AND meaning=?`,
+			e.PracticeID, line, u.Start, u.End, u.Surface, u.Lemma, u.Sense, u.Meaning).Scan(&found)
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("%w: unknown chunk", ErrInvalidEvent)
+		}
+		return err
 	}
 	var found int
 	err = db.QueryRowContext(ctx, `SELECT 1 FROM usages

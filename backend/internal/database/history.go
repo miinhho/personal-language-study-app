@@ -52,7 +52,7 @@ const reviewContexts = `WITH learned AS (
         max(CASE WHEN g.rating>2 AND g.due<=?2 AND g.due>g.graded_at THEN g.due
                  ELSE coalesce(g.graded_at,l.collected_at) END) requested_at
     FROM learned l LEFT JOIN grades g ON g.word=l.word AND g.rn=1
-    WHERE sense NOT LIKE 'manual:%' AND (g.rating<=2 OR g.due<=?2 OR g.word IS NULL)
+    WHERE sense NOT LIKE 'manual:%' AND sense NOT LIKE 'chunk:%' AND (g.rating<=2 OR g.due<=?2 OR g.word IS NULL)
     GROUP BY sense
 ), contexts AS (
     SELECT c.*,p.id,s.description,max(CASE

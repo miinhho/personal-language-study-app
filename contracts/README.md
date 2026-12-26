@@ -6,6 +6,8 @@ Firestore 경로는 `users/{uid}/practices/{id}`와 `users/{uid}/events/{id}`다
 
 [영어](practice.json)와 [일본어](practice-ja.json)의 lines는 발화 순서다. line은 0부터 시작한다. text는 불변이며 변경 시 새 실습 ID를 부여한다. start와 end는 **정규화하지 않은 원문 UTF-16 코드 단위로 센 [start, end)** 다. 이모지 🚆는 두 단위다. reading과 translation은 별도로 표시한다. 범위는 서로 겹치지 않게 정렬하고 서로게이트 쌍을 나누지 않는다. surface는 범위와 정확히 일치해야 한다. 재생 offset도 같은 단위다. 사용자가 임의로 고른 표현에는 `manual:{practiceId}:{line}:{start}:{end}` 의미 ID를 붙인다.
 
+발화의 선택 필드 `chunks`는 해당 문맥에서 익힐 구절을 최대 두 개 담는다. 구절끼리는 범위순으로 정렬하고 겹치지 않는다. `uses`와는 겹칠 수 있지만 같은 범위를 중복 등록할 수 없다. 각 항목은 용례와 같은 필드를 사용하며 `lemma`는 원문 `surface`와 같다. `sense`는 `chunk:{practiceId}:{line}:{start}:{end}`로 구성하고 `meaning`에는 문맥에 맞는 한국어 뜻을 적는다. 구절 ID는 사전 의미 ID를 나타내지 않는다. 구절을 수집하거나 조회할 수 있지만 사전 기반 개인화와 복습 생성의 의미 대상으로 사용하지 않는다. 구형 실습은 `chunks`를 생략한다. 이 선택 필드를 사용하는 PC는 지원하는 모바일 앱 배포 후 활성화한다.
+
 [열람 이벤트](event.json)의 at과 모든 시각은 Unix 밀리초, day는 활동 시 기기에서 기록한 ISO 현지 날짜다. lang은 en 또는 ja다.
 
 | kind | 추가 내용 |

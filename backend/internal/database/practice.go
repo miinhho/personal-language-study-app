@@ -196,6 +196,11 @@ func insertPractice(ctx context.Context, tx *sql.Tx, prepared preparedPractice) 
 				return err
 			}
 		}
+		for _, c := range l.Chunks {
+			if _, err = tx.ExecContext(ctx, "INSERT INTO chunks VALUES(?,?,?,?,?,?,?,?)", p.ID, i, c.Start, c.End, c.Surface, c.Lemma, c.Sense, c.Meaning); err != nil {
+				return err
+			}
+		}
 	}
 	if _, err = tx.ExecContext(ctx, "INSERT INTO outbox(id,payload,created_at) VALUES(?,?,?)", p.ID, string(payload), p.CreatedAt); err != nil {
 		return err
