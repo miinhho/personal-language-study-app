@@ -17,7 +17,7 @@ const (
 	maintenanceBackoff  = 30 * time.Minute
 )
 
-var errDailyCalls = errors.New("daily ACP call limit reached or fewer than three calls remain for a new candidate")
+var errDailyCalls = errors.New("daily ACP call limit reached or insufficient calls remain for the group")
 
 // The maintenance worker runs serially. Its budget counts every adapter
 // invocation, including reviews and repairs, and resets on process restart.
@@ -43,9 +43,9 @@ func (b *callBudget) take(now time.Time) error {
 	return nil
 }
 
-func (b *callBudget) beforeGroup() error {
+func (b *callBudget) beforeGroup(calls int) error {
 	b.resetDay(time.Now())
-	if b.limit-b.used < 3 {
+	if calls <= 0 || b.limit-b.used < calls {
 		return errDailyCalls
 	}
 	return nil
@@ -69,8 +69,14 @@ func (b *callBudget) wrap(generate generator.Generate) generator.Generate {
 // between passes. A single worker runs each pass to completion.
 func maintenancePass(ctx context.Context, db *sql.DB, lexicon, lang string, target, low, batch int, source generator.StockSource) (err error) {
 	stock, err := database.Unread(ctx, db, lang)
-	if err != nil || stock > low {
+	if err != nil || stock >= target {
 		return err
+	}
+	if stock > low {
+		pending, err := database.PendingReview(ctx, db, lang)
+		if err != nil || pending == "" {
+			return err
+		}
 	}
 	lex, err := database.OpenLexicon(ctx, lexicon)
 	if err != nil {

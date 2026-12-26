@@ -91,8 +91,8 @@ func run(ctx context.Context, args []string) error {
 	if *maintain > 0 && !explicitLow {
 		*low = min(*low, *maintain-1)
 	}
-	if (*maintain == 0 && maintenanceOptions) || (*maintain > 0 && (*low < 0 || *low >= *maintain || *dailyCalls < 3 || *dailyCalls > 200)) {
-		return errors.New("-low and -daily-calls require -maintain, with 0 <= low < target and 3 <= daily-calls <= 200")
+	if (*maintain == 0 && maintenanceOptions) || (*maintain > 0 && (*low < 0 || *low >= *maintain || *dailyCalls < 4 || *dailyCalls > 200)) {
+		return errors.New("-low and -daily-calls require -maintain, with 0 <= low < target and 4 <= daily-calls <= 200")
 	}
 	if *offset < 0 || (*offset > 0 && *lemma == "" && *related == "") {
 		return errors.New("-offset must be nonnegative and used with -lookup or -related")
@@ -200,6 +200,21 @@ func importPractice(ctx context.Context, db, lex *sql.DB, src io.Reader, review 
 		}
 		if reasons[0] != "" {
 			return fmt.Errorf("review rejected import: %s", reasons[0])
+		}
+		prompt, err = generator.ReleasePrompt([]wire.Practice{p})
+		if err != nil {
+			return err
+		}
+		report, err = review(ctx, prompt)
+		if err != nil {
+			return fmt.Errorf("release review import: %w", err)
+		}
+		reasons, err = generator.CheckRelease(report, 1)
+		if err != nil {
+			return fmt.Errorf("release review import: %w", err)
+		}
+		if reasons[0] != "" {
+			return fmt.Errorf("release review rejected import: %s", reasons[0])
 		}
 	}
 	if err := database.Save(ctx, db, p); err != nil {

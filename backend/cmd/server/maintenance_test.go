@@ -33,6 +33,15 @@ func TestMaintenanceSkipsDictionaryAboveLowWatermark(t *testing.T) {
 	if err := maintenancePass(ctx, db, missing, "ja", 3, 1, 1, generator.StockSource{Request: generate}); err == nil {
 		t.Fatal("expected missing dictionary error at low watermark")
 	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO pending_reviews(lang,payload) VALUES('ja','{}')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := maintenancePass(ctx, db, missing, "ja", 3, 0, 1, generator.StockSource{Request: generate}); err == nil {
+		t.Fatal("pending review should resume above the low watermark")
+	}
+	if err := maintenancePass(ctx, db, missing, "ja", 1, 0, 1, generator.StockSource{Request: generate}); err != nil {
+		t.Fatalf("target already reached: %v", err)
+	}
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
 	if err := maintainStock(canceled, db, missing, "ja", 3, 0, 1, 40, generate); !errors.Is(err, context.Canceled) {
@@ -73,25 +82,31 @@ func TestCallBudgetCountsEveryInvocationAndResetsAtUTCDate(t *testing.T) {
 	if _, err := bounded(t.Context(), ""); !errors.Is(err, errDailyCalls) || calls != 2 {
 		t.Fatalf("calls=%d err=%v", calls, err)
 	}
-	budget = &callBudget{limit: 3}
+	budget = &callBudget{limit: 4}
 	bounded = budget.wrap(func(context.Context, string) (string, error) {
 		calls++
 		return "", nil
 	})
-	if err := budget.beforeGroup(); err != nil {
+	if err := budget.beforeGroup(4); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := bounded(t.Context(), "draft"); err != nil {
 		t.Fatal(err)
 	}
+	if err := budget.beforeGroup(4); !errors.Is(err, errDailyCalls) {
+		t.Fatalf("started a candidate without four calls remaining: %v", err)
+	}
+	if err := budget.beforeGroup(3); err != nil {
+		t.Fatalf("could not resume with three calls remaining: %v", err)
+	}
 	if _, err := bounded(t.Context(), "editorial review"); err != nil {
 		t.Fatal(err)
 	}
-	if err := budget.beforeGroup(); !errors.Is(err, errDailyCalls) {
-		t.Fatalf("started a candidate without three calls remaining: %v", err)
-	}
 	if _, err := bounded(t.Context(), "lexical review"); err != nil || budget.used != 3 {
 		t.Fatalf("could not finish reviews: used=%d err=%v", budget.used, err)
+	}
+	if _, err := bounded(t.Context(), "release judge"); err != nil || budget.used != 4 {
+		t.Fatalf("could not finish release: used=%d err=%v", budget.used, err)
 	}
 }
 
@@ -101,6 +116,7 @@ func TestMaintenanceOptions(t *testing.T) {
 		{"-maintain", "5", "-low", "5", "--", "adapter"},
 		{"-maintain", "10", "-daily-calls", "1", "--", "adapter"},
 		{"-maintain", "10", "-daily-calls", "2", "--", "adapter"},
+		{"-maintain", "10", "-daily-calls", "3", "--", "adapter"},
 		{"-maintain", "10", "-target", "10", "--", "adapter"},
 		{"-check", "-low", "0"},
 	} {

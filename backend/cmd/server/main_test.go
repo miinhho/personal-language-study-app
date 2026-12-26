@@ -50,6 +50,8 @@ func TestImportReviewBeforeSave(t *testing.T) {
 		{"rejected", `[{"index":0,"accepted":false,"reason":"번역 오류"}]`, false, false},
 		{"malformed", `[{"index":0,"reason":""}]`, false, false},
 		{"adapter failed", "", true, false},
+		{"release malformed", `[{"index":0,"accepted":true,"reason":""}]`, false, false},
+		{"release failed", `[{"index":0,"accepted":true,"reason":""}]`, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
@@ -58,8 +60,19 @@ func TestImportReviewBeforeSave(t *testing.T) {
 			}
 			defer db.Close()
 			var review generator.Generate
+			calls := 0
 			if tc.name != "structural only" {
 				review = func(_ context.Context, prompt string) (string, error) {
+					calls++
+					if strings.Contains(prompt, "Release data: ") {
+						if tc.name == "release failed" {
+							return "", errors.New("release failed")
+						}
+						if tc.name == "release malformed" {
+							return tc.report, nil
+						}
+						return `[{"index":0,"accepted":true,"reason":"","checks":{"roles":{"ok":true,"evidence":"화자가 일치합니다."},"naturalness":{"ok":true,"evidence":"대화가 자연스럽습니다."},"translation":{"ok":true,"evidence":"번역이 일치합니다."},"metadata":{"ok":true,"evidence":"제목이 상황과 맞습니다."}}}]`, nil
+					}
 					if !strings.Contains(prompt, "arrive in time") {
 						t.Fatal("missing dictionary evidence")
 					}
@@ -72,6 +85,9 @@ func TestImportReviewBeforeSave(t *testing.T) {
 			err = importPractice(ctx, db, lex, strings.NewReader(string(data)), review)
 			if (err == nil) != tc.wantSave {
 				t.Fatalf("unexpected result: %v", err)
+			}
+			if (tc.name == "accepted" || strings.HasPrefix(tc.name, "release ")) && calls != 2 {
+				t.Fatalf("expected lexical and release review, got %d calls", calls)
 			}
 			for _, table := range []string{"practices", "outbox"} {
 				var n int
@@ -221,7 +237,7 @@ func TestSnapshotRejectsInvalidSource(t *testing.T) {
 					"incomplete": "DROP TABLE outbox",
 					"attempts":   "ALTER TABLE outbox DROP COLUMN attempts",
 					"leases":     "DROP TABLE refill_leases",
-					"previous":   "DROP TABLE refill_leases; DELETE FROM goose_db_version WHERE version_id=2",
+					"previous":   "DROP TABLE pending_reviews; DROP TABLE refill_leases; DELETE FROM goose_db_version WHERE version_id>=2",
 				}
 				if _, err := db.Exec(query[kind]); err != nil {
 					t.Fatal(err)
