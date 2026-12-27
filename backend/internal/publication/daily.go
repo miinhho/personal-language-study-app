@@ -17,11 +17,11 @@ import (
 // A later plan closes this date. Closed dates with no plan have nil assignments,
 // distinct from a recorded zero target (an empty array).
 type DayPlan struct {
-	Day                 string
-	Daily, UnreadLimit  int
-	Assignments         []string
-	Published, Failures int
-	Closed              bool
+	Day                string
+	Daily, UnreadLimit int
+	Assignments        []string
+	Published          int
+	Closed             bool
 }
 
 type dayReader interface {
@@ -42,10 +42,10 @@ func readPlan(ctx context.Context, q dayReader, lang, day string) (*DayPlan, err
 	var assignments string
 	// Read progress and eligibility in the same snapshot. If no row matches
 	// exactly, the next row (if any) proves this date was skipped.
-	err := q.QueryRowContext(ctx, `SELECT day,daily,unread_limit,assignments,published,failures,
+	err := q.QueryRowContext(ctx, `SELECT day,daily,unread_limit,assignments,published,
         EXISTS(SELECT 1 FROM daily_plans WHERE lang=?1 AND day>?2)
         FROM daily_plans WHERE lang=?1 AND day>=?2 ORDER BY day LIMIT 1`, lang, day).
-		Scan(&plan.Day, &plan.Daily, &plan.UnreadLimit, &assignments, &plan.Published, &plan.Failures, &plan.Closed)
+		Scan(&plan.Day, &plan.Daily, &plan.UnreadLimit, &assignments, &plan.Published, &plan.Closed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -213,31 +213,24 @@ func FinishSlot(ctx context.Context, db *sql.DB, lang, day, owner, payload strin
 			return false, err
 		}
 	}
-	switch {
-	case published:
+	if published {
 		plan.Published++
-		plan.Failures = 0
-	case plan.Failures == 1:
-		// Let other assignments run before another pair of attempts.
-		queue := plan.Assignments[slot:]
-		first := queue[0]
-		copy(queue, queue[1:])
-		queue[len(queue)-1] = first
-		plan.Failures = 0
-	default:
-		plan.Failures = 1
-		if replacement != "" {
-			if _, err = tx.ExecContext(ctx, "INSERT INTO pending_reviews(lang,payload) VALUES(?,?)", lang, replacement); err != nil {
-				return false, err
-			}
+	} else {
+		// Keep the suffix ordered by attempt. Fresh assignments precede
+		// replacements, which in turn precede exhausted assignments.
+		if !json.Valid([]byte(replacement)) {
+			return false, errors.New("missing next assignment state")
 		}
+		queue := plan.Assignments[slot:]
+		copy(queue, queue[1:])
+		queue[len(queue)-1] = replacement
 	}
 	raw, err := json.Marshal(plan.Assignments)
 	if err != nil {
 		return false, err
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE daily_plans SET assignments=?,published=?,failures=?
-        WHERE lang=? AND day=?`, string(raw), plan.Published, plan.Failures, lang, day); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE daily_plans SET assignments=?,published=?
+        WHERE lang=? AND day=?`, string(raw), plan.Published, lang, day); err != nil {
 		return false, err
 	}
 	// Lock acquisition and writing the practice and outbox may span midnight.

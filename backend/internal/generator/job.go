@@ -1,24 +1,32 @@
 package generator
 
 import (
-	"crypto/rand"
 	"encoding/json/v2"
-	"time"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/generator/plan"
 	"github.com/miinhho/personal-language-study-app/backend/internal/lesson"
 )
 
+// The plan stores only the brief and replacement instructions. Assign a
+// new manuscript ID and refresh learner history when it reaches the front.
+type assignment struct {
+	plan.Assignment
+	RetryReason string `json:"retryReason,omitempty"`
+	Exhausted   bool   `json:"exhausted,omitempty"`
+}
+
 // The final draft and its approval travel together across publication retries.
 type job struct {
-	Day        string `json:"day"`
-	Slot       int    `json:"slot"`
-	ID         string
-	CreatedAt  int64
-	Assignment plan.Assignment
-	Draft      *lesson.Draft
-	Feedback   string
-	Approved   bool
+	Day         string `json:"day"`
+	Slot        int    `json:"slot"`
+	ID          string
+	CreatedAt   int64
+	Assignment  plan.Assignment
+	Draft       *lesson.Draft
+	Feedback    string
+	Approved    bool
+	Calls       int
+	Replacement bool
 }
 
 func (j job) encode() (string, error) {
@@ -26,16 +34,17 @@ func (j job) encode() (string, error) {
 	return string(data), err
 }
 
-func (j job) replacement(now time.Time) (string, error) {
-	// If this attempt fails, atomically stage a fresh job with only the
-	// failed premise and the reason. Never pass the discarded draft as an edit.
-	next := job{ID: rand.Text(), CreatedAt: now.UnixMilli(), Day: j.Day, Slot: j.Slot, Assignment: j.Assignment}
-	next.Feedback = "Choose a different premise and conversational goal in the assigned category."
-	if j.Draft != nil {
-		next.Feedback += " Discarded premise: " + j.Draft.Situation
+func (j job) deferredAssignment() (string, error) {
+	next := assignment{Assignment: j.Assignment, Exhausted: j.Replacement}
+	if !next.Exhausted {
+		next.RetryReason = "Choose a different premise and conversational goal in the assigned category."
+		if j.Draft != nil {
+			next.RetryReason += " Discarded premise: " + j.Draft.Situation
+		}
+		if j.Feedback != "" {
+			next.RetryReason += " Issue: " + j.Feedback
+		}
 	}
-	if j.Feedback != "" {
-		next.Feedback += " Issue: " + j.Feedback
-	}
-	return next.encode()
+	data, err := json.Marshal(next)
+	return string(data), err
 }

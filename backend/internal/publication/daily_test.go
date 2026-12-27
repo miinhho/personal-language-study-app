@@ -222,11 +222,11 @@ func TestFinishSlotConsumesLeaseOnlyWithCompletePublication(t *testing.T) {
 		if attempt == 1 {
 			candidate = nil
 		}
-		if ok, err := FinishSlot(ctx, db, "en", day, "c", next, 1, candidate, scene, "", slotClock(day)); err != nil || ok {
+		if ok, err := FinishSlot(ctx, db, "en", day, "c", next, 1, candidate, scene, `{"deferred":true}`, slotClock(day)); err != nil || ok {
 			t.Fatal(ok, err)
 		}
 		plan, err := DailyPlan(ctx, db, "en", day)
-		if err != nil || plan.Published != 1 || plan.Failures != 1-attempt {
+		if err != nil || plan.Published != 1 || plan.Assignments[2] != `{"deferred":true}` || (plan.Assignments[1] == `{"deferred":true}`) != (attempt == 1) {
 			t.Fatal(plan, err)
 		}
 	}

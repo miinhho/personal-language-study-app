@@ -2,6 +2,7 @@ package generator
 
 import (
 	"context"
+	"database/sql"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -11,21 +12,42 @@ import (
 	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 )
 
+func crossAtInsert(t *testing.T, db *sql.DB, target string) *atomic.Bool {
+	t.Helper()
+	ctx := t.Context()
+	var crossed atomic.Bool
+	// Advance local time only once the real SQLite transaction has written
+	// the target row. An earlier check outside the transaction cannot catch it.
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = conn.Raw(func(raw any) error {
+		raw.(*sqlite3.SQLiteConn).RegisterUpdateHook(func(op int, _, table string, _ int64) {
+			if op == sqlite3.SQLITE_INSERT && table == target {
+				crossed.Store(true)
+			}
+		})
+		return nil
+	})
+	if closeErr := conn.Close(); closeErr != nil || err != nil {
+		t.Fatal(err, closeErr)
+	}
+	return &crossed
+}
+
 func TestNoModelRequestWhenBudgetReservationCrossesMidnight(t *testing.T) {
 	ctx := t.Context()
 	db, lex := dailyTestDB(t)
 	now := time.Date(2027, 1, 1, 23, 59, 59, 0, time.FixedZone("KST", 9*3600))
 	calls := 0
-	source := Publisher{
-		Now: func() time.Time { return now },
-		BeforeCall: func(ctx context.Context, day string, _ int) error {
-			ok, err := publication.ClaimDailyCallForDay(ctx, db, "en", day, 3)
-			if !ok || err != nil {
-				t.Fatal(ok, err)
-			}
-			now = now.Add(time.Second)
-			return nil
-		},
+	crossed := crossAtInsert(t, db, "daily_call_budget")
+	source := Publisher{Now: func() time.Time {
+		if crossed.Load() {
+			return now.Add(time.Second)
+		}
+		return now
+	},
 		Request: func(_ context.Context, prompt string) (string, error) {
 			calls++
 			return writeLesson(t, prompt, 1), nil
@@ -48,24 +70,7 @@ func TestMidnightDuringPublicationRollsBackOutboxAndProgress(t *testing.T) {
 	ctx := t.Context()
 	db, lex := dailyTestDB(t)
 	before := time.Date(2027, 1, 1, 23, 59, 59, 0, time.FixedZone("KST", 9*3600))
-	var crossed atomic.Bool
-	// Advance local time only once the real SQLite transaction has written
-	// the delivery. An earlier check outside the transaction cannot catch it.
-	conn, err := db.Conn(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = conn.Raw(func(raw any) error {
-		raw.(*sqlite3.SQLiteConn).RegisterUpdateHook(func(op int, _, table string, _ int64) {
-			if op == sqlite3.SQLITE_INSERT && table == "outbox" {
-				crossed.Store(true)
-			}
-		})
-		return nil
-	})
-	if closeErr := conn.Close(); closeErr != nil || err != nil {
-		t.Fatal(err, closeErr)
-	}
+	crossed := crossAtInsert(t, db, "outbox")
 	source := Publisher{
 		Now: func() time.Time {
 			if crossed.Load() {
@@ -86,7 +91,7 @@ func TestMidnightDuringPublicationRollsBackOutboxAndProgress(t *testing.T) {
 		t.Fatal("did not reach delivery", err)
 	}
 	var lessons, deliveries, scenes, published, pending int
-	err = db.QueryRow(`SELECT (SELECT count(*) FROM practices), (SELECT count(*) FROM outbox),
+	err := db.QueryRow(`SELECT (SELECT count(*) FROM practices), (SELECT count(*) FROM outbox),
 		(SELECT count(*) FROM generation_history WHERE stage='published_scene'),
 		(SELECT published FROM daily_plans WHERE day='2027-01-01' AND lang='en'),
 		(SELECT count(*) FROM pending_reviews)`).Scan(&lessons, &deliveries, &scenes, &published, &pending)

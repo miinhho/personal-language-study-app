@@ -38,7 +38,10 @@ func TestEditorMustResolveAllDefects(t *testing.T) {
 						raw = strings.Replace(raw, "도움 요청 1", "English title", 1)
 					}
 					return raw, nil
-				case 2:
+				case 2, 3:
+					if calls == 3 && tc.publish {
+						return "", stop
+					}
 					_, data, ok := strings.Cut(prompt, "Review data: ")
 					var input struct {
 						Draft  lesson.Draft `json:"draft"`
@@ -57,8 +60,11 @@ func TestEditorMustResolveAllDefects(t *testing.T) {
 					return "", stop
 				}
 			}}
-			if err := s.Daily(t.Context(), db, lex, "en"); (tc.publish && !errors.Is(err, stop)) || (!tc.publish && (err == nil || !strings.Contains(err.Error(), "invalid editorial response") || calls != 2)) {
+			if err := s.Daily(t.Context(), db, lex, "en"); !errors.Is(err, stop) {
 				t.Fatal(err)
+			}
+			if !tc.publish && calls != 4 {
+				t.Fatal("failed correction should retry review only once", calls)
 			}
 			var count, delivered int
 			if err := db.QueryRow("SELECT count(*),(SELECT count(*) FROM outbox) FROM practices").Scan(&count, &delivered); err != nil || count != delivered || count > 1 || (count == 1) != tc.publish {

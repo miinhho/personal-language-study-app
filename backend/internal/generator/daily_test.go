@@ -82,12 +82,12 @@ func TestDayBoundaryNeverPublishesLateOrCatchesUp(t *testing.T) {
 	}
 }
 
-func TestExhaustedWorkRotatesAndRemainsAvailableAfterRestart(t *testing.T) {
+func TestAssignmentsRotateBeforeReplacementAndStayExhausted(t *testing.T) {
 	ctx := t.Context()
 	db, lex := dailyTestDB(t)
 	at := time.Date(2027, 1, 3, 12, 0, 0, 0, time.Local)
 	var categories []string
-	source := Publisher{Now: func() time.Time { return at }, Request: func(_ context.Context, prompt string) (string, error) {
+	source := Publisher{DailyCalls: 20, Now: func() time.Time { return at }, Request: func(_ context.Context, prompt string) (string, error) {
 		if strings.HasPrefix(prompt, "Produce one short dialogue") {
 			draft := writeLesson(t, prompt, len(categories)+1)
 			var c lesson.Draft
@@ -102,21 +102,21 @@ func TestExhaustedWorkRotatesAndRemainsAvailableAfterRestart(t *testing.T) {
 		}
 		return approveLesson, nil
 	}}
-	if err := source.Daily(ctx, db, lex, "en"); err == nil || !strings.Contains(err.Error(), "daily plan incomplete") {
+	if err := source.Daily(ctx, db, lex, "en"); !errors.Is(err, ErrAssignmentsExhausted) {
 		t.Fatal(err)
 	}
 	if n, err := publication.DailyQuota(ctx, db, "en", "2027-01-03"); err != nil || n != 3 || len(categories) != 6 {
 		t.Fatal(n, categories, err)
 	}
-	if err := source.Daily(ctx, db, lex, "en"); err != nil || len(categories) != 9 {
+	if err := source.Daily(ctx, db, lex, "en"); !errors.Is(err, ErrAssignmentsExhausted) || len(categories) != 6 {
 		t.Fatal(categories, err)
 	}
 	for i := range 3 {
-		if categories[i*2] != categories[i*2+1] || categories[i*2] != categories[6+i] || categories[6+i] == categories[6+(i+1)%3] {
+		if categories[i] != categories[3+i] || categories[i] == categories[(i+1)%3] {
 			t.Fatal("assignment queue skipped or repeated a category", categories)
 		}
 	}
-	if n, err := learner.Unread(ctx, db, "en"); err != nil || n != 3 {
+	if n, err := learner.Unread(ctx, db, "en"); err != nil || n != 0 {
 		t.Fatal(n, err)
 	}
 }
@@ -125,18 +125,14 @@ func TestNoReviewOrChargeForYesterdayAfterMidnight(t *testing.T) {
 	ctx := t.Context()
 	db, lex := dailyTestDB(t)
 	now := time.Date(2026, 2, 28, 23, 59, 0, 0, time.FixedZone("KST", 9*3600))
-	charged := 0
-	s := Publisher{Now: func() time.Time { return now }, BeforeCall: func(_ context.Context, day string, _ int) error {
-		charged++
-		if day != "2026-02-28" {
-			t.Fatalf("charged %s", day)
-		}
-		return nil
-	}, Request: func(_ context.Context, prompt string) (string, error) {
+	s := Publisher{Now: func() time.Time { return now }, Request: func(_ context.Context, prompt string) (string, error) {
 		now = now.Add(time.Minute)
 		return writeLesson(t, prompt, 1), nil
 	}}
-	if err := s.Daily(ctx, db, lex, "en"); err != nil || charged != 1 {
+	if err := s.Daily(ctx, db, lex, "en"); err != nil {
+		t.Fatal(err)
+	}
+	if charged, err := publication.DailyCallsForDay(ctx, db, "en", "2026-02-28"); err != nil || charged != 1 {
 		t.Fatal(charged, err)
 	}
 }
@@ -151,18 +147,18 @@ func TestReplacementAvoidsRejectedPremiseAfterRestart(t *testing.T) {
 			t.Fatal("missing category context")
 		}
 		switch calls {
-		case 1, 6, 8:
+		case 1, 3, 5:
 			if strings.Contains(prompt, "wrong category") {
 				t.Fatal("feedback leaked across slots")
 			}
 			return writeLesson(t, prompt, calls), nil
 		case 2:
 			return `{"decision":"reject","reason":"wrong category"}`, nil
-		case 3, 4:
+		case 7, 8:
 			if !strings.Contains(prompt, "wrong category") || !strings.Contains(prompt, "친구에게 도움을 부탁하는 상황") || strings.Contains(prompt, `"prior":`) {
 				t.Fatal(prompt)
 			}
-			if calls == 3 {
+			if calls == 7 {
 				return "", offline
 			}
 			return writeLesson(t, prompt, 4), nil
@@ -210,5 +206,67 @@ func TestApprovedDraftRetriesPublicationWithoutRepeatingReview(t *testing.T) {
 	var deliveries int
 	if err := db.QueryRow("SELECT count(*) FROM outbox WHERE id=?", pending.ID).Scan(&deliveries); err != nil || deliveries != 1 || writes != 3 || reviews != 3 {
 		t.Fatal(err, deliveries, writes, reviews)
+	}
+}
+
+func TestProviderFailureCannotResetManuscriptLimitOnRestart(t *testing.T) {
+	ctx := t.Context()
+	db, lex := dailyTestDB(t)
+	now := time.Date(2027, 1, 3, 9, 0, 0, 0, time.UTC)
+	var writes, reviews int
+	down := errors.New("provider unavailable")
+	var first string
+	request := func(_ context.Context, prompt string) (string, error) {
+		if strings.HasPrefix(prompt, "Produce one") {
+			writes++
+			return writeLesson(t, prompt, writes), nil
+		}
+		reviews++
+		if writes == 1 {
+			if first != "" && first != prompt {
+				t.Fatal("changed draft on review retry")
+			}
+			first = prompt
+			return "", down
+		}
+		return approveLesson, nil
+	}
+	for pass := 1; pass <= 3; pass++ {
+		publisher := Publisher{Request: request, Now: func() time.Time { return now }}
+		err := publisher.Daily(ctx, db, lex, "en")
+		if pass < 3 {
+			if !errors.Is(err, ErrProvider) || !errors.Is(err, down) || writes != 1 || reviews != pass {
+				t.Fatal(pass, writes, reviews, err)
+			}
+		} else if err != nil || writes != 4 || reviews != 5 {
+			t.Fatal(writes, reviews, err)
+		}
+	}
+	var sent int
+	if err := db.QueryRow("SELECT count(*) FROM outbox").Scan(&sent); err != nil || sent != 3 {
+		t.Fatal(sent, err)
+	}
+}
+
+func TestUnmeteredLegacyDraftCannotBypassReservation(t *testing.T) {
+	ctx := t.Context()
+	db, lex := dailyTestDB(t)
+	day := time.Date(2027, 1, 3, 9, 0, 0, 0, time.UTC)
+	calls := 0
+	publisher := Publisher{Now: func() time.Time { return day }, Request: func(_ context.Context, prompt string) (string, error) {
+		calls++
+		if calls == 1 {
+			return writeLesson(t, prompt, 1), nil
+		}
+		return "", errors.New("outage")
+	}}
+	if err := publisher.Daily(ctx, db, lex, "en"); !errors.Is(err, ErrProvider) {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("UPDATE pending_reviews SET payload=json_remove(payload,'$.Calls') WHERE lang='en'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := publisher.Daily(ctx, db, lex, "en"); err == nil || calls != 2 {
+		t.Fatal("unmetered draft resumed", calls, err)
 	}
 }

@@ -92,7 +92,7 @@ func studySchema(ctx context.Context, db *sql.DB) error {
         c.practice, c.line, c.start_unit, c.end_unit, c.surface, c.lemma, c.sense, c.meaning,
         l.lang, l.owner, l.expires_at, r.lang, r.payload,
         b.lang, b.day, b.calls, h.id, h.lang, h.run_id, h.stage, h.payload, h.truncated, h.created_at,
-        d.lang, d.day, d.daily, d.unread_limit, d.assignments, d.published, d.failures,
+        d.lang, d.day, d.daily, d.unread_limit, d.assignments, d.published,
         f.singleton, f.project, f.uid, z.singleton, z.resume_after
         FROM situations s, practices p, tags t, utterances u, usages x,
              outbox o, events e, goose_db_version g, chunks c, refill_leases l,

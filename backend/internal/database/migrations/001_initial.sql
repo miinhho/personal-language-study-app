@@ -123,7 +123,6 @@ CREATE TABLE daily_plans (
     assignments TEXT NOT NULL CHECK(json_valid(assignments) AND json_type(assignments)='array'
         AND json_array_length(assignments)<=daily),
     published INTEGER NOT NULL DEFAULT 0 CHECK(published BETWEEN 0 AND json_array_length(assignments)),
-    failures INTEGER NOT NULL DEFAULT 0 CHECK(failures IN (0,1)),
     PRIMARY KEY(lang, day)
 );
 

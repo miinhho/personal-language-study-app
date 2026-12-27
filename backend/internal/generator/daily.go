@@ -8,7 +8,6 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/generator/plan"
@@ -22,8 +21,8 @@ type Generate func(context.Context, string) (string, error)
 
 // Publisher runs one publication plan against a durable store and a fresh agent per call.
 type Publisher struct {
-	// BeforeCall atomically charges this plan day just before an ACP request.
-	BeforeCall func(ctx context.Context, day string, remainingAfterCall int) error
+	// Zero uses a budget derived from the frozen plan for this language.
+	DailyCalls int
 	Request    Generate
 	Now        func() time.Time
 }
@@ -35,34 +34,16 @@ func (s Publisher) now() time.Time {
 	return time.Now()
 }
 
-func (s Publisher) call(ctx context.Context, day, role, prompt string) (string, error) {
-	if err := ctx.Err(); err != nil {
-		return "", err
+var ErrAssignmentsExhausted = errors.New("daily plan incomplete: all remaining assignments exhausted")
+var ErrProvider = errors.New("generation provider failed")
+
+// DefaultDailyCalls allows one retry per planned dialogue, with enough
+// room for a replacement even on a single-dialogue day.
+func DefaultDailyCalls(planned int) int {
+	if planned <= 0 {
+		return 0
 	}
-	if s.now().Format(time.DateOnly) != day {
-		return "", publication.ErrDayEnded
-	}
-	if s.BeforeCall != nil {
-		// Leave room for a review before starting a new manuscript.
-		reserve := 0
-		if role == "producer" {
-			reserve = 1
-		}
-		if err := s.BeforeCall(ctx, day, reserve); err != nil {
-			return "", err
-		}
-		// A reservation can wait for the SQLite writer through midnight.
-		// Keep the durable charge on its original day, but never send the
-		// expired request or spend any of tomorrow's budget on it.
-		if s.now().Format(time.DateOnly) != day {
-			return "", publication.ErrDayEnded
-		}
-	}
-	raw, err := s.Request(ctx, prompt)
-	if err != nil {
-		return "", fmt.Errorf("%s: %w", role, err)
-	}
-	return raw, nil
+	return planned*2 + max(2, planned)
 }
 
 // Daily freezes the day's assignments once, including a zero allotment.
@@ -85,7 +66,7 @@ func (s Publisher) DailyForDay(ctx context.Context, db, lex *sql.DB, lang, day s
 		return err
 	}
 	owner := rand.Text()
-	failed := 0
+
 	defer func() { err = errors.Join(err, publication.ReleaseGeneration(ctx, db, lang, owner)) }()
 	for s.now().Format(time.DateOnly) == day {
 		if err := publication.AcquireGeneration(ctx, db, lang, owner); err != nil {
@@ -111,11 +92,6 @@ func (s Publisher) DailyForDay(ctx context.Context, db, lex *sql.DB, lang, day s
 		if err != nil || unread >= plan.UnreadLimit {
 			return err
 		}
-		// Standalone callers without a budget must not loop forever if a
-		// provider repeatedly fails every assignment and its replacement.
-		if s.BeforeCall == nil && failed >= 2*remaining {
-			return fmt.Errorf("daily plan incomplete: %d assignments still awaiting publication", remaining)
-		}
 		if lex == nil {
 			return errors.New("missing dictionary for unfinished daily plan")
 		}
@@ -126,18 +102,17 @@ func (s Publisher) DailyForDay(ctx context.Context, db, lex *sql.DB, lang, day s
 		if err != nil {
 			return err
 		}
-		m := manuscript{publisher: s, db: db, lex: lex, lang: lang, owner: owner, job: j, payload: payload}
-		published, err := m.run(ctx)
+		limit := s.DailyCalls
+		if limit == 0 {
+			limit = DefaultDailyCalls(len(plan.Assignments))
+		}
+		m := manuscript{publisher: s, limit: limit, db: db, lex: lex, lang: lang, owner: owner, job: j, payload: payload}
+		err = m.run(ctx)
 		if errors.Is(err, publication.ErrDayEnded) {
 			return nil
 		}
 		if err != nil {
 			return err
-		}
-		if published {
-			failed = 0
-		} else {
-			failed++
 		}
 	}
 	return nil
@@ -180,7 +155,7 @@ func (s Publisher) nextJob(ctx context.Context, db *sql.DB, lang string, plan *p
 		if err = json.Unmarshal([]byte(payload), &j, json.RejectUnknownMembers(true)); err != nil {
 			return j, "", err
 		}
-		if (j.Approved && j.Draft == nil) || (j.Draft != nil && j.Feedback != "") {
+		if j.Calls < 1 || j.Calls > maxManuscriptCalls || (j.Approved && j.Draft == nil) || (j.Draft != nil && j.Feedback != "") {
 			return j, "", errors.New("invalid pending draft")
 		}
 		if j.ID == "" || j.CreatedAt <= 0 || j.Day != day || j.Slot != plan.Published {
@@ -188,9 +163,16 @@ func (s Publisher) nextJob(ctx context.Context, db *sql.DB, lang string, plan *p
 		}
 	} else {
 		j = job{ID: rand.Text(), CreatedAt: s.now().UnixMilli(), Day: day, Slot: plan.Published}
-		if err = json.Unmarshal([]byte(plan.Assignments[plan.Published]), &j.Assignment); err != nil {
+		var task assignment
+		if err = json.Unmarshal([]byte(plan.Assignments[plan.Published]), &task, json.RejectUnknownMembers(true)); err != nil {
 			return j, "", err
 		}
+		if task.Exhausted {
+			return j, "", ErrAssignmentsExhausted
+		}
+		j.Assignment = task.Assignment
+		j.Feedback = task.RetryReason
+		j.Replacement = task.RetryReason != ""
 		// Include earlier publications from this same day in the writer's context.
 		h, err := learner.ExposureHistory(ctx, db, lang)
 		if err != nil {
@@ -199,9 +181,6 @@ func (s Publisher) nextJob(ctx context.Context, db *sql.DB, lang string, plan *p
 		j.Assignment.StockLemmas = h.StockLemmas
 		j.Assignment.RecentSituations = h.RecentSituations[:min(12, len(h.RecentSituations))]
 		j.Assignment.RecentOpenings = h.RecentOpenings
-		if plan.Failures > 0 {
-			j.Feedback = "The previous attempt was not published. Choose a different premise and conversational goal within this category."
-		}
 	}
 
 	return j, payload, nil
