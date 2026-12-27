@@ -53,6 +53,16 @@ func TestRedeliverUnreadEmulator(t *testing.T) {
 	check(t, err)
 	_, err = ref("mismatch").Update(ctx, []firestore.Update{{Path: "payload", Value: "different"}})
 	check(t, err)
+	_, err = ref("extra-field").Create(ctx, map[string]any{"version": wire.Version, "payload": "same", "acked": true, "extra": true})
+	check(t, err)
+	if _, err := r.releaseForRedelivery(ctx, "extra-field", "same"); err == nil {
+		t.Fatal("accepted an unrecognized remote envelope")
+	}
+	extra, err := ref("extra-field").Get(ctx)
+	check(t, err)
+	if extra.Data()["acked"] != true {
+		t.Fatal("modified an unrecognized remote envelope")
+	}
 	opened, err := json.Marshal(map[string]any{"kind": "open", "lang": "en", "practiceId": "opened", "at": 123})
 	check(t, err)
 	_, err = db.ExecContext(ctx, "INSERT INTO events(id,payload,received_at) VALUES('open',?,123)", string(opened))
@@ -63,13 +73,16 @@ func TestRedeliverUnreadEmulator(t *testing.T) {
 	_, err = db.ExecContext(ctx, `CREATE TRIGGER fail_requeue BEFORE UPDATE ON outbox
 		WHEN OLD.id='retry' AND NEW.acked_at IS NULL BEGIN SELECT RAISE(FAIL,'interrupted'); END`)
 	check(t, err)
-	result, err := r.redeliverUnread(ctx)
+	if _, err := RedeliverUnread(ctx, db, "demo-study", "wrong-owner"); err == nil {
+		t.Fatal("recovery accepted a different owner")
+	}
+	result, err := RedeliverUnread(ctx, db, "demo-study", uid)
 	if err == nil || result != (RedeliveryResult{Requeued: 3, Restored: 1, Released: 1, AlreadyPending: 1}) {
 		t.Fatalf("partial recovery: %+v %v", result, err)
 	}
 	_, err = db.ExecContext(ctx, "DROP TRIGGER fail_requeue")
 	check(t, err)
-	result, err = r.redeliverUnread(ctx)
+	result, err = RedeliverUnread(ctx, db, "demo-study", uid)
 	if err == nil || result != (RedeliveryResult{Requeued: 1, AlreadyPending: 1}) {
 		t.Fatalf("resumed recovery: %+v %v", result, err)
 	}
