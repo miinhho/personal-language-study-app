@@ -202,7 +202,7 @@ func TestProducerReviewerStats(t *testing.T) {
 		}
 	}
 	stats, err := StageStats(ctx, db, "en")
-	if err != nil || len(stats) != 2 || stats[0].DraftItems != 1 || stats[0].DraftCountMissing != 1 || stats[1].Accepted != 1 || stats[1].Rejected != 2 {
+	if err != nil || len(stats) != 2 || stats[0].DraftItems != 1 || stats[0].DraftCountMissing != 1 || stats[1].Accepted != 1 || stats[1].Rejected != 1 || stats[1].RevisionRequests != 1 {
 		t.Fatal(stats, err)
 	}
 }

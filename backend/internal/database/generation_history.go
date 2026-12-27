@@ -77,6 +77,7 @@ type StageStat struct {
 	ValidJSON             int    `json:"validJson"`
 	Accepted              int    `json:"accepted"`
 	Rejected              int    `json:"rejected"`
+	RevisionRequests      int    `json:"revisionRequests,omitempty"`
 	Truncated             int    `json:"truncated"`
 	DraftItems            int    `json:"draftItems,omitempty"`
 	DraftCountMissing     int    `json:"draftCountMissing,omitempty"`
@@ -205,6 +206,10 @@ func StageStats(ctx context.Context, db *sql.DB, lang string) ([]StageStat, erro
 				if stage == "reviewer" {
 					decision, valid := obj["decision"].(string)
 					if !valid || (decision != "approve" && decision != "revise" && decision != "reject") {
+						return
+					}
+					if decision == "revise" {
+						s.RevisionRequests++
 						return
 					}
 					accepted, ok = decision == "approve", true
