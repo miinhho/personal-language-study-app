@@ -6,8 +6,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.assertIsDisplayed
@@ -71,6 +73,32 @@ class ChatScreenTest {
                     )
                 }
             }
+        }
+    }
+
+    @Test
+    fun wholeLineSavesEachSpeakersExactTextAndTranslationOnlyAfterReveal() {
+        show()
+        val buttons = ui.onAllNodesWithContentDescription("문장 전체 담기")
+        buttons.assertCountEquals(1)
+        buttons[0].performClick()
+        ui.onNodeWithText("문장 뜻 · 서둘러!").assertIsDisplayed()
+        ui.onNodeWithText("단어장에 담기").performClick()
+
+        ui.onNodeWithText("대사 보기", substring = true).performClick()
+        buttons.assertCountEquals(2)
+        buttons[1].performClick()
+        ui.onNodeWithText("문장 뜻 · 네.").assertIsDisplayed()
+        ui.onNodeWithText("단어장에 담기").performClick()
+        ui.runOnIdle {
+            assertEquals(
+                listOf(
+                    Source("train", 0, Usage(0, 4, "急いで！", "急いで！", "manual:train:0:0:4", "서둘러!")),
+                    Source("train", 1, Usage(0, 3, "はい。", "はい。", "manual:train:1:0:3", "네.")),
+                ),
+                saved,
+            )
+            assertEquals(saved, lookups)
         }
     }
 
@@ -167,7 +195,7 @@ class ChatScreenTest {
         ui.onNodeWithText("急いで！").performSemanticsAction(SemanticsActions.SetSelection) {
             it(0, 3, true)
         }
-        ui.onNodeWithText("저장한 표현 보기").performClick()
+        ui.onNodeWithText("이 예문도 담기").performClick()
         ui.runOnIdle {
             assertEquals(listOf(Source("train", 0, hurry)), saved)
             assertEquals(listOf("item"), opened)
@@ -217,7 +245,7 @@ class ChatScreenTest {
         ui.onNodeWithText("急い").assertExists()
         ui.onNodeWithText("단어장에 담기").performClick()
         ui.runOnIdle {
-            assertEquals(listOf(practice.rangeSource(0, 0, 2)), saved)
+            assertEquals(listOf(Source("train", 0, Usage(0, 2, "急い", "急い", "manual:train:0:0:2", "서둘러!"))), saved)
             assertEquals(saved, lookups)
         }
     }
