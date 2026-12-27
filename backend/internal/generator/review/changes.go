@@ -11,7 +11,7 @@ type CardChange struct {
 func (v Verdict) Changes(p wire.Practice) []CardChange {
 	var changes []CardChange
 	for _, f := range v.Review.Cards {
-		if f.Field != "sense" && f.Field != "meaning" {
+		if f.Replacement == "" || (f.Field != "sense" && f.Field != "meaning") {
 			continue
 		}
 		target, err := f.target(p.Lines)

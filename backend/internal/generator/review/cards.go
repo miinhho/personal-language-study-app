@@ -32,8 +32,25 @@ func checkCard(ctx context.Context, lex *sql.DB, p wire.Practice, data []byte) (
 	if err != nil {
 		return card, &InvalidReport{err}
 	}
-	if card.Field == "sense" {
-		return card, card.verifySense(ctx, lex, p.Lang, target)
+	// A verified objection still needs editing when its proposed fix is
+	// unsafe. Never turn an invalid suggestion into a removal instruction.
+	if strings.TrimSpace(card.Replacement) == "" {
+		card.Replacement = ""
+		return card, nil
+	}
+	switch card.Field {
+	case "sense":
+		if err := card.verifySense(ctx, lex, p.Lang, target); err != nil {
+			var invalid *InvalidReport
+			if !errors.As(err, &invalid) {
+				return card, err
+			}
+			card.Replacement = ""
+		}
+	case "boundary":
+		if !strings.Contains(p.Lines[*card.Line].Text, card.Replacement) {
+			card.Replacement = ""
+		}
 	}
 	return card, nil
 }
@@ -48,9 +65,6 @@ func (f cardFinding) target(lines []wire.Line) (*wire.Usage, error) {
 	start, end, err := lesson.QuoteRange(line.Text, f.Surface, f.Start)
 	if err != nil {
 		return nil, fmt.Errorf("invalid card evidence: %w", err)
-	}
-	if f.Field != "remove" && strings.TrimSpace(f.Replacement) == "" {
-		return nil, errors.New("empty card correction")
 	}
 	var current *wire.Usage
 	for i, u := range line.Uses {
@@ -69,6 +83,9 @@ func (f cardFinding) target(lines []wire.Line) (*wire.Usage, error) {
 		}
 	}
 	if f.Field == "missing" {
+		if strings.TrimSpace(f.Replacement) == "" {
+			return nil, errors.New("empty gloss for missing card")
+		}
 		if current != nil {
 			return nil, errors.New("proposed card already present")
 		}
@@ -78,7 +95,7 @@ func (f cardFinding) target(lines []wire.Line) (*wire.Usage, error) {
 		}
 		switch f.Field {
 		case "boundary":
-			if f.Replacement == current.Surface || !strings.Contains(line.Text, f.Replacement) {
+			if f.Replacement == current.Surface {
 				return nil, errors.New("invalid boundary change")
 			}
 		case "meaning":
@@ -86,9 +103,6 @@ func (f cardFinding) target(lines []wire.Line) (*wire.Usage, error) {
 				return nil, errors.New("unchanged meaning")
 			}
 		case "sense":
-			if strings.TrimSpace(f.Replacement) != f.Replacement || strings.HasPrefix(f.Replacement, "chunk:") {
-				return nil, errors.New("invalid dictionary ID")
-			}
 			if f.Replacement == current.Sense {
 				return nil, errors.New("unchanged sense")
 			}
@@ -108,12 +122,18 @@ func (f cardFinding) feedback() string {
 	if f.Start != nil {
 		location += fmt.Sprintf(" at UTF-16 start %d", *f.Start)
 	}
+	if f.Field != "remove" && f.Replacement == "" {
+		return fmt.Sprintf("%s, check %s of %q independently (no verified replacement): %s", location, f.Field, f.Surface, f.Reason)
+	}
 	return fmt.Sprintf("%s, %s %q -> %q: %s", location, f.Field, f.Surface, f.Replacement, f.Reason)
 }
 
 // The editor must be able to use the suggested ID without changing the
 // cited surface or lemma. A dictionary failure belongs to the host.
 func (f cardFinding) verifySense(ctx context.Context, lex *sql.DB, lang string, target *wire.Usage) error {
+	if strings.TrimSpace(f.Replacement) != f.Replacement || strings.HasPrefix(f.Replacement, "chunk:") {
+		return &InvalidReport{errors.New("invalid dictionary ID")}
+	}
 	valid, err := lexicon.ValidSurface(ctx, lex, lang, f.Replacement, target.Lemma, target.Surface)
 	if err != nil {
 		return fmt.Errorf("check proposed sense: %w", err)

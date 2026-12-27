@@ -411,7 +411,7 @@ func TestInvalidReportBudgetBelongsToReviewedVersion(t *testing.T) {
 	}
 }
 
-func TestSenseReviewOutagePreservesDraftAndInvalidReportRetry(t *testing.T) {
+func TestSenseReviewOutagePreservesDraftAndRoutesFindingToEditor(t *testing.T) {
 	ctx := t.Context()
 	db, lex := dailyTestDB(t)
 	writes, reviews := 0, 0
@@ -419,7 +419,11 @@ func TestSenseReviewOutagePreservesDraftAndInvalidReportRetry(t *testing.T) {
 	source := Publisher{Request: withCoherenceChecks(t, func(_ context.Context, prompt string) (string, error) {
 		if strings.HasPrefix(prompt, "Produce one") {
 			if strings.Contains(prompt, "corrected edition") {
-				t.Fatal("unverified proposal spent an edit")
+				if writes != 1 || !strings.Contains(prompt, "다른 뜻을 선택하세요.") || strings.Contains(prompt, "train") {
+					t.Fatal("editor must receive the objection without the unrelated sense")
+				}
+			} else if writes == 1 {
+				t.Fatal("lost the draft under review")
 			}
 			writes++
 			return writeLesson(t, prompt, writes), nil
@@ -455,8 +459,8 @@ func TestSenseReviewOutagePreservesDraftAndInvalidReportRetry(t *testing.T) {
 	if _, err := lex.Exec("ALTER TABLE unavailable RENAME TO senses"); err != nil {
 		t.Fatal(err)
 	}
-	// The second response is genuinely invalid. Only it consumes the review retry.
-	if err := source.Daily(ctx, db, lex, "en"); err != nil || writes != 3 || reviews != 5 {
+	// Review the edited version independently before checking the transcript.
+	if err := source.Daily(ctx, db, lex, "en"); err != nil || writes != 4 || reviews != 5 {
 		t.Fatal(writes, reviews, err)
 	}
 }

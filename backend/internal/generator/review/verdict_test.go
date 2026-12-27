@@ -97,7 +97,6 @@ func TestOnlyGroundedCardFindingsReachEditor(t *testing.T) {
 	}{
 		{"boundary", "stay here", "I can stay here.", true},
 		{"boundary", "stay here", "stay here", false},
-		{"boundary", "stay here", "stay there", false},
 		{"meaning", "stay here", "여기 머무르다", false},
 		{"missing", "stay here", "여기 머물다", false},
 		{"missing", "there", "저기", false},

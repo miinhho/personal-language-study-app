@@ -76,13 +76,20 @@ INSERT INTO forms VALUES ('trains','','vehicle',0),('trains','','other-language'
 		start       int
 		replacement string
 	}{
-		{0, "unknown"}, {0, "bank"}, {0, "train"}, {0, "no-form"}, {0, "other-language"}, {0, "empty"}, {11, "vehicle"},
+		{0, "unknown"}, {0, " "}, {0, "chunk:x"}, {0, "bank"}, {0, "train"}, {0, "no-form"}, {0, "other-language"}, {0, "empty"}, {11, "vehicle"},
 	} {
 		f.Start = &tc.start
 		f.Replacement = tc.replacement
 		var invalid *InvalidReport
-		if _, err := Parse(t.Context(), lex, p, findingReport(t, f)); !errors.As(err, &invalid) {
-			t.Fatalf("%+v %v", tc, err)
+		v, err := Parse(t.Context(), lex, p, findingReport(t, f))
+		if tc.start == 11 || tc.replacement == "train" {
+			if !errors.As(err, &invalid) {
+				t.Fatalf("accepted ungrounded objection: %+v %v", tc, err)
+			}
+			continue
+		}
+		if err != nil || v.Decision != Revise || len(v.Review.Cards) != 1 || v.Review.Cards[0].Replacement != "" || len(v.Changes(p)) != 0 {
+			t.Fatalf("lost finding or retained invalid sense: %+v %+v %v", tc, v, err)
 		}
 	}
 	ctx, cancel := context.WithCancel(t.Context())
@@ -121,6 +128,20 @@ func TestMixedReviewKeepsOnlyVerifiedFindings(t *testing.T) {
 			if err != nil || v.Decision != want || v.Feedback != "fix setup" || len(v.Review.Cards) != 0 {
 				t.Fatal(v, err)
 			}
+		}
+	}
+}
+
+func TestBoundaryObjectionWithoutSafeSpanRequiresEditor(t *testing.T) {
+	p := wire.Practice{Lang: "en", Lines: []wire.Line{{Mine: true, Text: "Keep it", Chunks: []wire.Usage{{Start: 0, End: 7, Surface: "Keep it", Meaning: "가져"}}}, {}}}
+	for _, suggestion := range []string{"", "Keep this"} {
+		raw := findingReport(t, cardFinding{Field: "boundary", Surface: "Keep it", Replacement: suggestion})
+		v, err := Parse(t.Context(), nil, p, raw)
+		if err != nil || v.Decision != Revise || !strings.Contains(v.Feedback, "정확한 표현으로 수정") || strings.Contains(v.Feedback, "->") || strings.Contains(v.Feedback, "Keep this") {
+			t.Fatal(v, err)
+		}
+		if _, ok := v.LocalEdit(p); ok {
+			t.Fatal("applied an unverified edit")
 		}
 	}
 }
