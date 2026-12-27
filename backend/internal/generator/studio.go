@@ -216,7 +216,7 @@ func (s StockSource) work(ctx context.Context, db, lex *sql.DB, lang, owner stri
 		}
 		// If this attempt fails, atomically stage a fresh job with only the
 		// failed premise and the reason. Never pass the discarded draft as an edit.
-		next := job{Edits: j.Edits, ID: rand.Text(), CreatedAt: s.now().UnixMilli(), Day: j.Day, Slot: j.Slot, Assignment: j.Assignment}
+		next := job{ID: rand.Text(), CreatedAt: s.now().UnixMilli(), Day: j.Day, Slot: j.Slot, Assignment: j.Assignment}
 		next.Feedback = "Choose a different premise and conversational goal in the assigned category."
 		if j.Draft != nil {
 			next.Feedback += " Discarded premise: " + j.Draft.Situation
@@ -306,7 +306,7 @@ func (s StockSource) work(ctx context.Context, db, lex *sql.DB, lang, owner stri
 			}
 			if reviewErr != nil {
 				// A broken response is not a rejection. Preserve this draft for
-				// one new session, then release the slot rather than starving stock.
+				// one new session, then try a different manuscript.
 				if j.InvalidReview {
 					return finish(nil)
 				}
@@ -347,6 +347,7 @@ func (s StockSource) Daily(ctx context.Context, db, lex *sql.DB, lang string) (e
 	}
 	day := s.now().Format(time.DateOnly)
 	owner := rand.Text()
+	failed := 0
 	defer func() { err = errors.Join(err, database.ReleaseGeneration(ctx, db, lang, owner)) }()
 	for s.now().Format(time.DateOnly) == day {
 		if err := database.AcquireGeneration(ctx, db, lang, owner); err != nil {
@@ -383,8 +384,20 @@ func (s StockSource) Daily(ctx context.Context, db, lex *sql.DB, lang string) (e
 				return err
 			}
 		}
-		if plan.Slot >= len(plan.Assignments) {
+		remaining := len(plan.Assignments) - plan.Published
+		if remaining == 0 {
 			return nil
+		}
+		// An import can temporarily fill the shelf. Keep the original plan
+		// and pending work, without spending calls while there is no room.
+		unread, err := database.Unread(ctx, db, lang)
+		if err != nil || unread >= plan.UnreadLimit {
+			return err
+		}
+		// Standalone callers without a budget must not loop forever if a
+		// provider repeatedly fails every assignment and its replacement.
+		if s.BeforeCall == nil && failed >= 2*remaining {
+			return fmt.Errorf("daily plan incomplete: %d assignments still awaiting publication", remaining)
 		}
 		if lex == nil {
 			return errors.New("missing dictionary for unfinished daily plan")
@@ -408,12 +421,12 @@ func (s StockSource) Daily(ctx context.Context, db, lex *sql.DB, lang string) (e
 			if j.Edits < 0 || j.Edits > 2 {
 				return errors.New("invalid editorial revision count")
 			}
-			if j.ID == "" || j.CreatedAt <= 0 || j.Day != day || j.Slot != plan.Slot {
+			if j.ID == "" || j.CreatedAt <= 0 || j.Day != day || j.Slot != plan.Published {
 				return errors.New("pending lesson does not match daily plan")
 			}
 		} else {
-			j = job{ID: rand.Text(), CreatedAt: s.now().UnixMilli(), Day: day, Slot: plan.Slot}
-			if err = json.Unmarshal([]byte(plan.Assignments[plan.Slot]), &j.Assignment); err != nil {
+			j = job{ID: rand.Text(), CreatedAt: s.now().UnixMilli(), Day: day, Slot: plan.Published}
+			if err = json.Unmarshal([]byte(plan.Assignments[plan.Published]), &j.Assignment); err != nil {
 				return err
 			}
 			// Include earlier publications from this same day in the writer's context.
@@ -428,12 +441,17 @@ func (s StockSource) Daily(ctx context.Context, db, lex *sql.DB, lang string) (e
 				j.Feedback = "The previous attempt was not published. Choose a different premise and conversational goal within this category."
 			}
 		}
-		_, err = s.work(ctx, db, lex, lang, owner, j, payload)
+		published, err := s.work(ctx, db, lex, lang, owner, j, payload)
 		if errors.Is(err, errDayEnded) {
 			return nil
 		}
 		if err != nil {
 			return err
+		}
+		if published {
+			failed = 0
+		} else {
+			failed++
 		}
 	}
 	return nil

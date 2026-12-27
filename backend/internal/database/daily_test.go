@@ -7,6 +7,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/pressly/goose/v3"
 )
 
 func openDailyStore(t *testing.T) *sql.DB {
@@ -131,7 +133,10 @@ func TestFinishSlotConsumesLeaseOnlyWithCompletePublication(t *testing.T) {
 	if err := AcquireGeneration(ctx, db, "en", "a"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := StartDay(ctx, db, "en", day, "a", []string{"{}", "{}"}); err != nil {
+	if _, err := StartDay(ctx, db, "en", day, "a", []string{"{}", "{}"}); err == nil {
+		t.Fatal("silently froze an undersized plan")
+	}
+	if _, err := StartDay(ctx, db, "en", day, "a", []string{"{}", "{}", "{}"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := StageReview(ctx, db, "en", "a", payload); err != nil {
@@ -194,16 +199,16 @@ func TestFinishSlotConsumesLeaseOnlyWithCompletePublication(t *testing.T) {
 			t.Fatal(ok, err)
 		}
 		plan, err := DailyPlan(ctx, db, "en", day)
-		if err != nil || plan.Slot != 1+attempt || plan.Published != 1 || plan.Failures != 1-attempt {
+		if err != nil || plan.Published != 1 || plan.Failures != 1-attempt {
 			t.Fatal(plan, err)
 		}
 	}
-	if n, err := DailyQuota(ctx, db, "en", day); err != nil || n != 0 {
+	if n, err := DailyQuota(ctx, db, "en", day); err != nil || n != 2 {
 		t.Fatal(n, err)
 	}
 }
 
-func TestDailyImportClosesFrozenCapacity(t *testing.T) {
+func TestDailyImportPausesExistingPlanWithoutConsumingIt(t *testing.T) {
 	ctx, db := t.Context(), openDailyStore(t)
 	const day = "2027-01-03"
 	const payload = `{"day":"2027-01-03","slot":0}`
@@ -227,8 +232,14 @@ func TestDailyImportClosesFrozenCapacity(t *testing.T) {
 		t.Fatal(err)
 	}
 	candidate := reviewPractice("second", "Not now.")
-	if ok, err := FinishSlot(ctx, db, "en", day, "owner", payload, 0, &candidate, `{"practiceId":"second"}`, ""); err != nil || ok {
+	if ok, err := FinishSlot(ctx, db, "en", day, "owner", payload, 0, &candidate, `{"practiceId":"second"}`, ""); err == nil || ok {
 		t.Fatal(ok, err)
+	}
+	if got, err := PendingReview(ctx, db, "en"); err != nil || got != payload {
+		t.Fatal("import discarded the draft", got, err)
+	}
+	if n, err := DailyQuota(ctx, db, "en", day); err != nil || n != 0 {
+		t.Fatal(n, err)
 	}
 	if _, err := db.Exec(`INSERT INTO events(id,payload,received_at) VALUES('opened','{"kind":"open","lang":"en","practiceId":"imported","at":1}',1)`); err != nil {
 		t.Fatal(err)
@@ -236,7 +247,50 @@ func TestDailyImportClosesFrozenCapacity(t *testing.T) {
 	if n, err := Unread(ctx, db, "en"); err != nil || n != 0 {
 		t.Fatal(n, err)
 	}
+	if n, err := DailyQuota(ctx, db, "en", day); err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+	if ok, err := FinishSlot(ctx, db, "en", day, "owner", payload, 0, &candidate, `{"practiceId":"second"}`, ""); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
 	if n, err := DailyQuota(ctx, db, "en", day); err != nil || n != 0 {
+		t.Fatal(n, err)
+	}
+}
+
+func TestPublicationMigrationPreservesDraftAndRecoversSkippedWork(t *testing.T) {
+	ctx, db := t.Context(), openDailyStore(t)
+	provider, err := goose.NewProvider(goose.DialectSQLite3, db, migrations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.DownTo(ctx, 13); err != nil {
+		t.Fatal(err)
+	}
+	p := reviewPractice("second", "Let's go!")
+	p.CreatedAt = time.Date(2027, 1, 3, 12, 0, 0, 0, time.Local).UnixMilli()
+	if err := Save(ctx, db, p); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO practice_tasks(practice,payload) VALUES('second','{}');
+        INSERT INTO daily_plans(lang,day,daily,unread_limit,assignments,slot,published,failures)
+        VALUES('en','2027-01-03',3,10,json_array('{"category":"A"}','{"category":"여행·이동"}','{"category":"B"}'),2,1,1),
+              ('ja','2027-01-03',1,10,json_array('{"category":"C"}'),1,0,0);
+        INSERT INTO pending_reviews VALUES('en','{"day":"2027-01-03","slot":2,"ID":"pending"}')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := DailyPlan(ctx, db, "en", "2027-01-03")
+	want := []string{`{"category":"여행·이동"}`, `{"category":"B"}`, `{"category":"A"}`}
+	if err != nil || plan.Published != 1 || plan.Failures != 1 || !slices.Equal(plan.Assignments, want) {
+		t.Fatal(plan, err)
+	}
+	if got, err := PendingReview(ctx, db, "en"); err != nil || got != `{"day":"2027-01-03","slot":1,"ID":"pending"}` {
+		t.Fatal(got, err)
+	}
+	if n, err := DailyQuota(ctx, db, "ja", "2027-01-03"); err != nil || n != 1 {
 		t.Fatal(n, err)
 	}
 }

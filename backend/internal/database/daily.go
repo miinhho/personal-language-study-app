@@ -11,13 +11,13 @@ import (
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
-// A plan freezes both policy and the exact assignment JSON for one local day.
-// Slot is zero-based. Failures counts attempts against the current slot only.
+// A plan freezes the policy and set of assignments for one local day.
+// Assignments[:Published] are complete. The remaining suffix is a work queue.
 type DayPlan struct {
-	Day                       string
-	Daily, UnreadLimit        int
-	Assignments               []string
-	Slot, Published, Failures int
+	Day                 string
+	Daily, UnreadLimit  int
+	Assignments         []string
+	Published, Failures int
 }
 
 type dayReader interface {
@@ -36,9 +36,9 @@ func readPlan(ctx context.Context, q dayReader, lang, day string) (*DayPlan, err
 	}
 	var plan DayPlan
 	var assignments string
-	err := q.QueryRowContext(ctx, `SELECT day,daily,unread_limit,assignments,slot,published,failures
+	err := q.QueryRowContext(ctx, `SELECT day,daily,unread_limit,assignments,published,failures
         FROM daily_plans WHERE lang=? ORDER BY day DESC LIMIT 1`, lang).
-		Scan(&plan.Day, &plan.Daily, &plan.UnreadLimit, &assignments, &plan.Slot, &plan.Published, &plan.Failures)
+		Scan(&plan.Day, &plan.Daily, &plan.UnreadLimit, &assignments, &plan.Published, &plan.Failures)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -107,7 +107,7 @@ func DailyQuota(ctx context.Context, db *sql.DB, lang, day string) (int, error) 
 		return 0, err
 	}
 	if plan != nil {
-		return availableSlots(ctx, db, lang, len(plan.Assignments)-plan.Slot, plan.UnreadLimit)
+		return availableSlots(ctx, db, lang, len(plan.Assignments)-plan.Published, plan.UnreadLimit)
 	}
 	daily, limit, err := effectivePolicy(ctx, db, lang, day)
 	if err != nil {
@@ -142,7 +142,12 @@ func StartDay(ctx context.Context, db *sql.DB, lang, day, owner string, assignme
 	if err != nil {
 		return nil, err
 	}
-	frozen := append([]string{}, assignments[:min(quota, len(assignments))]...)
+	// An open or settings event may have arrived while planning. Never
+	// silently freeze fewer assignments than the policy now requires.
+	if len(assignments) < quota {
+		return nil, fmt.Errorf("daily plan needs %d assignments, got %d", quota, len(assignments))
+	}
+	frozen := append([]string{}, assignments[:quota]...)
 	for i, a := range frozen {
 		if !json.Valid([]byte(a)) {
 			return nil, fmt.Errorf("invalid assignment %d", i)
@@ -192,7 +197,7 @@ func FinishSlot(ctx context.Context, db *sql.DB, lang, day, owner, payload strin
 	if err != nil {
 		return false, err
 	}
-	if plan == nil || plan.Slot != slot || slot >= len(plan.Assignments) {
+	if plan == nil || plan.Published != slot || slot >= len(plan.Assignments) {
 		return false, errors.New("daily slot is no longer active")
 	}
 	var practices []wire.Practice
@@ -208,15 +213,28 @@ func FinishSlot(ctx context.Context, db *sql.DB, lang, day, owner, payload strin
 	if err != nil {
 		return false, err
 	}
-	room, err := availableSlots(ctx, tx, lang, len(plan.Assignments)-slot, plan.UnreadLimit)
-	if err != nil {
-		return false, err
+	if n == 0 && p != nil {
+		// If an import raced the review, roll back the checkpoint removal.
+		// Only duplicate speech should trigger a replacement here.
+		room, err := availableSlots(ctx, tx, lang, 1, plan.UnreadLimit)
+		if err != nil {
+			return false, err
+		}
+		if room == 0 {
+			return false, errors.New("unread limit reached during publication")
+		}
 	}
 	switch {
-	case room == 0:
-		plan.Slot, plan.Failures = len(plan.Assignments), 0
-	case n == 1 || plan.Failures == 1:
-		plan.Slot, plan.Failures = slot+1, 0
+	case n == 1:
+		plan.Published++
+		plan.Failures = 0
+	case plan.Failures == 1:
+		// Let other assignments run before another pair of attempts.
+		queue := plan.Assignments[slot:]
+		first := queue[0]
+		copy(queue, queue[1:])
+		queue[len(queue)-1] = first
+		plan.Failures = 0
 	default:
 		plan.Failures = 1
 		if replacement != "" {
@@ -225,8 +243,12 @@ func FinishSlot(ctx context.Context, db *sql.DB, lang, day, owner, payload strin
 			}
 		}
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE daily_plans SET slot=?,published=published+?,failures=?
-        WHERE lang=? AND day=?`, plan.Slot, n, plan.Failures, lang, day); err != nil {
+	raw, err := json.Marshal(plan.Assignments)
+	if err != nil {
+		return false, err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE daily_plans SET assignments=?,published=?,failures=?
+        WHERE lang=? AND day=?`, string(raw), plan.Published, plan.Failures, lang, day); err != nil {
 		return false, err
 	}
 	if err := tx.Commit(); err != nil {

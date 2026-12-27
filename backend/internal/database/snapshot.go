@@ -181,7 +181,11 @@ func studySchema(ctx context.Context, db *sql.DB) error {
 		}
 	}
 	if current >= 13 {
-		rows, err := db.QueryContext(ctx, "SELECT lang,day,daily,unread_limit,assignments,slot,published,failures FROM daily_plans LIMIT 0")
+		fields := "lang,day,daily,unread_limit,assignments,published,failures"
+		if current == 13 {
+			fields += ",slot"
+		}
+		rows, err := db.QueryContext(ctx, "SELECT "+fields+" FROM daily_plans LIMIT 0")
 		if err != nil {
 			return err
 		}
