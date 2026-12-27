@@ -61,7 +61,7 @@ func run(ctx context.Context, args []string) error {
 	file := flags.String("import", "", "validate and store a practice JSON file")
 	daily := flags.Bool("daily", false, "publish today's planned lessons or fail if incomplete. Follow with -- and an ACP command")
 	maintain := flags.Bool("maintain", false, "check today's lesson plan periodically. Follow with -- and an ACP command")
-	dailyCalls := flags.Int("daily-calls", 0, "maximum ACP calls per local day and language with -daily or -maintain (2-200, default 12 per planned publication, minimum 40)")
+	dailyCalls := flags.Int("daily-calls", 0, "override the per-language daily ACP ceiling for this invocation only (2-200, default 12 per planned publication, minimum 40). Calls already spent today still count. Only usage is persisted")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -138,8 +138,8 @@ func run(ctx context.Context, args []string) error {
 			return maintainStock(ctx, db, *lexicon, *lang, *dailyCalls, generate)
 		}
 		source := maintenanceSource(db, *lang, *dailyCalls, generate, nil)
-		day := time.Now().Format(time.DateOnly)
-		if err := dailyPass(ctx, db, *lexicon, *lang, source); err != nil {
+		day, err := runDaily(ctx, db, *lexicon, *lang, source)
+		if err != nil {
 			if errors.Is(err, context.Canceled) {
 				return errors.New("daily publication interrupted")
 			}

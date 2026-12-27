@@ -341,11 +341,19 @@ var errDayEnded = errors.New("local date changed during generation")
 // Daily freezes the day's assignments once, including a zero allotment.
 // A new date abandons any unfinished slots. Opening content later in the
 // day does not expand the plan.
-func (s StockSource) Daily(ctx context.Context, db, lex *sql.DB, lang string) (err error) {
+func (s StockSource) Daily(ctx context.Context, db, lex *sql.DB, lang string) error {
+	return s.DailyForDay(ctx, db, lex, lang, s.now().Format(time.DateOnly))
+}
+
+// DailyForDay keeps the caller's quota check and the generation loop on the
+// same date even if midnight passes while opening the dictionary.
+func (s StockSource) DailyForDay(ctx context.Context, db, lex *sql.DB, lang, day string) (err error) {
 	if lang != "en" && lang != "ja" {
 		return errors.New("expected en or ja")
 	}
-	day := s.now().Format(time.DateOnly)
+	if s.now().Format(time.DateOnly) != day {
+		return errDayEnded
+	}
 	owner := rand.Text()
 	failed := 0
 	defer func() { err = errors.Join(err, database.ReleaseGeneration(ctx, db, lang, owner)) }()

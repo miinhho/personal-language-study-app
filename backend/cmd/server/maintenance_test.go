@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,11 +13,55 @@ import (
 	"time"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/generator"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
 func testDay(day int) time.Time         { return time.Date(2026, 1, 1+day, 12, 0, 0, 0, time.Local) }
 func dayClock(day int) func() time.Time { return func() time.Time { return testDay(day) } }
+
+func dailyPass(ctx context.Context, db *sql.DB, lexicon, lang string, source generator.StockSource) error {
+	_, err := runDaily(ctx, db, lexicon, lang, source)
+	return err
+}
+
+func TestMidnightBetweenQuotaAndGenerationDoesNotStartTomorrow(t *testing.T) {
+	ctx := t.Context()
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	instant := testDay(0)
+	clock := func() time.Time {
+		at := instant
+		instant = testDay(1)
+		return at
+	}
+	a := &serverAdapter{lang: "en"}
+	source := maintenanceSource(db, "en", 0, a.generate, clock)
+	lex := soakLexicon(t)
+	day, err := runDaily(ctx, db, lex, "en", source)
+	if err == nil || day != testDay(0).Format(time.DateOnly) {
+		t.Fatalf("unexpected success or shifted day: %s %v", day, err)
+	}
+	for _, d := range []int{0, 1} {
+		date := testDay(d).Format(time.DateOnly)
+		if plan, err := database.DailyPlan(ctx, db, "en", date); err != nil || plan != nil {
+			t.Fatalf("unexpected plan %s: %+v %v", date, plan, err)
+		}
+		if calls, err := database.DailyCallsForDay(ctx, db, "en", date); err != nil || calls != 0 {
+			t.Fatalf("unexpected calls %s: %d %v", date, calls, err)
+		}
+	}
+	if a.productions != 0 || a.reviews != 0 {
+		t.Fatalf("adapter invoked across date change: %+v", a)
+	}
+	day, err = runDaily(ctx, db, lex, "en", source)
+	if err != nil || day != testDay(1).Format(time.DateOnly) || a.productions != 3 || a.reviews != 3 {
+		t.Fatalf("next pass did not publish exactly today's target: %s %+v %v", day, a, err)
+	}
+}
 
 func TestDailyFreezesPlanAndDoesNotBackfill(t *testing.T) {
 	ctx := t.Context()

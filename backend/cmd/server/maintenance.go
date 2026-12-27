@@ -68,46 +68,45 @@ func dailyProgress(ctx context.Context, db *sql.DB, lang string, plan *database.
 		plan.Day, lang, plan.Published, planned, planned-plan.Published, calls), nil
 }
 
-// Running out of capacity, crossing midnight or exhausting a call budget
-// cannot turn an incomplete publication target into a successful command.
-func dailyPass(ctx context.Context, db *sql.DB, lexicon, lang string, source generator.StockSource) error {
+// Return the date actually checked so status and retries refer to that same day.
+func runDaily(ctx context.Context, db *sql.DB, lexicon, lang string, source generator.StockSource) (string, error) {
 	now := time.Now
 	if source.Now != nil {
 		now = source.Now
 	}
-	instant := now()
-	day := instant.Format(time.DateOnly)
-	err := publishDay(ctx, db, lexicon, lang, source, instant)
+	day := now().Format(time.DateOnly)
+	err := publishDay(ctx, db, lexicon, lang, source, day)
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return day, ctx.Err()
 	}
+	// Running out of capacity, crossing midnight or exhausting a call budget
+	// cannot turn an incomplete publication target into a successful command.
 	plan, readErr := database.DailyPlan(ctx, db, lang, day)
 	if readErr != nil {
-		return errors.Join(err, readErr)
+		return day, errors.Join(err, readErr)
 	}
 	if plan == nil {
 		if err != nil {
-			return err
+			return day, err
 		}
-		return fmt.Errorf("%s %s: %w: no plan", day, lang, errIncomplete)
+		return day, fmt.Errorf("%s %s: %w: no plan", day, lang, errIncomplete)
 	}
 	if plan.Published == len(plan.Assignments) {
-		return err
+		return day, err
 	}
 	if err == nil {
 		err = errIncomplete
 	}
 	progress, readErr := dailyProgress(ctx, db, lang, plan)
 	if readErr != nil {
-		return errors.Join(err, readErr)
+		return day, errors.Join(err, readErr)
 	}
-	return fmt.Errorf("%s: %w", progress, err)
+	return day, fmt.Errorf("%s: %w", progress, err)
 }
 
 // Completed days, paused settings and full unread stock need no dictionary
 // or adapter access.
-func publishDay(ctx context.Context, db *sql.DB, lexicon, lang string, source generator.StockSource, instant time.Time) (err error) {
-	day := instant.Format(time.DateOnly)
+func publishDay(ctx context.Context, db *sql.DB, lexicon, lang string, source generator.StockSource, day string) (err error) {
 	quota, err := database.DailyQuota(ctx, db, lang, day)
 	if err != nil {
 		return err
@@ -119,15 +118,14 @@ func publishDay(ctx context.Context, db *sql.DB, lexicon, lang string, source ge
 		}
 		// Freeze an empty plan without opening the dictionary. Later reading
 		// cannot expand this day's allotment.
-		source.Now = func() time.Time { return instant }
-		return source.Daily(ctx, db, nil, lang)
+		return source.DailyForDay(ctx, db, nil, lang, day)
 	}
 	lex, err := database.OpenLexicon(ctx, lexicon)
 	if err != nil {
 		return fmt.Errorf("open dictionary: %w", err)
 	}
 	defer func() { err = errors.Join(err, lex.Close()) }()
-	return source.Daily(ctx, db, lex, lang)
+	return source.DailyForDay(ctx, db, lex, lang, day)
 }
 
 func maintainStock(ctx context.Context, db *sql.DB, lexicon, lang string, dailyCalls int, generate generator.Generate) error {
@@ -137,10 +135,9 @@ func maintainStock(ctx context.Context, db *sql.DB, lexicon, lang string, dailyC
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		day := time.Now().Format(time.DateOnly)
 		delay := maintenanceInterval
-		if day != exhaustedDay {
-			if err := dailyPass(ctx, db, lexicon, lang, source); err != nil {
+		if time.Now().Format(time.DateOnly) != exhaustedDay {
+			if day, err := runDaily(ctx, db, lexicon, lang, source); err != nil {
 				if ctx.Err() != nil {
 					return ctx.Err()
 				}
