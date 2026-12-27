@@ -9,11 +9,9 @@ import (
 type GenerationHistory struct {
 	Published        int
 	Interest         string
-	RecentTitles     []string
 	RecentSituations []string
 	RecentByCategory map[string][]string
 	StockLemmas      []string
-	StockSenses      map[string]bool
 	UnreadByCategory map[string]int
 	RecentOpenings   []OpeningTurn
 }
@@ -27,10 +25,6 @@ type OpeningTurn struct {
 	LearnerReply string   `json:"learnerReply,omitempty"`
 	LearnerTurns []string `json:"learnerTurns,omitempty"`
 }
-
-// Older tasks without a focus list retain the original all-usage behavior.
-const focusUsagePredicate = `(coalesce(json_type(task.payload,'$.focusSenses'),'')!='array'
-    OR EXISTS(SELECT 1 FROM json_each(task.payload,'$.focusSenses') f WHERE f.value=u.sense))`
 
 // Count each recently selected dialogue once, regardless of playback loops.
 const interest = `WITH recent AS (
@@ -59,12 +53,10 @@ func ExposureHistory(ctx context.Context, db *sql.DB, lang string) (GenerationHi
 	if err != nil && err != sql.ErrNoRows {
 		return h, err
 	}
-	// Include empty shelves. A previously opened category remains a useful
-	// browsing destination even when all its dialogues have been consumed.
-	rows, err := tx.QueryContext(ctx, `SELECT s.category,sum(`+unopened+`)
-		FROM practices p JOIN situations s ON p.situation=s.id
-		WHERE p.lang=? AND length(s.category)<=100
-		GROUP BY s.category ORDER BY count(*) DESC,max(p.created_at) DESC,s.category LIMIT 24`, lang)
+	// Custom imports must not push official categories out of the counts.
+	rows, err := tx.QueryContext(ctx, `SELECT s.category,count(*)
+        FROM practices p JOIN situations s ON p.situation=s.id
+        WHERE p.lang=? AND `+unopened+` GROUP BY s.category`, lang)
 	if err != nil {
 		return h, err
 	}
@@ -81,28 +73,9 @@ func ExposureHistory(ctx context.Context, db *sql.DB, lang string) (GenerationHi
 	if err := rows.Err(); err != nil {
 		return h, err
 	}
-	// Compare only recent material. Bound the input before ranking by category
-	// so an old library cannot make review cost grow with the entire history.
-	rows, err = tx.QueryContext(ctx, `WITH recent AS (
-        SELECT situation,created_at,id FROM practices WHERE lang=? ORDER BY created_at DESC,id DESC LIMIT 100
-    ) SELECT s.category,substr(s.description,1,120) FROM recent r
-      JOIN situations s ON s.id=r.situation ORDER BY r.created_at DESC,r.id DESC`, lang)
-	if err != nil {
-		return h, err
-	}
-	defer rows.Close()
 	h.RecentByCategory = make(map[string][]string)
-	for rows.Next() {
-		var label, description string
-		if err := rows.Scan(&label, &description); err != nil {
-			return h, err
-		}
-		h.RecentSituations = append(h.RecentSituations, description)
-		if len(h.RecentByCategory[label]) < 4 {
-			h.RecentByCategory[label] = append(h.RecentByCategory[label], description)
-		}
-	}
-	if err := rows.Err(); err != nil {
+	h.RecentSituations, err = recentScenes(ctx, tx, lang, h.RecentByCategory)
+	if err != nil {
 		return h, err
 	}
 	// Include newly published dialogues even before they are opened. This also
@@ -141,47 +114,59 @@ func ExposureHistory(ctx context.Context, db *sql.DB, lang string) (GenerationHi
 	if err := rows.Close(); err != nil {
 		return h, err
 	}
-	rows, err = tx.QueryContext(ctx, "SELECT substr(title,1,100) FROM practices WHERE lang=? ORDER BY created_at DESC,id DESC LIMIT 12", lang)
-	if err != nil {
-		return h, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var title string
-		if err := rows.Scan(&title); err != nil {
-			return h, err
-		}
-		h.RecentTitles = append(h.RecentTitles, title)
-	}
-	if err := rows.Err(); err != nil {
-		return h, err
-	}
 	// Repeated expressions in unopened stock crowd out new material. Limit
 	// context to the newest 50 practices regardless of the full history size.
 	rows, err = tx.QueryContext(ctx, `WITH stock AS (
         SELECT p.id FROM practices p WHERE p.lang=? AND `+unopened+`
         ORDER BY p.created_at DESC,p.id LIMIT 50
-    ) SELECT DISTINCT u.lemma,u.sense FROM stock JOIN usages u ON u.practice=stock.id
-      LEFT JOIN practice_tasks task ON task.practice=stock.id
-      WHERE `+focusUsagePredicate+`
-      ORDER BY u.lemma,u.sense`, lang)
+    ) SELECT DISTINCT u.lemma FROM stock JOIN usages u ON u.practice=stock.id
+      WHERE length(u.lemma) BETWEEN 1 AND 64 ORDER BY u.lemma LIMIT 20`, lang)
 	if err != nil {
 		return h, err
 	}
 	defer rows.Close()
-	h.StockSenses = make(map[string]bool)
 	for rows.Next() {
-		var lemma, sense string
-		if err := rows.Scan(&lemma, &sense); err != nil {
+		var lemma string
+		if err := rows.Scan(&lemma); err != nil {
 			return h, err
 		}
-		h.StockSenses[sense] = true
-		if len(h.StockLemmas) < 50 && len([]rune(lemma)) <= 64 && lemma != "" && (len(h.StockLemmas) == 0 || h.StockLemmas[len(h.StockLemmas)-1] != lemma) {
-			h.StockLemmas = append(h.StockLemmas, lemma)
+		h.StockLemmas = append(h.StockLemmas, lemma)
+	}
+	return h, rows.Err()
+}
+
+// RecentSituations supplies only the scene context needed by a reviewer.
+func RecentSituations(ctx context.Context, db *sql.DB, lang string) ([]string, error) {
+	return recentScenes(ctx, db, lang, nil)
+}
+
+func recentScenes(ctx context.Context, q interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}, lang string, byCategory map[string][]string) ([]string, error) {
+	var scenes []string
+	// Compare only recent material. Bound the input before ranking by category
+	// so an old library cannot make review cost grow with the entire history.
+	rows, err := q.QueryContext(ctx, `WITH recent AS (
+        SELECT situation,created_at,id FROM practices WHERE lang=? ORDER BY created_at DESC,id DESC LIMIT 100
+    ) SELECT s.category,substr(s.description,1,120) FROM recent r
+      JOIN situations s ON s.id=r.situation ORDER BY r.created_at DESC,r.id DESC`, lang)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var label, description string
+		if err := rows.Scan(&label, &description); err != nil {
+			return nil, err
+		}
+		scenes = append(scenes, description)
+		if byCategory != nil && len(byCategory[label]) < 4 {
+			byCategory[label] = append(byCategory[label], description)
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return h, err
+		return nil, err
 	}
-	return h, nil
+	return scenes, nil
 }

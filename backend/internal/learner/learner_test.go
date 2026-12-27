@@ -58,7 +58,7 @@ func TestLearnerExposureIgnoresGrades(t *testing.T) {
 	}
 }
 
-func TestLearnerReservesOnlyFocusedStockSenses(t *testing.T) {
+func TestUnreadDialogueReservesAllDictionarySenses(t *testing.T) {
 	ctx := t.Context()
 	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.db"))
 	if err != nil {
@@ -69,13 +69,12 @@ func TestLearnerReservesOnlyFocusedStockSenses(t *testing.T) {
 	    INSERT INTO practices VALUES('p','en','제목',1,1,'p');
 	    INSERT INTO utterances VALUES('p',0,1,'train leaves','기차가 떠난다','');
 	    INSERT INTO usages VALUES('p',0,0,5,'train','train','rail','기차'),
-	      ('p',0,6,12,'leaves','leave','depart','떠나다');
-	    INSERT INTO practice_tasks VALUES('p','{"focusSenses":["rail"]}');`)
+	      ('p',0,6,12,'leaves','leave','depart','떠나다');`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	p, err := LearnerForGeneration(ctx, db, "en")
-	if err != nil || !p.Reserved["rail"] || p.Reserved["depart"] {
+	if err != nil || !p.Reserved["rail"] || !p.Reserved["depart"] {
 		t.Fatalf("unexpected reserved senses: %+v %v", p.Reserved, err)
 	}
 }

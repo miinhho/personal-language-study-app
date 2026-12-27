@@ -159,10 +159,6 @@ func StartDay(ctx context.Context, db *sql.DB, lang, day, owner string, assignme
 	if err != nil {
 		return nil, err
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO archived_reviews(lang,payload,archived_at)
-        SELECT lang,payload,? FROM pending_reviews WHERE lang=?`, time.Now().UnixMilli(), lang); err != nil {
-		return nil, err
-	}
 	if _, err = tx.ExecContext(ctx, "DELETE FROM pending_reviews WHERE lang=?", lang); err != nil {
 		return nil, err
 	}

@@ -129,9 +129,9 @@ func TestPublishedScenesFollowCommittedPractices(t *testing.T) {
 		}
 		defer copyDB.Close()
 		var ids string
-		if err := copyDB.QueryRow(`SELECT group_concat(json_extract(payload,'$.practiceId'),',' ORDER BY practice)
-              FROM practice_tasks WHERE practice=json_extract(payload,'$.publishedSituation')`).Scan(&ids); err != nil || ids != "a,b" {
-			t.Fatalf("restored published tasks: %q %v", ids, err)
+		if err := copyDB.QueryRow(`SELECT group_concat(json_extract(payload,'$.practiceId'),',' ORDER BY run_id)
+              FROM generation_history WHERE stage='published_scene' AND run_id=json_extract(payload,'$.publishedSituation')`).Scan(&ids); err != nil || ids != "a,b" {
+			t.Fatalf("restored published scenes: %q %v", ids, err)
 		}
 		if plan, err := DailyPlan(ctx, copyDB, "en", day); err != nil || plan.Published != 2 {
 			t.Fatalf("restored daily plan: %+v %v", plan, err)

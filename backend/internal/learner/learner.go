@@ -91,8 +91,7 @@ func LearnerForGeneration(ctx context.Context, db *sql.DB, lang string) (Learner
 	// these senses for upcoming lessons.
 	rows, err = db.QueryContext(ctx, `SELECT DISTINCT u.sense FROM usages u
 	    JOIN practices p ON p.id=u.practice
-	    LEFT JOIN practice_tasks task ON task.practice=u.practice
-	    WHERE p.lang=? AND `+focusUsagePredicate+` AND `+unopened, lang)
+	    WHERE p.lang=? AND `+unopened, lang)
 	if err != nil {
 		return p, err
 	}

@@ -90,14 +90,14 @@ func studySchema(ctx context.Context, db *sql.DB) error {
         e.id, e.payload, e.received_at, e.kind, e.lang, e.occurred_at, e.practice, e.word,
         g.id, g.version_id, g.is_applied, g.tstamp,
         c.practice, c.line, c.start_unit, c.end_unit, c.surface, c.lemma, c.sense, c.meaning,
-        l.lang, l.owner, l.expires_at, r.lang, r.payload, a.id, a.lang, a.payload, a.archived_at,
-        b.lang, b.utc_day, b.calls, h.id, h.lang, h.run_id, h.stage, h.payload, h.truncated, h.created_at,
-        k.practice, k.payload, d.lang, d.day, d.daily, d.unread_limit, d.assignments, d.published, d.failures,
+        l.lang, l.owner, l.expires_at, r.lang, r.payload,
+        b.lang, b.day, b.calls, h.id, h.lang, h.run_id, h.stage, h.payload, h.truncated, h.created_at,
+        d.lang, d.day, d.daily, d.unread_limit, d.assignments, d.published, d.failures,
         f.singleton, f.project, f.uid, z.singleton, z.resume_after
         FROM situations s, practices p, tags t, utterances u, usages x,
              outbox o, events e, goose_db_version g, chunks c, refill_leases l,
-             pending_reviews r, archived_reviews a, daily_call_budget b, generation_history h,
-             practice_tasks k, daily_plans d, relay_binding f, generation_recovery z LIMIT 0`)
+             pending_reviews r, daily_call_budget b, generation_history h,
+             daily_plans d, relay_binding f, generation_recovery z LIMIT 0`)
 	if err != nil {
 		return fmt.Errorf("unrecognized study data, preserve the original and select a compatible database: %w", err)
 	}

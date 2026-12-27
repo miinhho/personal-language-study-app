@@ -118,10 +118,6 @@ func TestDayPolicyAndPlanAreStableAcrossLateEventsAndRestart(t *testing.T) {
 	if pending, err := PendingReview(ctx, copyDB, "en"); err != nil || pending != "" {
 		t.Fatal(pending, err)
 	}
-	var archived int
-	if err := copyDB.QueryRow("SELECT count(*) FROM archived_reviews WHERE lang='en'").Scan(&archived); err != nil || archived != 1 {
-		t.Fatal(archived, err)
-	}
 	if back, err := StartDay(ctx, copyDB, "en", day, "new", rows); err != nil || back == nil || !back.Closed || !slices.Equal(back.Assignments, []string{first}) {
 		t.Fatal(back, err)
 	}
@@ -181,13 +177,13 @@ func TestFinishSlotConsumesLeaseOnlyWithCompletePublication(t *testing.T) {
 	}
 	// Fail after the practice, outbox and history inserts. All writes,
 	// including removal of the pending job and lease, must roll back.
-	if _, err := db.Exec("CREATE TRIGGER fail_task BEFORE INSERT ON practice_tasks BEGIN SELECT RAISE(ABORT,'full'); END"); err != nil {
+	if _, err := db.Exec("CREATE TRIGGER fail_plan BEFORE UPDATE ON daily_plans BEGIN SELECT RAISE(ABORT,'full'); END"); err != nil {
 		t.Fatal(err)
 	}
 	if ok, err := FinishSlot(ctx, db, "en", day, "a", payload, 0, &p, scene, "", slotClock(day)); err == nil || ok {
-		t.Fatal("published without recording the scene", err)
+		t.Fatal("published without updating daily progress", err)
 	}
-	if _, err := db.Exec("DROP TRIGGER fail_task"); err != nil {
+	if _, err := db.Exec("DROP TRIGGER fail_plan"); err != nil {
 		t.Fatal(err)
 	}
 	if pending, err := PendingReview(ctx, db, "en"); err != nil || pending != payload {
@@ -208,7 +204,7 @@ func TestFinishSlotConsumesLeaseOnlyWithCompletePublication(t *testing.T) {
 	if ok, err := FinishSlot(ctx, db, "en", day, "b", payload, 0, &p, scene, "", slotClock(day)); err != nil || !ok {
 		t.Fatal(ok, err)
 	}
-	for _, query := range []string{"SELECT count(*) FROM practices", "SELECT count(*) FROM outbox", "SELECT count(*) FROM practice_tasks", "SELECT count(*) FROM generation_history WHERE stage='published_scene'"} {
+	for _, query := range []string{"SELECT count(*) FROM practices", "SELECT count(*) FROM outbox", "SELECT count(*) FROM generation_history WHERE stage='published_scene'"} {
 		var n int
 		if err := db.QueryRow(query).Scan(&n); err != nil || n != 1 {
 			t.Fatal(query, n, err)

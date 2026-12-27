@@ -9,23 +9,13 @@ import (
 
 // LearnerNeighbor is a dictionary sense connected to an observed sense.
 type LearnerNeighbor struct {
-	Sense, Lemma, Gloss, Anchor, Relation string
-	PartOfSpeech, RegisterNote            string
-	Score                                 float64
+	Sense, Lemma, Gloss string
+	Score               float64
 }
 
 // LearnerNeighbors bounds work to the stored neighborhoods of observed
-// vocabulary. A missing optional relation or embedding table is supported by
-// older dictionaries and small test dictionaries.
+// vocabulary.
 func LearnerNeighbors(ctx context.Context, lex *sql.DB, lang string, p LearnerProfile) ([]LearnerNeighbor, error) {
-	var hasRelations, hasVectors, hasHints bool
-	err := lex.QueryRowContext(ctx, `SELECT
-	    EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='relations'),
-	    EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='embeddings'),
-	    EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='usage_hints')`).Scan(&hasRelations, &hasVectors, &hasHints)
-	if err != nil || !hasRelations {
-		return nil, err
-	}
 	// An antonym can also be an embedding neighbor. Collect explicit antonyms
 	// across all anchors before selecting ordinary neighbors, including links
 	// outside the limited contrast window.
@@ -53,27 +43,16 @@ func LearnerNeighbors(ctx context.Context, lex *sql.DB, lang string, p LearnerPr
 	var result []LearnerNeighbor
 	for _, anchor := range p.Anchors {
 		var vector []byte
-		if hasVectors {
-			err = lex.QueryRowContext(ctx, "SELECT vector FROM embeddings WHERE sense=?", anchor.Sense).Scan(&vector)
-			if err != nil && err != sql.ErrNoRows {
-				return nil, err
-			}
+		err := lex.QueryRowContext(ctx, "SELECT vector FROM embeddings WHERE sense=?", anchor.Sense).Scan(&vector)
+		if err != nil && err != sql.ErrNoRows {
+			return nil, err
 		}
-		for _, filter := range []string{"r.kind='embedding'", "r.kind IN ('synonym','similar','related','also','hypernym')", "r.kind='antonym'"} {
-			vectorSQL, join := "NULL", ""
-			hintSQL := "'',''"
-			if hasHints {
-				hintSQL = "COALESCE(h.part_of_speech,''),COALESCE(h.register_note,'')"
-				join += " LEFT JOIN usage_hints h ON h.sense=s.id"
-			}
-			if hasVectors && len(vector) != 0 {
-				vectorSQL = "e.vector"
-				join += " LEFT JOIN embeddings e ON e.sense=s.id"
-			}
+		for _, filter := range []string{"r.kind='embedding'", "r.kind IN ('synonym','similar','related','also','hypernym')"} {
 			// Read a bounded pool, skipping exposed and reserved senses before
 			// taking the best 16 members of each relation family.
-			query := `SELECT s.id,s.lemma,s.gloss,r.kind,r.score,` + vectorSQL + "," + hintSQL + `
-			    FROM relations r JOIN senses s ON s.id=r.target` + join + `
+			query := `SELECT s.id,s.lemma,s.gloss,r.kind,r.score,e.vector
+			    FROM relations r JOIN senses s ON s.id=r.target
+                LEFT JOIN embeddings e ON e.sense=s.id
 			    WHERE r.source=? AND s.lang=? AND ` + filter + `
 			    ORDER BY r.score DESC,s.id,r.kind LIMIT 64`
 			rows, err := lex.QueryContext(ctx, query, anchor.Sense, lang)
@@ -84,19 +63,18 @@ func LearnerNeighbors(ctx context.Context, lex *sql.DB, lang string, p LearnerPr
 			for rows.Next() {
 				var s LearnerNeighbor
 				var blob []byte
-				if err := rows.Scan(&s.Sense, &s.Lemma, &s.Gloss, &s.Relation, &s.Score, &blob, &s.PartOfSpeech, &s.RegisterNote); err != nil {
+				var relation string
+				if err := rows.Scan(&s.Sense, &s.Lemma, &s.Gloss, &relation, &s.Score, &blob); err != nil {
 					rows.Close()
 					return nil, err
 				}
-				if p.Seen[s.Sense] || p.Reserved[s.Sense] ||
-					(s.Relation != "antonym" && antonyms[s.Sense]) {
+				if p.Seen[s.Sense] || p.Reserved[s.Sense] || antonyms[s.Sense] {
 					continue
 				}
-				s.Anchor = anchor.Sense
 				if similarity, ok := lexicon.Cosine(vector, blob); ok {
 					s.Score = similarity
 				}
-				if s.Relation != "embedding" && s.Relation != "antonym" {
+				if relation != "embedding" {
 					s.Score = min(1, s.Score+0.04)
 				}
 				result = append(result, s)

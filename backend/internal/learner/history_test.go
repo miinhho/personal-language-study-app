@@ -69,7 +69,13 @@ func TestHistoryCountsAllPublicationsButBoundsPrompt(t *testing.T) {
 	defer db.Close()
 	p := trainDialogue(t)
 	p.Lines[0].Mine, p.Lines[1].Mine = true, false
+	// A single unread practice must survive even when many custom
+	// categories have more publications and it leaves the scene window.
+	original := p.Category
 	for i := 0; i < 101; i++ {
+		if i > 0 {
+			p.Category = fmt.Sprintf("수입 분류 %d", i%25)
+		}
 		p.ID = fmt.Sprintf("ja-%d", i)
 		p.CreatedAt++
 		p.Lines[1].Text = fmt.Sprintf("急いで行こう。%d", i)
@@ -83,15 +89,19 @@ func TestHistoryCountsAllPublicationsButBoundsPrompt(t *testing.T) {
 		}
 	}
 	if _, err := db.Exec(`INSERT INTO events(id,payload,received_at)
-		VALUES('opened','{"kind":"open","lang":"ja","practiceId":"ja-0","at":1}',1)`); err != nil {
+		VALUES('opened','{"kind":"open","lang":"ja","practiceId":"ja-1","at":1}',1)`); err != nil {
 		t.Fatal(err)
 	}
 	h, err := learner.ExposureHistory(ctx, db, "ja")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if h.Published != 101 || h.UnreadByCategory[p.Category] != 100 || len(h.RecentSituations) != 100 || len(h.RecentOpenings) != 12 {
+	if h.Published != 101 || h.UnreadByCategory[original] != 1 || h.UnreadByCategory["수입 분류 1"] != 3 || len(h.RecentSituations) != 100 || len(h.RecentOpenings) != 12 {
 		t.Fatalf("published %d, unread %v, scenes %d, openings %d", h.Published, h.UnreadByCategory, len(h.RecentSituations), len(h.RecentOpenings))
+	}
+	scenes, err := learner.RecentSituations(ctx, db, "ja")
+	if err != nil || !slices.Equal(scenes, h.RecentSituations) {
+		t.Fatal("reviewer received a different history", err)
 	}
 	opening := h.RecentOpenings[0]
 	want := []string{p.Lines[0].Text, "ありがとう。", "何番線？", strings.Repeat("駅", 250)}

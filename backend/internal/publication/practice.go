@@ -91,9 +91,6 @@ func publishReviewed(ctx context.Context, tx *sql.Tx, p wire.Practice, scene str
 	if err := recordStage(ctx, tx, p.Lang, p.ID, "published_scene", scene); err != nil {
 		return false, err
 	}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO practice_tasks(practice,payload) VALUES(?,?)", p.ID, scene); err != nil {
-		return false, err
-	}
 	return true, nil
 }
 

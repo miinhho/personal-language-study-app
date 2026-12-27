@@ -97,18 +97,11 @@ CREATE TABLE pending_reviews (
     payload TEXT NOT NULL CHECK (json_valid(payload))
 );
 
-CREATE TABLE archived_reviews (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    lang TEXT NOT NULL CHECK (lang IN ('en','ja')),
-    payload TEXT NOT NULL CHECK (json_valid(payload)),
-    archived_at INTEGER NOT NULL
-);
-
 CREATE TABLE daily_call_budget (
     lang TEXT NOT NULL CHECK (lang IN ('en','ja')),
-    utc_day TEXT NOT NULL,
+    day TEXT NOT NULL,
     calls INTEGER NOT NULL CHECK (calls > 0),
-    PRIMARY KEY (lang, utc_day)
+    PRIMARY KEY (lang, day)
 );
 
 CREATE TABLE generation_history (
@@ -121,11 +114,6 @@ CREATE TABLE generation_history (
     created_at INTEGER NOT NULL
 );
 CREATE INDEX generation_history_recent ON generation_history(lang,stage,id DESC);
-
-CREATE TABLE practice_tasks (
-    practice TEXT PRIMARY KEY REFERENCES practices(id) ON DELETE CASCADE,
-    payload TEXT NOT NULL CHECK (json_valid(payload))
-);
 
 CREATE TABLE daily_plans (
     lang TEXT NOT NULL CHECK(lang IN ('en','ja')),
