@@ -33,7 +33,7 @@ import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.StudyState
 import io.github.miinhho.study.practice.PracticeSearch
 
-private const val generationTiming = "설정을 바꾼 다음 날부터, PC와 동기화한 뒤 처음 세우는 생성 계획에 반영돼요."
+private const val generationTiming = "내일부터 PC가 동기화 후 처음 세우는 계획에 반영돼요."
 
 @Composable
 fun SettingsScreen(
@@ -41,7 +41,7 @@ fun SettingsScreen(
     status: String,
     back: () -> Unit,
     change: (Settings.() -> Settings) -> Unit,
-    changeGeneration: (String, GenerationSettings.() -> GenerationSettings) -> Unit,
+    submitGeneration: (String, GenerationSettings) -> Unit,
     connect: () -> Unit,
     setupUid: String? = null,
 ) {
@@ -51,12 +51,12 @@ fun SettingsScreen(
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 21.dp)) {
             Section("새 실습")
             Text(
-                "새 실습이 한도에 이르면 더 만들지 않아요. $generationTiming",
+                "새 실습이 한도에 가까우면 하루 목표보다 적게 만들어요. $generationTiming",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             for ((code, name) in listOf("en" to "영어", "ja" to "일본어")) {
                 GenerationOption(name, state.generation(code), state.unreadCount(code)) { updated ->
-                    changeGeneration(code) { updated }
+                    submitGeneration(code, updated)
                 }
             }
             Section("대화 표시")
@@ -109,7 +109,7 @@ private fun GenerationOption(name: String, config: GenerationSettings, unread: I
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            val daily = if (config.daily == 0) "생성 일시정지" else "하루 최대 ${config.daily}편"
+            val daily = if (config.daily == 0) "생성 일시정지" else "하루 목표 ${config.daily}편"
             Text("$name · $daily", fontWeight = FontWeight.Medium)
             Text(
                 "이 기기의 새 실습 ${unread}편 · 한도 ${config.unreadLimit}편",
@@ -124,6 +124,7 @@ private fun GenerationOption(name: String, config: GenerationSettings, unread: I
         var limit by rememberSaveable { mutableStateOf(config.unreadLimit.toString()) }
         val count = daily.toIntOrNull()?.takeIf { it in 0..10 }
         val cap = limit.toIntOrNull()?.takeIf { it in 1..100 }
+        val unchanged = count == config.daily && cap == config.unreadLimit
         AlertDialog(
             onDismissRequest = { editing = false },
             title = { Text("$name 새 실습") },
@@ -131,7 +132,7 @@ private fun GenerationOption(name: String, config: GenerationSettings, unread: I
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(
                         value = daily, onValueChange = { daily = it },
-                        label = { Text("하루 생성량") }, singleLine = true,
+                        label = { Text("하루 생성 목표") }, singleLine = true,
                         supportingText = { Text("0~10편 · 0이면 생성 일시정지") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
                         isError = count == null,
@@ -143,6 +144,7 @@ private fun GenerationOption(name: String, config: GenerationSettings, unread: I
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
                         isError = cap == null,
                     )
+                    if (unchanged) Text("PC 복원이나 앱 재설치 후에는 이 기기의 설정을 다시 보낼 수 있어요.")
                     Text(generationTiming)
                 }
             },
@@ -155,7 +157,7 @@ private fun GenerationOption(name: String, config: GenerationSettings, unread: I
                         save(config.copy(daily = count, unreadLimit = cap))
                         editing = false
                     },
-                ) { Text("저장") }
+                ) { Text(if (unchanged) "다시 보내기" else "저장") }
             },
         )
     }

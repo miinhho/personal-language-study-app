@@ -112,14 +112,19 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
     }
 
     /** Commit the preference and its outbox event together, including while offline. */
-    suspend fun changeGeneration(lang: String, transform: GenerationSettings.() -> GenerationSettings) =
+    suspend fun changeGeneration(
+        lang: String,
+        sendUnchanged: Boolean = false,
+        transform: GenerationSettings.() -> GenerationSettings,
+    ) =
         generationChanges.withLock {
             require(lang == "en" || lang == "ja")
             db.withTransaction {
                 val previous = dao.generationSettings(lang)
                 val old = previous?.model() ?: GenerationSettings()
                 val next = old.transform()
-                if (next == old) return@withTransaction
+                // Explicit recovery must create a new event even for a fresh install's defaults.
+                if (next == old && !sendUnchanged) return@withTransaction
                 val now = Instant.now()
                 // Persist the clock with the setting, so same-millisecond edits and
                 // clock rollback remain ordered across process restarts.

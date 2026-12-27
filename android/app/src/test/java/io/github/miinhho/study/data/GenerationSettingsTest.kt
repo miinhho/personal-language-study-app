@@ -85,6 +85,24 @@ class GenerationSettingsTest {
         assertEquals(3, repository.pending().size)
     }
 
+    @Test fun explicitResendQueuesNewEventsForAcknowledgedValuesAndFreshDefaults() = runBlocking {
+        repository.changeGeneration("en") { copy(daily = 0, unreadLimit = 8) }
+        val acknowledged = repository.pending().single()
+        repository.acknowledge(acknowledged.id)
+        repository = StudyRepository(db)
+        repository.changeGeneration("en", sendUnchanged = true) { this }
+        val resent = repository.pending().single()
+        assertTrue(resent.id != acknowledged.id)
+        assertTrue(resent.at > acknowledged.at)
+        assertEquals(acknowledged.generation, resent.generation)
+        assertEquals(resent.id, db.study().generationSettings("en")!!.id)
+        assertNull(db.study().generationSettings("ja"))
+        repository.changeGeneration("ja", sendUnchanged = true) { this }
+        val queued = StudyRepository(db).pending()
+        assertEquals(2, queued.size)
+        assertEquals(GenerationSettings(), queued.single { it.lang == "ja" }.generation)
+    }
+
     @Test fun staleAndTiedUpdatesCannotReplaceTheLatestSetting() = runBlocking {
         val dao = db.study()
         dao.insertGeneration(GenerationRow("en", 4, 25, 100, "b"))

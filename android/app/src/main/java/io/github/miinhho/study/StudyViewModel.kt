@@ -47,8 +47,8 @@ class StudyViewModel @Inject constructor(
     private val store = context.preferences
     private val language = stringPreferencesKey("language")
     private val json = Json { ignoreUnknownKeys = true }
-    private val errors = MutableSharedFlow<String>(extraBufferCapacity = 1)
-    val messages = errors.asSharedFlow()
+    private val notices = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    val messages = notices.asSharedFlow()
 
     // Keep the last successful read across stops so a retry cannot reset the language.
     private val preferences = store.data.retryReads()
@@ -79,7 +79,7 @@ class StudyViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                errors.emit("저장하지 못했어요. 다시 시도해 주세요.")
+                notices.emit("저장하지 못했어요. 다시 시도해 주세요.")
             }
         }
     }
@@ -91,8 +91,9 @@ class StudyViewModel @Inject constructor(
         store.edit { it[key] = json.encodeToString(settings(it[key]).transform()) }
     }
 
-    fun changeGeneration(lang: String, transform: GenerationSettings.() -> GenerationSettings) = update {
-        repository.changeGeneration(lang, transform)
+    fun submitGeneration(lang: String, settings: GenerationSettings) = update {
+        repository.changeGeneration(lang, sendUnchanged = true) { settings }
+        notices.emit("새 실습 설정을 저장했어요. 동기화할 때 PC로 보내요.")
     }
 
     fun open(id: String, line: Int?) = update { repository.open(id, line) }
