@@ -217,7 +217,7 @@ internal fun WordContent(
                         surface, Modifier.padding(top = 8.dp), style = original,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    BaseForm(use)
+                    BaseForm(word.lang, use)
                 }
                 itemsIndexed(
                     state.folders, key = { _, item -> item.id }, contentType = { _, _ -> "folder" },
@@ -242,7 +242,7 @@ internal fun WordContent(
                     }
                     val meaning = use?.meaning ?: word.meaning
                     if (!word.isManual && meaning.isNotBlank()) Text(meaning, fontSize = 17.sp)
-                    BaseForm(use)
+                    BaseForm(word.lang, use)
                     Spacer(Modifier.height(16.dp))
                 }
                 itemsIndexed(

@@ -225,7 +225,7 @@ internal fun WordRow(word: Word, checked: Boolean? = null, usage: Usage? = word.
                     lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            BaseForm(usage)
+            BaseForm(word.lang, usage)
         }
     }
 }

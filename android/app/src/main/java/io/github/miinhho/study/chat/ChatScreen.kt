@@ -28,6 +28,10 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+internal enum class CollectionAction(val label: String) {
+    Save("단어장에 담기"), AddExample("이 예문도 담기"), Open("저장한 표현 보기"),
+}
+
 internal sealed interface ChatAction {
     data object Back : ChatAction
     data object Settings : ChatAction
@@ -106,6 +110,11 @@ fun ChatScreen(
             it.lang == practice.lang && it.sense == source.usage.sense && it.lemma == source.usage.lemma
         }
     }
+    val collectionAction = when {
+        existing == null -> CollectionAction.Save
+        existing.sources.any { it == selected } -> CollectionAction.Open
+        else -> CollectionAction.AddExample
+    }
     BackHandler(enabled = selected != null) { selected = null }
     var lookedUp by remember(selected) { mutableStateOf(false) }
     fun lookup(source: Source) {
@@ -127,7 +136,7 @@ fun ChatScreen(
         bookmarked = progress?.savedAt != null,
         playback = playback,
         selected = selected,
-        collected = existing != null,
+        collectionAction = collectionAction,
         saving = saving,
         snackbar = snackbar,
     ) { action ->
@@ -166,7 +175,7 @@ fun ChatScreen(
                 saving = true
                 scope.launch(start = CoroutineStart.UNDISPATCHED) {
                     val id = try {
-                        if (existing != null && source in existing.sources) existing.id else collect(source)
+                        if (collectionAction == CollectionAction.Open) requireNotNull(existing).id else collect(source)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {

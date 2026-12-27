@@ -16,12 +16,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.Usage
 
 private fun palette(ja: Boolean): ColorScheme {
@@ -61,10 +64,14 @@ fun StudyTheme(lang: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-internal fun BaseForm(usage: Usage?) {
+internal fun BaseForm(lang: String, usage: Usage?) {
     if (usage != null && usage.surface != usage.lemma) {
         Text(
-            "기본형 · ${usage.lemma}", color = MaterialTheme.colorScheme.onSurfaceVariant,
+            buildAnnotatedString {
+                append("기본형 · ")
+                withStyle(SpanStyle(localeList = LocaleList(lang))) { append(usage.lemma) }
+            },
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 13.sp, lineHeight = 20.sp,
         )
     }

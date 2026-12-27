@@ -144,7 +144,7 @@ internal fun ReviewCard(
                             color = colors.primary, fontSize = 20.sp, lineHeight = 30.sp,
                             textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold,
                         )
-                        BaseForm(source?.usage)
+                        BaseForm(word.lang, source?.usage)
                         Spacer(Modifier.height(if (showBase) 16.dp else 32.dp))
                     }
                     val line = source?.let { ref ->

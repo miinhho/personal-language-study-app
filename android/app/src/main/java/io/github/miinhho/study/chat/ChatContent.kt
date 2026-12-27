@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Check
@@ -92,7 +93,7 @@ internal fun ChatContent(
     bookmarked: Boolean,
     playback: Playback,
     selected: Source? = null,
-    collected: Boolean = false,
+    collectionAction: CollectionAction = CollectionAction.Save,
     saving: Boolean = false,
     snackbar: SnackbarHostState = remember { SnackbarHostState() },
     action: (ChatAction) -> Unit,
@@ -162,7 +163,7 @@ internal fun ChatContent(
                 } else {
                     ExpressionSheet(
                         practice.lang, selected.usage, practice.alternatives(selected),
-                        collected, saving, Modifier.heightIn(max = sheetLimit), action,
+                        collectionAction, saving, Modifier.heightIn(max = sheetLimit), action,
                     )
                 }
             }
@@ -186,6 +187,7 @@ private fun Bubble(
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(if (mine) 19.dp else 5.dp, if (mine) 5.dp else 19.dp, 19.dp, 19.dp)
     var revealed by rememberSaveable(settings.mask) { mutableStateOf(false) }
+    val hidden = mine && settings.mask && !revealed
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
@@ -208,14 +210,14 @@ private fun Bubble(
                     .background(if (mine) colors.primaryContainer else colors.surfaceVariant, shape)
                     .padding(horizontal = 15.dp, vertical = 13.dp),
             ) {
-                if (mine && settings.mask && !revealed) {
+                if (hidden) {
                     TextButton({ revealed = true }) { Text("•••　대사 보기") }
                 } else {
                     if (practice.lang == "ja" && settings.furigana && line.reading.isNotBlank()) {
                         Text(
                             line.reading,
                             style = MaterialTheme.typography.labelSmall.copy(localeList = LocaleList("ja")),
-                            color = colors.onSurfaceVariant,
+                            color = if (mine) colors.onPrimaryContainer else colors.onSurfaceVariant,
                         )
                     }
                     OriginalText(practice, index, selected) { action(ChatAction.Select(it)) }
@@ -246,6 +248,14 @@ private fun Bubble(
                         ).padding(6.dp),
                         tint = if (looping) colors.primary else colors.onSurfaceVariant,
                     )
+                }
+                if (!hidden) {
+                    IconButton({ action(ChatAction.Select(practice.wholeLine(index))) }) {
+                        Icon(
+                            Icons.AutoMirrored.Outlined.PlaylistAdd, "문장 전체 담기", Modifier.size(21.dp),
+                            tint = colors.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }
@@ -365,7 +375,7 @@ private fun ExpressionSheet(
     lang: String,
     use: Usage,
     alternatives: List<Source>,
-    collected: Boolean,
+    collectionAction: CollectionAction,
     saving: Boolean,
     modifier: Modifier,
     action: (ChatAction) -> Unit,
@@ -380,19 +390,21 @@ private fun ExpressionSheet(
             Modifier.padding(start = 22.dp, end = 22.dp, top = 11.dp, bottom = 23.dp),
         ) {
             val original = LocalTextStyle.current.copy(localeList = LocaleList(lang))
+            val manual = use.sense.startsWith("manual:")
             val scroll = key(use.sense, use.start, use.end) { rememberScrollState() }
             Column(Modifier.weight(1f, fill = false).verticalScroll(scroll)) {
-                Spacer(
-                    Modifier.align(Alignment.CenterHorizontally).padding(bottom = 10.dp)
-                        .size(36.dp, 4.dp).background(MaterialTheme.colorScheme.outlineVariant, CircleShape),
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(use.surface, Modifier.weight(1f), style = original, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 36.sp)
+                Row(verticalAlignment = Alignment.Top) {
+                    Text(
+                        use.surface, Modifier.weight(1f), style = original,
+                        fontWeight = if (manual) FontWeight.Medium else FontWeight.Bold,
+                        fontSize = if (manual) 18.sp else 26.sp,
+                        lineHeight = if (manual) 28.sp else 36.sp,
+                    )
                     IconButton({ action(ChatAction.Select(null)) }) { Icon(Icons.Default.Close, "닫기") }
                 }
-                val context = if (use.sense.startsWith("manual:")) "문장 뜻 · " else ""
+                val context = if (manual) "문장 뜻 · " else ""
                 Text(context + use.meaning, Modifier.padding(vertical = 4.dp), fontSize = 16.sp)
-                BaseForm(use)
+                BaseForm(lang, use)
                 Spacer(Modifier.height(12.dp))
                 if (alternatives.isNotEmpty()) {
                     Text("겹치는 표현", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
@@ -414,9 +426,10 @@ private fun ExpressionSheet(
                 enabled = !saving,
                 shape = RoundedCornerShape(15.dp),
             ) {
-                Icon(if (collected) Icons.Default.Check else Icons.Default.Add, null, Modifier.size(18.dp))
+                val icon = if (collectionAction == CollectionAction.Open) Icons.Default.Check else Icons.Default.Add
+                Icon(icon, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(if (collected) "저장한 표현 보기" else "단어장에 담기")
+                Text(collectionAction.label)
             }
         }
     }
