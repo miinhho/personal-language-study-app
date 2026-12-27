@@ -96,7 +96,7 @@ func TestStockMaintenanceFirstPublication(t *testing.T) {
 		t.Fatalf("stock=%d %v", n, err)
 	}
 	used, err := publication.DailyCallsForDay(ctx, db, "en", testDay(0).Format(time.DateOnly))
-	if err != nil || used != a.productions+a.reviews || a.reviews < 3 {
+	if err != nil || used != a.productions+a.reviews+a.checks || a.reviews < 3 || a.checks != 3 {
 		t.Fatalf("calls=%d adapter=%+v err=%v", used, a, err)
 	}
 }
@@ -230,10 +230,10 @@ func TestStockMaintenanceSoak(t *testing.T) {
 				if !provisioned && s.missing == 0 {
 					t.Fatalf("%s outage did not exhaust stock", lang)
 				}
-				if a.reviews == 0 || a.productions < a.reviews {
+				if a.reviews == 0 || a.productions < a.reviews || a.checks != published {
 					t.Fatalf("%s review path not exercised", lang)
 				}
-				t.Logf("%s %+v stock=%d categories=%d productions=%d reviews=%d revisions=%d", lang, *s, stock, categories, a.productions, a.reviews, a.revisions)
+				t.Logf("%s %+v stock=%d categories=%d productions=%d reviews=%d revisions=%d checks=%d", lang, *s, stock, categories, a.productions, a.reviews, a.revisions, a.checks)
 			}
 		})
 	}

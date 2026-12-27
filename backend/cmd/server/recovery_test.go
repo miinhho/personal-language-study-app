@@ -105,7 +105,7 @@ func TestRestoreRequiresConfirmationAndNeverRunsStaleDraft(t *testing.T) {
 	if err := dailyPass(ctx, recovered, "missing.sqlite", "en", source); err != nil {
 		t.Fatal(err)
 	}
-	if a.productions != 1 || a.reviews != 0 {
+	if a.productions != 1 || a.reviews != 0 || a.checks != 0 {
 		t.Fatal("paused language ran a stale draft")
 	}
 	if p, err := publication.PendingReview(ctx, recovered, "en"); err != nil || p != "" {
@@ -115,7 +115,7 @@ func TestRestoreRequiresConfirmationAndNeverRunsStaleDraft(t *testing.T) {
 	if err := dailyPass(ctx, recovered, lex, "ja", maintenanceSource(recovered, "ja", 40, ja.generate, tomorrow)); err != nil {
 		t.Fatal(err)
 	}
-	if ja.productions != 1 || ja.reviews != 1 {
+	if ja.productions != 1 || ja.reviews != 1 || ja.checks != 1 {
 		t.Fatal(ja)
 	}
 	if err := publication.GenerationReady(ctx, recovered, day); !errors.Is(err, publication.ErrDeferred) {

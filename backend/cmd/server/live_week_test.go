@@ -85,7 +85,7 @@ func runLiveDay(t *testing.T, path, lex, adapter, lang string, date time.Time, e
 		t.Fatalf("plan=%+v err=%v", plan, err)
 	}
 	calls, err := publication.DailyCallsForDay(ctx, db, lang, day)
-	if err != nil || calls < 6 {
+	if err != nil || calls < 9 {
 		t.Fatalf("calls=%d err=%v", calls, err)
 	}
 	t.Logf("%s %s published=3 calls=%d duration=%s", lang, day, calls, time.Since(start))

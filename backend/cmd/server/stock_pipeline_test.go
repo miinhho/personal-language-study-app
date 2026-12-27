@@ -19,14 +19,18 @@ import (
 
 var serverNumber = regexp.MustCompile(`(?:reference number is |案内番号は)([0-9]+)`)
 
-// serverAdapter supplies one production response and one independent review per
-// lesson. Its dictionary entries are provided by soakLexicon.
+const coherencePrefix = "You are a critical native dialogue editor"
+const coherent = `{"question":"무엇을 확인해 달라는 요청인가?","answer":"확인 대상과 안내 번호를 제시한다.","gap":""}`
+const incoherent = `{"question":"시간을 묻는가?","answer":"장소를 알려 준다.","gap":"시간을 물었는데 장소로 답합니다."}`
+
+// serverAdapter models the writer, independent review and final coherence check.
+// Its dictionary entries are provided by soakLexicon.
 type serverAdapter struct {
-	mu                                      sync.Mutex
-	lang                                    string
-	serial, productions, reviews, revisions int
-	day                                     int
-	outage, failReview, rejectSometimes     bool
+	mu                                              sync.Mutex
+	lang                                            string
+	serial, productions, reviews, revisions, checks int
+	day                                             int
+	outage, failReview, rejectSometimes             bool
 }
 
 func (a *serverAdapter) generate(ctx context.Context, prompt string) (string, error) {
@@ -115,6 +119,13 @@ func (a *serverAdapter) generate(ctx context.Context, prompt string) (string, er
 		}
 		return `{"listeners":[["A"],["B"]],"quotedAudience":[],"categoryConflict":"","participants":["B","A"],"literal":"Meeting","setup":"","dialogue":"","cards":[],"replace":false}`, nil
 	}
+	if strings.HasPrefix(prompt, coherencePrefix) {
+		a.checks++
+		if !serverNumber.MatchString(prompt) {
+			return "", errors.New("coherence check missing the draft")
+		}
+		return coherent, nil
+	}
 	return "", fmt.Errorf("unexpected prompt %.80s", prompt)
 }
 
@@ -159,15 +170,76 @@ func TestDailyBudgetResumesDraftAfterRestart(t *testing.T) {
 	if err := dailyPass(ctx, db, lex, "en", source); !errors.Is(err, errDailyCalls) {
 		t.Fatalf("same budget: %v", err)
 	}
-	source = maintenanceSource(db, "en", 6, a.generate, dayClock(0))
+	source = maintenanceSource(db, "en", 9, a.generate, dayClock(0))
 	if err := dailyPass(ctx, db, lex, "en", source); err != nil {
 		t.Fatal(err)
 	}
-	if a.productions != 3 || a.reviews != 3 {
+	if a.productions != 3 || a.reviews != 3 || a.checks != 3 {
 		t.Fatalf("draft regenerated: %+v", a)
 	}
 	if n, err := learner.Unread(ctx, db, "en"); err != nil || n != 3 {
 		t.Fatalf("stock=%d %v", n, err)
+	}
+}
+
+func TestRestartAfterCoherenceFailureRetriesOnlyTheTranscript(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "study.sqlite")
+	db, err := database.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	lex := soakLexicon(t)
+	a := &serverAdapter{lang: "ja"}
+	offline := errors.New("transcript checker offline")
+	var transcript string
+	fail := func(ctx context.Context, prompt string) (string, error) {
+		if strings.HasPrefix(prompt, coherencePrefix) {
+			transcript = prompt
+			return "", offline
+		}
+		return a.generate(ctx, prompt)
+	}
+	source := maintenanceSource(db, "ja", 3, fail, dayClock(0))
+	if err := dailyPass(ctx, db, lex, "ja", source); !errors.Is(err, offline) {
+		t.Fatal(err)
+	}
+	if n, err := learner.Unread(ctx, db, "ja"); err != nil || n != 0 {
+		t.Fatal("published before the transcript passed", n, err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := database.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	resume := func(ctx context.Context, prompt string) (string, error) {
+		if a.checks == 0 && prompt != transcript {
+			t.Fatal("restart did not resume the same transcript")
+		}
+		return a.generate(ctx, prompt)
+	}
+	// The failed call is still charged across process restart.
+	source = maintenanceSource(reopened, "ja", 3, resume, dayClock(0))
+	if err := dailyPass(ctx, reopened, lex, "ja", source); !errors.Is(err, errDailyCalls) {
+		t.Fatal(err)
+	}
+	source = maintenanceSource(reopened, "ja", 10, resume, dayClock(0))
+	if err := dailyPass(ctx, reopened, lex, "ja", source); err != nil {
+		t.Fatal(err)
+	}
+	if a.productions != 3 || a.reviews != 3 || a.checks != 3 {
+		t.Fatalf("unexpected manuscript or review replay: %+v", a)
+	}
+	var checked int
+	if err := reopened.QueryRow(`SELECT count(DISTINCT p.id) FROM practices p
+        JOIN generation_history g ON g.run_id=p.id AND g.stage='coherence'
+        WHERE p.lang='ja' AND json_extract(g.payload,'$.decision')='approve'
+        AND json_extract(g.payload,'$.report.gap')=''`).Scan(&checked); err != nil || checked != 3 {
+		t.Fatal(checked, err)
 	}
 }
 
@@ -189,7 +261,7 @@ func TestUnfinishedDayIsNotBackfilled(t *testing.T) {
 	if n, err := learner.Unread(ctx, db, "en"); err != nil || n != 3 {
 		t.Fatalf("backfill stock=%d %v", n, err)
 	}
-	if a.productions != 4 || a.reviews != 4 {
+	if a.productions != 4 || a.reviews != 4 || a.checks != 3 {
 		t.Fatalf("old draft reused: %+v", a)
 	}
 }
@@ -221,7 +293,7 @@ func TestMidnightStopsBeforeChargingAnotherCall(t *testing.T) {
 			t.Fatalf("day %d calls=%d want=%d: %v", day, n, want, err)
 		}
 	}
-	if a.productions != 1 || a.reviews != 0 {
+	if a.productions != 1 || a.reviews != 0 || a.checks != 0 {
 		t.Fatalf("crossed midnight: %+v", a)
 	}
 }

@@ -40,16 +40,20 @@ func TestImportReviewBeforeSave(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	const approved = `{"listeners":[["A"],["B"]],"quotedAudience":[],"categoryConflict":"","participants":["B","A"],"literal":"Meeting","setup":"","dialogue":"","cards":[],"replace":false}`
 	for _, tc := range []struct {
-		name, report              string
+		name, report, transcript  string
 		failure, manual, wantSave bool
 	}{
-		{"manual", "", false, true, true},
-		{"approved", `{"listeners":[["A"],["B"]],"quotedAudience":[],"categoryConflict":"","participants":["B","A"],"literal":"Meeting","setup":"","dialogue":"","cards":[],"replace":false}`, false, false, true},
-		{"revise", `{"listeners":[["A"],["B"]],"quotedAudience":[],"categoryConflict":"","participants":["B","A"],"literal":"Meeting","setup":"","dialogue":"번역을 확인하세요.","cards":[],"replace":false}`, false, false, false},
-		{"rejected", `{"listeners":[["A"],["B"]],"quotedAudience":[],"categoryConflict":"","participants":["B","A"],"literal":"Meeting","setup":"","dialogue":"상황이 맞지 않습니다.","cards":[],"replace":true}`, false, false, false},
-		{"malformed", `{"decision":"approve"}`, false, false, false},
-		{"adapter failed", "", true, false, false},
+		{"manual", "", "", false, true, true},
+		{"approved", approved, coherent, false, false, true},
+		{"coherence gap", approved, incoherent, false, false, false},
+		{"malformed coherence", approved, `{"gap":""}`, false, false, false},
+		{"coherence unavailable", approved, "", true, false, false},
+		{"revise", `{"listeners":[["A"],["B"]],"quotedAudience":[],"categoryConflict":"","participants":["B","A"],"literal":"Meeting","setup":"","dialogue":"번역을 확인하세요.","cards":[],"replace":false}`, "", false, false, false},
+		{"rejected", `{"listeners":[["A"],["B"]],"quotedAudience":[],"categoryConflict":"","participants":["B","A"],"literal":"Meeting","setup":"","dialogue":"상황이 맞지 않습니다.","cards":[],"replace":true}`, "", false, false, false},
+		{"malformed", `{"decision":"approve"}`, "", false, false, false},
+		{"adapter failed", "", "", true, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
@@ -62,10 +66,19 @@ func TestImportReviewBeforeSave(t *testing.T) {
 			if !tc.manual {
 				review = func(_ context.Context, prompt string) (string, error) {
 					calls++
+					if calls == 2 {
+						if !strings.HasPrefix(prompt, coherencePrefix) || !strings.Contains(prompt, "B: 🚆 Can we make it?\nA: If we hurry.") || strings.Contains(prompt, "arrive in time") {
+							t.Fatal("expected independent transcript without dictionary evidence")
+						}
+						if tc.failure {
+							return "", errors.New("coherence unavailable")
+						}
+						return tc.transcript, nil
+					}
 					if !strings.HasPrefix(prompt, "Review one") || !strings.Contains(prompt, "arrive in time") {
 						t.Fatal("review missing dialogue or dictionary evidence")
 					}
-					if tc.failure {
+					if tc.failure && tc.report == "" {
 						return "", errors.New("adapter failed")
 					}
 					return tc.report, nil
@@ -78,6 +91,8 @@ func TestImportReviewBeforeSave(t *testing.T) {
 			wantCalls := 1
 			if tc.manual {
 				wantCalls = 0
+			} else if tc.report == approved {
+				wantCalls = 2
 			}
 			if calls != wantCalls {
 				t.Fatalf("review calls=%d want=%d", calls, wantCalls)
