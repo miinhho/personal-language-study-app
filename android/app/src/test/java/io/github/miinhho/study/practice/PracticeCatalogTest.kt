@@ -32,7 +32,7 @@ class PracticeCatalogTest {
 
     @Test
     fun generatorCategoriesHaveDistinctCoversAndIcons() {
-        val categories = File("../../backend/internal/generator/categories.txt")
+        val categories = File("../../backend/internal/lesson/categories.txt")
             .readLines(Charsets.UTF_8).map(String::trim).filter(String::isNotEmpty)
         assertEquals(11, categories.size)
         assertEquals(categories.size, categories.toSet().size)

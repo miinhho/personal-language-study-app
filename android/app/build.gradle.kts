@@ -39,7 +39,7 @@ tasks.withType<Test>().configureEach {
         systemProperty("robolectric.dependency.dir", sdkDir)
     }
     inputs.dir(rootProject.file("../contracts"))
-    inputs.file(rootProject.file("../backend/internal/generator/categories.txt"))
+    inputs.file(rootProject.file("../backend/internal/lesson/categories.txt"))
     // Emulator and PC state can change independently of the Gradle inputs.
     val sdk = providers.environmentVariable("STUDY_SDK_TEST").orNull == "1"
     val pc = providers.environmentVariable("STUDY_PC_TEST").orNull == "1"
