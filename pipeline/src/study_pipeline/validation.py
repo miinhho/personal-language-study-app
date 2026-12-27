@@ -58,7 +58,7 @@ def check_sample(db, rows, vectors):
     scores = vectors[indices] @ vectors.T
     positions = {row[0]: i for i, row in enumerate(rows)}
     for i, values in zip(indices, scores, strict=True):
-        source, lemma, _ = rows[i]
+        source, lemma = rows[i][:2]
         hits = db.execute(
             """SELECT target,score FROM relations
                          WHERE source=? AND kind='embedding'""",

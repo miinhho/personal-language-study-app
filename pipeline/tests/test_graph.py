@@ -46,3 +46,17 @@ def test_wrong_persisted_score_fails(graph):
     graph.execute("UPDATE relations SET score=0.1 WHERE source='c'")
     with pytest.raises(ValueError, match="Stale neighbor score"):
         check_graph(graph, "en")
+
+
+def test_stale_score_outside_sample_is_also_rejected(graph):
+    # The sampled search checks 16 evenly spaced sources, not all 104.
+    for i in range(100):
+        sid = f"x{i:02}"
+        graph.execute("INSERT INTO senses VALUES(?,'en',?,?,'')", (sid, sid, sid))
+        graph.execute(
+            "INSERT INTO embeddings SELECT ?,vector FROM embeddings WHERE sense='a'", (sid,)
+        )
+        graph.execute("INSERT INTO relations VALUES(?,'a','embedding',1)", (sid,))
+    graph.execute("UPDATE relations SET score=0.1 WHERE source='x01'")
+    with pytest.raises(ValueError, match="Stale neighbor score for x01"):
+        check_graph(graph, "en")
