@@ -126,7 +126,7 @@ func TestContentJSONRequiresExplicitFields(t *testing.T) {
 
 func TestContractRepairReportsIndependentDefectsTogether(t *testing.T) {
 	lex := contentTestLex(t)
-	c := Content{Title: "電車", Category: categories()[0], Situation: "역으로 가는 길",
+	c := Content{Title: "電車", Tags: []string{"열차", "交通"}, Category: categories()[0], Situation: "역으로 가는 길",
 		Lines: []ContentLine{
 			{Mine: true, Text: "間に合うよ。", Translation: "시간에 맞출 수 있어.",
 				Uses:   []ContentUse{{Surface: "間に合う", Lemma: "間に合う", Sense: "unknown", Meaning: "시간에 맞추다"}},
@@ -138,7 +138,7 @@ func TestContractRepairReportsIndependentDefectsTogether(t *testing.T) {
 	if !errors.As(err, &issue) {
 		t.Fatalf("expected repairable defects, got %v", err)
 	}
-	for _, detail := range []string{"title", "lines[0].reading", "lines[0].uses[0]", "lines[0].chunks[0].surface",
+	for _, detail := range []string{"title", "tags[1]", "lines[0].reading", "lines[0].uses[0]", "lines[0].chunks[0].surface",
 		"〜合うよ", "間に合うよ。", "lines[1].translation", "lines[1].reading"} {
 		if !strings.Contains(err.Error(), detail) {
 			t.Errorf("missing %q in repair feedback: %v", detail, err)

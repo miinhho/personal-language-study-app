@@ -210,6 +210,11 @@ func (c Content) practice(ctx context.Context, lex *sql.DB, lang, id string, cre
 	if !contentKorean(c.Title) {
 		issues = append(issues, contentError("title", "write the title in Korean"))
 	}
+	for i, tag := range c.Tags {
+		if !contentKorean(tag) {
+			issues = append(issues, contentError(fmt.Sprintf("tags[%d]", i), "use a Korean topic for search"))
+		}
+	}
 	if !contentKorean(c.Situation) {
 		issues = append(issues, contentError("situation", "write the introduction in Korean"))
 	}
