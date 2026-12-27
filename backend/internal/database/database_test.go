@@ -1,9 +1,11 @@
 package database
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -29,6 +31,77 @@ func legacyStore(t *testing.T, path string, version int64) *sql.DB {
 		t.Fatal(err)
 	}
 	return db
+}
+
+func TestOpenRefusesForeignOrMixedFilesBeforeWriting(t *testing.T) {
+	ctx := t.Context()
+	for _, kind := range []string{"dictionary", "foreign", "mixed", "future"} {
+		t.Run(kind, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "original.sqlite")
+			db, err := connect(path, "mode=rwc")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			if kind == "mixed" || kind == "future" {
+				if err := migrate(ctx, db); err != nil {
+					t.Fatal(err)
+				}
+				if err := publication.Save(ctx, db, migrationPractice("kept", "My lesson.")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			query := `CREATE TABLE senses(id,lang,lemma,gloss,reading);
+				INSERT INTO senses VALUES('id','en','term','definition','')`
+			switch kind {
+			case "foreign":
+				query = "CREATE TABLE notes(text); INSERT INTO notes VALUES('keep')"
+			case "future":
+				query = "UPDATE goose_db_version SET version_id=999 WHERE version_id>0"
+			}
+			if _, err := db.Exec(query); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Close(); err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if opened, err := Open(ctx, path); err == nil {
+				opened.Close()
+				t.Fatal("accepted invalid study database")
+			}
+			if kind == "mixed" {
+				if lex, err := OpenLexicon(ctx, path); err == nil {
+					lex.Close()
+					t.Fatal("accepted study data as dictionary")
+				}
+				if err := Restore(ctx, path, filepath.Join(t.TempDir(), "restored.sqlite")); err == nil {
+					t.Fatal("restored a mixed database")
+				}
+			}
+			if after, err := os.ReadFile(path); err != nil || !bytes.Equal(before, after) {
+				t.Fatal("changed original database or journal mode", err)
+			}
+		})
+	}
+}
+
+func TestOpenEmptyFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "empty.sqlite")
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	db, err := Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := studySchema(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestBaselineMatchesUpgradedDatabases(t *testing.T) {

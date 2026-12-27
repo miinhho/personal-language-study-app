@@ -75,6 +75,9 @@ func snapshot(ctx context.Context, source, destination string, restore bool) err
 }
 
 func studySchema(ctx context.Context, db *sql.DB) error {
+	if err := rejectDictionary(ctx, db); err != nil {
+		return err
+	}
 	// Resolve the original schema before asking Goose for a version. A foreign
 	// file must never trigger initialization of a migration table.
 	rows, err := db.QueryContext(ctx, `SELECT

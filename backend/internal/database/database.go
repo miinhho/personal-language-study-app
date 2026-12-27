@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net/url"
@@ -24,6 +25,11 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 	if err := os.MkdirAll(filepath.Dir(absolute), 0700); err != nil {
 		return nil, err
 	}
+	// Enabling WAL writes to the database header. Verify ownership before
+	// opening a writer or allowing Goose to create its version table.
+	if err := checkStudyPath(ctx, absolute); err != nil {
+		return nil, fmt.Errorf("invalid study database %q: %w", path, err)
+	}
 	db, err := connect(absolute, "_foreign_keys=on&_busy_timeout=5000&_journal_mode=WAL")
 	if err != nil {
 		return nil, err
@@ -33,6 +39,40 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 		return nil, fmt.Errorf("initialize database: %w", err)
 	}
 	return db, nil
+}
+
+func checkStudyPath(ctx context.Context, path string) error {
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return errors.New("expected a regular file")
+	}
+	db, err := connect(path, "mode=ro&_busy_timeout=5000")
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	var empty bool
+	if err := db.QueryRowContext(ctx, "SELECT NOT EXISTS (SELECT 1 FROM sqlite_schema)").Scan(&empty); err != nil || empty {
+		return err
+	}
+	return studySchema(ctx, db)
+}
+
+func rejectDictionary(ctx context.Context, db *sql.DB) error {
+	var found bool
+	if err := db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE name='senses' COLLATE NOCASE)").Scan(&found); err != nil {
+		return err
+	}
+	if found {
+		return errors.New("dictionary tables found in study database, keep -db and -lexicon separate")
+	}
+	return nil
 }
 
 // OpenLexicon never creates a database for a misspelled pipeline output path.
@@ -45,8 +85,14 @@ func OpenLexicon(ctx context.Context, path string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	var id string
-	if err := db.QueryRowContext(ctx, "SELECT id FROM senses LIMIT 1").Scan(&id); err != nil {
+	var valid bool
+	err = db.QueryRowContext(ctx, `SELECT EXISTS (SELECT id,lang,lemma,gloss,reading FROM senses)
+		AND NOT EXISTS (SELECT 1 FROM sqlite_schema
+		    WHERE lower(name) IN ('goose_db_version','practices','events','outbox'))`).Scan(&valid)
+	if err == nil && !valid {
+		err = errors.New("expected a nonempty dictionary without study data")
+	}
+	if err != nil {
 		db.Close()
 		return nil, fmt.Errorf("open lexicon %q: %w", path, err)
 	}
