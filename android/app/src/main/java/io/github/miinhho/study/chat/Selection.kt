@@ -9,6 +9,17 @@ import java.util.Locale
 
 private val longestFirst = compareByDescending<Usage> { it.end - it.start }.thenBy { it.start }
 
+// An explicit sentence selection always keeps its translation, even when
+// a dictionary entry or a shorter chunk spans the same words.
+internal fun Practice.wholeLine(index: Int): Source =
+    Source(id, index, manualUsage(index, 0, lines[index].text.length))
+
+private fun Practice.manualUsage(line: Int, start: Int, end: Int): Usage {
+    val item = lines[line]
+    val form = item.text.substring(start, end)
+    return Usage(start, end, form, form, "manual:$id:$line:$start:$end", item.translation)
+}
+
 internal fun Practice.tapSource(line: Int, offset: Int): Source? {
     val item = lines[line]
     if (offset !in item.text.indices) return null
@@ -35,7 +46,7 @@ internal fun Practice.rangeSource(line: Int, start: Int, end: Int): Source? {
         ?: item.expressions.singleOrNull {
             it.start == start && core.isNotEmpty() && it.surface.withoutTerminator() == core
         }
-        ?: Usage(start, end, form, form, "manual:$id:$line:$start:$end", item.translation)
+        ?: manualUsage(line, start, end)
     return Source(id, line, use)
 }
 

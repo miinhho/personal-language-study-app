@@ -100,21 +100,32 @@ internal suspend fun exchange(repository: StudyRepository, relay: Relay): Boolea
         after = incoming.last().id
     }
 
+    return publishPending(repository, relay, onlyNew = false) && valid
+}
+
+// Event-driven wakeups send only unconfirmed writes. A full exchange also
+// checks for PC ACKs and restores documents missing from the relay.
+internal suspend fun publishPending(repository: StudyRepository, relay: Relay, onlyNew: Boolean): Boolean {
+    var valid = true
     suspend fun publish(sent: List<Envelope>) {
         val existing = relay.publish(sent)
         val expected = sent.associateBy { it.id }
+        val published = expected.keys.toMutableSet()
         for (remote in existing) {
             if (remote.acked == null || remote.copy(acked = false) != expected[remote.id]) {
+                published.remove(remote.id)
                 valid = false
             } else if (remote.acked) {
+                published.remove(remote.id)
                 repository.acknowledge(remote.id)
             }
         }
+        if (published.isNotEmpty()) repository.markPublished(published.toList())
     }
 
-    after = ""
+    var after = ""
     while (true) {
-        val page = repository.pending(PAGE_SIZE, after)
+        val page = repository.pending(PAGE_SIZE, after, onlyNew)
         var batch = mutableListOf<Envelope>()
         var bytes = 0
         for (event in page) {

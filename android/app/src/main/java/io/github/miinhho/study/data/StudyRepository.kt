@@ -1,7 +1,5 @@
 package io.github.miinhho.study.data
 
-import io.github.miinhho.study.model.expressions
-
 import androidx.room.withTransaction
 import io.github.miinhho.study.model.Event
 import io.github.miinhho.study.model.Folder
@@ -12,6 +10,7 @@ import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Progress
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.StudyState
+import io.github.miinhho.study.model.expressions
 import io.github.miinhho.study.model.validate
 import java.time.Instant
 import java.time.ZoneId
@@ -99,10 +98,13 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
         }
     }
 
-    suspend fun pending(limit: Int = 100, after: String = ""): List<Event> {
+    suspend fun pending(limit: Int = 100, after: String = "", onlyNew: Boolean = false): List<Event> {
         require(limit > 0)
-        return dao.pending(limit, after).map { json.decodeFromString<Event>(it) }
+        val payloads = if (onlyNew) dao.unpublished(limit, after) else dao.pending(limit, after)
+        return payloads.map { json.decodeFromString<Event>(it) }
     }
+
+    internal suspend fun markPublished(ids: List<String>) = dao.markPublished(ids)
 
     // Events are append-only, so ACKs do not trigger another sync.
     internal fun eventChanges(): Flow<Long> = dao.latestEventRow().distinctUntilChanged()
@@ -249,23 +251,21 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
     }
 
     suspend fun deleteFolder(folderId: String) = db.withTransaction {
-        val folder = dao.folder(folderId) ?: return@withTransaction
+        val lang = dao.folderLanguage(folderId) ?: return@withTransaction
         dao.deleteFolder(folderId)
-        record(event(folder.folder.lang, "deleteFolder").copy(folder = folder.model()))
+        record(event(lang, "deleteFolder").copy(folderId = folderId))
     }
 
     suspend fun toggle(folderId: String, wordId: String) = db.withTransaction {
-        val folder = dao.folder(folderId) ?: return@withTransaction
-        require(dao.wordLanguage(wordId) == folder.folder.lang)
-        val members = folder.words.toMutableSet()
-        if (members.remove(wordId)) {
-            dao.remove(folderId, wordId)
+        val lang = dao.folderLanguage(folderId) ?: return@withTransaction
+        require(dao.wordLanguage(wordId) == lang)
+        val kind = if (dao.remove(folderId, wordId) == 1) {
+            "removeMember"
         } else {
             dao.insert(MembershipRow(folderId, wordId))
-            members.add(wordId)
+            "addMember"
         }
-        val snapshot = Folder(folderId, folder.folder.name, members)
-        record(event(folder.folder.lang, "folder").copy(folder = snapshot))
+        record(event(lang, kind).copy(folderId = folderId, wordId = wordId))
     }
 
     suspend fun grade(wordId: String, rating: Int) = db.withTransaction {

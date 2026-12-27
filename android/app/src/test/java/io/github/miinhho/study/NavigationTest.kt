@@ -54,6 +54,27 @@ class NavigationTest {
     @get:Rule val ui = createComposeRule()
 
     @Test
+    fun incompatibleDatabaseShowsPreservationGuidanceInsteadOfAnEmptyLibrary() {
+        val context = RuntimeEnvironment.getApplication()
+        val name = "incompatible-${java.util.UUID.randomUUID()}.db"
+        fun open() = Room.databaseBuilder(context, StudyDatabase::class.java, name).build()
+        val previous = open()
+        previous.openHelper.writableDatabase.version = 3
+        previous.close()
+        val db = open()
+        val model = StudyViewModel(context, StudyRepository(db))
+        try {
+            ui.setContent { StudyRoot(model) {} }
+            ui.waitUntil(10_000) { model.storageUnavailable.value }
+            ui.onNodeWithText("앱이나 데이터를 삭제하지 말고", substring = true).assertIsDisplayed()
+        } finally {
+            model.viewModelScope.cancel()
+            db.close()
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
     fun practiceSearchOpensTheMatchingLine() {
         val context = RuntimeEnvironment.getApplication()
         val db = Room.inMemoryDatabaseBuilder(context, StudyDatabase::class.java).build()

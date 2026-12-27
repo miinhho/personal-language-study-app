@@ -76,6 +76,7 @@ data class Event(
     val day: String,
     val practiceId: String? = null,
     val wordId: String? = null,
+    val folderId: String? = null,
     val source: Source? = null,
     val progress: Progress? = null,
     val folder: Folder? = null,

@@ -38,13 +38,25 @@ class ExchangeTest {
     @After fun close() = db.close()
 
     @Test fun changingFixtureIdRekeysEveryChunk() {
-        val original = Json.decodeFromString<Practice>(File("../../contracts/practice-chunks.json").readText())
+        val original = Json.decodeFromString<Practice>(requireNotNull(sample.payload))
         val changed = original.withTestId("fresh")
         changed.validate()
         val chunks = changed.lines.flatMap { it.chunks }
         assertTrue(chunks.isNotEmpty())
         assertTrue(chunks.all { it.sense.startsWith("chunk:fresh:") })
         original.validate()
+    }
+
+    @Test fun nonKoreanChunkIsNotStoredOrAcknowledged() = runBlocking {
+        val practice = Json.decodeFromString<Practice>(requireNotNull(sample.payload)).withTestId("bad-chunk")
+        val lines = practice.lines.map { line ->
+            line.copy(chunks = line.chunks.map { it.copy(meaning = "translation") })
+        }
+        val message = sample.copy(id = practice.id, payload = Json.encodeToString(practice.copy(lines = lines)))
+        val relay = FakeRelay(listOf(message, sample))
+        assertFalse(exchange(local, relay))
+        assertEquals(setOf(sample.id), relay.acks)
+        assertEquals(listOf(sample.id), local.observe("en").first().practices.map { it.id })
     }
 
     @Test fun duplicateNamesAndQuotedScalarsAreRejectedBeforeStorage() = runBlocking {
@@ -61,6 +73,7 @@ class ExchangeTest {
             invalid("quoted-time", "1780000000000", "\"1780000000000\""),
             invalid("quoted-start", "\"start\": 10", "\"start\": \"10\""),
             invalid("quoted-end", "\"end\": 17", "\"end\": \"17\""),
+            invalid("reserved-sense", "en:arrive", "manual:other:0:10:17"),
             sample.copy(id = "bad-json", payload = "{\"lines\":["),
             sample,
         ))
@@ -160,6 +173,31 @@ class ExchangeTest {
         exchange(local, relay)
         assertTrue(local.pending().isEmpty())
         assertEquals(PAGE_SIZE + 1, local.observe("en").first().events.size)
+    }
+
+    @Test fun newActivitySkipsPublishedEventsButFullSyncRestoresMissingDocumentsAndAcceptsAcks() = runBlocking {
+        val relay = FakeRelay(listOf(sample))
+        assertTrue(exchange(local, relay))
+        repeat(PAGE_SIZE + 1) { local.open(sample.id) }
+        relay.failAfterPublish = true
+        assertTrue(runCatching { publishPending(local, relay, onlyNew = true) }.exceptionOrNull() is IOException)
+        assertEquals(PAGE_SIZE + 1, local.pending(onlyNew = true).size)
+        relay.failAfterPublish = false
+        assertTrue(publishPending(local, relay, onlyNew = true))
+        assertTrue(local.pending(onlyNew = true).isEmpty())
+        val original = relay.events.toMap()
+        assertEquals(PAGE_SIZE + 1, original.size)
+        relay.events.clear()
+        local.bookmark(sample.id)
+        val fresh = local.pending(onlyNew = true).single()
+        assertTrue(publishPending(local, relay, onlyNew = true))
+        assertEquals(setOf(fresh.id), relay.events.keys)
+        assertEquals(PAGE_SIZE + 2, local.pending().size)
+        assertTrue(exchange(local, relay))
+        assertEquals(original, relay.events - fresh.id)
+        relay.events.replaceAll { _, value -> value.copy(acked = true) }
+        assertTrue(exchange(local, relay))
+        assertTrue(local.pending().isEmpty())
     }
 
     @Test fun changedPracticeWithExistingIdDoesNotReplaceOrAcknowledgeTheOriginal() = runBlocking {

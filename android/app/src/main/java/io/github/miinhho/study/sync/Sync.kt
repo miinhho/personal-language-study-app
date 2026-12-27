@@ -14,6 +14,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkQuery
+import androidx.work.workDataOf
 import com.google.firebase.firestore.FirebaseFirestoreException
 import io.github.miinhho.study.BuildConfig
 import io.github.miinhho.study.StudyApplication
@@ -51,12 +52,13 @@ internal class SyncWakeups {
 internal suspend fun observeSyncChanges(repository: StudyRepository, schedule: suspend () -> Unit) {
     repository.eventChanges().collectLatest {
         delay(500)
-        if (repository.pending(limit = 1).isNotEmpty()) schedule()
+        if (repository.pending(limit = 1, onlyNew = true).isNotEmpty()) schedule()
     }
 }
 
 object Sync {
     private const val NOW = "sync-now"
+    private const val OUTBOX = "sync-outbox"
     private const val LOGIN = "개인 Google 계정으로 로그인"
     private const val IDENTIFY = "Google 로그인으로 UID 확인"
     private val state = MutableStateFlow("동기화 설정 없음")
@@ -64,6 +66,7 @@ object Sync {
     private val identifiedUid = MutableStateFlow<String?>(null)
     val setupUid = identifiedUid.asStateFlow()
     private var session: FirebaseSession? = null
+    val canConnect get() = session != null
     private val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
     private val lock = Mutex()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -82,8 +85,13 @@ object Sync {
         // Observe committed events, including writes made while a sync is
         // already running. A successor keeps that race from losing a wake-up.
         scope.launch {
-            val repository = context.repository.get()
-            observeSyncChanges(repository) { scheduleChanges(context) }
+            try {
+                observeSyncChanges(context.repository.get()) { scheduleChanges(context) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                state.value = "기기의 전송 대기 기록을 읽지 못했어요."
+            }
         }
         if (readySession() != null) schedulePeriodic(context)
     }
@@ -146,7 +154,8 @@ object Sync {
         WorkManager.getInstance(context).enqueueUniqueWork(NOW, policy, request())
     }
 
-    private fun request() = OneTimeWorkRequestBuilder<SyncWorker>()
+    private fun request(onlyNew: Boolean = false) = OneTimeWorkRequestBuilder<SyncWorker>()
+            .setInputData(workDataOf(SyncWorker.ONLY_NEW to onlyNew))
             .setConstraints(constraints)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .build()
@@ -157,7 +166,7 @@ object Sync {
             try {
                 withContext(Dispatchers.IO) {
                     val manager = WorkManager.getInstance(context)
-                    val waiting = WorkQuery.Builder.fromUniqueWorkNames(listOf(NOW))
+                    val waiting = WorkQuery.Builder.fromUniqueWorkNames(listOf(OUTBOX))
                         .addStates(listOf(WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED))
                         .build()
                     wakeups.request(
@@ -166,7 +175,7 @@ object Sync {
                         },
                         enqueue = {
                             state.value = "동기화 대기 중"
-                            manager.enqueueUniqueWork(NOW, ExistingWorkPolicy.APPEND_OR_REPLACE, request())
+                            manager.enqueueUniqueWork(OUTBOX, ExistingWorkPolicy.APPEND_OR_REPLACE, request(onlyNew = true))
                                 .result.get()
                         },
                     )
@@ -180,13 +189,14 @@ object Sync {
         }
     }
 
-    internal suspend fun run(app: StudyApplication): Boolean = lock.withLock {
+    internal suspend fun run(app: StudyApplication, onlyNew: Boolean): Boolean = lock.withLock {
         val current = readySession() ?: return true
         state.value = "동기화 중"
         try {
             val repository = app.repository.get()
             val valid = withTimeoutOrNull(8 * 60_000L) {
-                exchange(repository, current.relay(repository))
+                val relay = current.relay(repository)
+                if (onlyNew) publishPending(repository, relay, onlyNew = true) else exchange(repository, relay)
             }
             state.value = when (valid) {
                 true -> if (repository.pending(limit = 1).isEmpty()) "동기화 완료" else "PC 확인 대기 중"

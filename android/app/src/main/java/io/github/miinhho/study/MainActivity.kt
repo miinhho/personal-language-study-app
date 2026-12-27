@@ -13,6 +13,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -57,17 +58,24 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        setContent {
-            val data by model.state.collectAsStateWithLifecycle()
-            val state = data
-            StudyTheme(state?.lang ?: "en") {
-                Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-                    if (state == null) {
-                        CircularProgressIndicator(Modifier.align(Alignment.Center))
-                    } else {
-                        StudyApp(state, model) { lifecycleScope.launch { Sync.connect(this@MainActivity) } }
-                    }
-                }
+        setContent { StudyRoot(model) { lifecycleScope.launch { Sync.connect(this@MainActivity) } } }
+    }
+}
+
+@Composable
+internal fun StudyRoot(model: StudyViewModel, connect: () -> Unit) {
+    val data by model.state.collectAsStateWithLifecycle()
+    val storageUnavailable by model.storageUnavailable.collectAsStateWithLifecycle()
+    val state = data
+    StudyTheme(state?.lang ?: "en") {
+        Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+            when {
+                storageUnavailable -> Text(
+                    "저장된 학습 기록을 열지 못했어요. 앱이나 데이터를 삭제하지 말고 설치된 버전과 기기 저장 공간을 확인한 뒤 앱을 다시 열어 주세요.",
+                    Modifier.align(Alignment.Center).padding(24.dp),
+                )
+                state == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                else -> StudyApp(state, model, connect)
             }
         }
     }
@@ -187,7 +195,10 @@ internal fun StudyApp(state: StudyState, model: StudyViewModel, connect: () -> U
                     Page.Settings -> {
                         val status by Sync.status.collectAsStateWithLifecycle()
                         val setupUid by Sync.setupUid.collectAsStateWithLifecycle()
-                        SettingsScreen(state, status, ::back, ::configure, model::submitGeneration, connect, setupUid)
+                        SettingsScreen(
+                            state, status, ::back, ::configure, model::submitGeneration, connect, setupUid,
+                            canConnect = Sync.canConnect,
+                        )
                     }
                 }
             }

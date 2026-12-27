@@ -3,6 +3,7 @@ package io.github.miinhho.study.data
 import android.app.Application
 import android.database.sqlite.SQLiteException
 import androidx.room.Room
+import io.github.miinhho.study.chat.wholeLine
 import io.github.miinhho.study.model.Fsrs
 import io.github.miinhho.study.model.Event
 import io.github.miinhho.study.model.Line
@@ -230,27 +231,52 @@ class StudyRepositoryTest {
     }
 
     @Test
-    fun folderOutboxIncludesEveryMemberAfterEachChange() = runBlocking {
+    fun wholeSentenceRetainsBothSpeakersAndDoesNotCollapseIntoAnOverlappingChunk() = runBlocking {
+        val lines = practice.lines.mapIndexed { index, line ->
+            val end = line.text.length
+            val chunk = Usage(0, end, line.text, line.text, "chunk:station:$index:0:$end", "별도의 구절 뜻")
+            line.copy(chunks = listOf(chunk))
+        }
+        val conversation = practice.copy(lines = lines)
+        repository.receive(conversation)
+        for (index in lines.indices) {
+            val source = conversation.wholeLine(index)
+            assertEquals(repository.collect(source), repository.collect(source))
+        }
+        val pending = repository.pending()
+        assertEquals(lines.size, pending.size)
+        val saved = state().words
+        for ((index, line) in lines.withIndex()) {
+            val expected = Usage(0, line.text.length, line.text, line.text, "manual:station:$index:0:${line.text.length}", line.translation)
+            val source = Source(practice.id, index, expected)
+            assertEquals(source, pending.single { it.source?.line == index }.source)
+            assertEquals(source, saved.single { it.sense == expected.sense }.original)
+        }
+    }
+
+    @Test
+    fun folderEventsDescribeOnlyTheChangedMembership() = runBlocking {
         repository.receive(practice)
         val first = repository.collect(Source(practice.id, 0, usage))
         val second = repository.collect(Source(practice.id, 0, manual))
         repository.createFolder("ja", "여행", first)
         val folder = state().folders.single()
-        suspend fun checkSnapshot(kind: String, vararg ids: String) {
-            val expected = folder.copy(wordIds = ids.toSet())
-            val event = repository.pending().single { it.kind == kind }
-            assertEquals(expected, event.folder)
-            repository.acknowledge(event.id)
-            if (kind == "folder") assertEquals(expected, state().folders.single())
-            else assertTrue(state().folders.isEmpty())
-        }
-        checkSnapshot("folder", first)
+        assertEquals(setOf(first), folder.wordIds)
         repository.toggle(folder.id, second)
-        checkSnapshot("folder", first, second)
+        assertEquals(setOf(first, second), state().folders.single().wordIds)
         repository.toggle(folder.id, first)
-        checkSnapshot("folder", second)
+        assertEquals(setOf(second), state().folders.single().wordIds)
         repository.deleteFolder(folder.id)
-        checkSnapshot("deleteFolder", second)
+        assertTrue(state().folders.isEmpty())
+        val events = repository.pending().filter { it.kind != "collect" }
+        assertEquals(4, events.size)
+        assertEquals(folder, events.single { it.kind == "folder" }.folder)
+        for ((kind, wordId) in listOf("addMember" to second, "removeMember" to first, "deleteFolder" to null)) {
+            val change = events.single { it.kind == kind }
+            assertEquals(folder.id, change.folderId)
+            assertEquals(wordId, change.wordId)
+            assertNull(change.folder)
+        }
     }
 
     @Test

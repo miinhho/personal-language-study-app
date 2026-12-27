@@ -54,6 +54,8 @@ class StudyViewModel @Inject constructor(
     private val preferences = store.data.retryReads()
         .shareIn(viewModelScope, SharingStarted.Lazily, replay = 1)
     private val clock = MutableStateFlow(System.currentTimeMillis())
+    private val readFailed = MutableStateFlow(false)
+    val storageUnavailable = readFailed.asStateFlow()
 
     private fun settings(raw: String?): Settings = try {
         json.decodeFromString<Settings>(raw ?: "{}")
@@ -68,6 +70,11 @@ class StudyViewModel @Inject constructor(
         combine(repository.observe(lang), settings, clock) { data, config, now ->
             data.copy(settings = config, now = maxOf(now, System.currentTimeMillis()))
         }
+    }.onEach {
+        readFailed.value = false
+    }.catch { error ->
+        if (error !is Exception || error is CancellationException) throw error
+        readFailed.value = true
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     fun tick() { clock.value = System.currentTimeMillis() }

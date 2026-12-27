@@ -123,9 +123,8 @@ internal interface StudyDao {
     @Query("SELECT * FROM folders WHERE lang = :lang ORDER BY rowid")
     fun folders(lang: String): Flow<List<FolderWithWords>>
 
-    @Transaction
-    @Query("SELECT * FROM folders WHERE id = :id")
-    suspend fun folder(id: String): FolderWithWords?
+    @Query("SELECT lang FROM folders WHERE id = :id")
+    suspend fun folderLanguage(id: String): String?
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun create(row: FolderRow): Long
@@ -137,7 +136,7 @@ internal interface StudyDao {
     suspend fun insert(row: MembershipRow)
 
     @Query("DELETE FROM memberships WHERE folderId = :folderId AND wordId = :wordId")
-    suspend fun remove(folderId: String, wordId: String)
+    suspend fun remove(folderId: String, wordId: String): Int
 
     @Query("SELECT IFNULL(MAX(rowid), 0) FROM events")
     fun latestEventRow(): Flow<Long>
@@ -164,6 +163,17 @@ internal interface StudyDao {
         """,
     )
     suspend fun pending(limit: Int, after: String): List<String>
+
+    @Query(
+        """
+        SELECT e.payload FROM outbox o JOIN events e ON e.id = o.id
+        WHERE o.published = 0 AND o.id > :after ORDER BY o.id LIMIT :limit
+        """,
+    )
+    suspend fun unpublished(limit: Int, after: String): List<String>
+
+    @Query("UPDATE outbox SET published = 1 WHERE id IN (:ids) AND published = 0")
+    suspend fun markPublished(ids: List<String>)
 
     @Query("DELETE FROM outbox WHERE id = :id")
     suspend fun acknowledge(id: String)

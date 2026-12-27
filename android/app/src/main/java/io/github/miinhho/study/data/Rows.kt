@@ -93,8 +93,9 @@ internal data class EventRow(
 @Entity(
     tableName = "outbox",
     foreignKeys = [ForeignKey(EventRow::class, ["id"], ["id"], onDelete = CASCADE)],
+    indices = [Index("published", "id")],
 )
-internal data class OutboxRow(@PrimaryKey val id: String)
+internal data class OutboxRow(@PrimaryKey val id: String, val published: Boolean = false)
 
 // The latest generation preference for each language is independent of study history.
 @Entity(tableName = "generation_settings")
