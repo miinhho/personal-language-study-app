@@ -3,6 +3,7 @@ package review
 import (
 	"context"
 	"database/sql"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"strings"
@@ -20,6 +21,21 @@ type cardFinding struct {
 	Field       string `json:"field"`
 	Replacement string `json:"replacement"`
 	Reason      string `json:"reason"`
+}
+
+func checkCard(ctx context.Context, lex *sql.DB, p wire.Practice, data []byte) (cardFinding, error) {
+	var card cardFinding
+	if err := json.Unmarshal(data, &card, json.RejectUnknownMembers(true)); err != nil {
+		return card, &InvalidReport{err}
+	}
+	target, err := card.target(p.Lines)
+	if err != nil {
+		return card, &InvalidReport{err}
+	}
+	if card.Field == "sense" {
+		return card, card.verifySense(ctx, lex, p.Lang, target)
+	}
+	return card, nil
 }
 
 // target resolves the exact occurrence cited in the review. A missing card

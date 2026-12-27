@@ -61,8 +61,8 @@ func TestSenseCorrectionsRequireExactDictionaryEvidence(t *testing.T) {
 	lex := lessontest.Lexicon(t)
 	_, err := lex.Exec(`INSERT INTO senses VALUES
 ('vehicle','en','train','passenger train',''),('no-form','en','train','train as a verb',''),
-('other-language','ja','train','train',''),('empty','en','train','','');
-INSERT INTO forms VALUES ('trains','vehicle',1),('trains','other-language',1),('trains','empty',1);`)
+('other-language','ja','train','train',''),('empty','en','train',' ','');
+INSERT INTO forms VALUES ('trains','','vehicle',0),('trains','','other-language',0),('trains','','empty',0);`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,38 @@ INSERT INTO forms VALUES ('trains','vehicle',1),('trains','other-language',1),('
 	cancel()
 	f.Start, f.Replacement = new(0), "vehicle"
 	var invalid *InvalidReport
-	if _, err := Parse(ctx, lex, p, findingReport(t, f)); !errors.Is(err, context.Canceled) || errors.As(err, &invalid) {
+	mixed := strings.Replace(findingReport(t, f), `"setup":""`, `"setup":"fix premise"`, 1)
+	mixed = strings.Replace(mixed, `"cards":[`, `"cards":[{},`, 1)
+	if _, err := Parse(ctx, lex, p, mixed); !errors.Is(err, context.Canceled) || errors.As(err, &invalid) {
 		t.Fatal(err)
+	}
+}
+
+func TestMixedReviewKeepsOnlyVerifiedFindings(t *testing.T) {
+	p := wire.Practice{Lang: "en", Lines: []wire.Line{{Mine: true, Text: "Keep it", Chunks: []wire.Usage{{Start: 0, End: 7, Surface: "Keep it", Meaning: "갖다"}}}, {}}}
+	// The reviewer quoted a Korean gloss instead of the English surface.
+	const ungrounded = `{"line":0,"surface":"갖다","field":"meaning","replacement":"가지다","reason":"wrong target"}`
+	const valid = `{"line":0,"surface":"Keep it","field":"meaning","replacement":"가져","reason":"imperative"}`
+	for _, bad := range []string{ungrounded, `{"line":"wrong type"}`, `{"injected":true}`} {
+		raw := strings.Replace(approveLesson, `"cards":[]`, `"cards":[`+bad+`,`+valid+`]`, 1)
+		v, err := Parse(t.Context(), nil, p, raw)
+		if err != nil || v.Decision != Revise || v.DiscardedCards != 1 || len(v.Review.Cards) != 1 || !strings.Contains(v.Feedback, "imperative") || strings.Contains(v.Feedback, "wrong target") {
+			t.Fatal(v, err)
+		}
+		if _, ok := v.CorrectMeanings(p); ok {
+			t.Fatal("mixed report applied without editor")
+		}
+		raw = strings.Replace(raw, ","+valid, "", 1)
+		var invalid *InvalidReport
+		if _, err := Parse(t.Context(), nil, p, raw); !errors.As(err, &invalid) {
+			t.Fatal("invalid-only report", err)
+		}
+		for field, want := range map[string]Decision{"setup": Revise, "dialogue": Revise, "categoryConflict": Reject} {
+			mixed := strings.Replace(raw, `"`+field+`":""`, `"`+field+`":"fix setup"`, 1)
+			v, err := Parse(t.Context(), nil, p, mixed)
+			if err != nil || v.Decision != want || v.Feedback != "fix setup" || len(v.Review.Cards) != 0 {
+				t.Fatal(v, err)
+			}
+		}
 	}
 }

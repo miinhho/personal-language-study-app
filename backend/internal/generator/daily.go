@@ -175,9 +175,14 @@ func (s Publisher) nextJob(ctx context.Context, db *sql.DB, lang string, plan *p
 		if err = json.Unmarshal([]byte(payload), &j, json.RejectUnknownMembers(true)); err != nil {
 			return j, "", err
 		}
-		if j.Revised {
-			j.Edits = 1
-			j.Revised = false
+		switch j.Stage {
+		case editorial:
+		case transcript, approved:
+			if j.Draft == nil || j.Feedback != "" || (j.Stage == approved && j.InvalidReview) {
+				return j, "", errors.New("pending review requires an unchanged draft")
+			}
+		default:
+			return j, "", errors.New("unknown pending review stage")
 		}
 		if j.Edits < 0 || j.Edits > 2 {
 			return j, "", errors.New("invalid editorial revision count")
@@ -195,7 +200,7 @@ func (s Publisher) nextJob(ctx context.Context, db *sql.DB, lang string, plan *p
 		if err != nil {
 			return j, "", err
 		}
-		j.Assignment.StockLemmas = h.StockLemmas[:min(20, len(h.StockLemmas))]
+		j.Assignment.StockLemmas = h.StockLemmas
 		j.Assignment.RecentSituations = h.RecentSituations[:min(12, len(h.RecentSituations))]
 		j.Assignment.RecentOpenings = h.RecentOpenings
 		if plan.Failures > 0 {

@@ -3,6 +3,7 @@ package review
 import (
 	"context"
 	"database/sql"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -23,22 +24,33 @@ const (
 // The reviewer supplies separate findings. Only the PC decides whether
 // every learner-facing view passed. Persist both findings and disposition.
 type Verdict struct {
-	cardsOnly bool
-	Decision  Decision     `json:"decision"`
-	Feedback  string       `json:"feedback"`
-	Review    reviewReport `json:"review"`
+	cardsOnly      bool
+	Decision       Decision     `json:"decision"`
+	Feedback       string       `json:"feedback"`
+	DiscardedCards int          `json:"discardedCards,omitempty"`
+	Review         reviewReport `json:"review"`
+}
+
+type reportFields struct {
+	Listeners        [][]string `json:"listeners"`
+	QuotedAudience   []string   `json:"quotedAudience"`
+	CategoryConflict *string    `json:"categoryConflict"`
+	Participants     []string   `json:"participants"`
+	Literal          string     `json:"literal"`
+	Setup            *string    `json:"setup"`
+	Dialogue         *string    `json:"dialogue"`
+	Replace          *bool      `json:"replace"`
+}
+
+// A malformed card must not invalidate independent findings about the scene.
+type rawReport struct {
+	reportFields
+	Cards []jsontext.Value `json:"cards"`
 }
 
 type reviewReport struct {
-	Listeners        [][]string    `json:"listeners"`
-	QuotedAudience   []string      `json:"quotedAudience"`
-	CategoryConflict *string       `json:"categoryConflict"`
-	Participants     []string      `json:"participants"`
-	Literal          string        `json:"literal"`
-	Setup            *string       `json:"setup"`
-	Dialogue         *string       `json:"dialogue"`
-	Cards            []cardFinding `json:"cards"`
-	Replace          *bool         `json:"replace"`
+	reportFields
+	Cards []cardFinding `json:"cards"`
 }
 
 // InvalidReport identifies a model response that needs a fresh review.
@@ -52,20 +64,29 @@ func Parse(ctx context.Context, lex *sql.DB, p wire.Practice, raw string) (Verdi
 	if err != nil {
 		return Verdict{}, &InvalidReport{err}
 	}
-	cardsOnly := len(findings) == 0 && len(report.Cards) > 0
-	for _, card := range report.Cards {
-		target, err := card.target(p.Lines)
+	v := Verdict{Decision: Approve, Review: reviewReport{reportFields: report.reportFields}}
+	var invalid *InvalidReport
+	for _, rawCard := range report.Cards {
+		card, err := checkCard(ctx, lex, p, rawCard)
 		if err != nil {
-			return Verdict{}, &InvalidReport{err}
-		}
-		if card.Field == "sense" {
-			if err := card.verifySense(ctx, lex, p.Lang, target); err != nil {
+			if !errors.As(err, &invalid) {
 				return Verdict{}, err
 			}
+			v.DiscardedCards++
+			continue
 		}
+		v.Review.Cards = append(v.Review.Cards, card)
+	}
+	// Retry an unusable report, but never let a second vote erase a valid
+	// objection. Mixed reports always go through editing or replacement.
+	if invalid != nil && len(findings) == 0 && len(v.Review.Cards) == 0 {
+		return Verdict{}, invalid
+	}
+	v.cardsOnly = invalid == nil && len(findings) == 0 && len(v.Review.Cards) > 0
+	for _, card := range v.Review.Cards {
 		findings = append(findings, card.feedback())
 	}
-	v := Verdict{cardsOnly: cardsOnly, Decision: Approve, Review: report, Feedback: strings.Join(findings, "\n")}
+	v.Feedback = strings.Join(findings, "\n")
 	if *report.Replace && len(findings) == 0 {
 		return Verdict{}, &InvalidReport{errors.New("replacement requires a reason")}
 	}
@@ -78,8 +99,8 @@ func Parse(ctx context.Context, lex *sql.DB, p wire.Practice, raw string) (Verdi
 	return v, nil
 }
 
-func parseReport(raw string, lines []wire.Line) (reviewReport, []string, error) {
-	var report reviewReport
+func parseReport(raw string, lines []wire.Line) (rawReport, []string, error) {
+	var report rawReport
 	if err := json.Unmarshal([]byte(raw), &report, json.RejectUnknownMembers(true)); err != nil {
 		return report, nil, fmt.Errorf("invalid review: %w", err)
 	}

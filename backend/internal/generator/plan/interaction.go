@@ -17,7 +17,7 @@ var functions = [...]string{
 }
 
 // Advance on publication, including across short days. The nine functions
-// cycle independently of the eleven categories and alternating opening turn.
+// cycle independently of the eleven categories and who opens the exchange.
 func interaction(lang string, position int) string {
 	if lang == "ja" {
 		position += len(functions) / 2

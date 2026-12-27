@@ -5,14 +5,17 @@ import (
 	"github.com/miinhho/personal-language-study-app/backend/internal/lesson"
 )
 
-const producerInstructions = `Produce one short dialogue that a Korean learner would want to say aloud. You own the scene, writing and study cards. Choose a concrete everyday goal whose most specific category in the catalog is assignment.category. Classify by the main activity, not incidental location. Reserve general daily life for activities without a closer category. When replacing a discarded premise, use feedback to avoid repeating it. Use the learner history to judge difficulty. For a new learner keep the exchange approachable. Create a fresh conversational experience. Read recentOpenings newest first. Use assignment.interaction as a direction for what the learner actually does, never as a script. Adapt it freely to the relationship and setting. Let the learner do more than ask for help. Vary the purpose, phrasing and social register across the whole recent sample. Read learnerTurns for the learner's contributions throughout each dialogue, including follow-ups. In older records use the opening text when mine=true, otherwise learnerReply. Choose a different communicative task from the latest exchange. Follow preferredOpener when present unless that would make the scene unnatural. Reversing speaker order alone does not change the task. Change who initiates, who is helping whom, and what the learner contributes. Vary who is speaking, their relationship, the mood and what they are doing. Read recentSituations and categorySituations to avoid repeating the same exchange in a different setting. Write the conversation first, then annotate useful expressions that arise naturally.`
+const producerInstructions = `Produce one short dialogue that a Korean learner would want to say aloud. You own the scene, writing and study cards. Choose a concrete everyday goal whose most specific category in the catalog is assignment.category. Classify by the main activity, not incidental location. Reserve general daily life for activities without a closer category. When replacing a discarded premise, use feedback to avoid repeating it. Use the learner history to judge difficulty. For a new learner keep the exchange approachable.
+
+Read recentOpenings newest first, including learnerTurns. Compare the social action and the way it was expressed. Avoid replaying a familiar script with new nouns, including stock lead-ins or identical closing exchanges. Use assignment.interaction as a possible direction. Change it freely if this relationship or setting calls for a different response. Choose who initiates and who helps whom from the situation. Follow preferredOpener when it fits. Read recentSituations and categorySituations to avoid repeating a premise. Write the conversation first, then annotate it.`
 
 // Write exposes recent experience and the next planned activity to the writer.
 func Write(lang string, a plan.Assignment, feedback string) (string, error) {
 	opener := ""
-	if len(a.RecentOpenings) > 0 {
+	// Nudge a streak without forcing every other exchange to start alike.
+	if h := a.RecentOpenings; len(h) >= 2 && h[0].Mine == h[1].Mine {
 		opener = "learner"
-		if a.RecentOpenings[0].Mine {
+		if h[0].Mine {
 			opener = "partner"
 		}
 	}

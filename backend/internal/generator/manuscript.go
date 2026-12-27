@@ -53,6 +53,7 @@ func (m *manuscript) run(ctx context.Context) (bool, error) {
 			if !errors.As(err, &defect) {
 				return false, err
 			}
+			j.Stage = editorial
 			j.Feedback = err.Error()
 			if j.Repaired {
 				return m.finish(ctx, nil)
@@ -62,6 +63,11 @@ func (m *manuscript) run(ctx context.Context) (bool, error) {
 				return false, err
 			}
 			continue
+		}
+		// A failed publication transaction leaves the approved draft staged.
+		// Revalidate against the current dictionary without buying another review.
+		if j.Stage == approved {
+			return m.finish(ctx, &p)
 		}
 		verdict, err := m.assess(ctx, p)
 		if err != nil {
@@ -82,17 +88,21 @@ func (m *manuscript) run(ctx context.Context) (bool, error) {
 		}
 
 		if verdict.Decision == review.Approve {
-			if j.AwaitingCoherence {
-				return m.finish(ctx, &p)
+			if j.Stage == transcript {
+				j.Stage = approved
+			} else {
+				j.Stage = transcript
 			}
-			j.AwaitingCoherence = true
 			j.InvalidReview = false
 			if err := m.checkpoint(ctx); err != nil {
 				return false, err
 			}
+			if j.Stage == approved {
+				return m.finish(ctx, &p)
+			}
 			continue
 		}
-		j.AwaitingCoherence = false
+		j.Stage = editorial
 		if verdict.Decision != review.Revise || j.Edits >= 2 {
 			j.Feedback = verdict.Feedback
 			return m.finish(ctx, nil)
@@ -143,7 +153,7 @@ func (m *manuscript) write(ctx context.Context) (string, error) {
 }
 
 func (m *manuscript) assess(ctx context.Context, p wire.Practice) (review.Verdict, error) {
-	if m.job.AwaitingCoherence {
+	if m.job.Stage == transcript {
 		return m.assessTranscript(ctx, p)
 	}
 	prompt, err := review.Prompt(ctx, m.db, m.lex, p)

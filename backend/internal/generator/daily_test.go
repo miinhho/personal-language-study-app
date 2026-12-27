@@ -86,12 +86,12 @@ func TestInterruptedRevisionResumesOnlyItsOwnSlot(t *testing.T) {
 			if calls == 6 && !strings.Contains(prompt, `"stockLemmas":[`) {
 				t.Fatal("second assignment did not see today's vocabulary")
 			}
-			if calls == 3 && (!strings.Contains(prompt, "Clarify the request") || !strings.Contains(prompt, `"prior"`)) {
+			if calls == 3 && (strings.Contains(prompt, "invalid citation") || !strings.Contains(prompt, "Clarify the request") || !strings.Contains(prompt, `"prior"`)) {
 				t.Fatal("missing revision context")
 			}
 			return writeLesson(t, prompt, calls), nil
 		case 2:
-			return `{"listeners":[["B"],["A"]],"quotedAudience":[],"categoryConflict":"","participants":["B","A"],"literal":"Meeting","setup":"","dialogue":"Clarify the request","cards":[],"replace":false}`, nil
+			return `{"listeners":[["B"],["A"]],"quotedAudience":[],"categoryConflict":"","participants":["B","A"],"literal":"Meeting","setup":"","dialogue":"Clarify the request","cards":[{"line":0,"surface":"틀린 인용","field":"meaning","replacement":"수정","reason":"invalid citation"}],"replace":false}`, nil
 		case 4:
 			return "", lost
 		case 5, 7, 9:
@@ -458,5 +458,40 @@ func TestSenseReviewOutagePreservesDraftAndInvalidReportRetry(t *testing.T) {
 	// The second response is genuinely invalid. Only it consumes the review retry.
 	if err := source.Daily(ctx, db, lex, "en"); err != nil || writes != 3 || reviews != 5 {
 		t.Fatal(writes, reviews, err)
+	}
+}
+
+func TestApprovedDraftRetriesPublicationWithoutRepeatingReview(t *testing.T) {
+	ctx := t.Context()
+	db, lex := dailyTestDB(t)
+	if _, err := db.Exec(`CREATE TRIGGER fail_once BEFORE INSERT ON outbox BEGIN SELECT RAISE(ABORT,'delivery blocked'); END`); err != nil {
+		t.Fatal(err)
+	}
+	writes, reviews := 0, 0
+	source := Publisher{Request: withCoherenceChecks(t, func(_ context.Context, prompt string) (string, error) {
+		if strings.HasPrefix(prompt, "Review one") {
+			reviews++
+			return approveLesson, nil
+		}
+		writes++
+		return writeLesson(t, prompt, writes), nil
+	})}
+	if err := source.Daily(ctx, db, lex, "en"); err == nil || !strings.Contains(err.Error(), "delivery blocked") {
+		t.Fatal(err)
+	}
+	raw, err := publication.PendingReview(ctx, db, "en")
+	var pending job
+	if err != nil || json.Unmarshal([]byte(raw), &pending) != nil || pending.Stage != approved || pending.Draft == nil {
+		t.Fatal(raw, err)
+	}
+	if _, err := db.Exec("DROP TRIGGER fail_once"); err != nil {
+		t.Fatal(err)
+	}
+	if err := source.Daily(ctx, db, lex, "en"); err != nil {
+		t.Fatal(err)
+	}
+	var deliveries int
+	if err := db.QueryRow("SELECT count(*) FROM outbox WHERE id=?", pending.ID).Scan(&deliveries); err != nil || deliveries != 1 || writes != 3 || reviews != 3 {
+		t.Fatal(err, deliveries, writes, reviews)
 	}
 }

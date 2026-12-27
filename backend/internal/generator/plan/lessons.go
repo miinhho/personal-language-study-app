@@ -88,7 +88,7 @@ func Lessons(ctx context.Context, db, lex *sql.DB, lang string, n int) ([]Assign
 	var related []PlanSense
 	seen := make(map[string]bool)
 	for _, neighbor := range neighbors {
-		if neighbor.Relation == "antonym" || seen[neighbor.Sense] {
+		if seen[neighbor.Sense] {
 			continue
 		}
 		seen[neighbor.Sense] = true
@@ -112,7 +112,7 @@ func Lessons(ctx context.Context, db, lex *sql.DB, lang string, n int) ([]Assign
 			RecentSituations:   planScenes(history.RecentSituations, 12),
 			CategorySituations: planScenes(history.RecentByCategory[best], 4),
 			RecentOpenings:     history.RecentOpenings,
-			StockLemmas:        append([]string(nil), history.StockLemmas[:min(20, len(history.StockLemmas))]...)}
+			StockLemmas:        history.StockLemmas}
 		if len(related) > 0 {
 			a.RelatedSenses = append([]PlanSense(nil), related[:min(3, len(related))]...)
 			related = append(related[1:], related[0])

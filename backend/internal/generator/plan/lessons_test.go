@@ -1,13 +1,13 @@
 package plan
 
 import (
-	"database/sql"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/lessontest"
 	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
@@ -19,12 +19,7 @@ func TestPlanLessonsVariesExperiencesAfterConsumption(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	lex, err := sql.Open("sqlite3", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer lex.Close()
-	lex.SetMaxOpenConns(1)
+	lex := lessontest.NewLexicon(t, ":memory:")
 	initial, err := Lessons(ctx, db, lex, "ja", 3)
 	if err != nil || len(initial) != 3 {
 		t.Fatalf("initial: %+v, %v", initial, err)
@@ -89,11 +84,7 @@ func TestIndependentColdStartMenus(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	lex, err := sql.Open("sqlite3", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer lex.Close()
+	lex := lessontest.NewLexicon(t, ":memory:")
 	seenTopics := map[string]bool{}
 	seenFunctions := map[string]bool{}
 	for _, lang := range []string{"en", "ja"} {

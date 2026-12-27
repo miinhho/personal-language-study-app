@@ -4,25 +4,18 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	_ "github.com/mattn/go-sqlite3"
 	"strings"
 	"testing"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/lesson"
+	"github.com/miinhho/personal-language-study-app/backend/internal/lessontest"
 	"github.com/miinhho/personal-language-study-app/backend/internal/lexicon"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
 func TestReviewPromptUsesSelectedDictionarySense(t *testing.T) {
-	db, err := sql.Open("sqlite3", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	db.SetMaxOpenConns(1)
-	if _, err = db.Exec(`CREATE TABLE senses(id TEXT PRIMARY KEY,lang TEXT,lemma TEXT,gloss TEXT,reading TEXT);
-    CREATE TABLE usage_hints(sense TEXT,part_of_speech TEXT,register_note TEXT,synset_example TEXT);
-    INSERT INTO senses VALUES ('film','ja','撮る','to film','とる'),('photo','ja','撮る','to photograph','とる'),('empty','ja','撮る','','とる');
+	db := lessontest.NewLexicon(t, ":memory:")
+	if _, err := db.Exec(`INSERT INTO senses VALUES ('film','ja','撮る','to film','とる'),('photo','ja','撮る','to photograph','とる'),('empty','ja','撮る',' ','とる');
     WITH RECURSIVE alternatives(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM alternatives WHERE i<20)
     INSERT INTO senses SELECT 'alt-'||i,'ja','撮る','alternative '||i,'とる' FROM alternatives;
     INSERT INTO usage_hints VALUES ('photo','verb','','写真を撮る');`); err != nil {
