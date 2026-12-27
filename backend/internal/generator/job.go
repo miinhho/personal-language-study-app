@@ -3,12 +3,15 @@ package generator
 import (
 	"crypto/rand"
 	"encoding/json/v2"
+	"fmt"
 	"strings"
 	"time"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/generator/author"
 	"github.com/miinhho/personal-language-study-app/backend/internal/generator/plan"
+	"github.com/miinhho/personal-language-study-app/backend/internal/generator/review"
 	"github.com/miinhho/personal-language-study-app/backend/internal/lesson"
+	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
 // A job contains the entire draft or the feedback needed to repair it.
@@ -25,6 +28,7 @@ type job struct {
 	Edits         int  `json:"edits,omitempty"`
 	Repaired      bool // repair of the data contract or dictionary references
 	InvalidReview bool
+	Previous      []review.CardChange `json:"previous,omitempty"`
 }
 
 func (j job) encode() (string, error) {
@@ -71,4 +75,22 @@ func (j *job) acceptDraft(raw string) bool {
 	j.Draft = &draft
 	j.Feedback = ""
 	return true
+}
+
+// Keep only the last requested semantic changes. A reversal needs a clearer
+// context from the editor, never a blind swap or a hint to the next reviewer.
+func (j *job) recordReview(p wire.Practice, verdict review.Verdict) bool {
+	previous := j.Previous
+	j.Previous = verdict.Changes(p)
+	j.Feedback = verdict.Feedback
+	conflict := false
+	for _, next := range j.Previous {
+		for _, old := range previous {
+			if old.ReversedBy(next) {
+				j.Feedback += fmt.Sprintf("\nLine %d at UTF-16 start %d: the proposed %s for %q reverses the previous correction (%q to %q). Resolve the ambiguity instead of reverting. Clarify the wording in context and align translation and cards. If no sense fits cleanly, choose a different clearly attested use and retain the useful expression as a complete phrase.", next.Line, next.Start, next.Field, next.Surface, old.Before, old.After)
+				conflict = true
+			}
+		}
+	}
+	return conflict
 }
