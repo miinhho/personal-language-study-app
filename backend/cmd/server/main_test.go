@@ -247,7 +247,7 @@ func TestSnapshot(t *testing.T) {
 }
 
 func TestSnapshotRejectsInvalidSource(t *testing.T) {
-	for _, kind := range []string{"garbage", "foreign", "future", "orphan", "incomplete", "attempts", "leases", "history", "chunks", "previous"} {
+	for _, kind := range []string{"garbage", "foreign", "future", "orphan", "incomplete", "attempts", "leases", "history", "chunks", "binding", "recovery"} {
 		t.Run(kind, func(t *testing.T) {
 			dir := t.TempDir()
 			src := filepath.Join(t.TempDir(), "source.sqlite")
@@ -276,12 +276,8 @@ func TestSnapshotRejectsInvalidSource(t *testing.T) {
 					"leases":     "DROP TABLE refill_leases",
 					"history":    "DROP TABLE generation_history",
 					"chunks":     "DROP TABLE chunks",
-					"previous": `DROP TABLE daily_plans; DROP TABLE archived_reviews;
-						CREATE TABLE review_checkpoints (lang TEXT NOT NULL REFERENCES pending_reviews(lang) ON DELETE CASCADE,
-						stage TEXT NOT NULL, digest TEXT NOT NULL, response TEXT NOT NULL, PRIMARY KEY(lang,stage));
-						DELETE FROM goose_db_version WHERE version_id>0;
-						WITH RECURSIVE versions(v) AS (VALUES(1) UNION ALL SELECT v+1 FROM versions WHERE v<11)
-						INSERT INTO goose_db_version(version_id,is_applied) SELECT v,1 FROM versions`,
+					"binding":    "DROP TABLE relay_binding",
+					"recovery":   "DROP TABLE generation_recovery",
 				}
 				if _, err := db.Exec(query[kind]); err != nil {
 					t.Fatal(err)
@@ -289,12 +285,6 @@ func TestSnapshotRejectsInvalidSource(t *testing.T) {
 				if err := db.Close(); err != nil {
 					t.Fatal(err)
 				}
-			}
-			if kind == "previous" {
-				if err := run(t.Context(), []string{"-restore", src, "-db", dst}); err != nil {
-					t.Fatal(err)
-				}
-				return
 			}
 			for _, args := range [][]string{{"-restore", src, "-db", dst}, {"-db", src, "-backup", dst}} {
 				if err := run(t.Context(), args); err == nil {

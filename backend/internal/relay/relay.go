@@ -29,7 +29,8 @@ type relay struct {
 }
 
 func connect(ctx context.Context, db *sql.DB, project, uid string) (relay, func() error, error) {
-	if project == "" || uid == "" || strings.ContainsAny(uid, "/") {
+	if project == "" || uid == "" || strings.TrimSpace(project) != project || strings.TrimSpace(uid) != uid ||
+		strings.ContainsAny(project, "/*") || strings.Contains(uid, "/") {
 		return relay{}, nil, errors.New("project and owner UID required")
 	}
 	address := os.Getenv("FIRESTORE_EMULATOR_HOST")
@@ -38,6 +39,9 @@ func connect(ctx context.Context, db *sql.DB, project, uid string) (relay, func(
 		if err != nil || port == "" || !strings.HasPrefix(project, "demo-") || !(host == "localhost" || net.ParseIP(host).IsLoopback()) {
 			return relay{}, nil, errors.New("local sync requires both a demo- project and a loopback FIRESTORE_EMULATOR_HOST")
 		}
+	}
+	if err := bindTarget(ctx, db, project, uid); err != nil {
+		return relay{}, nil, err
 	}
 	client, err := firestore.NewClient(ctx, project)
 	if err != nil {

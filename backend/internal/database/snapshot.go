@@ -190,6 +190,16 @@ func studySchema(ctx context.Context, db *sql.DB) error {
 		if err != nil {
 			return err
 		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+	}
+	if current >= 15 {
+		rows, err := db.QueryContext(ctx, `SELECT r.singleton,r.project,r.uid,g.singleton,g.resume_after
+            FROM relay_binding r, generation_recovery g LIMIT 0`)
+		if err != nil {
+			return err
+		}
 		return rows.Close()
 	}
 	return nil
@@ -208,6 +218,9 @@ func prepareSnapshot(ctx context.Context, path string, restore bool) error {
 		// A lease belongs to a process using the source, never the new copy.
 		// Pending reviews remain available for a new lease holder to resume.
 		if _, err := db.ExecContext(ctx, "DELETE FROM refill_leases"); err != nil {
+			return err
+		}
+		if _, err := db.ExecContext(ctx, "INSERT OR REPLACE INTO generation_recovery(singleton,resume_after) VALUES(1,NULL)"); err != nil {
 			return err
 		}
 	}
