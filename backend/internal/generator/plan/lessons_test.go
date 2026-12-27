@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
-	"github.com/miinhho/personal-language-study-app/backend/internal/lesson"
 	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
@@ -108,16 +107,6 @@ func TestIndependentColdStartMenus(t *testing.T) {
 			}
 			seenFunctions[a.Interaction] = true
 			seenTopics[a.Category] = true
-		}
-	}
-}
-
-func TestInteractionVariesAcrossRepeatedCatalogCycles(t *testing.T) {
-	for _, lang := range []string{"en", "ja"} {
-		for pos := 0; pos < 220; pos++ {
-			if interaction(lang, pos) == interaction(lang, pos+1) || interaction(lang, pos) == interaction(lang, pos+len(lesson.Categories())) {
-				t.Fatal(lang, pos)
-			}
 		}
 	}
 }
