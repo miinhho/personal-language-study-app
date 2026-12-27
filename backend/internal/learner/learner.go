@@ -33,7 +33,7 @@ func LearnerForGeneration(ctx context.Context, db *sql.DB, lang string) (Learner
 	rows, err := db.QueryContext(ctx, `WITH activity AS (
         SELECT u.sense,u.lemma,e.occurred_at at
         FROM events e JOIN usages u ON u.practice=e.practice
-          AND u.line=json_extract(e.payload,'$.progress.line')
+          AND u.line=coalesce(json_extract(e.payload,'$.progress.line'),0)
         WHERE e.lang=?1 AND e.kind IN ('open','position','play','repeat')
         UNION ALL
         SELECT json_extract(payload,'$.source.usage.sense'),

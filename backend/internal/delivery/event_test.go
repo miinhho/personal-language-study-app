@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"os"
@@ -9,17 +10,19 @@ import (
 	"testing"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/learner"
 	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
-func TestStoreEventRequiresCoordinatesAndExactReplay(t *testing.T) {
+func publishedJapanesePractice(t *testing.T) *sql.DB {
+	t.Helper()
 	ctx := t.Context()
 	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	t.Cleanup(func() { db.Close() })
 	raw, err := os.ReadFile("../../../contracts/practice-ja.json")
 	if err != nil {
 		t.Fatal(err)
@@ -31,6 +34,26 @@ func TestStoreEventRequiresCoordinatesAndExactReplay(t *testing.T) {
 	if err := publication.Save(ctx, db, p); err != nil {
 		t.Fatal(err)
 	}
+	return db
+}
+
+func TestOmittedPlaybackLineExposesOnlyFirstLine(t *testing.T) {
+	ctx := t.Context()
+	db := publishedJapanesePractice(t)
+	const payload = `{"id":"pos","kind":"position","lang":"ja","at":1780000000000,
+		"day":"2026-05-28","practiceId":"ja-train","progress":{"practiceId":"ja-train"}}`
+	if err := StoreEvent(ctx, db, "pos", payload); err != nil {
+		t.Fatal(err)
+	}
+	profile, err := learner.LearnerForGeneration(ctx, db, "ja")
+	if err != nil || profile.ExposedSenses != 1 || !profile.Seen["ja:arrive"] {
+		t.Fatalf("first line exposure: %+v, %v", profile, err)
+	}
+}
+
+func TestStoreEventRequiresCoordinatesAndExactReplay(t *testing.T) {
+	ctx := t.Context()
+	db := publishedJapanesePractice(t)
 	const payload = `{"id":"look","lang":"ja","kind":"lookup","at":1780000001000,"day":"2026-05-28",
 		"practiceId":"ja-train","source":{"practiceId":"ja-train","line":0,
 		"usage":{"start":0,"end":2,"surface":"🚆","lemma":"🚆","sense":"manual:ja-train:0:0:2","meaning":"시간에 맞출 수 있어?"}}}`
