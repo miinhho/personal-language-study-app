@@ -2,23 +2,17 @@
 
 ## PC에서 다시 확인하기
 
-PowerShell에서 각 안내의 작업 폴더를 사용한다. 기본 검사는 운영 Firebase와 실제 모델을 호출하지 않는다. 실습 원문과 시험 결과, 학습 DB는 공개 저장소에 넣지 않는다.
+변경한 경계에 맞는 검사를 고른다. 일반 검사는 실습을 생성하거나 운영 계정에 연결하지 않는다.
 
-| 확인할 동작 | 실행 방법 |
+| 확인할 동작 | 실행 위치와 방법 |
 |---|---|
-| Room 저장, 복습, 화면 전환, Lint, Debug·Release 빌드 | [Android 앱 빌드](../README.md#android-앱-빌드) · [CI](../.github/workflows/android.yml) |
-| 실습 생성·검증, 재고, 백업, ACP 동작 | [PC 서비스 환경](../backend/README.md#빌드와-db-확인)을 준비하고 `backend`에서 아래 [Go 검사](../.github/workflows/backend.yml) 실행 |
-| 원본 정규화, 사전 의미와 관계 | [파이프라인 테스트](../pipeline/README.md#테스트) · [실제 자료 평가](../pipeline/README.md#실제-자료로-평가하기) |
-| 인증·전송·중복·권한 | [규칙과 Go 테스트](../firebase/README.md#자동-검증) 후 [Android SDK 테스트](../android/SYNC.md#firebase-sdk-실행) |
+| Android 저장, 화면 이동, 복습 | [Android 빌드 환경](../README.md#android-앱-빌드)을 준비하고 android에서 `.\gradlew.bat testDebugUnitTest` 실행. API 35의 Robolectric으로 Room과 전송 대역을 사용한다. |
+| Go의 생성, 발행, 복구 | [Go 환경](../backend/README.md#빌드와-db-확인)을 준비하고 backend에서 `go test ./...` 실행. 경합을 점검할 때는 `-race`를 추가한다. |
+| 표기, 의미와 후보 검색 | [파이프라인 테스트](../pipeline/README.md#테스트)와 [실제 자료 평가](../pipeline/README.md#실제-자료로-평가하기)를 구분한다. |
+| 접근 규칙 | [Auth와 Firestore 규칙 검사](../firebase/README.md#자동-검증)에는 Android나 Go가 필요 없다. |
+| 실제 전송 | [왕복 시험](#생성-데이터로-왕복-확인)에서만 Android SDK, Go, 로컬 Firebase를 함께 구동한다. |
 
-```powershell
-gofmt -l cmd internal
-go mod tidy -diff
-go vet ./...
-go test ./...
-```
-
-`gofmt -l`은 고칠 파일이 없으면 아무것도 출력하지 않는다. Android는 Android Studio의 Kotlin 기본 포맷을 사용한다. Robolectric 검증은 API 35에서 실행한다. Android Room은 미배포 개발 스키마를 기준 버전 1로 정리했다. `SyncTargetTest`는 재시작 후 대상 고정, 동시 최초 연결, 이전 개발 DB의 비파괴 차단을 확인한다. [SDK 테스트](../android/SYNC.md#firebase-sdk-실행)는 프로젝트 또는 UID가 다를 때 동기화가 차단되는지 확인한다. 기존 앱이 설치된 기기는 [설치 전 확인 절차](../android/SYNC.md#동기화-대상과-기존-데이터)를 따른다. [시안 03.5](wireframes/preview.html)와 두 언어의 실습, 탐색, 대화, 수집, 단어장, 달력, 복습, 검색, 설정 Preview를 비교한다.
+화면 변경은 [화면 동작](screens.md)과 [시안 03.5](wireframes/preview.html)를 기준으로 두 언어에서 빈 상태, 긴 원문, 글자 확대, 표현 선택을 확인한다. 기존 개발용 앱이 설치돼 있으면 [기기 데이터 보존 절차](../android/SYNC.md#동기화-대상과-기존-데이터)를 먼저 읽는다.
 
 ## PC 재고와 생성 품질
 
@@ -57,11 +51,11 @@ try {
 ```powershell
 $env:STUDY_LIVE_LEXICON = (Resolve-Path ..\pipeline\data\lexicon.sqlite).Path
 $env:STUDY_LIVE_ADAPTER = $adapter
-$week = Join-Path (Resolve-Path ..\data) ("week-" + [guid]::NewGuid())
+$week = Join-Path (Split-Path $PWD) ("data\week-" + [guid]::NewGuid())
 go test -v -count=1 -timeout 3h -run '^TestLivePublicationWeek$' ./cmd/server -args -live-week $week
 ```
 
-시험 시계로 일주일을 진행하며 영어와 일본어를 각각 하루 3편씩 발행한다. 언어별 DB는 매일 다시 열고 실습은 계속 미열람 상태로 둔다. 7일째에는 각 21편이어야 한다. 매일 두 번째 실행은 ACP를 호출하거나 호출 예산을 줄여서는 안 된다. 중단된 시험은 같은 경로에서 재개할 수 있다. 새 버전 검증에는 빈 경로를 사용한다.
+시험 시계로 일주일을 진행하며 영어와 일본어를 각각 하루 3편씩 발행한다. 언어별 DB는 매일 다시 열고 실습은 계속 미열람 상태로 둔다. 7일째에는 각 21편이어야 한다. 매일 두 번째 실행은 ACP를 호출하거나 호출 예산을 줄여서는 안 된다. 새 시험에는 빈 경로를 지정한다. 중단된 시험은 코드와 사전이 그대로일 때에만 같은 경로에서 `-live-week` 대신 `-resume-live-week`로 재개한다. 이때 기존 누적 호출과 재개 후 추가 호출을 구분한다.
 
 각 언어 디렉터리의 `week.sqlite`에서 다음 쿼리로 일별 목표와 비용을 대조한다. 호출 수는 일일 예산에서 차감한 ACP 요청 수이며 토큰 수와 다르다.
 
@@ -70,13 +64,13 @@ SELECT p.day, json_array_length(p.assignments) AS planned, p.published,
        coalesce(b.calls, 0) AS calls,
        round(1.0 * b.calls / nullif(p.published, 0), 2) AS calls_per_publication
 FROM daily_plans p LEFT JOIN daily_call_budget b
-  ON b.lang = p.lang AND b.utc_day = p.day
+  ON b.lang = p.lang AND b.day = p.day
 ORDER BY p.day;
 ```
 
 ### 수집 범위 회귀 시험
 
-검토용 디렉터리에 [실습 계약](../contracts/README.md) 형식의 발행 원문을 한 줄에 한 편씩 `raw.jsonl`로 저장한다. 실습 ID를 UTF-8로 SHA-256 해시한 소문자 16진수의 앞 10자리를 표본 번호로 쓴다. 검토자에게 표본 번호, 화자, 대사만 제공한다. 검토자가 미리 고른 범위를 같은 디렉터리의 `picks.jsonl`에 한 줄씩 기록한다. 아래 예시의 줄 번호는 0부터 센다.
+검토용 디렉터리에 [실습 계약](../contracts/README.md) 형식의 발행 원문을 한 줄에 한 편씩 `raw.jsonl`로 저장한다. 실습 ID를 UTF-8로 SHA-256 해시한 소문자 16진수의 앞 10자리를 표본 번호로 쓴다. 검토자에게 표본 번호, 화자, 대사만 제공한다. 실습마다 양쪽 화자에게서 각각 하나 이상, 다른 상황에서도 쓸 수 있어 검토자가 미리 고른 표현을 같은 디렉터리의 `picks.jsonl`에 한 줄씩 기록한다. 아래 예시의 줄 번호는 0부터 센다.
 
 ```json
 {"sample":"123456789a","line":1,"surface":"Could we move it to Friday?"}
@@ -102,50 +96,68 @@ Go 검사는 원문 범위의 정확한 일치를 센다. Android 검사는 같�
 
 ## PC와 Android 사이에서 실습 전달하기
 
-아래 세 시험은 각각 **새 PowerShell**에서 시작한다. [PC 실행 파일](../backend/README.md#빌드와-db-확인), [실제 사전](../pipeline/README.md), [Firebase 의존성](../firebase/README.md#자동-검증)이 필요하다. 준비한 뒤 저장소 루트로 돌아온다. 각 시험에서 환경 변수를 설정한 다음 **같은 터미널에서** [Android SDK 테스트 명령](../android/SYNC.md#firebase-sdk-실행)을 실행한다. 테스트가 Go 서비스와 에뮬레이터를 시작하므로 별도로 실행하지 않는다. 기본 경로 외의 사전을 쓰면 `$env:STUDY_TEST_LEXICON`에 절대 경로를 지정한다. 완료 후 터미널을 닫으면 테스트 설정이 남지 않는다.
-
 ### 생성 데이터로 왕복 확인
 
-1. 사전 의미에 연결된 실습을 영어와 일본어 한 편씩 준비한다. 고유 ID와 생성 시각이 있는 UTF-8 JSON을 각각 `data/generated-practice.json`과 `data/generated-ja.json`에 둔다.
-2. `$env:STUDY_PC_TEST = '1'`을 설정하고 [SDK 테스트](../android/SYNC.md#firebase-sdk-실행)를 실행한다. Go가 임시 SQLite에서 두 대화를 보내고 Android가 열람한 뒤 두 언어의 미열람 수가 각각 1에서 0으로 바뀐다. Room 검사가 `data/generated-events.json`에 합성 이벤트를 덮어쓴다.
-3. 에뮬레이터가 종료되면 `firebase` 폴더에서 `$env:STUDY_GENERATED = '1'`을 설정하고 `npm.cmd test`를 실행한다. 같은 대화를 다시 전송하거나 ACK 전에 연결이 끊겨도 자료가 중복되지 않는지 확인한다.
+PC에서 보낸 실습을 Android가 수신하고 수집·복습 결과가 다시 PC에 도착하는지 확인한다. 일반 테스트의 대역으로 검증할 수 없는 SDK 인증, 직렬화, 구독 복구와 실제 ACK를 다룬다. [접근 규칙](../firebase/README.md#자동-검증)은 별도로 확인한다.
 
-### 실제 사전과 장기 기록으로 부하 확인
+[PC 실행 파일](../backend/README.md#빌드와-db-확인), [Android 빌드 환경](../README.md#android-앱-빌드), [Firebase CLI](../firebase/README.md#자동-검증)를 준비한다. 포트 8080과 9099를 다른 작업에서 사용 중이면 기다린다. 아래 명령은 저장소 루트의 새 PowerShell에서 실행한다.
 
-[Go 환경](../backend/README.md#빌드와-db-확인)을 준비하고 아래 명령으로 `data/bulk45.jsonl`을 다시 만든다. 영어·일본어 각각 72편을 합성하며 모델을 호출하지 않는다.
+**입력을 하나 고른다.**
+
+- 공유 계약으로 연결을 처음 확인할 때는 아래 명령으로 임시 사전을 만든다. 원본 사전과 모델이 필요 없다.
+- 실제 발행한 실습을 검사할 때는 임시 사전 대신 아래 [발행 기록](#발행-기록-사용)이나 [부하 시험](#실제-사전과-장기-기록으로-부하-확인)에서 환경 변수를 먼저 설정한다.
 
 ```powershell
-$env:STUDY_LOOKUP_DB = (Resolve-Path pipeline/data/lexicon.sqlite).Path
-$env:STUDY_CUE_DB = $env:STUDY_LOOKUP_DB
-$env:STUDY_TEST_LEXICON = $env:STUDY_LOOKUP_DB
-$env:STUDY_BULK_TEST = '1'
-$env:STUDY_HISTORY_TEST = '1'
-$env:STUDY_PC_TEST = '1'
-Push-Location backend
+$env:STUDY_TEST_LEXICON = Join-Path $env:TEMP ("study-" + [guid]::NewGuid() + ".sqlite")
+$env:PYTHONPATH = (Resolve-Path pipeline/src).Path
+python -X utf8 pipeline/tests/relay_fixture.py $env:STUDY_TEST_LEXICON
+if ($LASTEXITCODE) { throw '임시 사전 생성 실패' }
+```
+
+**왕복 시험을 실행한다.** [Go 실행 환경](../backend/README.md#빌드와-db-확인)의 PATH와 CGO 설정을 같은 터미널에서 사용한다. 서버용 Java와 앱 빌드용 Java를 구분한다.
+
+```powershell
+$env:JAVA_HOME = "$HOME\scoop\apps\temurin21-jdk\current"
+$env:Path = "$HOME\scoop\apps\temurin25-jdk\current\bin;$env:Path"
+$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
+Push-Location firebase
 try {
-    go test -count=1 ./internal/importer ./internal/studytools ./internal/lexicon
-    if ($LASTEXITCODE) { throw '사전과 실습 검증 실패' }
+    $test = 'go -C ../backend test -tags=e2e -count=1 -run TestEmulator ./internal/relay && ..\android\gradlew.bat -p ..\android -PstudyE2E :app:testDebugUnitTest'
+    .\node_modules\.bin\firebase.cmd emulators:exec --project demo-study --only auth,firestore $test
+    if ($LASTEXITCODE) { throw '전달 시험 실패' }
 } finally {
     Pop-Location
 }
 ```
 
-SDK 테스트는 여러 페이지에 걸쳐 실습과 학습 기록을 주고받고 ACK 전 재수신을 확인한다. 함께 실행하는 Room 검사는 730일치 합성 이력을 읽고 기록을 추가한다. 최초 조회 시의 로딩 시간과 메모리 사용량은 실기기에서 확인한다.
+공유 계약으로 시험했다면 이번에 만든 임시 파일만 삭제한다. 실제 사전으로 시험할 때는 보존한다. Go는 연결과 ACK가 끊긴 뒤 복구하는지 확인한다. Android는 수신 후 실습 수, 양 언어의 원문과 용례, 단어장 소속 변경, 평가와 전송 대기열을 검사한다. PC가 같은 기록을 다시 받아도 미열람 수와 학습 기록이 늘지 않아야 한다.
 
-### 실제 생성 자료의 왕복 확인
+### 발행 기록 사용
 
-[실제 생성 자료](../backend/README.md#오늘-분량-생성하기)에서 영어·일본어 실습을 각각 한 편 이상 고른다. 각 언어에 수집할 사전 표현과 구절을 포함하고, 중복 ID 없이 `outbox.payload` 원문을 UTF-8 JSONL로 한 줄에 한 편씩 `data/deliver.jsonl`에 저장한다.
+기존 실습의 `outbox.payload`를 영어와 일본어 각각 한 편 이상 UTF-8 JSONL로 저장한다. 실습마다 한 줄씩 쓰고 ID가 겹치지 않도록 한다. 두 언어 모두 사전 용례와 구절을 포함해야 한다. 사용한 사전과 새 결과 디렉터리를 지정하고 위 왕복 시험을 실행한다.
 
 ```powershell
-$env:STUDY_PC_TEST = '1'
+$env:STUDY_TEST_LEXICON = (Resolve-Path pipeline/data/lexicon.sqlite).Path
 $env:STUDY_LIVE_FIXTURE = '1'
 $env:STUDY_LIVE_FIXTURE_PATH = (Resolve-Path data/deliver.jsonl).Path
-$env:STUDY_LIVE_RETURN_DIR = Join-Path $PWD data/first-round
+$env:STUDY_LIVE_RETURN_DIR = Join-Path $PWD ("data/round-" + [guid]::NewGuid())
 ```
 
-Android는 모든 실습을 열고 언어별 사전 표현과 구절을 수집해 ‘어려움’으로 평가한다. 특정 의미를 지정하려면 실행 전에 `STUDY_LIVE_SENSE_EN`과 `STUDY_LIVE_SENSE_JA`를 설정한다. 영어는 하루 0편·상한 9편, 일본어는 하루 4편·상한 15편으로 바꿔 전송한 뒤 영어를 다시 하루 3편으로 설정한다. PC에서 두 언어의 설정과 학습 기록, ACK를 확인한다.
+영어는 하루 0편·상한 9편, 일본어는 하루 4편·상한 15편으로 설정한 뒤 영어만 다시 3편으로 변경한다. 결과 디렉터리의 `study.sqlite`에서 설정과 수집·평가, ACK 기록을 확인할 수 있다.
 
-외부 모델로 다음 계획도 확인하려면 설정 변경일 다음 날부터 돌아온 `study.sqlite`를 `-db`로 지정해 언어별 `-daily`를 실행한다. 새로 발행한 실습만 별도 JSONL로 내보낸다. `STUDY_LIVE_BASE_DB`에 해당 DB의 절대 경로를 설정하고 입력 파일과 출력 폴더를 바꾸어 같은 검사를 반복한다. 기존 DB를 덮어쓰지 않도록 매번 새 출력 폴더를 사용한다.
+### 실제 사전과 장기 기록으로 부하 확인
+
+합성 자료로 한 페이지를 넘는 전달과 730일 학습 이력을 점검한다. 모델을 호출하지 않는다. 아래 명령은 기존 내용이 다를 경우 `data/bulk45.jsonl`을 덮어쓰지 않는다. 준비 후 위 왕복 시험을 실행한다.
+
+```powershell
+$env:STUDY_TEST_LEXICON = (Resolve-Path pipeline/data/lexicon.sqlite).Path
+$env:STUDY_LOOKUP_DB = $env:STUDY_TEST_LEXICON
+$env:STUDY_BULK_TEST = '1'
+go -C backend test -count=1 -run '^TestBulkPractices$' ./internal/importer
+if ($LASTEXITCODE) { throw '부하 시험 자료 생성 실패' }
+$env:STUDY_HISTORY_TEST = '1'
+.\android\gradlew.bat -p android :app:testDebugUnitTest --tests '*HistoryLoadTest'
+```
 
 ## Phase 5 체크리스트
 

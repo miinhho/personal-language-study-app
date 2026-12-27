@@ -2,9 +2,9 @@ name: Android
 on:
   push:
     branches: [main]
-    paths: ['android/**', 'backend/**', 'pipeline/tests/relay_fixture.py', 'pipeline/src/study_pipeline/lexicon.*', 'contracts/**', 'firebase/**', '.github/workflows/android.yml']
+    paths: ['android/**', 'contracts/**', '.github/workflows/android.yml']
   pull_request:
-    paths: ['android/**', 'backend/**', 'pipeline/tests/relay_fixture.py', 'pipeline/src/study_pipeline/lexicon.*', 'contracts/**', 'firebase/**', '.github/workflows/android.yml']
+    paths: ['android/**', 'contracts/**', '.github/workflows/android.yml']
 permissions:
   contents: read
 jobs:
@@ -27,34 +27,3 @@ jobs:
         run: |
           ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease
           test -z "$(git status --porcelain -- app/schemas)"
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: firebase/package-lock.json
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '25'
-      - run: npm ci
-        working-directory: firebase
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: backend/go.mod
-          cache-dependency-path: backend/go.sum
-      - name: Prepare PC service and shared contract fixtures
-        working-directory: .
-        run: |
-          (cd backend && go build -o bin/study ./cmd/server)
-          PYTHONPATH=pipeline/src python3 pipeline/tests/relay_fixture.py "$RUNNER_TEMP/relay.sqlite"
-      - name: Test Room and the Android Firebase SDK against the Go service
-        working-directory: firebase
-        env:
-          STUDY_SDK_TEST: '1'
-          STUDY_PC_TEST: '1'
-          STUDY_TEST_PRACTICE_EN: ${{ github.workspace }}/contracts/practice.json
-          STUDY_TEST_PRACTICE_JA: ${{ github.workspace }}/contracts/practice-ja.json
-          STUDY_TEST_LEXICON: ${{ runner.temp }}/relay.sqlite
-        run: |
-          ./node_modules/.bin/firebase emulators:exec --project demo-study --only auth,firestore \
-            'JAVA_HOME="$JAVA_HOME_21_X64" ../android/gradlew -p ../android testDebugUnitTest --tests "*FirebaseEmulatorTest"'

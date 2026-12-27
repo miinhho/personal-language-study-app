@@ -6,7 +6,12 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
+val studyE2E = providers.gradleProperty("studyE2E").isPresent
+
 android {
+    if (studyE2E) {
+        sourceSets.getByName("testDebug").kotlin.directories.add("src/e2e/kotlin")
+    }
     namespace = "io.github.miinhho.study"
     compileSdk {
         version = release(37) { minorApiLevel = 0 }
@@ -42,12 +47,11 @@ tasks.withType<Test>().configureEach {
     val audit = providers.environmentVariable("STUDY_COLLECTION_AUDIT").orNull
     if (audit == null) exclude("**/SelectionAuditTest*.class")
     else inputs.files(file("$audit/raw.jsonl"), file("$audit/picks.jsonl"))
-    // Emulator and PC state can change independently of the Gradle inputs.
-    val sdk = providers.environmentVariable("STUDY_SDK_TEST").orNull == "1"
-    val pc = providers.environmentVariable("STUDY_PC_TEST").orNull == "1"
-    if (!sdk) exclude("**/FirebaseEmulatorTest.class")
-    val history = providers.environmentVariable("STUDY_HISTORY_TEST").orNull == "1"
-    if (sdk || pc || history) doNotTrackState("Exercises local services, history load or a private dictionary")
+    if (studyE2E) {
+        filter { includeTestsMatching("*FirebaseEmulatorTest") }
+        doNotTrackState("Requires a running demo project and PC service")
+    }
+    inputs.property("historyLoad", providers.environmentVariable("STUDY_HISTORY_TEST").orElse("0"))
 }
 
 dependencies {

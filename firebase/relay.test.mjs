@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { randomUUID } from "node:crypto";
-import { execFileSync } from "node:child_process";
 
 // Never use SDK credentials or send test data outside the local suite.
 assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST, "127.0.0.1:9099");
@@ -43,14 +42,6 @@ const pending = {
     acked: { booleanValue: false },
 };
 const ack = { ...pending, acked: { booleanValue: true } };
-
-test("PC SQLite ↔ Firestore ↔ signed-in mobile client", async () => {
-    const token = await signIn("study-owner");
-    execFileSync("go", ["-C", "../backend", "test", "-count=1", "-v", "./internal/relay"], {
-        env: { ...process.env, STUDY_TEST_TOKEN: token },
-        stdio: "inherit",
-    });
-});
 
 test("only the owner may read deliveries or create pending events", async () => {
     const owner = await signIn("study-owner");

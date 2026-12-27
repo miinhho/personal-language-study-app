@@ -12,7 +12,7 @@
 
 | 결정 | 기준 문서 |
 |---|---|
-| 화면 위계, 탐색, 표현 선택과 재생 | [화면 설계](DESIGN.md) · [시안 03.5](wireframes/preview.html) |
+| 화면 위계, 탐색, 표현 선택과 재생 | [화면 동작](screens.md) · [디자인](DESIGN.md) · [시안 03.5](wireframes/preview.html) |
 | 실습 상태와 수량, 추천, 수집·복습, 날짜별 집계 | [학습 규칙](DOMAIN.md) |
 | 원본 데이터의 위치와 생성·심사 과정 | [시스템 구조](ARCHITECTURE.md) |
 | 원문 범위, 메시지 버전, 수신 확인 | [전송 계약](../contracts/README.md) |

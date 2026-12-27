@@ -32,29 +32,7 @@ PC를 예전 백업으로 복원하면 이미 전송이 끝난 설정이 사라�
 
 ### Firebase SDK 실행
 
-[Firebase 자동 검증](../firebase/README.md#자동-검증)에서 `npm.cmd ci`와 규칙 검사를 마친 뒤 실행한다. Android Firebase SDK 통합 테스트는 빈 에뮬레이터를 실행하고 검사 후 종료한다. 실행 중인 PC 서비스가 같은 에뮬레이터를 사용하지 않아야 한다. 테스트가 PC 역할도 맡는다. 아래 PowerShell 예시는 새 터미널에서 저장소 루트를 기준으로 실행한다. Firebase CLI가 PATH에서 JDK 25를 찾고 Gradle은 JAVA_HOME의 JDK 21을 사용한다.
-
-```powershell
-Set-Location firebase
-$env:Path = "$HOME\scoop\apps\temurin25-jdk\current\bin;$env:Path"
-$env:JAVA_HOME = "$HOME\scoop\apps\temurin21-jdk\current"
-$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
-$env:STUDY_SDK_TEST = "1"
-$gradle = '..\android\gradlew.bat -p ..\android :app:testDebugUnitTest --rerun --max-workers=2 --tests *FirebaseEmulatorTest'
-if ($env:STUDY_BULK_TEST -eq '1') {
-    $gradle += ' --tests *HistoryLoadTest'
-} elseif ($env:STUDY_PC_TEST -eq '1' -and $env:STUDY_LIVE_FIXTURE -ne '1') {
-    $gradle += ' --tests *StudyRepositoryTest'
-}
-try {
-    .\node_modules\.bin\firebase.cmd emulators:exec --project demo-study --only auth,firestore $gradle
-    if ($LASTEXITCODE) { throw 'SDK 테스트 실패' }
-} finally {
-    Remove-Item Env:STUDY_SDK_TEST
-}
-```
-
-`FirebaseEmulatorTest`는 공유 실습 예시를 사용한다. Robolectric에서 로컬 인증, Firestore 읽기, Room 저장, 실습 ACK, 열람·수집·복습 이벤트 업로드와 PC ACK 반영을 확인한다. 기본 실행은 로컬 관리용 REST API로 PC를 대신한다. 실제 Go 서비스와 연결하려면 [생성 자료 왕복 검증](../docs/verification.md#생성-데이터로-왕복-확인)을 따른다.
+실제 SDK로 송수신을 확인할 때는 [PC와 Android 왕복 시험](../docs/verification.md#생성-데이터로-왕복-확인)을 실행한다. `src/e2e`는 이때만 포함된다. 기본 JVM 테스트는 Firebase, PC 서비스, 개인 학습 자료 없이 실행된다.
 
 ## 실기기에서 로컬 연결하기
 
