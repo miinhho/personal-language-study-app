@@ -1,4 +1,4 @@
-# 로컬 동기화 확인
+# Firebase 전달 환경
 
 프로젝트 ID는 `demo-study`, 소유자 UID는 `study-owner`다. 에뮬레이터는
 이 PC의 루프백에서만 실행한다. 테스트는 실제 Firebase 계정이나 키를 쓰지 않는다.
@@ -13,8 +13,8 @@ $env:JAVA_HOME = "$HOME\scoop\apps\temurin25-jdk\current"
 $env:Path = "$env:JAVA_HOME\bin;$HOME\scoop\apps\go\current\bin;C:\msys64\ucrt64\bin;$env:Path"
 $env:CGO_ENABLED = "1"
 Set-Location firebase
-npm ci
-npm test
+npm.cmd ci
+npm.cmd test
 ```
 
 처음 실행할 때 Firebase CLI가 Firestore 에뮬레이터를 내려받는다.
@@ -26,38 +26,40 @@ npm test
 - Go가 임시 SQLite에 저장한 실습을 Firestore로 보내고, 로그인한 REST 클라이언트가
   실습을 읽고 ACK한 뒤 이벤트를 보낸다. PC가 구독으로 받아 저장한 기록과 ACK를 확인한다.
   연결이 끊긴 상태에서 보류된 자료, ACK 유실 후 재수신, 잘못된 ID, 정리 시점도 검사한다.
-- 기본 입력은 [전송 계약 예시](../contracts)다. 로컬 생성 실습과 그 실습을 열어 본
-  Room 이벤트 배열이 각각 저장소의 `data/generated-practice.json`과
-  `data/generated-events.json`에 있으면 `$env:STUDY_GENERATED = "1"`로 설정하고
-  `npm test`를 다시 실행한다. 기본 입력으로 돌아갈 때는 `$env:STUDY_GENERATED = $null`로 둔다.
+- 기본 입력은 [전송 계약 예시](../contracts/README.md)다. [로컬 생성 자료로 재검증](../docs/verification.md#생성-데이터로-왕복-확인)할 수도 있다.
 
-## 개발 중 연결
+[Android SDK와 Room 통합 테스트](../android/SYNC.md#firebase-sdk-실행)는 별도 에뮬레이터를 시작한다. 기기 연결용 프로세스를 먼저 종료한다.
 
-위 환경에서 `npm start`를 실행하고 별도 터미널에서 [Go 서비스](../backend)를 시작한다.
-Go 프로세스에 `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080`을 설정한다.
-Android는 [동기화 설정](../android/SYNC.md)을 따른다. Auth는 9099 포트를 사용한다.
-에뮬레이터를 종료하면 전달 중인 자료가 사라진다. 이미 ACK가 끝난 자료를 새 기기에
-복원하려면 별도 백업이 필요하다.
+## 기기와 연결하기
 
-## 전달과 보존
+1. 위 `firebase` 폴더에서 `npm.cmd start`를 실행한다. Auth는 9099, Firestore는 8080 포트를 쓴다.
+2. [PC 서비스](../backend/README.md#빌드와-db-확인)를 빌드한 별도 터미널의 `backend` 폴더에서 아래 명령을 실행한다. 실습을 넣은 DB를 지정한다.
+3. [Android USB 연결](../android/SYNC.md#실기기에서-로컬-연결하기)을 진행한다.
 
-`users/{uid}/practices/{id}`는 PC가 생성하고 모바일이 수신 확인한다.
-`users/{uid}/events/{id}`는 반대 방향이다. 문서에는 정수 `version`, 문자열
-`payload`(JSON), 불리언 `acked`를 둔다. 수신자는 저장 후에만 `acked`를 true로 바꾼다.
-기존 ID의 본문은 바꿀 수 없다. PC는 같은 ID와 본문으로 재전송된 이벤트에 다시 ACK한다.
-PC는 잘못된 이벤트와 원문에 맞지 않는 범위를 ACK하지 않고 다음 이벤트를 계속 받는다.
-PC에 원본 실습이 없어 거절됐다면 백업에서 원본을 복원한 뒤 `-sync`로 다시 확인한다.
-저장이나 ACK 전송이 일시적으로 실패하면 구독을 다시 열어 미확인 이벤트를 재시도한다.
-PC가 받은 이벤트와 ACK를 확인한 실습은 Firestore 문서 갱신 후 7일이 지나면 정리한다.
-PC가 지원하지 않는 버전이나 로컬에 동일한 본문이 없는 문서는 정리 대상에서 제외한다.
-그 사이 모바일이 이벤트 ACK를 놓치면 같은 이벤트를 다시 전송할 수 있다.
+```powershell
+$env:FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080'
+.\bin\study.exe -db data/demo.sqlite -serve
+```
 
-운영 연결 전에는 [규칙](firestore.rules)의 데모 UID를 실제 소유자 UID로 바꾸고
-개인 계정의 접근을 확인한다. 서버 SDK는 규칙을 거치지 않으므로 별도 서비스 계정의
-IAM 권한을 검토한다. [Auth 에뮬레이터 안내](https://firebase.google.com/docs/emulator-suite/connect_auth)와
-[Firestore 필드 제한 안내](https://firebase.google.com/docs/firestore/security/rules-fields)를 참고한다.
+한 번만 송수신하려면 `-serve` 대신 `-sync`를 쓴다. 상시 수신과 재전송은 Ctrl+C로 종료한다. 에뮬레이터를 종료하면 에뮬레이터 안의 전달 자료가 사라진다.
 
-운영 환경에서만 `STUDY_FCM=1`을 지정하면 PC가 새 실습을 전송한 뒤
-[FCM HTTP v1](https://firebase.google.com/docs/cloud-messaging/send/v1-api)로
-`sync` 주제에 동기화 신호 한 건을 보낸다. 주제에는 누구나 가입할 수 있어 본문이나
-사용자 식별자를 넣지 않는다. 에뮬레이터에서는 이 설정을 무시한다.
+## 전달 기록과 복구
+
+[전송 계약](../contracts/README.md#수신-확인과-재전송)에 따라 수신 확인(ACK)을 처리한다. PC는 잘못된 이벤트를 건너뛰고 다음 이벤트를 받는다. 원본 실습이 없어 거절됐다면 [백업에서 복원](../backend/RECOVERY.md)한 뒤 `-sync`로 다시 확인한다. 저장이나 ACK 전송이 일시적으로 실패하면 구독을 다시 열어 미확인 이벤트를 재시도한다.
+
+PC가 받은 이벤트와 ACK를 확인한 실습은 Firestore 문서 갱신 후 7일이 지나면 정리한다. 지원하지 않는 버전이나 로컬에 같은 본문이 없는 문서는 남긴다. 모바일이 이벤트 ACK를 놓쳤다면 같은 이벤트를 다시 전송할 수 있다. 이미 정리된 실습은 새 기기에 자동 복원되지 않는다.
+
+## 운영 PC 연결
+
+[운영 앱에서 확인한 UID](../android/SYNC.md#운영-연결을-준비할-때)를 사용하는 운영 전용 [규칙](firestore.rules) 사본을 준비한다. 데모 규칙의 `study-owner`는 로컬 테스트용으로 유지한다. 운영 규칙은 개인 계정만 허용하고, 규칙을 거치지 않는 서버 SDK는 전용 서비스 계정의 IAM 권한을 제한한다.
+
+새 PowerShell에서 Google Application Default Credentials를 설정하고 `backend` 폴더에서 실행한다. 테스트 DB와 운영 DB는 분리한다. 아래 명령은 PC의 기본 개인 DB를 사용한다.
+
+```powershell
+$env:FIRESTORE_EMULATOR_HOST = $null
+.\bin\study.exe -project '운영 프로젝트 ID' -owner '확인한 UID' -serve
+```
+
+운영 환경에서만 실행 전 `$env:STUDY_FCM = '1'`로 [FCM 신호](https://firebase.google.com/docs/cloud-messaging/send/v1-api)를 켤 수 있다. 새 실습 전송 후 공개 `sync` 주제에 동기화 신호만 보낸다. 본문과 사용자 식별자는 포함하지 않는다. 에뮬레이터에서는 이 설정을 무시한다.
+
+참고 자료는 [Auth 에뮬레이터](https://firebase.google.com/docs/emulator-suite/connect_auth)와 [Firestore 필드 제한](https://firebase.google.com/docs/firestore/security/rules-fields)에서 확인할 수 있다.
