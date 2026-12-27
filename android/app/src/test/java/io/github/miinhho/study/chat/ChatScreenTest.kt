@@ -5,6 +5,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -14,6 +15,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Settings
@@ -170,6 +172,39 @@ class ChatScreenTest {
             assertEquals(listOf("item"), opened)
             assertEquals(emptyList<String>(), folders)
         }
+    }
+
+    @Test
+    fun draggingAcrossPunctuationKeepsHandlesAndSavesTheCanonicalWord() {
+        show()
+        val text = ui.onNodeWithText("急いで！")
+        for (range in listOf(TextRange(0, 3), TextRange(0, 4), TextRange(4, 0))) {
+            text.performSemanticsAction(SemanticsActions.SetSelection) {
+                it(range.start, range.end, true)
+            }
+            assertEquals(range, text.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange])
+        }
+        ui.onNodeWithText("단어장에 담기").performClick()
+        ui.runOnIdle { assertEquals(listOf(Source("train", 0, hurry)), saved) }
+    }
+
+    @Test
+    fun selectingBeforeQuestionMarkPreservesUtf16RangeWhileSavingFullCard() {
+        val text = "🚆 Can we make it?"
+        val surface = text.substring(3)
+        val chunk = Usage(3, text.length, surface, surface, "chunk:train:0:3:${text.length}", "시간에 맞춰 갈 수 있을까?")
+        val word = Usage(10, 17, "make it", "make it", "arrive", "시간에 맞춰 오다")
+        val sample = practice.copy(lang = "en", lines = listOf(
+            Line(false, text, "시간에 맞춰 갈 수 있을까?", listOf(word), chunks = listOf(chunk)),
+            Line(true, "Sure.", "물론이지.", emptyList()),
+        ))
+        show(sample = sample)
+        val field = ui.onNodeWithText(text)
+        val range = TextRange(3, text.length - 1)
+        field.performSemanticsAction(SemanticsActions.SetSelection) { it(range.start, range.end, true) }
+        assertEquals(range, field.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange])
+        ui.onNodeWithText("단어장에 담기").performClick()
+        ui.runOnIdle { assertEquals(listOf(Source("train", 0, chunk)), saved) }
     }
 
     @Test
