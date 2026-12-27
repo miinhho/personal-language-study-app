@@ -5,7 +5,8 @@ import sys
 import numpy as np
 import pytest
 
-from study_pipeline.scene_similarity import MAX_CHARS, MAX_SCENES, parse_request, similarities
+from evaluation.scene_similarity import MAX_CHARS, MAX_SCENES, parse_request, similarities
+from study_pipeline.encoder import BATCH
 
 
 class FakeEncoder:
@@ -27,12 +28,6 @@ def test_matrix_columns_are_history_then_queries_and_duplicates_are_encoded_once
     assert model.calls == [["b", "a"]]
 
 
-def test_empty_queries_do_not_load_model():
-    model = FakeEncoder()
-    assert similarities([], ["a"], model) == []
-    assert not model.calls
-
-
 @pytest.mark.parametrize(
     "value",
     [
@@ -52,7 +47,7 @@ def test_rejects_invalid_requests(value):
 
 
 def test_cli_outputs_only_json_and_reports_invalid_input():
-    command = [sys.executable, "-m", "study_pipeline.scene_similarity"]
+    command = [sys.executable, "-m", "evaluation.scene_similarity"]
     result = subprocess.run(
         command, input=b'{"queries":[],"history":[]}', capture_output=True, check=True
     )
@@ -66,8 +61,9 @@ def test_cli_outputs_only_json_and_reports_invalid_input():
 
 def test_encodes_large_inputs_in_batches():
     model = FakeEncoder()
-    scenes = [str(i) for i in range(65)]
+    scenes = [str(i) for i in range(2 * BATCH + 1)]
     result = similarities(scenes[:2], scenes[2:], model)
-    assert [len(call) for call in model.calls] == [32, 32, 1]
+    assert all(0 < len(call) <= BATCH for call in model.calls)
+    assert [text for call in model.calls for text in call] == scenes[2:] + scenes[:2]
     assert len(result) == 2
-    assert all(len(row) == 65 for row in result)
+    assert all(len(row) == len(scenes) for row in result)

@@ -7,6 +7,7 @@ import pytest
 from study_pipeline.english import english
 from study_pipeline.lexicon import SCHEMA
 from study_pipeline.morphology.english import EnglishMorphology
+from study_pipeline.morphology.scowl import read_scowl
 from study_pipeline.sources import DATA, ENGLISH_MORPHOLOGY, verify
 
 
@@ -171,6 +172,20 @@ def test_default_paradigm_beats_lemma_wide_exception_without_matching_context():
     )
     assert morph.forms("brother", "n", "a male sibling") == {"brothers"}
     assert morph.forms("brother", "n", "a member of a religious order") == {"brethren"}
+
+
+def test_scowl_notes_cannot_replace_forms_or_split_their_group():
+    rows = [
+        "35: offer <v> # report: offeredwrong, offerswrong",
+        "## Notes about this spelling family",
+        "35: - <v>: offered, offering, offers # fixme: offerred, offerring: check if variant",
+        "",
+        "40: color <n>: (colors | ~: colours) #! unmarked variants: junk, bogus",
+    ]
+    assert read_scowl(rows) == {
+        ("offer", "v"): {"": {"offered", "offering", "offers"}},
+        ("color", "n"): {"": {"colors", "colours"}},
+    }
 
 
 def test_regional_continuations_do_not_cross_spelling_families():

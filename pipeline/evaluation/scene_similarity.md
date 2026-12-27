@@ -1,29 +1,11 @@
-# Local scene similarity
+# 두 장면의 의미 유사도 살펴보기
 
-From the repository root, run the installed Python environment with
-`pipeline/.venv/Scripts/python.exe -m study_pipeline.scene_similarity`.
-With uv installed, the equivalent from `pipeline` is
-`uv run --offline --no-sync python -m study_pipeline.scene_similarity`.
-The command reads one UTF-8 JSON object from standard input and writes one JSON
-matrix to standard output. It requires the existing `data/model.onnx` and
-`data/tokenizer.json` files and never downloads them.
+[사전 구축](../README.md) 후 `pipeline`에서 실행한다. 이 명령은 로컬 E5 모델로 장면 설명을 비교하는 평가 도구다. 실습 생성과 발행 과정에서는 실행하지 않는다.
 
-```json
-{"queries":["A traveler asks when the last train leaves."],"history":["A traveler asks where to buy a ticket."]}
+```powershell
+'{"queries":["A guest wants to change a reservation."],"history":["A guest wants to cancel a reservation."]}' | uv run --offline --no-sync python -m evaluation.scene_similarity
 ```
 
-Rows follow `queries`. Columns follow `history` and then `queries`, including
-the query itself. Values are cosine similarities of normalized embeddings.
-Invalid input or a missing model produces a nonzero exit status and a message
-on standard error. The request accepts up to 1,024 scenes of 4,096 characters
-each. An empty query list returns an empty matrix.
+표준 입력으로 UTF-8 JSON 한 건을 읽는다. `queries`와 `history`에는 각각 공백이 아닌 문자열을 담는다. 두 목록의 합은 최대 1,024건이고 각 문자열은 최대 4,096자다. 모델은 접두사를 포함해 처음 128토큰까지만 읽으므로 대화의 목적과 결과를 앞부분에 간결하게 적는다.
 
-Run `pipeline/.venv/Scripts/python.exe pipeline/evaluation/scene_similarity.py`
-to inspect example scores. The examples are illustrative and do not establish a
-universal cutoff. Korean paraphrases scored 0.9205–0.9606, while different
-purposes in the same setting scored 0.8889–0.9211. A Korean scene and equivalent
-English or Japanese descriptions scored 0.8519 and 0.8944 respectively.
-The examples also score 0.9837 for opposite answers about attending a
-meeting and 0.9528 for cancelling versus changing a hotel reservation.
-Use the scores as a similarity signal, with explicit intent and polarity
-checks when available.
+출력은 코사인 유사도 행렬이다. 행은 `queries` 순서이고 열은 `history` 뒤에 `queries`를 이어 붙인 순서다. 위 예시에서 첫 값은 예약 변경과 취소의 유사도이고 다음 값은 동일한 질의끼리 비교한 결과다. 점수가 높아도 취소와 변경처럼 대화의 목적이 다를 수 있다. 중복 여부는 실제 발화와 상대에게 기대하는 행동을 함께 보고 판단한다.

@@ -4,7 +4,6 @@ import argparse
 import sqlite3
 from contextlib import closing
 from pathlib import Path
-from time import perf_counter
 
 import faiss
 import numpy as np
@@ -132,10 +131,7 @@ def check(db):
         index = faiss.IndexFlatIP(384)
         index.add(vectors)
         queries = vectors[np.linspace(0, len(vectors) - 1, min(len(vectors), 128), dtype=int)]
-        start = perf_counter()
         scores, hits = index.search(queries, 50)
-        elapsed = perf_counter() - start
-        start = perf_counter()
         baseline = []
         for offset in range(0, len(queries), 16):
             batch = queries[offset : offset + 16] @ vectors.T
@@ -144,15 +140,8 @@ def check(db):
             batch.partition(-50, axis=1)
             baseline.extend(np.sort(batch[:, -50:])[:, ::-1])
             del batch
-        baseline_time = perf_counter() - start
         np.testing.assert_allclose(scores, baseline, atol=2e-5)
-        print(
-            lang,
-            len(vectors),
-            "vectors, Top-50 verified, ms FAISS / NumPy",
-            round(1000 * elapsed, 2),
-            round(1000 * baseline_time, 2),
-        )
+        print(lang, len(vectors), "vectors, Top-50 verified for", len(queries), "queries")
         del corpus, vectors, index
 
 

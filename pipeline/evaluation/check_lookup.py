@@ -5,10 +5,13 @@ import json
 import sqlite3
 import subprocess
 from contextlib import closing
-from math import isfinite
+from math import isclose
 from pathlib import Path
 
+import numpy as np
+
 from study_pipeline.sources import DATA
+from study_pipeline.validation import matrix
 
 from .contrasts import HELD_OUT, PAIRS
 
@@ -30,26 +33,57 @@ def lookup(binary, lang, term, cue=None, *, lexicon):
             return results
 
 
-def evaluate(binary, lang, pairs, *, strict=False, lexicon=None):
-    lexicon = lexicon or DATA / "lexicon.sqlite"
+def candidates(db, lang, term):
+    """Resolve the evaluation words from the artifact independently of Go paging."""
+    forms = (term, term.lower() if lang == "en" else term)
+    rows = db.execute(
+        """SELECT id FROM senses WHERE lang=? AND lemma IN (?,?)
+           UNION SELECT f.sense FROM forms f JOIN senses s ON s.id=f.sense
+                 WHERE s.lang=? AND f.lemma IN (?,?)""",
+        (lang, *forms, lang, *forms),
+    )
+    ids = {sid for (sid,) in rows}
+    if not ids:
+        raise ValueError(f"Missing dictionary entries for {lang} {term}")
+    return {
+        sid: db.execute(
+            """SELECT lemma,gloss,reading,vector FROM senses
+               JOIN embeddings ON sense=id WHERE id=?""",
+            (sid,),
+        ).fetchone()
+        for sid in sorted(ids)
+    }
+
+
+def verify_results(term, entries, hits):
+    if hits.keys() != entries.keys():
+        raise ValueError(f"Candidate mismatch for {term}: {hits.keys() ^ entries.keys()}")
+    for sid, item in hits.items():
+        if (item["lemma"], item["gloss"], item.get("reading", "")) != entries[sid][:3]:
+            raise ValueError(f"Incorrect dictionary contents for {term}: {sid}")
+
+
+def evaluate(db, binary, lang, pairs, *, strict=False, lexicon):
     plain, ranked = [], []
     for term, first, cue_a, second, cue_b in pairs:
+        entries = candidates(db, lang, term)
         baseline = lookup(binary, lang, term, lexicon=lexicon)
+        verify_results(term, entries, baseline)
+        vectors = matrix([entries[sid][3] for sid in baseline]).astype(np.float64)
         for keyword, cue in ((first, cue_a), (second, cue_b)):
-            matches = [
-                key for key, s in baseline.items() if s["lemma"] == term and keyword in s["gloss"]
-            ]
+            matches = [key for key, row in entries.items() if row[0] == term and keyword in row[1]]
             if len(matches) != 1:
                 raise ValueError(f"Expected one {term} sense for {keyword}, got {len(matches)}")
             target = matches[0]
             hits = lookup(binary, lang, term, cue, lexicon=lexicon)
-            if hits.keys() != baseline.keys() or any(
-                item.get("cueScore") is None for item in hits.values()
-            ):
-                raise ValueError(f"Missing score or changed result set for {term} + {cue}")
-            scores = [item["cueScore"] for item in hits.values()]
-            if not all(isfinite(s) and abs(s) <= 1.0001 for s in scores):
-                raise ValueError(f"Invalid cue score for {term} + {cue}")
+            verify_results(term, entries, hits)
+            contexts = candidates(db, lang, cue)
+            cues = matrix([row[3] for row in contexts.values()]).astype(np.float64)
+            expected_scores = (vectors @ cues.T).max(axis=1)
+            for sid, score in zip(baseline, expected_scores, strict=True):
+                actual = hits[sid].get("cueScore")
+                if actual is None or not isclose(actual, score, abs_tol=1e-9):
+                    raise ValueError(f"Missing or incorrect score for {term} + {cue}: {sid}")
             expected = sorted(baseline, key=lambda sid: hits[sid]["cueScore"], reverse=True)
             if list(hits) != expected:
                 raise ValueError(f"Unstable or out-of-order scores for {term} + {cue}")
@@ -77,6 +111,39 @@ def evaluate(binary, lang, pairs, *, strict=False, lexicon=None):
         raise ValueError(f"{lang} cue MRR did not improve on plain lookup")
 
 
+def check_forms(binary, lexicon):
+    """Use independent surface expectations to detect stale artifacts, even if Go agrees."""
+    # A derived alias may coincide with a genuine independent lemma.
+    # Demand and forbid links on a per-lemma basis, never by spelling alone.
+    cases = (
+        # language, surface, required lemma, forbidden lemma
+        ("en", "cossets", "cosset", None),
+        ("en", "empanels", "empanel", None),
+        ("ja", "預け", "預ける", None),
+        ("ja", "食べ", "食べる", None),
+        ("ja", "し", "する", None),
+        ("ja", "開けたい", "開ける", "開く"),
+        ("ja", "読めたら", "読む", None),
+        ("ja", "急いで", "急ぐ", None),
+        ("ja", "さ", None, "覚ます"),
+        ("ja", "す", None, "済ます"),
+        ("ja", "だ", None, "騙す"),
+        ("ja", "読めたい", None, "読む"),
+        ("ja", "話せましょう", None, "話す"),
+    )
+    errors = []
+    for lang, surface, required, forbidden in cases:
+        hits = lookup(binary, lang, surface, lexicon=lexicon)
+        lemmas = {item["lemma"] for item in hits.values()}
+        if required and required not in lemmas:
+            errors.append(f"missing: {surface} -> {required}")
+        if forbidden and forbidden in lemmas:
+            errors.append(f"spurious: {surface} -> {forbidden}")
+    print("CLI surface checks:", len(cases), "queries,", len(errors), "incorrect links")
+    if errors:
+        raise ValueError("\n".join(errors))
+
+
 def check(binary, *, strict=False, lexicon=None):
     # A partially embedded cue still produces a score, but over fewer meanings.
     path = (lexicon or DATA / "lexicon.sqlite").resolve(strict=True)
@@ -84,11 +151,13 @@ def check(binary, *, strict=False, lexicon=None):
         if db.execute("""SELECT 1 FROM senses s LEFT JOIN embeddings e ON e.sense=s.id
                          WHERE e.sense IS NULL LIMIT 1""").fetchone():
             raise ValueError("Incomplete embeddings. Run python -m study_pipeline first.")
-    for lang, pairs in PAIRS.items():
-        print(lang, "reference")
-        evaluate(binary, lang, pairs, strict=strict, lexicon=path)
-        print(lang, "held-out")
-        evaluate(binary, lang, HELD_OUT[lang], lexicon=path)
+        for lang, pairs in PAIRS.items():
+            print(lang, "reference")
+            evaluate(db, binary, lang, pairs, strict=strict, lexicon=path)
+            print(lang, "held-out")
+            evaluate(db, binary, lang, HELD_OUT[lang], strict=strict, lexicon=path)
+    if strict:
+        check_forms(binary, path)
 
 
 if __name__ == "__main__":
@@ -98,7 +167,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--strict",
         action="store_true",
-        help="Require higher per-language reference mean reciprocal rank with cues",
+        help="Check inflections and require higher cue MRR in each language and split",
     )
     args = parser.parse_args()
     check(args.binary.resolve(strict=True), strict=args.strict, lexicon=args.lexicon)

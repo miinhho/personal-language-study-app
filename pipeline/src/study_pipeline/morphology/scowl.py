@@ -33,7 +33,10 @@ def read_scowl(lines: Iterable[str]) -> dict[tuple[str, str], dict[str, set[str]
             continue
         # Continuation rows can precede their lemma. The same block can
         # contain both American and British spelling families.
-        rows = [m.groups() for line in block if (m := _ENTRY.match(line))]
+        # Notes may contain commas, colons and proposed spellings. Strip them
+        # after grouping so a comment-only row does not detach continuations.
+        entries = (line.partition("#")[0].rstrip() for line in block)
+        rows = [m.groups() for line in entries if (m := _ENTRY.match(line))]
         heads = {
             (region, pos, label): word for _, region, word, pos, label, _ in rows if word != "-"
         }

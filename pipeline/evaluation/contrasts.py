@@ -38,8 +38,8 @@ PAIRS = {
     ],
 }
 
-# Frozen after choosing the model and neighborhood size, before inspecting
-# these rankings. Keep this split descriptive and separate from thresholds.
+# Frozen after choosing the model and neighborhood size. The CLI checks
+# this split separately so the reference cases cannot mask a regression.
 HELD_OUT = {
     "en": [
         ("watch", "timepiece", "clock", "attentively", "television"),

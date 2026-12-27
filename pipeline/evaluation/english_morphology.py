@@ -1,12 +1,15 @@
-"""Measure English lookup coverage against held-out UD English Web Treebank tokens."""
+"""Report UD lemma coverage separately from sense-level inflection regressions."""
 
 import argparse
+import gzip
 import sqlite3
 from collections import Counter
 from contextlib import closing
 from pathlib import Path
+from xml.etree.ElementTree import iterparse
 
-from study_pipeline.sources import DATA, prepare
+from study_pipeline.lexicon import key
+from study_pipeline.sources import DATA, DICTIONARIES, prepare, verify
 
 # The corpus is evaluation-only. Never add these rows to the dictionary.
 _UD = "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/r2.16/"
@@ -20,6 +23,33 @@ _TAGS = {
     "adj": {"JJR", "JJS"},
     "adv": {"RBR", "RBS"},
 }
+
+# Evaluation only. These ordinary past forms apply to every verb sense of
+# the respective lemma, so a surviving single alias is not sufficient.
+SHARED = (
+    ("go", "went"),
+    ("see", "saw"),
+    ("write", "wrote"),
+    ("speak", "spoke"),
+    ("meet", "met"),
+    ("teach", "taught"),
+    ("take", "took"),
+    ("watch", "watched"),
+    ("sell", "sold"),
+    ("give", "gave"),
+    ("pay", "paid"),
+    ("stand", "stood"),
+)
+
+# Contrast different paradigms of the same spelling and part of speech.
+# Each gloss fragment must select a unique sense in the pinned edition.
+# These are targeted regressions, not independent corpus accuracy estimates.
+CONTRASTS = (
+    ("lie", "tell an untruth", "lied", "reclining position", "lay"),
+    ("fly", "hit a fly", "flied", "operate an airplane", "flew"),
+    ("hang", "kill by hanging", "hanged", "be suspended or hanging", "hung"),
+    ("ring", "attach a ring", "ringed", "make (bells) ring", "rang"),
+)
 
 
 def tokens(lines):
@@ -59,6 +89,64 @@ def evaluate(db, counts):
     return results
 
 
+def verb_inventory(stream, lemmas):
+    """Count each target verb in the source, including senses absent from SQLite."""
+    expected = {lemma: set() for lemma in lemmas}
+    for _, entry in iterparse(stream):
+        if entry.tag == "LexicalEntry":
+            attrs = entry.find("Lemma").attrib
+            lemma = attrs["writtenForm"]
+            if lemma in expected and attrs["partOfSpeech"] == "v":
+                expected[lemma].update(key("en", s.attrib["id"]) for s in entry.findall("Sense"))
+            entry.clear()
+        elif entry.tag == "Synset":
+            entry.clear()
+    return expected
+
+
+def sense_links(db, inventory, *, shared=SHARED, contrasts=CONTRASTS):
+    """Check required and forbidden links separately, even with a perfect lemma hit."""
+    results = Counter()
+    errors = []
+
+    def verbs(lemma):
+        rows = db.execute(
+            """SELECT id,gloss FROM senses JOIN usage_hints ON sense=id
+               WHERE lang='en' AND part_of_speech='verb' AND lemma=?""",
+            (lemma,),
+        ).fetchall()
+        if len(inventory[lemma]) < 2 or {sid for sid, _ in rows} != inventory[lemma]:
+            raise ValueError(f"Missing or changed verb senses for {lemma}")
+        return rows
+
+    def check(sid, surface, required):
+        present = (
+            db.execute(
+                "SELECT 1 FROM forms WHERE lemma=? AND sense=? LIMIT 1", (surface, sid)
+            ).fetchone()
+            is not None
+        )
+        group = "required" if required else "forbidden"
+        results[group] += 1
+        if present != required:
+            failure = "missing" if required else "spurious"
+            results[failure] += 1
+            errors.append(f"{failure}: {surface} -> {sid}")
+
+    for lemma, surface in shared:
+        for sid, _ in verbs(lemma):
+            check(sid, surface, True)
+    for lemma, left, a, right, b in contrasts:
+        rows = verbs(lemma)
+        for fragment, wanted, wrong in ((left, a, b), (right, b, a)):
+            hits = [sid for sid, gloss in rows if fragment in gloss]
+            if len(hits) != 1:
+                raise ValueError(f"Ambiguous or missing selector: {lemma} / {fragment}")
+            check(hits[0], wanted, True)
+            check(hits[0], wrong, False)
+    return results, errors
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dictionary", nargs="?", type=Path, default=DATA / "lexicon.sqlite")
@@ -68,15 +156,27 @@ def main():
     prepare({filename: (_UD + filename, _DIGESTS[args.split])})
     with (DATA / filename).open(encoding="utf-8") as stream:
         counts = Counter(tokens(stream))
+    source = DATA / "oewn.xml.gz"
+    verify(source, DICTIONARIES[source.name][1])
+    with gzip.open(source) as stream:
+        inventory = verb_inventory(stream, [case[0] for case in (*SHARED, *CONTRASTS)])
     with closing(sqlite3.connect(args.dictionary.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         results = evaluate(db, counts)
+        links, errors = sense_links(db, inventory)
     results["total"] = sum(results.values(), Counter())
+    print(f"UD {args.split}: lemma and part-of-speech coverage")
     for pos, row in results.items():
         print(
             f"{pos}: tokens {row['hit_tokens']}/{row['tokens']}, "
             f"types {row['hit_types']}/{row['types']}, "
             f"tokens with unknown lemma/POS {row['unknown_lemma_tokens']}"
         )
+    print(
+        f"Verb sense regressions: missing {links['missing']}/{links['required']} required, "
+        f"spurious {links['spurious']}/{links['forbidden']} forbidden"
+    )
+    if errors:
+        raise SystemExit("\n".join(errors))
 
 
 if __name__ == "__main__":
