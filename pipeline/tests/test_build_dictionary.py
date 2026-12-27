@@ -189,3 +189,10 @@ def test_stored_score_and_better_distinct_spelling_are_checked():
         db.execute("UPDATE relations SET score=0")
         with pytest.raises(ValueError, match="Missing better"):
             check_sample(db, rows, vectors)
+
+
+def test_inflection_provenance_identifies_packaged_resources():
+    rows = {name: (url, digest) for name, url, digest in build.inflection_resources()}
+    assert "lemminflect/infl_lu.csv.gz" in rows
+    assert "lemminflect/lemma_overrides.csv" in rows
+    assert all("/lemminflect/0.2.4/" in url and len(digest) == 64 for url, digest in rows.values())

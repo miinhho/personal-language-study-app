@@ -1,6 +1,8 @@
 """Public inputs. Do not publish these archives or the derived lexicon."""
 
 from hashlib import file_digest
+from importlib.metadata import version
+from importlib.resources import files
 from pathlib import Path
 from shutil import copyfileobj
 from tempfile import TemporaryDirectory
@@ -74,3 +76,16 @@ def prepare(files: dict[str, tuple[str, str]]):
                 copyfileobj(response, output)
             verify(temp, digest)
             temp.replace(destination)
+
+
+def inflection_resources():
+    """Record the actual lexicon, overrides and models packaged with LemmInflect."""
+    release = version("lemminflect")
+    for resource in files("lemminflect").joinpath("resources").iterdir():
+        if resource.is_file() and resource.name.endswith((".csv", ".gz")):
+            with resource.open("rb") as stream:
+                yield (
+                    f"lemminflect/{resource.name}",
+                    f"https://pypi.org/project/lemminflect/{release}/",
+                    file_digest(stream, "sha256").hexdigest(),
+                )

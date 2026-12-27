@@ -16,7 +16,7 @@ from .english import english
 from .japanese import japanese
 from .lexicon import SCHEMA
 from .neighbors import DEFAULT_K, edges
-from .sources import DATA, DICTIONARIES, EMBEDDER, prepare
+from .sources import DATA, DICTIONARIES, EMBEDDER, inflection_resources, prepare
 from .validation import check_sample, validate
 
 
@@ -28,6 +28,7 @@ def import_sources(db):
         (DATA / "scowl-pre.txt").open(encoding="utf-8") as scowl,
     ):
         en = english(db, stream, scowl)
+    db.executemany("INSERT INTO provenance VALUES(?,?,?)", inflection_resources())
     en += conversation(db)
     with ZipFile(DATA / "jmdict.zip") as archive:
         name = "jmdict-eng-3.6.2.json"
