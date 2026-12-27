@@ -25,6 +25,13 @@ jobs:
       - run: uv sync --locked
       - run: uv run --locked ruff check
       - run: uv run --locked ruff format --check
+      - uses: actions/cache@v4
+        with:
+          path: |
+            pipeline/data/scowl-pre.txt
+            pipeline/data/kwpos.csv
+            pipeline/data/conjo.csv
+          key: morphology-${{ hashFiles('pipeline/src/study_pipeline/sources.py') }}
       - name: Verify pinned SCOWL and JMdictDB morphology sources
         run: uv run --locked python -c "from study_pipeline.sources import ENGLISH_MORPHOLOGY, JAPANESE_MORPHOLOGY, prepare; prepare(ENGLISH_MORPHOLOGY | JAPANESE_MORPHOLOGY)"
       - run: uv run --locked python -m pytest -q

@@ -6,6 +6,7 @@ on:
       - 'firebase/**'
       - 'contracts/**'
       - 'backend/**'
+      - 'pipeline/src/study_pipeline/lexicon.sql'
       - '.github/workflows/firebase.yml'
   push:
     branches: [main]
@@ -13,6 +14,7 @@ on:
       - 'firebase/**'
       - 'contracts/**'
       - 'backend/**'
+      - 'pipeline/src/study_pipeline/lexicon.sql'
       - '.github/workflows/firebase.yml'
 
 permissions:

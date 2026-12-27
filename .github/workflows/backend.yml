@@ -2,9 +2,9 @@ name: Backend
 on:
   push:
     branches: [main]
-    paths: ['backend/**', 'contracts/**', '.github/workflows/backend.yml']
+    paths: ['backend/**', 'contracts/**', 'pipeline/src/study_pipeline/lexicon.sql', '.github/workflows/backend.yml']
   pull_request:
-    paths: ['backend/**', 'contracts/**', '.github/workflows/backend.yml']
+    paths: ['backend/**', 'contracts/**', 'pipeline/src/study_pipeline/lexicon.sql', '.github/workflows/backend.yml']
 permissions:
   contents: read
 jobs:
@@ -20,8 +20,8 @@ jobs:
     env:
       CGO_ENABLED: '1'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
