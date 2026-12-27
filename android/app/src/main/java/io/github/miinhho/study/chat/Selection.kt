@@ -30,10 +30,18 @@ internal fun Practice.rangeSource(line: Int, start: Int, end: Int): Source? {
     ) return null
     val form = item.text.substring(start, end)
     if (form.isBlank()) return null
+    val core = form.withoutTerminator()
     val use = item.expressions.firstOrNull { it.start == start && it.end == end }
+        ?: item.expressions.singleOrNull {
+            it.start == start && core.isNotEmpty() && it.surface.withoutTerminator() == core
+        }
         ?: Usage(start, end, form, form, "manual:$id:$line:$start:$end", item.translation)
     return Source(id, line, use)
 }
+
+// Selection handles may include the sentence ending. Keep the card's original
+// UTF-16 span for storage. Never strip internal punctuation or quote marks.
+private fun String.withoutTerminator() = trimEnd { it.isWhitespace() || it in ".?!。？！" }
 
 internal fun Practice.alternatives(source: Source): List<Source> =
     lines[source.line].expressions.filter {

@@ -89,11 +89,14 @@ $env:STUDY_COLLECTION_AUDIT = (Resolve-Path data/review).Path
 Push-Location backend
 try {
     go test ./internal/generator -run '^TestFrozenSelections$' -count=1 -v
+    ..\android\gradlew.bat -p ..\android :app:testDebugUnitTest --tests "*SelectionAuditTest"
 } finally {
     Pop-Location
     Remove-Item Env:STUDY_COLLECTION_AUDIT
 }
 ```
+
+Go 검사는 원문 범위의 정확한 일치를 센다. Android 검사는 같은 선택을 길게 눌러 저장할 때 준비된 카드가 열리는지 확인한다. 문장 끝의 종결 부호와 공백만 다르면 유일하게 대응하는 카드의 원래 범위를 사용한다. 두 결과를 따로 기록한다.
 
 같은 줄에 같은 문구가 반복되면 대상을 추정하지 않고 오류를 낸다. 사전 용례와 문맥 구절 어느 쪽에도 정확한 범위가 없으면 시험이 실패한다. 누락된 범위가 독립적으로 수집할 만한 표현인지 검토하고, 범위가 일치해도 번역·품사·의미는 따로 확인한다.
 

@@ -25,6 +25,27 @@ class DialogueTest {
     )
 
     @Test
+    fun selectionKeepsTheOriginalCardAcrossSentenceEndingsOnly() {
+        assertEquals(arrive, practice.rangeSource(0, 4, 12)?.usage)
+        val text = "🚆この電車で合っていますか？！"
+        fun card(end: Int): Usage {
+            val quote = text.substring(2, end)
+            return Usage(2, end, quote, quote, "chunk:p:0:2:$end", "이 전철이 맞나요?")
+        }
+        fun select(end: Int, vararg cards: Usage): Usage {
+            val line = Line(true, text, "이 전철이 맞나요?", emptyList(), chunks = cards.toList())
+            return practice.copy(lang = "ja", lines = listOf(line)).rangeSource(0, 2, end)!!.usage
+        }
+        val short = card(text.length - 2)
+        val full = card(text.length)
+        assertEquals(short, select(full.end, short))
+        assertEquals(full, select(short.end, full))
+        assertEquals(full, select(full.end, short, full))
+        assertTrue(select(full.end - 1, short, full).sense.startsWith("manual:"))
+        assertTrue(select(short.end - 1, short).sense.startsWith("manual:"))
+    }
+
+    @Test
     fun nestedChunksUseCanonicalOrderAndRemainSelectableFromEveryRange() {
         val text = "We make it in time."
         fun chunk(start: Int, end: Int): Usage {
