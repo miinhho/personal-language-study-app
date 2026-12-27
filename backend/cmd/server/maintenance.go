@@ -18,49 +18,13 @@ const (
 	maintenanceBackoff  = 30 * time.Minute
 )
 
-var errDailyCalls = errors.New("daily ACP call limit reached")
 var errIncomplete = errors.New("daily publication incomplete")
 
-// Calls are charged before invoking the adapter, including failed calls.
-type callBudget struct {
-	db    *sql.DB
-	lang  string
-	limit int
+func maintenanceSource(dailyCalls int, generate generator.Generate, now func() time.Time) generator.Publisher {
+	return generator.Publisher{Request: generate, Now: now, DailyCalls: dailyCalls}
 }
 
-func (b *callBudget) take(ctx context.Context, day string, reserve int) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	limit := b.limit
-	if limit == 0 {
-		plan, err := publication.DailyPlan(ctx, b.db, b.lang, day)
-		if err != nil {
-			return err
-		}
-		if plan == nil {
-			return errors.New("missing publication plan")
-		}
-		// One writer and reviewer per planned publication, plus one spare
-		// pair for the entire day. Publishing a staged result costs no calls.
-		limit = 2*len(plan.Assignments) + 2
-	}
-	ok, err := publication.ClaimDailyCallForDay(ctx, b.db, b.lang, day, limit-reserve)
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return fmt.Errorf("%w (%d, need %d available)", errDailyCalls, limit, reserve+1)
-	}
-	return nil
-}
-
-func maintenanceSource(db *sql.DB, lang string, dailyCalls int, generate generator.Generate, now func() time.Time) generator.Publisher {
-	budget := &callBudget{db: db, lang: lang, limit: dailyCalls}
-	return generator.Publisher{Request: generate, Now: now, BeforeCall: budget.take}
-}
-
-func dailyProgress(ctx context.Context, db *sql.DB, lang string, plan *publication.DayPlan) (string, error) {
+func dailyProgress(ctx context.Context, db *sql.DB, lang string, plan *publication.DayPlan, limit int) (string, error) {
 	if plan.Closed && plan.Assignments == nil {
 		return fmt.Sprintf("%s daily for %s: closed without a plan", plan.Day, lang), nil
 	}
@@ -73,6 +37,11 @@ func dailyProgress(ctx context.Context, db *sql.DB, lang string, plan *publicati
 		plan.Day, lang, plan.Published, planned, planned-plan.Published, calls)
 	if plan.Closed {
 		status += " (closed)"
+	}
+	if limit == 0 {
+		status += fmt.Sprintf(", default limit=%d", generator.DefaultDailyCalls(planned))
+	} else {
+		status += fmt.Sprintf(", invocation limit=%d", limit)
 	}
 	return status, nil
 }
@@ -109,7 +78,7 @@ func runDaily(ctx context.Context, db *sql.DB, lexicon, lang string, source gene
 	if err == nil {
 		err = errIncomplete
 	}
-	progress, readErr := dailyProgress(ctx, db, lang, plan)
+	progress, readErr := dailyProgress(ctx, db, lang, plan, source.DailyCalls)
 	if readErr != nil {
 		return day, errors.Join(err, readErr)
 	}
@@ -140,28 +109,58 @@ func publishDay(ctx context.Context, db *sql.DB, lexicon, lang string, source ge
 	return source.DailyForDay(ctx, db, lex, lang, day)
 }
 
+type maintenanceSchedule struct {
+	exhaustedDay  string
+	providerDelay time.Duration
+}
+
+// Back off across consecutive provider failures, but never carry yesterday's
+// wait into a new plan. A rejected lesson is handled within the publisher.
+func (s *maintenanceSchedule) after(day string, err error, now time.Time) time.Duration {
+	if !errors.Is(err, generator.ErrProvider) {
+		s.providerDelay = 0
+	}
+	if now.Format(time.DateOnly) != day {
+		s.providerDelay = 0
+		return 0
+	}
+	delay := maintenanceInterval
+	switch {
+	case errors.Is(err, publication.ErrDailyCalls), errors.Is(err, publication.ErrDeferred), errors.Is(err, generator.ErrAssignmentsExhausted):
+		s.exhaustedDay = day
+	case errors.Is(err, generator.ErrProvider):
+		s.providerDelay = min(2*time.Hour, max(maintenanceBackoff, 2*s.providerDelay))
+		delay = s.providerDelay
+	case err != nil:
+		delay = maintenanceBackoff
+	}
+	midnight := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, now.Location())
+	if until := midnight.Sub(now); until > 0 && until <= delay {
+		s.providerDelay = 0
+		return until
+	}
+	return delay
+}
+
 func maintainStock(ctx context.Context, db *sql.DB, lexicon, lang string, dailyCalls int, generate generator.Generate) error {
-	source := maintenanceSource(db, lang, dailyCalls, generate, nil)
-	var exhaustedDay string
+	source := maintenanceSource(dailyCalls, generate, nil)
+	var schedule maintenanceSchedule
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		delay := maintenanceInterval
-		if time.Now().Format(time.DateOnly) != exhaustedDay {
-			if day, err := runDaily(ctx, db, lexicon, lang, source); err != nil {
-				if ctx.Err() != nil {
-					return ctx.Err()
-				}
-				if errors.Is(err, publication.ErrRestored) {
-					return err
-				}
-				slog.Warn("daily generation incomplete", "language", lang, "error", err)
-				if errors.Is(err, errDailyCalls) || errors.Is(err, publication.ErrDeferred) {
-					exhaustedDay = day
-				} else if time.Now().Format(time.DateOnly) == day {
-					delay = maintenanceBackoff
-				}
+		if time.Now().Format(time.DateOnly) != schedule.exhaustedDay {
+			day, err := runDaily(ctx, db, lexicon, lang, source)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if errors.Is(err, publication.ErrRestored) {
+				return err
+			}
+			delay = schedule.after(day, err, time.Now())
+			if err != nil {
+				slog.Warn("daily generation incomplete", "language", lang, "error", err, "deferredUntilTomorrow", schedule.exhaustedDay == day)
 			}
 		}
 		timer := time.NewTimer(delay)

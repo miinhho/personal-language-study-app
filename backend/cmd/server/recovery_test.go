@@ -30,7 +30,7 @@ func TestRestoreRequiresConfirmationAndNeverRunsStaleDraft(t *testing.T) {
 	day := today.Format(time.DateOnly)
 	lex := soakLexicon(t)
 	a := &serverAdapter{lang: "en", failReview: true}
-	if err := dailyPass(ctx, live, lex, "en", maintenanceSource(live, "en", 2, a.generate, clock)); !errors.Is(err, errReviewFailure) {
+	if err := dailyPass(ctx, live, lex, "en", maintenanceSource(2, a.generate, clock)); !errors.Is(err, errReviewFailure) {
 		t.Fatalf("failed to stage an incomplete plan: %v", err)
 	}
 	if err := database.Backup(ctx, src, backup); err != nil {
@@ -56,7 +56,7 @@ func TestRestoreRequiresConfirmationAndNeverRunsStaleDraft(t *testing.T) {
 		}
 	}
 	// An existing job can bypass quota calculation, so guard the publisher too.
-	source := maintenanceSource(recovered, "en", 40, a.generate, clock)
+	source := maintenanceSource(40, a.generate, clock)
 	if err := source.Daily(ctx, recovered, nil, "en"); !errors.Is(err, publication.ErrRestored) {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestRestoreRequiresConfirmationAndNeverRunsStaleDraft(t *testing.T) {
 		t.Fatal(p, err)
 	}
 	ja := &serverAdapter{lang: "ja"}
-	if err := dailyPass(ctx, recovered, lex, "ja", maintenanceSource(recovered, "ja", 40, ja.generate, tomorrow)); err != nil {
+	if err := dailyPass(ctx, recovered, lex, "ja", maintenanceSource(40, ja.generate, tomorrow)); err != nil {
 		t.Fatal(err)
 	}
 	if ja.productions != 1 || ja.reviews != 1 {

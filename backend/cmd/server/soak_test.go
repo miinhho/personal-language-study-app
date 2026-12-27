@@ -152,7 +152,7 @@ func simulateStock(t *testing.T, days int, provisioned bool) {
 
 			a.outage = outage
 			before := a.productions + a.reviews
-			source := maintenanceSource(db, lang, 0, a.generate, dayClock(day))
+			source := maintenanceSource(0, a.generate, dayClock(day))
 			err := dailyPass(ctx, db, lex, lang, source)
 			wantCalls := a.productions + a.reviews - before
 			if outage && wantPlanned > 0 {
@@ -166,7 +166,7 @@ func simulateStock(t *testing.T, days int, provisioned bool) {
 			}
 			date := testDay(day).Format(time.DateOnly)
 			used, err := publication.DailyCallsForDay(ctx, db, lang, date)
-			if err != nil || used != wantCalls || used > 2*wantPlanned+2 {
+			if err != nil || used != wantCalls || used > 2*wantPlanned+max(2, wantPlanned) {
 				t.Fatalf("day %d %s calls=%d want %d: %v", day, lang, used, wantCalls, err)
 			}
 			plan, err := publication.DailyPlan(ctx, db, lang, date)

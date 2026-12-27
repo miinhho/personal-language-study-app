@@ -129,7 +129,7 @@ func runLiveDay(t *testing.T, path, lex, adapter, lang string, date time.Time) {
 		}
 		clock := func() time.Time { return base.Add(time.Since(started)) }
 		generate := lessonAdapter([]string{"node", adapter}, lex).Generate
-		source := maintenanceSource(db, lang, 0, generate, clock)
+		source := maintenanceSource(0, generate, clock)
 		if err := dailyPass(ctx, db, lex, lang, source); err != nil {
 			t.Fatal(err)
 		}
@@ -252,15 +252,15 @@ func TestWeekEvidenceRequiresExplicitResumeAndSuccessfulReview(t *testing.T) {
 		response, err := json.Marshal(map[string]any{"decision": "correct", "reason": "안내 번호가 필요한 대화임을 명시합니다.", "draft": request.Draft})
 		return string(response), err
 	}
-	first := maintenanceSource(db, "en", 3, correctFirst, func() time.Time { return later })
-	if err := dailyPass(ctx, db, lex, "en", first); !errors.Is(err, errDailyCalls) {
+	first := maintenanceSource(3, correctFirst, func() time.Time { return later })
+	if err := dailyPass(ctx, db, lex, "en", first); !errors.Is(err, publication.ErrDailyCalls) {
 		t.Fatal(err)
 	}
 	next, err := nextWeekTime(ctx, db, "en", day)
 	if err != nil || !next.After(later) {
 		t.Fatal(next, err)
 	}
-	resume := maintenanceSource(db, "en", 6, a.generate, func() time.Time { return next })
+	resume := maintenanceSource(6, a.generate, func() time.Time { return next })
 	if err := dailyPass(ctx, db, lex, "en", resume); err != nil {
 		t.Fatal(err)
 	}

@@ -71,7 +71,7 @@ func run(ctx context.Context, args []string) error {
 	file := flags.String("import", "", "validate and store a practice JSON file")
 	daily := flags.Bool("daily", false, "publish today's planned lessons or fail if incomplete. Follow with -- and an ACP command")
 	maintain := flags.Bool("maintain", false, "check today's lesson plan periodically. Follow with -- and an ACP command")
-	dailyCalls := flags.Int("daily-calls", 0, "override the per-language daily ACP ceiling for this invocation only (2-200, default 2 per planned publication plus 2 spare calls). Calls already spent today still count. Only usage is persisted")
+	dailyCalls := flags.Int("daily-calls", 0, "override the per-language daily ACP ceiling for this invocation only (2-200, default two calls per planned lesson plus one spare per lesson, minimum two spares). Calls already spent today still count. Raising the daily limit does not reset retry counts")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -178,7 +178,7 @@ func run(ctx context.Context, args []string) error {
 		if *maintain {
 			return maintainStock(ctx, db, *lexicon, *lang, *dailyCalls, generate)
 		}
-		source := maintenanceSource(db, *lang, *dailyCalls, generate, nil)
+		source := maintenanceSource(*dailyCalls, generate, nil)
 		day, err := runDaily(ctx, db, *lexicon, *lang, source)
 		if err != nil {
 			if errors.Is(err, context.Canceled) {
@@ -186,7 +186,7 @@ func run(ctx context.Context, args []string) error {
 			}
 			return err
 		}
-		status, err := dailyStatus(ctx, db, *lang, day)
+		status, err := dailyStatus(ctx, db, *lang, day, *dailyCalls)
 		if err != nil {
 			return err
 		}
@@ -223,7 +223,7 @@ func run(ctx context.Context, args []string) error {
 			return err
 		}
 		for _, language := range []string{"en", "ja"} {
-			status, err := dailyStatus(ctx, db, language, day)
+			status, err := dailyStatus(ctx, db, language, day, 0)
 			if err != nil {
 				return err
 			}
@@ -233,7 +233,7 @@ func run(ctx context.Context, args []string) error {
 	return nil
 }
 
-func dailyStatus(ctx context.Context, db *sql.DB, lang, day string) (string, error) {
+func dailyStatus(ctx context.Context, db *sql.DB, lang, day string, limit int) (string, error) {
 	n, err := learner.Unread(ctx, db, lang)
 	if err != nil {
 		return "", err
@@ -245,7 +245,7 @@ func dailyStatus(ctx context.Context, db *sql.DB, lang, day string) (string, err
 	if plan == nil {
 		return fmt.Sprintf("%s unread: %d\n%s daily for %s: not started", lang, n, day, lang), nil
 	}
-	progress, err := dailyProgress(ctx, db, lang, plan)
+	progress, err := dailyProgress(ctx, db, lang, plan, limit)
 	if err != nil {
 		return "", err
 	}

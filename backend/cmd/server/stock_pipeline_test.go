@@ -128,11 +128,11 @@ func TestLastCallCannotStartAnUnreviewableDraft(t *testing.T) {
 	}
 	lex := soakLexicon(t)
 	a := &serverAdapter{lang: "en"}
-	source := maintenanceSource(db, "en", 3, a.generate, dayClock(0))
-	if err := dailyPass(ctx, db, lex, "en", source); !errors.Is(err, errDailyCalls) {
+	source := maintenanceSource(3, a.generate, dayClock(0))
+	if err := dailyPass(ctx, db, lex, "en", source); !errors.Is(err, publication.ErrDailyCalls) {
 		t.Fatalf("first day: %v", err)
 	}
-	status, err := dailyStatus(ctx, db, "en", testDay(0).Format(time.DateOnly))
+	status, err := dailyStatus(ctx, db, "en", testDay(0).Format(time.DateOnly), 0)
 	if err != nil || !strings.Contains(status, "1/3 published, 2 remaining, ACP calls=2") {
 		t.Fatalf("status=%s %v", status, err)
 	}
@@ -147,11 +147,11 @@ func TestLastCallCannotStartAnUnreviewableDraft(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	source = maintenanceSource(db, "en", 3, a.generate, dayClock(0))
-	if err := dailyPass(ctx, db, lex, "en", source); !errors.Is(err, errDailyCalls) {
+	source = maintenanceSource(3, a.generate, dayClock(0))
+	if err := dailyPass(ctx, db, lex, "en", source); !errors.Is(err, publication.ErrDailyCalls) {
 		t.Fatalf("same budget: %v", err)
 	}
-	source = maintenanceSource(db, "en", 6, a.generate, dayClock(0))
+	source = maintenanceSource(6, a.generate, dayClock(0))
 	if err := dailyPass(ctx, db, lex, "en", source); err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +182,7 @@ func TestRestartAfterReviewFailureRetriesOnlyTheReview(t *testing.T) {
 		}
 		return a.generate(ctx, prompt)
 	}
-	source := maintenanceSource(db, "ja", 2, fail, dayClock(0))
+	source := maintenanceSource(2, fail, dayClock(0))
 	if err := dailyPass(ctx, db, lex, "ja", source); !errors.Is(err, offline) {
 		t.Fatal(err)
 	}
@@ -204,15 +204,15 @@ func TestRestartAfterReviewFailureRetriesOnlyTheReview(t *testing.T) {
 		return a.generate(ctx, prompt)
 	}
 	// The failed call is still charged across process restart.
-	source = maintenanceSource(reopened, "ja", 2, resume, dayClock(0))
-	if err := dailyPass(ctx, reopened, lex, "ja", source); !errors.Is(err, errDailyCalls) {
+	source = maintenanceSource(2, resume, dayClock(0))
+	if err := dailyPass(ctx, reopened, lex, "ja", source); !errors.Is(err, publication.ErrDailyCalls) {
 		t.Fatal(err)
 	}
-	source = maintenanceSource(reopened, "ja", 3, resume, dayClock(0))
-	if err := dailyPass(ctx, reopened, lex, "ja", source); !errors.Is(err, errDailyCalls) || a.productions != 1 || a.reviews != 1 {
+	source = maintenanceSource(3, resume, dayClock(0))
+	if err := dailyPass(ctx, reopened, lex, "ja", source); !errors.Is(err, publication.ErrDailyCalls) || a.productions != 1 || a.reviews != 1 {
 		t.Fatal("last call should review the pending draft", err, a)
 	}
-	source = maintenanceSource(reopened, "ja", 7, resume, dayClock(0))
+	source = maintenanceSource(7, resume, dayClock(0))
 	if err := dailyPass(ctx, reopened, lex, "ja", source); err != nil {
 		t.Fatal(err)
 	}
@@ -236,10 +236,10 @@ func TestUnfinishedDayIsNotBackfilled(t *testing.T) {
 	defer db.Close()
 	lex := soakLexicon(t)
 	a := &serverAdapter{lang: "en", failReview: true}
-	if err := dailyPass(ctx, db, lex, "en", maintenanceSource(db, "en", 0, a.generate, dayClock(0))); err == nil {
+	if err := dailyPass(ctx, db, lex, "en", maintenanceSource(0, a.generate, dayClock(0))); err == nil {
 		t.Fatal("expected review failure")
 	}
-	if err := dailyPass(ctx, db, lex, "en", maintenanceSource(db, "en", 0, a.generate, dayClock(5))); err != nil {
+	if err := dailyPass(ctx, db, lex, "en", maintenanceSource(0, a.generate, dayClock(5))); err != nil {
 		t.Fatal(err)
 	}
 	if n, err := learner.Unread(ctx, db, "en"); err != nil || n != 3 {
@@ -267,7 +267,7 @@ func TestMidnightStopsBeforeChargingAnotherCall(t *testing.T) {
 		}
 		return raw, err
 	}
-	source := maintenanceSource(db, "en", 0, generate, func() time.Time { return now })
+	source := maintenanceSource(0, generate, func() time.Time { return now })
 	if err := dailyPass(ctx, db, lex, "en", source); !errors.Is(err, errIncomplete) {
 		t.Fatal(err)
 	}

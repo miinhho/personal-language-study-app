@@ -36,13 +36,13 @@ func TestClockRollbackReportsClosedDayWithoutRepublishing(t *testing.T) {
 	defer db.Close()
 	a := &serverAdapter{lang: "en"}
 	lex := soakLexicon(t)
-	first := maintenanceSource(db, "en", 4, a.generate, dayClock(0))
-	if err := dailyPass(ctx, db, lex, "en", first); !errors.Is(err, errDailyCalls) {
+	first := maintenanceSource(4, a.generate, dayClock(0))
+	if err := dailyPass(ctx, db, lex, "en", first); !errors.Is(err, publication.ErrDailyCalls) {
 		t.Fatal(err)
 	}
 	// Skip day 1 and leave day 2 with its own pending review.
 	a.failReview = true
-	next := maintenanceSource(db, "en", 2, a.generate, dayClock(2))
+	next := maintenanceSource(2, a.generate, dayClock(2))
 	if err := dailyPass(ctx, db, lex, "en", next); !errors.Is(err, errReviewFailure) {
 		t.Fatal(err)
 	}
@@ -51,11 +51,11 @@ func TestClockRollbackReportsClosedDayWithoutRepublishing(t *testing.T) {
 		t.Fatal(pending, err)
 	}
 	const progress = "2/3 published, 1 remaining, ACP calls=4 (closed)"
-	status, err := dailyStatus(ctx, db, "en", testDay(0).Format(time.DateOnly))
+	status, err := dailyStatus(ctx, db, "en", testDay(0).Format(time.DateOnly), 0)
 	if err != nil || !strings.Contains(status, progress) {
 		t.Fatal(status, err)
 	}
-	retry := maintenanceSource(db, "en", 0, a.generate, dayClock(0))
+	retry := maintenanceSource(0, a.generate, dayClock(0))
 	if err := dailyPass(ctx, db, "missing.sqlite", "en", retry); !errors.Is(err, errIncomplete) || !strings.Contains(err.Error(), progress) {
 		t.Fatalf("closed plan should still report its shortfall: %v", err)
 	}
@@ -63,7 +63,7 @@ func TestClockRollbackReportsClosedDayWithoutRepublishing(t *testing.T) {
 	if err := retry.Daily(ctx, db, nil, "en"); err != nil {
 		t.Fatal(err)
 	}
-	status, err = dailyStatus(ctx, db, "en", testDay(1).Format(time.DateOnly))
+	status, err = dailyStatus(ctx, db, "en", testDay(1).Format(time.DateOnly), 0)
 	if err != nil || !strings.Contains(status, "closed without a plan") {
 		t.Fatal(status, err)
 	}
@@ -89,7 +89,7 @@ func TestMidnightBetweenQuotaAndGenerationDoesNotStartTomorrow(t *testing.T) {
 		return at
 	}
 	a := &serverAdapter{lang: "en"}
-	source := maintenanceSource(db, "en", 0, a.generate, clock)
+	source := maintenanceSource(0, a.generate, clock)
 	lex := soakLexicon(t)
 	day, err := runDaily(ctx, db, lex, "en", source)
 	if err == nil || day != testDay(0).Format(time.DateOnly) {
@@ -122,7 +122,7 @@ func TestDailyFreezesPlanAndDoesNotBackfill(t *testing.T) {
 	defer db.Close()
 	lex := soakLexicon(t)
 	a := &serverAdapter{lang: "en"}
-	source := maintenanceSource(db, "en", 0, a.generate, dayClock(0))
+	source := maintenanceSource(0, a.generate, dayClock(0))
 	if err := dailyPass(ctx, db, lex, "en", source); err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestDailyFreezesPlanAndDoesNotBackfill(t *testing.T) {
 		t.Fatalf("repeated calls: %+v", a)
 	}
 	// Missing days never produce more than the new day's allotment.
-	source = maintenanceSource(db, "en", 0, a.generate, dayClock(9))
+	source = maintenanceSource(0, a.generate, dayClock(9))
 	if err := dailyPass(ctx, db, lex, "en", source); err != nil {
 		t.Fatal(err)
 	}
@@ -165,13 +165,13 @@ func TestDailySettingsTakeEffectNextDayAndFreezeCapacity(t *testing.T) {
 	}
 	a := &serverAdapter{lang: "en"}
 	lex := soakLexicon(t)
-	if err := dailyPass(ctx, db, lex, "en", maintenanceSource(db, "en", 0, a.generate, dayClock(0))); err != nil {
+	if err := dailyPass(ctx, db, lex, "en", maintenanceSource(0, a.generate, dayClock(0))); err != nil {
 		t.Fatal(err)
 	}
 	if n, err := learner.Unread(ctx, db, "en"); err != nil || n != 3 {
 		t.Fatalf("same-day settings applied: %d %v", n, err)
 	}
-	if err := dailyPass(ctx, db, "missing.sqlite", "en", maintenanceSource(db, "en", 0, a.generate, dayClock(1))); err != nil {
+	if err := dailyPass(ctx, db, "missing.sqlite", "en", maintenanceSource(0, a.generate, dayClock(1))); err != nil {
 		t.Fatal(err)
 	}
 	plan, err := publication.DailyPlan(ctx, db, "en", testDay(1).Format(time.DateOnly))
@@ -196,10 +196,10 @@ func TestDailySettingsTakeEffectNextDayAndFreezeCapacity(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := dailyPass(ctx, db, "missing.sqlite", "en", maintenanceSource(db, "en", 0, a.generate, dayClock(1))); err != nil {
+	if err := dailyPass(ctx, db, "missing.sqlite", "en", maintenanceSource(0, a.generate, dayClock(1))); err != nil {
 		t.Fatal(err)
 	}
-	if err := dailyPass(ctx, db, lex, "en", maintenanceSource(db, "en", 0, a.generate, dayClock(2))); err != nil {
+	if err := dailyPass(ctx, db, lex, "en", maintenanceSource(0, a.generate, dayClock(2))); err != nil {
 		t.Fatal(err)
 	}
 	if n, err := learner.Unread(ctx, db, "en"); err != nil || n != 2 {
@@ -222,7 +222,7 @@ func TestDailyPauseDoesNotOpenDictionary(t *testing.T) {
 	if err := delivery.StoreEvent(ctx, db, event.ID, string(raw)); err != nil {
 		t.Fatal(err)
 	}
-	source := maintenanceSource(db, "en", 0, func(context.Context, string) (string, error) { return "", errors.New("unexpected adapter call") }, dayClock(1))
+	source := maintenanceSource(0, func(context.Context, string) (string, error) { return "", errors.New("unexpected adapter call") }, dayClock(1))
 	if err := dailyPass(ctx, db, "missing.sqlite", "en", source); err != nil {
 		t.Fatal(err)
 	}
@@ -259,14 +259,14 @@ func TestRejectedDraftsDoNotCountAndDailyCommandFailsUntilPublished(t *testing.T
 	a := &serverAdapter{lang: "en"}
 	generate := firstRejected(a, 2)
 	day := time.Now().Format(time.DateOnly)
-	if err := dailyPass(ctx, db, lex, "en", maintenanceSource(db, "en", 7, generate, nil)); !errors.Is(err, errDailyCalls) {
+	if err := dailyPass(ctx, db, lex, "en", maintenanceSource(7, generate, nil)); !errors.Is(err, publication.ErrDailyCalls) {
 		t.Fatalf("expected exhausted budget: %v", err)
 	}
 	args := []string{"-db", path, "-lexicon", lex, "-lang", "en", "-daily", "-daily-calls", "7", "--", "unused-adapter"}
-	if err := run(ctx, args); !errors.Is(err, errDailyCalls) || !strings.Contains(err.Error(), "1/3 published, 2 remaining, ACP calls=6") {
+	if err := run(ctx, args); !errors.Is(err, publication.ErrDailyCalls) || !strings.Contains(err.Error(), "1/3 published, 2 remaining, ACP calls=6, invocation limit=7") {
 		t.Fatalf("partial plan reported success or lost progress: %v", err)
 	}
-	if err := dailyPass(ctx, db, lex, "en", maintenanceSource(db, "en", 10, generate, nil)); err != nil {
+	if err := dailyPass(ctx, db, lex, "en", maintenanceSource(10, generate, nil)); err != nil {
 		t.Fatal(err)
 	}
 	if a.productions != 5 || a.reviews != 5 {
@@ -275,8 +275,8 @@ func TestRejectedDraftsDoNotCountAndDailyCommandFailsUntilPublished(t *testing.T
 	if err := run(ctx, args); err != nil {
 		t.Fatal(err)
 	}
-	status, err := dailyStatus(ctx, db, "en", day)
-	if err != nil || !strings.Contains(status, "3/3 published, 0 remaining, ACP calls=10") {
+	status, err := dailyStatus(ctx, db, "en", day, 0)
+	if err != nil || !strings.Contains(status, "3/3 published, 0 remaining, ACP calls=10, default limit=9") {
 		t.Fatalf("status=%s %v", status, err)
 	}
 }
@@ -289,10 +289,10 @@ func TestPersistentRejectionsStopAtDefaultBudget(t *testing.T) {
 	}
 	defer db.Close()
 	a := &serverAdapter{lang: "ja"}
-	source := maintenanceSource(db, "ja", 0, firstRejected(a, 100), dayClock(0))
+	source := maintenanceSource(0, firstRejected(a, 100), dayClock(0))
 	lex := soakLexicon(t)
 	for range 2 {
-		if err := dailyPass(ctx, db, lex, "ja", source); !errors.Is(err, errDailyCalls) || !strings.Contains(err.Error(), "0/3 published") {
+		if err := dailyPass(ctx, db, lex, "ja", source); !errors.Is(err, publication.ErrDailyCalls) || !strings.Contains(err.Error(), "0/3 published") {
 			t.Fatalf("expected no publication and bounded retries: %v", err)
 		}
 	}
@@ -316,14 +316,14 @@ func TestLastReviewedLessonCanPublishAfterBudgetExhaustion(t *testing.T) {
 	}
 	a := &serverAdapter{lang: "en"}
 	lex := soakLexicon(t)
-	source := maintenanceSource(db, "en", 0, firstRejected(a, 1), dayClock(0))
+	source := maintenanceSource(8, firstRejected(a, 1), dayClock(0))
 	if err := dailyPass(ctx, db, lex, "en", source); err == nil || !strings.Contains(err.Error(), "outbox blocked") || !strings.Contains(err.Error(), "2/3 published, 1 remaining, ACP calls=8") {
 		t.Fatalf("expected delivery failure at the daily call limit: %v", err)
 	}
 	if _, err := db.Exec("DROP TRIGGER block_last"); err != nil {
 		t.Fatal(err)
 	}
-	restarted := maintenanceSource(db, "en", 0, a.generate, dayClock(0))
+	restarted := maintenanceSource(8, a.generate, dayClock(0))
 	if err := dailyPass(ctx, db, lex, "en", restarted); err != nil {
 		t.Fatal(err)
 	}
@@ -353,7 +353,7 @@ func TestMaximumDailySettingsHaveSeparateLanguageBudgets(t *testing.T) {
 	}
 	for _, lang := range []string{"en", "ja"} {
 		a := &serverAdapter{lang: lang}
-		if err := dailyPass(ctx, db, lex, lang, maintenanceSource(db, lang, 0, firstRejected(a, 1), dayClock(1))); err != nil {
+		if err := dailyPass(ctx, db, lex, lang, maintenanceSource(0, firstRejected(a, 5), dayClock(1))); err != nil {
 			t.Fatal(err)
 		}
 		n, err := learner.Unread(ctx, db, lang)
@@ -361,7 +361,7 @@ func TestMaximumDailySettingsHaveSeparateLanguageBudgets(t *testing.T) {
 			t.Fatalf("%s stock=%d %v", lang, n, err)
 		}
 		calls, err := publication.DailyCallsForDay(ctx, db, lang, testDay(1).Format(time.DateOnly))
-		if err != nil || calls != 22 {
+		if err != nil || calls != 30 {
 			t.Fatalf("%s calls=%d %v", lang, calls, err)
 		}
 	}
@@ -382,7 +382,7 @@ func TestDailyBalancesCategoriesAfterRecentExposure(t *testing.T) {
 	}
 	var categories []string
 	a := &serverAdapter{lang: "en"}
-	source := maintenanceSource(db, "en", 0, func(ctx context.Context, prompt string) (string, error) {
+	source := maintenanceSource(0, func(ctx context.Context, prompt string) (string, error) {
 		if strings.HasPrefix(prompt, "Produce one") {
 			_, raw, _ := strings.Cut(prompt, "Production data: ")
 			var data struct {
@@ -436,14 +436,90 @@ func TestMalformedReviewsPreserveDraftWithinDefaultDailyBudget(t *testing.T) {
 		}
 		return raw, err
 	}
-	for i := 1; i <= 3; i++ {
-		err := dailyPass(ctx, db, lex, "en", maintenanceSource(db, "en", 0, generate, dayClock(0)))
-		if i < 3 && (err == nil || !strings.Contains(err.Error(), "invalid editorial response")) || i == 3 && err != nil {
-			t.Fatal(i, err)
-		}
+	if err := dailyPass(ctx, db, lex, "en", maintenanceSource(0, generate, dayClock(0))); err != nil {
+		t.Fatal(err)
 	}
 	var sent int
 	if err := db.QueryRow("SELECT count(DISTINCT id) FROM outbox").Scan(&sent); err != nil || sent != 3 || a.productions != 3 || a.reviews != 5 {
 		t.Fatal(sent, a.productions, a.reviews, err)
+	}
+}
+
+// Invalid responses for the first draft must not consume the other lessons'
+// calls. Neither the discarded manuscript nor its failed reports may publish.
+func TestInvalidReviewsYieldToOtherAssignments(t *testing.T) {
+	ctx := t.Context()
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	a := &serverAdapter{lang: "en"}
+	generate := func(ctx context.Context, prompt string) (string, error) {
+		raw, err := a.generate(ctx, prompt)
+		if err == nil && strings.HasPrefix(prompt, "Review one") && a.productions == 1 {
+			return `{"decision":"approve","unresolved":true}`, nil
+		}
+		return raw, err
+	}
+	if err := dailyPass(ctx, db, soakLexicon(t), "en", maintenanceSource(0, generate, dayClock(0))); err != nil {
+		t.Fatal(err)
+	}
+	var sent, invalid, leaked int
+	err = db.QueryRow(`SELECT (SELECT count(*) FROM outbox),count(*),count(o.id)
+ FROM generation_history h LEFT JOIN outbox o ON o.id=h.run_id
+ WHERE h.stage='reviewer' AND json_type(h.payload,'$.invalidResponse') IS NOT NULL`).Scan(&sent, &invalid, &leaked)
+	if err != nil || sent != 3 || invalid != 2 || leaked != 0 || a.productions != 4 || a.reviews != 5 {
+		t.Fatalf("delivered=%d invalid=%d published invalid=%d adapter=%+v err=%v", sent, invalid, leaked, a, err)
+	}
+}
+
+func TestHigherDailyLimitCannotReviveExhaustedAssignments(t *testing.T) {
+	ctx := t.Context()
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	lex := soakLexicon(t)
+	a := &serverAdapter{lang: "ja"}
+	for _, limit := range []int{20, 200} {
+		err := dailyPass(ctx, db, lex, "ja", maintenanceSource(limit, firstRejected(a, 100), dayClock(0)))
+		if !errors.Is(err, generator.ErrAssignmentsExhausted) || !strings.Contains(err.Error(), "0/3 published") || a.productions != 6 || a.reviews != 6 {
+			t.Fatalf("limit=%d adapter=%+v err=%v", limit, a, err)
+		}
+	}
+}
+
+func TestMaintenanceDefersOnlyTheAffectedDay(t *testing.T) {
+	var schedule maintenanceSchedule
+	now := testDay(0)
+	day := now.Format(time.DateOnly)
+	provider := fmt.Errorf("review: %w", generator.ErrProvider)
+	for _, minutes := range []int{30, 60, 120, 120} {
+		if got := schedule.after(day, provider, now); got != time.Duration(minutes)*time.Minute {
+			t.Fatal(minutes, got)
+		}
+	}
+	if got := schedule.after(day, nil, now); got != maintenanceInterval {
+		t.Fatal(got)
+	}
+	if got := schedule.after(day, provider, now); got != 30*time.Minute {
+		t.Fatal("success did not reset backoff", got)
+	}
+	nearMidnight := now.Add(11*time.Hour + 59*time.Minute)
+	if got := schedule.after(day, provider, nearMidnight); got != time.Minute {
+		t.Fatal("blocked next day", got)
+	}
+	tomorrow := testDay(1)
+	if got := schedule.after(tomorrow.Format(time.DateOnly), provider, tomorrow); got != 30*time.Minute {
+		t.Fatal(got)
+	}
+	for _, reason := range []error{generator.ErrAssignmentsExhausted, publication.ErrDailyCalls, publication.ErrDeferred} {
+		var paused maintenanceSchedule
+		paused.after(day, fmt.Errorf("incomplete: %w", reason), now)
+		if paused.exhaustedDay != day {
+			t.Fatalf("unexpected retry after %v", reason)
+		}
 	}
 }
