@@ -4,8 +4,9 @@ from io import BytesIO
 
 import pytest
 
-from study_pipeline.english import english, noun_aliases, verb_aliases, verb_forms
+from study_pipeline.english import english
 from study_pipeline.lexicon import SCHEMA
+from study_pipeline.morphology.english import EnglishMorphology
 
 
 def test_plural_aliases_respect_dictionary_forms_and_skip_existing_plurals():
@@ -17,7 +18,8 @@ def test_plural_aliases_respect_dictionary_forms_and_skip_existing_plurals():
         ).split()
     }
     irregular = {"bus": {"busses"}, "child": {"children"}, "man": {"men"}, "mouse": {"mice"}}
-    assert set(noun_aliases(nouns, irregular)) == {
+    morph = EnglishMorphology([], {(word, "n"): forms for word, forms in irregular.items()})
+    assert {(form, word) for word in nouns for form in morph.forms(word, "n")} == {
         ("tickets", "ticket"),
         ("boxes", "box"),
         ("cities", "city"),
@@ -59,6 +61,7 @@ def test_plural_lookup_includes_rail_sense_and_keeps_noun_forms_off_verbs():
               <Synset id="d"><Definition>animal</Definition></Synset>
               <Synset id="e"><Definition>hunt</Definition></Synset>
             </Lexicon>"""),
+            ["35: mouse <v>: moused, mousing, mouses"],
         )
         assert set(
             db.execute("""
@@ -75,49 +78,41 @@ def test_plural_lookup_includes_rail_sense_and_keeps_noun_forms_off_verbs():
 
 
 @pytest.mark.parametrize(
-    ("lemma", "source", "regular", "irregular", "shared"),
+    ("lemma", "label", "context", "regular", "irregular", "shared"),
     [
-        ("lie", "oewn-lie__2.32.00..", "lied", {"lay", "lain"}, "lying"),
-        ("hang", "oewn-hang__2.41.00..", "hanged", {"hung"}, "hanging"),
-        ("ring", "oewn-ring__2.35.03..", "ringed", {"rang", "rung"}, "ringing"),
-        ("shine", "oewn-shine__2.35.00..", "shined", {"shone"}, "shining"),
-        ("fly", "oewn-fly__2.35.01..", "flied", {"flew", "flown"}, "flying"),
+        ("lie", "fib", "She lied.", "lied", {"lay", "lain"}, "lying"),
+        ("hang", "execute", "execute", "hanged", {"hung"}, "hanging"),
+        ("ring", "encircle", "encircle", "ringed", {"rang", "rung"}, "ringing"),
+        ("shine", "polish", "polish", "shined", {"shone"}, "shining"),
+        ("fly", "baseball", "baseball", "flied", {"flew", "flown"}, "flying"),
     ],
 )
-def test_past_tense_tracks_sense_without_splitting_present(
-    lemma, source, regular, irregular, shared
-):
-    verbs = {lemma: [(source, "a"), ("other", "b")]}
-    aliases = set(verb_aliases(verbs, {lemma: irregular | {shared}}))
-    assert (regular, "a") in aliases and (regular, "b") not in aliases
-    for form in irregular:
-        assert (form, "a") not in aliases and (form, "b") in aliases
-    assert (shared, "a") in aliases and (shared, "b") in aliases
+def test_context_picks_the_supported_paradigm(lemma, label, context, regular, irregular, shared):
+    rows = [
+        f"35: {lemma} <v> {{{label}}}",
+        f"35: - <v> {{{label}}}: {regular}, {shared}, -",
+        "",
+        f"35: {lemma} <v> {{other}}: {', '.join(sorted(irregular))}, {shared}, -",
+    ]
+    m = EnglishMorphology(rows, {(lemma, "v"): irregular})
+    assert m.forms(lemma, "v", context) == {regular, shared}
+    assert m.forms(lemma, "v", "other") == irregular | {shared}
+    assert m.forms(lemma, "v", context + " other") == {shared}
 
 
-def test_irregular_participles_do_not_hide_regular_past_or_duplicate_particles():
-    forms = {
-        "be": {"is", "was", "been"},
-        "travel": {"travelled", "travelling"},
-        "die": {"dying"},
-        "singe": {"singing"},
-        "tie": {"tying"},
-        "put": {"putting"},
-        "take": {"took", "taken"},
-        "take off": {"took off"},
-    }
-    assert set(verb_forms("be", forms)) == {"is", "was", "been", "being"}
-    assert {"traveling", "travelling", "traveled", "travelled"} <= set(verb_forms("travel", forms))
-    assert set(verb_forms("die", forms)) == {"died", "dies", "dying"}
-    assert set(verb_forms("singe", forms)) == {"singed", "singes", "singeing"}
-    assert "tied up" in set(verb_forms("tie up", forms))
-    assert set(verb_forms("put off", forms)) == {"putting off", "puts off"}
-    assert set(verb_forms("take off", forms)) == {
-        "took off",
-        "taken off",
-        "takes off",
-        "taking off",
-    }
+def test_dictionary_covers_full_paradigms_and_phrasal_verbs():
+    aliases = EnglishMorphology([], {("singe", "v"): {"singing"}, ("take off", "v"): {"took off"}})
+    assert aliases.forms("be", "v") == {"is", "was", "been", "being", "were", "am", "are"}
+    assert {"traveling", "travelling", "traveled", "travelled"} <= aliases.forms("travel", "v")
+    assert aliases.forms("die", "v") == {"died", "dies", "dying"}
+    assert aliases.forms("singe", "v") == {"singed", "singes", "singeing"}
+    assert "tied up" in aliases.forms("tie up", "v")
+    assert aliases.forms("put off", "v") == {"putting off", "puts off"}
+    assert aliases.forms("take off", "v") == {"took off", "taken off", "takes off", "taking off"}
+    assert aliases.forms("better", "a") == set()
+    assert aliases.forms("good", "a") == {"better", "best"}
+    assert aliases.forms("fast", "r") == {"faster", "fastest"}
+    assert aliases.forms("nonsensicalword", "n") == set()
 
 
 def test_english_inflections_link_to_verbs_only():
@@ -150,12 +145,11 @@ def test_english_inflections_link_to_verbs_only():
         ]
 
 
-def test_american_cancel_forms_and_quiz_doubling():
-    assert {"cancelled", "canceled", "cancelling", "canceling"} <= set(
-        verb_forms("cancel", {"cancel": {"cancelled", "cancelling"}})
-    )
-    forms = set(verb_forms("quiz", {"quiz": {"quizzed", "quizzing"}}))
-    assert "quizzes" in forms and "quizes" not in forms
+def test_alternates_and_doubling_come_from_dictionary_entries():
+    aliases = EnglishMorphology([], {})
+    assert {"cancelled", "canceled", "cancelling", "canceling"} <= aliases.forms("cancel", "v")
+    assert "quizzes" in aliases.forms("quiz", "v")
+    assert "quizes" not in aliases.forms("quiz", "v")
 
 
 @pytest.mark.parametrize(
@@ -163,6 +157,121 @@ def test_american_cancel_forms_and_quiz_doubling():
     [("stomach", "stomachs", "stomaches"), ("watch", "watches", "watchs")],
 )
 def test_noun_and_verb_agree_on_final_ch(lemma, correct, wrong):
-    assert set(noun_aliases({lemma: [lemma]}, {})) == {(correct, lemma)}
-    forms = set(verb_forms(lemma, {}))
+    aliases = EnglishMorphology([], {})
+    assert aliases.forms(lemma, "n") == {correct}
+    forms = aliases.forms(lemma, "v")
     assert correct in forms and wrong not in forms
+
+
+def test_default_paradigm_beats_lemma_wide_exception_without_matching_context():
+    morph = EnglishMorphology(
+        ["35: brother <n>: brothers", "", "35: brother <n> {religious}: brethren"],
+        {("brother", "n"): {"brethren"}},
+    )
+    assert morph.forms("brother", "n", "a male sibling") == {"brothers"}
+    assert morph.forms("brother", "n", "a member of a religious order") == {"brethren"}
+
+
+def test_regional_continuations_do_not_cross_spelling_families():
+    morph = EnglishMorphology(
+        [
+            "50: A: - <v>: colored, coloring, colors",
+            "35: B: colour <v>",
+            "35: A: color <v>",
+            "50: B: - <v>: coloured, colouring, colours",
+            "85: A: - <v>: bogus, -, -",
+            "",
+            "35: - <v>: orphan, -, -",
+            "",
+            "35: luggage <n>: luggages~",
+            "35: - <n>: luggage's",
+            "",
+            "35: get <v>: got, (got | ?: gotten), getting, (gets | @: getteth)",
+        ],
+        {},
+    )
+    assert morph.forms("color", "v") == {"colored", "coloring", "colors"}
+    assert morph.forms("colour", "v") == {"coloured", "colouring", "colours"}
+    assert morph.forms("luggage", "n") == set()
+    assert morph.forms("get", "v") == {"got", "gotten", "getting", "gets"}
+
+
+def test_wordnet_domain_and_examples_select_the_right_paradigm_without_fixed_ids():
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.executescript(SCHEMA)
+        english(
+            db,
+            BytesIO(b"""
+              <Lexicon>
+                <LexicalEntry><Lemma writtenForm="fly" partOfSpeech="v"/>
+                  <Form writtenForm="flew"/>
+                  <Sense id="sport" synset="a"/><Sense id="motion" synset="b"/></LexicalEntry>
+                <LexicalEntry><Lemma writtenForm="baseball" partOfSpeech="n"/>
+                  <Sense id="game" synset="c"/></LexicalEntry>
+                <Synset id="a"><Definition>hit a fly</Definition>
+                  <SynsetRelation relType="domain_topic" target="c"/></Synset>
+                <Synset id="b"><Definition>travel in the air</Definition>
+                  <Example>They flew to England</Example></Synset>
+                <Synset id="c"><Definition>a game</Definition></Synset>
+              </Lexicon>"""),
+            [
+                "35: fly <v> {baseball}: flied, flying, flies",
+                "",
+                "35: fly <v> {flight}: flew, flown, flying, flies",
+            ],
+        )
+        assert set(
+            db.execute("""
+            SELECT f.lemma,s.gloss FROM forms f JOIN senses s ON s.id=f.sense
+            WHERE f.lemma IN ('flied','flew','flown')
+        """)
+        ) == {("flied", "hit a fly"), ("flew", "travel in the air"), ("flown", "travel in the air")}
+
+
+@pytest.mark.parametrize(
+    "lemma,irregular,regular",
+    [
+        ("ring", "rang", "ringed"),
+        ("relay", "relaid", "relayed"),
+        ("retread", "retrod", "retreaded"),
+    ],
+)
+def test_instrumental_derivation_can_only_choose_an_attested_paradigm(lemma, irregular, regular):
+    rows = [
+        f"35: {lemma} <v> {{one}}: {irregular}, -, -",
+        "",
+        f"35: {lemma} <v> {{two}}: {regular}, -, -",
+    ]
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.executescript(SCHEMA)
+        english(
+            db,
+            BytesIO(
+                f"""
+          <Lexicon>
+            <LexicalEntry><Lemma writtenForm="{lemma}" partOfSpeech="v"/>
+              <Form writtenForm="{irregular}"/>
+              <Sense id="tool" synset="a">
+                <SenseRelation relType="uses" target="object"/>
+                <SenseRelation relType="derivation" target="object"/>
+              </Sense>
+              <Sense id="other" synset="b"/>
+            </LexicalEntry>
+            <LexicalEntry><Lemma writtenForm="{lemma}" partOfSpeech="n"/>
+              <Sense id="object" synset="c"/></LexicalEntry>
+            <Synset id="a"><Definition>use a tool</Definition></Synset>
+            <Synset id="b"><Definition>unrelated</Definition></Synset>
+            <Synset id="c" lexfile="noun.artifact"><Definition>a tool</Definition></Synset>
+          </Lexicon>""".encode()
+            ),
+            rows,
+        )
+        assert set(
+            db.execute("""
+            SELECT f.lemma,s.gloss FROM forms f JOIN senses s ON s.id=f.sense
+            WHERE s.gloss!='a tool'
+        """)
+        ) == {(regular, "use a tool"), (irregular, "unrelated")}
+    # Removing the attested regular paradigm may not synthesize the missing form.
+    restricted = EnglishMorphology(rows[:1], {})
+    assert regular not in restricted.forms(lemma, "v", denominal=True)

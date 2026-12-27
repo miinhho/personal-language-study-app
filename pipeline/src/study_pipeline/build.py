@@ -23,8 +23,11 @@ from .validation import check_sample, validate
 def import_sources(db):
     from .conversation import conversation
 
-    with gzip.open(DATA / "oewn.xml.gz") as stream:
-        en = english(db, stream)
+    with (
+        gzip.open(DATA / "oewn.xml.gz") as stream,
+        (DATA / "scowl-pre.txt").open(encoding="utf-8") as scowl,
+    ):
+        en = english(db, stream, scowl)
     en += conversation(db)
     with ZipFile(DATA / "jmdict.zip") as archive:
         name = "jmdict-eng-3.6.2.json"
