@@ -12,6 +12,11 @@ import (
 	"time"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/generator/plan"
+	"github.com/miinhho/personal-language-study-app/backend/internal/learner"
+	"github.com/miinhho/personal-language-study-app/backend/internal/lesson"
+	"github.com/miinhho/personal-language-study-app/backend/internal/lessontest"
+	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 )
 
 func dailyTestDB(t *testing.T) (*sql.DB, *sql.DB) {
@@ -21,7 +26,7 @@ func dailyTestDB(t *testing.T) (*sql.DB, *sql.DB) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	return db, contentTestLex(t)
+	return db, lessontest.Lexicon(t)
 }
 
 func writeLesson(t *testing.T, prompt string, n int) string {
@@ -31,12 +36,12 @@ func writeLesson(t *testing.T, prompt string, n int) string {
 		t.Fatal("unexpected request", prompt)
 	}
 	var in struct {
-		Assignment Assignment `json:"assignment"`
+		Assignment plan.Assignment `json:"assignment"`
 	}
 	if err := json.Unmarshal([]byte(raw), &in); err != nil {
 		t.Fatal(err)
 	}
-	c := contentTestDraft(in.Assignment.Category)
+	c := lessontest.Draft(in.Assignment.Category)
 	c.Title = fmt.Sprintf("도움 요청 %d", n)
 	c.Tags = []string{"약속", "도움"}
 	c.Lines[1].Text = fmt.Sprintf("Sure, meet me at %d.", n)
@@ -55,7 +60,7 @@ func TestInterruptedRevisionResumesOnlyItsOwnSlot(t *testing.T) {
 	at := time.Date(2026, 3, 1, 9, 0, 0, 0, time.FixedZone("KST", 9*3600))
 	lost := errors.New("offline")
 	calls := 0
-	source := StockSource{Now: func() time.Time { return at }, Request: func(_ context.Context, prompt string) (string, error) {
+	source := Publisher{Now: func() time.Time { return at }, Request: func(_ context.Context, prompt string) (string, error) {
 		calls++
 		switch calls {
 		case 1, 3, 6, 8:
@@ -82,7 +87,7 @@ func TestInterruptedRevisionResumesOnlyItsOwnSlot(t *testing.T) {
 	if err := source.Daily(ctx, db, lex, "en"); !errors.Is(err, lost) {
 		t.Fatal(err)
 	}
-	if n, err := database.Unread(ctx, db, "en"); err != nil || n != 0 {
+	if n, err := learner.Unread(ctx, db, "en"); err != nil || n != 0 {
 		t.Fatal(n, err)
 	}
 	for range 2 {
@@ -90,7 +95,7 @@ func TestInterruptedRevisionResumesOnlyItsOwnSlot(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if n, err := database.Unread(ctx, db, "en"); err != nil || n != 3 || calls != 9 {
+	if n, err := learner.Unread(ctx, db, "en"); err != nil || n != 3 || calls != 9 {
 		t.Fatal(n, err, calls)
 	}
 }
@@ -100,7 +105,7 @@ func TestDayBoundaryNeverPublishesLateOrCatchesUp(t *testing.T) {
 	db, lex := dailyTestDB(t)
 	day := time.Date(2026, 3, 1, 23, 59, 0, 0, time.FixedZone("KST", 9*3600))
 	n := 0
-	source := StockSource{Now: func() time.Time { return day }, Request: func(_ context.Context, prompt string) (string, error) {
+	source := Publisher{Now: func() time.Time { return day }, Request: func(_ context.Context, prompt string) (string, error) {
 		if strings.HasPrefix(prompt, "Produce one") {
 			n++
 			return writeLesson(t, prompt, n), nil
@@ -114,7 +119,7 @@ func TestDayBoundaryNeverPublishesLateOrCatchesUp(t *testing.T) {
 		if err := source.Daily(ctx, db, lex, "en"); err != nil {
 			t.Fatal(err)
 		}
-		if got, err := database.Unread(ctx, db, "en"); err != nil || got != want {
+		if got, err := learner.Unread(ctx, db, "en"); err != nil || got != want {
 			t.Fatal(got, err)
 		}
 	}
@@ -127,7 +132,7 @@ func TestBrokenVerdictsCannotBlockRemainingLessons(t *testing.T) {
 	ctx := t.Context()
 	db, lex := dailyTestDB(t)
 	written, reviews := 0, 0
-	source := StockSource{Request: func(_ context.Context, prompt string) (string, error) {
+	source := Publisher{Request: func(_ context.Context, prompt string) (string, error) {
 		if strings.HasPrefix(prompt, "Produce one") {
 			written++
 			return writeLesson(t, prompt, written), nil
@@ -141,7 +146,7 @@ func TestBrokenVerdictsCannotBlockRemainingLessons(t *testing.T) {
 	if err := source.Daily(ctx, db, lex, "en"); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := database.Unread(ctx, db, "en"); err != nil || n != 3 || written != 5 || reviews != 7 {
+	if n, err := learner.Unread(ctx, db, "en"); err != nil || n != 3 || written != 5 || reviews != 7 {
 		t.Fatal(n, written, reviews, err)
 	}
 }
@@ -151,10 +156,10 @@ func TestExhaustedWorkRotatesAndRemainsAvailableAfterRestart(t *testing.T) {
 	db, lex := dailyTestDB(t)
 	at := time.Date(2027, 1, 3, 12, 0, 0, 0, time.Local)
 	var categories []string
-	source := StockSource{Now: func() time.Time { return at }, Request: func(_ context.Context, prompt string) (string, error) {
-		if strings.HasPrefix(prompt, producerInstructions) {
+	source := Publisher{Now: func() time.Time { return at }, Request: func(_ context.Context, prompt string) (string, error) {
+		if strings.HasPrefix(prompt, "Produce one short dialogue") {
 			draft := writeLesson(t, prompt, len(categories)+1)
-			var c Content
+			var c lesson.Draft
 			if err := json.Unmarshal([]byte(draft), &c); err != nil {
 				t.Fatal(err)
 			}
@@ -169,7 +174,7 @@ func TestExhaustedWorkRotatesAndRemainsAvailableAfterRestart(t *testing.T) {
 	if err := source.Daily(ctx, db, lex, "en"); err == nil || !strings.Contains(err.Error(), "daily plan incomplete") {
 		t.Fatal(err)
 	}
-	if n, err := database.DailyQuota(ctx, db, "en", "2027-01-03"); err != nil || n != 3 || len(categories) != 6 {
+	if n, err := publication.DailyQuota(ctx, db, "en", "2027-01-03"); err != nil || n != 3 || len(categories) != 6 {
 		t.Fatal(n, categories, err)
 	}
 	if err := source.Daily(ctx, db, lex, "en"); err != nil || len(categories) != 9 {
@@ -180,7 +185,7 @@ func TestExhaustedWorkRotatesAndRemainsAvailableAfterRestart(t *testing.T) {
 			t.Fatal("assignment queue skipped or repeated a category", categories)
 		}
 	}
-	if n, err := database.Unread(ctx, db, "en"); err != nil || n != 3 {
+	if n, err := learner.Unread(ctx, db, "en"); err != nil || n != 3 {
 		t.Fatal(n, err)
 	}
 }
@@ -190,7 +195,7 @@ func TestNoReviewOrChargeForYesterdayAfterMidnight(t *testing.T) {
 	db, lex := dailyTestDB(t)
 	now := time.Date(2026, 2, 28, 23, 59, 0, 0, time.FixedZone("KST", 9*3600))
 	charged := 0
-	s := StockSource{Now: func() time.Time { return now }, BeforeCall: func(_ context.Context, day string) error {
+	s := Publisher{Now: func() time.Time { return now }, BeforeCall: func(_ context.Context, day string) error {
 		charged++
 		if day != "2026-02-28" {
 			t.Fatalf("charged %s", day)
@@ -205,32 +210,16 @@ func TestNoReviewOrChargeForYesterdayAfterMidnight(t *testing.T) {
 	}
 }
 
-func TestEveryReviewViewMustPass(t *testing.T) {
-	for _, field := range []string{"setup", "dialogue", "cards"} {
-		key := `"` + field + `":""`
-		issue := strings.Replace(approveLesson, key, `"`+field+`":"repair"`, 1)
-		if v, err := readVerdict(issue, 2); err != nil || v.Decision != "revise" || v.Feedback != "repair" {
-			t.Fatal(v, err)
-		}
-		if _, err := readVerdict(strings.Replace(approveLesson, key+",", "", 1), 2); err == nil {
-			t.Fatal(field)
-		}
-	}
-	if _, err := readVerdict(strings.Replace(approveLesson, "false", "true", 1), 2); err == nil {
-		t.Fatal("unexplained rejection")
-	}
-}
-
 func TestTechnicalRepairDoesNotConsumeEditorialRevision(t *testing.T) {
 	db, lex := dailyTestDB(t)
 	calls := 0
-	source := StockSource{Request: func(_ context.Context, prompt string) (string, error) {
+	source := Publisher{Request: func(_ context.Context, prompt string) (string, error) {
 		calls++
 		switch calls {
 		case 1:
 			return strings.Replace(writeLesson(t, prompt, 1), `"sense":"bank"`, `"sense":"missing"`, 1), nil
 		case 2, 4:
-			if !strings.HasPrefix(prompt, editorInstructions) {
+			if !strings.HasPrefix(prompt, "Produce one corrected edition") {
 				t.Fatal("expected editor")
 			}
 			if calls == 4 && !strings.Contains(prompt, "Clarify") {
@@ -254,7 +243,7 @@ func TestBrokenEditRetainsFeedbackWhenResuming(t *testing.T) {
 	db, lex := dailyTestDB(t)
 	calls := 0
 	offline := errors.New("offline")
-	source := StockSource{Request: func(_ context.Context, prompt string) (string, error) {
+	source := Publisher{Request: func(_ context.Context, prompt string) (string, error) {
 		calls++
 		switch calls {
 		case 1, 7, 9:
@@ -289,7 +278,7 @@ func TestReplacementAvoidsRejectedPremiseAfterRestart(t *testing.T) {
 	db, lex := dailyTestDB(t)
 	calls := 0
 	offline := errors.New("offline")
-	source := StockSource{Request: func(_ context.Context, prompt string) (string, error) {
+	source := Publisher{Request: func(_ context.Context, prompt string) (string, error) {
 		calls++
 		if !strings.Contains(prompt, `"catalog":[`) {
 			t.Fatal("missing category context")
@@ -326,16 +315,16 @@ func TestReplacementReceivesItsOwnEditorialBudget(t *testing.T) {
 	db, lex := dailyTestDB(t)
 	calls := 0
 	revise := strings.Replace(approveLesson, `"cards":""`, `"cards":"Fix cards"`, 1)
-	source := StockSource{Request: func(_ context.Context, prompt string) (string, error) {
+	source := Publisher{Request: func(_ context.Context, prompt string) (string, error) {
 		calls++
 		switch calls {
 		case 1, 5, 11, 13:
-			if !strings.HasPrefix(prompt, producerInstructions) {
+			if !strings.HasPrefix(prompt, "Produce one short dialogue") {
 				t.Fatal("expected new writer", calls)
 			}
 			return writeLesson(t, prompt, calls), nil
 		case 3, 7, 9, 15, 17:
-			if !strings.HasPrefix(prompt, editorInstructions) {
+			if !strings.HasPrefix(prompt, "Produce one corrected edition") {
 				t.Fatal("expected editor", calls)
 			}
 			return writeLesson(t, prompt, calls), nil
@@ -353,56 +342,16 @@ func TestReplacementReceivesItsOwnEditorialBudget(t *testing.T) {
 	if err := source.Daily(t.Context(), db, lex, "en"); err != nil || calls != 18 {
 		t.Fatal(calls, err)
 	}
-	n, err := database.Unread(t.Context(), db, "en")
+	n, err := learner.Unread(t.Context(), db, "en")
 	if err != nil || n != 3 {
 		t.Fatal(n, err)
-	}
-}
-
-func TestAuditIncludesSilentAddressees(t *testing.T) {
-	raw := strings.Replace(approveLesson, `["친구","나"]`, `["친구","나","직원"]`, 1)
-	v, err := readVerdict(raw, 2)
-	if err != nil || v.Decision != "revise" || !strings.Contains(v.Feedback, "직원") {
-		t.Fatal(v, err)
-	}
-}
-
-func TestCategoryConflictNeedsReplacementAndQuotedAudienceIsSeparate(t *testing.T) {
-	raw := strings.Replace(approveLesson, `"quotedAudience":[]`, `"quotedAudience":["안내문 독자"]`, 1)
-	if v, err := readVerdict(raw, 2); err != nil || v.Decision != "approve" {
-		t.Fatal(v, err)
-	}
-	raw = strings.Replace(raw, `"categoryConflict":""`, `"categoryConflict":"다른 분류의 활동"`, 1)
-	if v, err := readVerdict(raw, 2); err != nil || v.Decision != "reject" {
-		t.Fatal(v, err)
-	}
-}
-
-func TestOneBubbleCannotAddressTwoListeners(t *testing.T) {
-	raw := strings.Replace(approveLesson, `[["친구"]`, `[["친구","직원"]`, 1)
-	if _, err := readVerdict(raw, 2); err == nil {
-		t.Fatal("inconsistent cast accepted")
-	}
-	raw = strings.Replace(raw, `"participants":["친구","나"]`, `"participants":["친구","나","직원"]`, 1)
-	if v, err := readVerdict(raw, 2); err != nil || v.Decision != "revise" {
-		t.Fatal(v, err)
-	}
-	if _, err := readVerdict(approveLesson, 3); err == nil {
-		t.Fatal("missing line accepted")
-	}
-}
-
-func TestInconsistentListenerAcrossTurnsRequiresFreshReview(t *testing.T) {
-	raw := strings.Replace(approveLesson, `[["친구"],["나"]]`, `[["친구"],["나"],["직원"]]`, 1)
-	if _, err := readVerdict(raw, 3); err == nil {
-		t.Fatal("unknown live listener accepted")
 	}
 }
 
 func TestInconsistentCastRetriesReviewOnly(t *testing.T) {
 	db, lex := dailyTestDB(t)
 	written, reviews := 0, 0
-	source := StockSource{Request: func(_ context.Context, prompt string) (string, error) {
+	source := Publisher{Request: func(_ context.Context, prompt string) (string, error) {
 		if strings.HasPrefix(prompt, "Produce one") {
 			written++
 			return writeLesson(t, prompt, written), nil

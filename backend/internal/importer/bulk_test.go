@@ -1,4 +1,4 @@
-package generator
+package importer
 
 import (
 	"bytes"
@@ -13,6 +13,9 @@ import (
 	"unicode/utf16"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/learner"
+	"github.com/miinhho/personal-language-study-app/backend/internal/lessontest"
+	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 	"github.com/miinhho/personal-language-study-app/backend/internal/studytools"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
@@ -198,7 +201,7 @@ func TestBulkPractices(t *testing.T) {
 		t.Skip("requires the local lexicon and writes data/bulk45.jsonl")
 	}
 	ctx := t.Context()
-	lex := toolLexicon(t)
+	lex := lessontest.LocalLexicon(t)
 	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "bulk.sqlite"))
 	if err != nil {
 		t.Fatal(err)
@@ -232,14 +235,14 @@ func TestBulkPractices(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := database.Save(ctx, db, imported); err != nil {
+				if err := publication.Save(ctx, db, imported); err != nil {
 					t.Fatal(err)
 				}
-				if err := database.Save(ctx, db, imported); err == nil {
+				if err := publication.Save(ctx, db, imported); err == nil {
 					t.Fatal("duplicate ID accepted", p.ID)
 				}
 				imported.ID += "-copy"
-				if err := database.Save(ctx, db, imported); err == nil {
+				if err := publication.Save(ctx, db, imported); err == nil {
 					t.Fatal("duplicate dialogue accepted", p.ID)
 				}
 				if strings.HasPrefix(p.Lines[0].Text, "🚆") {
@@ -264,7 +267,7 @@ func TestBulkPractices(t *testing.T) {
 		}
 	}
 	for _, lang := range []string{"en", "ja"} {
-		if n, err := database.Unread(ctx, db, lang); err != nil || n != len(bulkScenes)*len(bulkDays) {
+		if n, err := learner.Unread(ctx, db, lang); err != nil || n != len(bulkScenes)*len(bulkDays) {
 			t.Fatalf("%s stock=%d: %v", lang, n, err)
 		}
 	}

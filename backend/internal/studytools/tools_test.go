@@ -1,33 +1,17 @@
-package generator
+package studytools_test
 
 import (
-	"database/sql"
-	"os"
 	"strings"
 	"testing"
 
-	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/lessontest"
 	"github.com/miinhho/personal-language-study-app/backend/internal/studytools"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func toolLexicon(t *testing.T) *sql.DB {
-	t.Helper()
-	path := os.Getenv("STUDY_LOOKUP_DB")
-	if path == "" {
-		t.Skip("set STUDY_LOOKUP_DB to the local lexicon")
-	}
-	db, err := database.OpenLexicon(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
-	return db
-}
-
 func TestLookupTools(t *testing.T) {
 	ctx := t.Context()
-	lex := toolLexicon(t)
+	lex := lessontest.LocalLexicon(t)
 	if _, err := lex.Exec("DELETE FROM senses"); err == nil {
 		t.Fatal("writable lexicon")
 	}
@@ -70,7 +54,7 @@ func TestLookupTools(t *testing.T) {
 
 func TestSuggestions(t *testing.T) {
 	ctx := t.Context()
-	db := toolLexicon(t)
+	db := lessontest.LocalLexicon(t)
 	hits, err := studytools.Search(ctx, db, studytools.Lookup{Lang: "ja", Lemma: "急いで"})
 	if err != nil || len(hits) == 0 {
 		t.Fatalf("inflected lookup: %v %v", hits, err)
@@ -89,7 +73,7 @@ func TestSuggestions(t *testing.T) {
 
 func TestCueWithoutEmbeddings(t *testing.T) {
 	ctx := t.Context()
-	db := toolLexicon(t)
+	db := lessontest.LocalLexicon(t)
 	base, err := studytools.Search(ctx, db, studytools.Lookup{Lang: "en", Lemma: "train"})
 	if err != nil || len(base) == 0 {
 		t.Fatalf("lookup: %v %v", base, err)

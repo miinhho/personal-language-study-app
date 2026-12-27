@@ -1,4 +1,4 @@
-package generator
+package plan
 
 import (
 	"context"
@@ -7,19 +7,20 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/learner"
+	"github.com/miinhho/personal-language-study-app/backend/internal/lesson"
 )
 
 // Assignment describes a natural experience. RelatedSenses are optional
 // dictionary suggestions, never required words or review targets.
 type Assignment struct {
-	Category           string                  `json:"category"`
-	RecentSituations   []string                `json:"recentSituations,omitempty"`
-	CategorySituations []string                `json:"categorySituations,omitempty"`
-	RecentOpenings     []database.OpeningTurn  `json:"recentOpenings,omitempty"`
-	StockLemmas        []string                `json:"stockLemmas,omitempty"`
-	Learner            database.LearnerProfile `json:"learner"`
-	RelatedSenses      []PlanSense             `json:"relatedSenses,omitempty"`
+	Category           string                 `json:"category"`
+	RecentSituations   []string               `json:"recentSituations,omitempty"`
+	CategorySituations []string               `json:"categorySituations,omitempty"`
+	RecentOpenings     []learner.OpeningTurn  `json:"recentOpenings,omitempty"`
+	StockLemmas        []string               `json:"stockLemmas,omitempty"`
+	Learner            learner.LearnerProfile `json:"learner"`
+	RelatedSenses      []PlanSense            `json:"relatedSenses,omitempty"`
 }
 
 type PlanSense struct {
@@ -28,21 +29,21 @@ type PlanSense struct {
 	Gloss string `json:"gloss"`
 }
 
-// planLessons balances available experiences and rotates away from recent
+// Lessons balances available experiences and rotates away from recent
 // situations. Interest breaks ties. Exposure is context, never a mastery claim.
-func planLessons(ctx context.Context, db, lex *sql.DB, lang string, n int) ([]Assignment, error) {
+func Lessons(ctx context.Context, db, lex *sql.DB, lang string, n int) ([]Assignment, error) {
 	if (lang != "en" && lang != "ja") || n < 1 || n > 10 {
 		return nil, errors.New("invalid lesson language or count")
 	}
-	learner, err := database.LearnerForGeneration(ctx, db, lang)
+	profile, err := learner.LearnerForGeneration(ctx, db, lang)
 	if err != nil {
 		return nil, err
 	}
-	history, err := database.ExposureHistory(ctx, db, lang)
+	history, err := learner.ExposureHistory(ctx, db, lang)
 	if err != nil {
 		return nil, err
 	}
-	labels := categories()
+	labels := lesson.Categories()
 	if len(labels) == 0 {
 		return nil, errors.New("no lesson categories")
 	}
@@ -63,11 +64,11 @@ func planLessons(ctx context.Context, db, lex *sql.DB, lang string, n int) ([]As
 		}
 	}
 	// Dictionary neighbors are optional and bounded to a few observed anchors.
-	bounded := learner
+	bounded := profile
 	if len(bounded.Anchors) > 3 {
 		bounded.Anchors = bounded.Anchors[:3]
 	}
-	neighbors, err := database.LearnerNeighbors(ctx, lex, lang, bounded)
+	neighbors, err := learner.LearnerNeighbors(ctx, lex, lang, bounded)
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +101,7 @@ func planLessons(ctx context.Context, db, lex *sql.DB, lang string, n int) ([]As
 				best = label
 			}
 		}
-		a := Assignment{Category: best, Learner: learner,
+		a := Assignment{Category: best, Learner: profile,
 			RecentSituations:   planScenes(history.RecentSituations, 12),
 			CategorySituations: planScenes(history.RecentByCategory[best], 4),
 			RecentOpenings:     history.RecentOpenings,

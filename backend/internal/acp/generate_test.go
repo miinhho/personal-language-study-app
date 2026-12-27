@@ -134,7 +134,7 @@ func TestGenerate(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), timeout)
 			defer cancel()
-			got, err := Generate(ctx, cmd, "일상", path)
+			got, err := (Adapter{Command: cmd, Lexicon: path}).Generate(ctx, "일상")
 			if mode == "messages" {
 				if err != nil || got != "[{}]" {
 					t.Fatalf("message boundaries lost: %q: %v", got, err)

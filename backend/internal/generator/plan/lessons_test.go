@@ -1,4 +1,4 @@
-package generator
+package plan
 
 import (
 	"database/sql"
@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
@@ -24,14 +25,14 @@ func TestPlanLessonsVariesExperiencesAfterConsumption(t *testing.T) {
 	}
 	defer lex.Close()
 	lex.SetMaxOpenConns(1)
-	initial, err := planLessons(ctx, db, lex, "ja", 3)
+	initial, err := Lessons(ctx, db, lex, "ja", 3)
 	if err != nil || len(initial) != 3 {
 		t.Fatalf("initial: %+v, %v", initial, err)
 	}
 	if initial[0].Category == initial[1].Category || initial[1].Category == initial[2].Category {
 		t.Fatalf("repeated category in batch: %+v", initial)
 	}
-	raw, err := os.ReadFile("../../../contracts/practice-ja.json")
+	raw, err := os.ReadFile("../../../../contracts/practice-ja.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +41,7 @@ func TestPlanLessonsVariesExperiencesAfterConsumption(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.Category = initial[0].Category
-	if err := database.Save(ctx, db, p); err != nil {
+	if err := publication.Save(ctx, db, p); err != nil {
 		t.Fatal(err)
 	}
 	_, err = db.Exec(`INSERT INTO events(id,payload,received_at) VALUES('open',
@@ -48,7 +49,7 @@ func TestPlanLessonsVariesExperiencesAfterConsumption(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	next, err := planLessons(ctx, db, lex, "ja", 1)
+	next, err := Lessons(ctx, db, lex, "ja", 1)
 	if err != nil || len(next) != 1 || next[0].Category == initial[0].Category ||
 		len(next[0].RecentSituations) == 0 || next[0].RecentSituations[0] != p.Situation {
 		t.Fatalf("after consumption: %+v, %v", next, err)
@@ -63,12 +64,12 @@ func TestPlanLessonsVariesExperiencesAfterConsumption(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	afterGrade, err := planLessons(ctx, db, lex, "ja", 1)
+	afterGrade, err := Lessons(ctx, db, lex, "ja", 1)
 	if err != nil || afterGrade[0].Category != next[0].Category {
 		t.Fatalf("grade changed plan: %+v, %v", afterGrade, err)
 	}
 	for _, n := range []int{0, 11} {
-		if _, err := planLessons(ctx, db, lex, "ja", n); err == nil {
+		if _, err := Lessons(ctx, db, lex, "ja", n); err == nil {
 			t.Fatalf("accepted count %d", n)
 		}
 	}

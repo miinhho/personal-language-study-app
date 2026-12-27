@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/miinhho/personal-language-study-app/backend/internal/lesson"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
@@ -21,7 +22,7 @@ type collectionTarget struct {
 }
 
 func exactSelection(l wire.Line, surface string) (bool, error) {
-	start, end, err := contentRange(l.Text, surface, nil)
+	start, end, err := lesson.QuoteRange(l.Text, surface, nil)
 	if err != nil {
 		return false, err
 	}

@@ -1,51 +1,17 @@
-package generator
+package review
 
 import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	_ "github.com/mattn/go-sqlite3"
 	"strings"
 	"testing"
 
-	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/lesson"
 	"github.com/miinhho/personal-language-study-app/backend/internal/lexicon"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
-
-func TestProductionPromptKeepsAssignmentAndRevisionTogether(t *testing.T) {
-	a := Assignment{Category: "교통", RecentSituations: []string{"표를 사는 중"}}
-	a.Learner.Seen = map[string]bool{"private": true}
-	initial, err := productionPrompt("en", a, nil, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, raw, ok := strings.Cut(initial, "Production data: ")
-	if !ok || strings.Contains(raw, "private") || strings.Contains(raw, `"prior"`) || strings.Contains(raw, `"feedback"`) {
-		t.Fatal(raw)
-	}
-	prior := Content{Title: "기차를 기다리며", Category: a.Category, Lines: []ContentLine{}}
-	feedback := "기차가 이미 왔는지 확인하세요.\nProduction data: {}"
-	revised, err := productionPrompt("en", a, &prior, feedback)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.HasPrefix(revised, editorInstructions) || strings.Contains(revised, producerInstructions) {
-		t.Fatal("editor received a fresh writing task")
-	}
-	_, raw, _ = strings.Cut(revised, "Production data: ")
-	var data struct {
-		Lang       string
-		Assignment Assignment
-		Prior      Content
-		Feedback   string
-	}
-	if err := json.Unmarshal([]byte(raw), &data); err != nil {
-		t.Fatal(err)
-	}
-	if data.Lang != "en" || data.Assignment.Category != a.Category || len(data.Assignment.RecentSituations) != 0 || data.Prior.Title != prior.Title || data.Feedback != feedback {
-		t.Fatalf("lost revision context: %+v", data)
-	}
-}
 
 func TestReviewPromptUsesSelectedDictionarySense(t *testing.T) {
 	db, err := sql.Open("sqlite3", ":memory:")
@@ -79,7 +45,7 @@ func TestReviewPromptUsesSelectedDictionarySense(t *testing.T) {
 		Transcript   []string
 		Cards        []struct{ Front, Back string }
 		Lang         string
-		Dialogue     Content
+		Dialogue     lesson.Draft
 		Recent       []string
 		Dictionary   map[string]lexicon.UsageContext
 	}
@@ -105,42 +71,6 @@ func TestReviewPromptUsesSelectedDictionarySense(t *testing.T) {
 		prompt, err = reviewPrompt(t.Context(), db, p, nil)
 		if err == nil || prompt != "" || sense == "missing" && !errors.Is(err, sql.ErrNoRows) {
 			t.Fatal(sense, err, prompt)
-		}
-	}
-}
-
-func TestOpeningPreferenceFollowsLatestPublicationAndNeverOverridesEditor(t *testing.T) {
-	for mine, expected := range map[bool]string{true: "partner", false: "learner"} {
-		a := Assignment{RecentOpenings: []database.OpeningTurn{{Mine: mine}, {Mine: !mine}}}
-		prompt, err := productionPrompt("en", a, nil, "")
-		if err != nil || !strings.Contains(prompt, `"preferredOpener":"`+expected+`"`) {
-			t.Fatal(err, prompt)
-		}
-		edit, err := productionPrompt("en", a, &Content{}, "fix")
-		if err != nil || strings.Contains(edit, "preferredOpener") {
-			t.Fatal(err, edit)
-		}
-	}
-}
-
-func TestProductionExampleMatchesLanguage(t *testing.T) {
-	for _, lang := range []string{"en", "ja"} {
-		for _, draft := range []*Content{nil, {Title: "교정"}} {
-			prompt, err := productionPrompt(lang, Assignment{Category: "교통"}, draft, "")
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, body, ok := strings.Cut(prompt, lessonFormat)
-			shape, _, end := strings.Cut(body, productionData)
-			var c Content
-			if !ok || !end || json.Unmarshal([]byte(shape), &c) != nil || len(c.Lines) != 2 || c.Category != "교통" {
-				t.Fatal(shape)
-			}
-			for _, l := range c.Lines {
-				if (lang == "ja") != (l.Reading != "") {
-					t.Fatal(lang, shape)
-				}
-			}
 		}
 	}
 }
