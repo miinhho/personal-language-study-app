@@ -84,6 +84,66 @@ def test_existing_sense_cannot_silently_change_or_disappear(dictionary):
     assert path.read_bytes() == before
 
 
+@pytest.mark.parametrize("kind", ["foreign", "mixed", "cache"])
+def test_rebuild_never_modifies_another_database(dictionary, kind):
+    path, model = dictionary
+    target = path.with_name("encoder-cache.sqlite") if kind == "cache" else path
+    with closing(sqlite3.connect(target)) as db, db:
+        if kind == "mixed":
+            db.executescript(SCHEMA)
+            db.execute("INSERT INTO senses VALUES('en0','en','term0','definition','')")
+        db.execute("CREATE TABLE events(payload)")
+        db.execute("INSERT INTO events VALUES('personal history')")
+    before = target.read_bytes()
+    with pytest.raises(ValueError, match="Not a standalone"):
+        build.rebuild(path)
+    assert target.read_bytes() == before
+    assert not model.calls
+    assert not list(path.parent.glob("*/next.sqlite"))
+
+
+@pytest.mark.parametrize("foreign", [True, False])
+def test_rebuild_rechecks_destination_after_encoding(dictionary, monkeypatch, foreign):
+    path, _ = dictionary
+    original = build.build_staged
+
+    def concurrent_change(*args):
+        original(*args)
+        with closing(sqlite3.connect(path)) as db, db:
+            if foreign:
+                db.execute("CREATE TABLE notes(text)")
+                db.execute("INSERT INTO notes VALUES('keep')")
+            else:
+                db.executescript(SCHEMA)
+                db.execute("INSERT INTO senses VALUES('new','en','term','definition','')")
+
+    monkeypatch.setattr(build, "build_staged", concurrent_change)
+    error = "Not a standalone" if foreign else "Dictionary changed"
+    with pytest.raises(ValueError, match=error):
+        build.rebuild(path)
+    with closing(sqlite3.connect(path)) as db:
+        if foreign:
+            assert db.execute("SELECT text FROM notes").fetchall() == [("keep",)]
+        else:
+            assert db.execute("SELECT id FROM senses").fetchall() == [("new",)]
+
+
+@pytest.mark.parametrize("kind", ["empty", "original", "partial"])
+def test_rebuild_supports_early_dictionaries_and_empty_targets(dictionary, kind):
+    path, _ = dictionary
+    path.touch()
+    if kind != "empty":
+        with closing(sqlite3.connect(path)) as db, db:
+            db.executescript(SCHEMA)
+            db.execute("DROP TABLE usage_hints")
+            db.execute("INSERT INTO senses VALUES('en0','en','term0','definition','')")
+            if kind == "partial":
+                db.execute("CREATE TABLE embeddings(sense PRIMARY KEY,vector)")
+    build.rebuild(path)
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT count(*) FROM embeddings").fetchone() == (6,)
+
+
 @pytest.mark.parametrize(
     ("damage", "error"),
     [

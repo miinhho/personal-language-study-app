@@ -39,11 +39,41 @@ def import_sources(db):
     return {"en": en, "ja": ja}
 
 
+def existing_tables(path: Path) -> set[str]:
+    if not path.exists():
+        return set()
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+        rows = db.execute(
+            "SELECT type,name FROM sqlite_schema WHERE type != 'index' AND name NOT GLOB 'sqlite_*'"
+        )
+        tables = set()
+        for kind, name in rows:
+            if kind != "table":
+                raise ValueError(f"Unexpected {kind} in {path}. Preserve it and check the path.")
+            tables.add(name)
+        return tables
+
+
+def dictionary_target(path: Path):
+    # Replacing the main file cannot safely replace a live SQLite journal.
+    if any(Path(str(path) + suffix).exists() for suffix in ("-wal", "-shm", "-journal")):
+        raise ValueError(f"SQLite sidecar at {path}. Close the database before rebuilding.")
+    if not path.exists():
+        return None
+    stat = path.stat()
+    tables = existing_tables(path)
+    # The first editions predate usage hints and full embedding coverage.
+    core = {"senses", "forms", "relations", "provenance"}
+    if tables and not core <= tables <= core | {"embeddings", "usage_hints"}:
+        raise ValueError(f"Not a standalone dictionary: {path}. Preserve it and check the path.")
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
+
+
 def check_identity(db, destination: Path, expected):
     counts = dict(db.execute("SELECT lang,count(*) FROM senses GROUP BY lang"))
     if counts != expected:
         raise ValueError(f"Incomplete dictionary: {counts}, expected {expected}")
-    if destination.exists():
+    if existing_tables(destination):
         db.execute("ATTACH DATABASE ? AS old", (destination.resolve().as_uri() + "?mode=ro",))
         missing = db.execute("""SELECT p.id FROM old.senses p LEFT JOIN main.senses s ON s.id=p.id
                              WHERE s.id IS NULL OR (s.lang,s.lemma,s.reading,s.gloss) <>
@@ -103,7 +133,10 @@ def build_staged(staged, destination, files):
             db.execute("CREATE INDEX by_lemma ON senses(lang,lemma)")
         check_identity(db, destination, expected)
         model = Encoder()
-        with closing(sqlite3.connect(destination.parent / "encoder-cache.sqlite")) as cache:
+        cache_path = destination.parent / "encoder-cache.sqlite"
+        if existing_tables(cache_path) - {"vectors"}:
+            raise ValueError(f"Not a standalone encoder cache: {cache_path}")
+        with closing(sqlite3.connect(cache_path)) as cache:
             for lang in expected:
                 with db:
                     add_language(db, cache, model, lang)
@@ -113,6 +146,7 @@ def build_staged(staged, destination, files):
 
 def rebuild(destination: Path):
     destination = destination.resolve()
+    original = dictionary_target(destination)
     files = DICTIONARIES | EMBEDDER
     prepare(files)
     folder = Path(mkdtemp(prefix=f"{destination.stem}-pending-", dir=destination.parent))
@@ -120,6 +154,9 @@ def rebuild(destination: Path):
     retain = False
     try:
         build_staged(staged, destination, files)
+        # Encoding can take hours. Do not overwrite a new or modified database.
+        if dictionary_target(destination) != original:
+            raise ValueError(f"Dictionary changed during build: {destination}")
         try:
             staged.replace(destination)
         except PermissionError as exc:
