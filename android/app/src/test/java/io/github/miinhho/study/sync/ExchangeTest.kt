@@ -175,6 +175,32 @@ class ExchangeTest {
         assertEquals(PAGE_SIZE + 1, local.observe("en").first().events.size)
     }
 
+    @Test fun uploadingActivityCannotClearAnUnresolvedIncomingDocument() = runBlocking {
+        val messages = mutableListOf(sample.copy(version = 2))
+        val relay = FakeRelay(messages)
+        val status = SyncStatus()
+        val warning = "일부 자료의 형식이나 버전을 확인하세요"
+
+        status.transfer(local, relay, onlyNew = false)
+        assertEquals(warning, status.text.value)
+        assertTrue(relay.acks.isEmpty())
+
+        local.changeGeneration("ja") { copy(daily = 1) }
+        status.show("동기화 대기 중")
+        assertTrue(status.text.value.contains(warning))
+        status.transfer(local, relay, onlyNew = true)
+        assertEquals(1, relay.events.size)
+        assertTrue(relay.acks.isEmpty())
+        assertEquals("$warning\nPC 확인 대기 중", status.text.value)
+
+        messages[0] = sample
+        relay.events.replaceAll { _, event -> event.copy(acked = true) }
+        status.transfer(local, relay, onlyNew = false)
+        assertEquals(setOf(sample.id), relay.acks)
+        assertTrue(local.pending().isEmpty())
+        assertEquals("동기화 완료", status.text.value)
+    }
+
     @Test fun newActivitySkipsPublishedEventsButFullSyncRestoresMissingDocumentsAndAcceptsAcks() = runBlocking {
         val relay = FakeRelay(listOf(sample))
         assertTrue(exchange(local, relay))

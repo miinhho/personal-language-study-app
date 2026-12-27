@@ -56,13 +56,43 @@ internal suspend fun observeSyncChanges(repository: StudyRepository, schedule: s
     }
 }
 
+internal class SyncStatus {
+    private val message = MutableStateFlow("동기화 설정 없음")
+    val text = message.asStateFlow()
+    private var invalid = false
+
+    // Scheduling and transient failures can change the activity while an
+    // unresolved document still needs a successful full check.
+    @Synchronized
+    fun show(activity: String, fullCheckValid: Boolean? = null) {
+        if (fullCheckValid != null) invalid = !fullCheckValid
+        message.value = if (invalid) {
+            listOf("일부 자료의 형식이나 버전을 확인하세요", activity).filter { it.isNotEmpty() }.joinToString("\n")
+        } else activity
+    }
+
+    suspend fun transfer(repository: StudyRepository, relay: Relay, onlyNew: Boolean) {
+        val valid = if (onlyNew) publishPending(repository, relay, onlyNew = true) else exchange(repository, relay)
+        if (!valid) {
+            show("", fullCheckValid = false)
+            return
+        }
+        val activity = when {
+            repository.pending(limit = 1).isNotEmpty() -> "PC 확인 대기 중"
+            onlyNew -> "전송 완료"
+            else -> "동기화 완료"
+        }
+        show(activity, fullCheckValid = if (onlyNew) null else true)
+    }
+}
+
 object Sync {
     private const val NOW = "sync-now"
     private const val OUTBOX = "sync-outbox"
     private const val LOGIN = "개인 Google 계정으로 로그인"
     private const val IDENTIFY = "Google 로그인으로 UID 확인"
-    private val state = MutableStateFlow("동기화 설정 없음")
-    val status = state.asStateFlow()
+    private val state = SyncStatus()
+    val status = state.text
     private val identifiedUid = MutableStateFlow<String?>(null)
     val setupUid = identifiedUid.asStateFlow()
     private var session: FirebaseSession? = null
@@ -76,10 +106,10 @@ object Sync {
         session = try {
             FirebaseSession.create(context) ?: return
         } catch (_: IllegalStateException) {
-            state.value = "Firebase 초기화에 실패했습니다"
+            state.show("Firebase 초기화에 실패했습니다")
             return
         } catch (_: IllegalArgumentException) {
-            state.value = "Firebase 설정을 확인하세요"
+            state.show("Firebase 설정을 확인하세요")
             return
         }
         // Observe committed events, including writes made while a sync is
@@ -90,7 +120,7 @@ object Sync {
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                state.value = "기기의 전송 대기 기록을 읽지 못했어요."
+                state.show("기기의 전송 대기 기록을 읽지 못했어요.")
             }
         }
         if (readySession() != null) schedulePeriodic(context)
@@ -113,15 +143,15 @@ object Sync {
             try {
                 identifiedUid.value = current.signIn(activity)
             } catch (_: GetCredentialCancellationException) {
-                state.value = if (current.access == SyncAccess.SETUP) IDENTIFY else LOGIN
+                state.show(if (current.access == SyncAccess.SETUP) IDENTIFY else LOGIN)
                 return
             } catch (_: NoCredentialException) {
-                state.value = "기기에 Google 계정을 추가하세요"
+                state.show("기기에 Google 계정을 추가하세요")
                 return
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                state.value = "로그인 실패 · 소유자 계정을 확인하세요"
+                state.show("로그인 실패 · 소유자 계정을 확인하세요")
                 return
             }
             if (current.access == SyncAccess.OWNER) schedulePeriodic(activity)
@@ -136,10 +166,9 @@ object Sync {
             SyncAccess.SIGN_IN -> {
                 // Local workers obtain a new token from the emulator in relay().
                 if (BuildConfig.DEBUG) return current
-                state.value = LOGIN
+                state.show(LOGIN)
             }
-            SyncAccess.SETUP -> state.value =
-                if (identifiedUid.value == null) IDENTIFY else "소유자 UID 등록 필요"
+            SyncAccess.SETUP -> state.show(if (identifiedUid.value == null) IDENTIFY else "소유자 UID 등록 필요")
         }
         return null
     }
@@ -150,7 +179,7 @@ object Sync {
 
     internal fun schedule(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP) {
         if (readySession() == null) return
-        state.value = "동기화 대기 중"
+        state.show("동기화 대기 중")
         WorkManager.getInstance(context).enqueueUniqueWork(NOW, policy, request())
     }
 
@@ -174,7 +203,7 @@ object Sync {
                             manager.getWorkInfos(waiting).get().isNotEmpty()
                         },
                         enqueue = {
-                            state.value = "동기화 대기 중"
+                            state.show("동기화 대기 중")
                             manager.enqueueUniqueWork(OUTBOX, ExistingWorkPolicy.APPEND_OR_REPLACE, request(onlyNew = true))
                                 .result.get()
                         },
@@ -191,32 +220,27 @@ object Sync {
 
     internal suspend fun run(app: StudyApplication, onlyNew: Boolean): Boolean = lock.withLock {
         val current = readySession() ?: return true
-        state.value = "동기화 중"
+        state.show("동기화 중")
         try {
             val repository = app.repository.get()
-            val valid = withTimeoutOrNull(8 * 60_000L) {
-                val relay = current.relay(repository)
-                if (onlyNew) publishPending(repository, relay, onlyNew = true) else exchange(repository, relay)
+            val completed = withTimeoutOrNull(8 * 60_000L) {
+                state.transfer(repository, current.relay(repository), onlyNew)
             }
-            state.value = when (valid) {
-                true -> if (repository.pending(limit = 1).isEmpty()) "동기화 완료" else "PC 확인 대기 중"
-                false -> "일부 자료의 형식이나 버전을 확인하세요"
-                null -> "연결 지연 · 자동 재시도 예정"
-            }
-            valid != null
+            if (completed == null) state.show("연결 지연 · 자동 재시도 예정")
+            completed != null
         } catch (error: CancellationException) {
-            state.value = "동기화 대기 중"
+            state.show("동기화 대기 중")
             throw error
         } catch (_: SyncTargetMismatch) {
-            state.value = "동기화 대상 불일치 · 기존 프로젝트와 소유자 설정을 확인하세요"
+            state.show("동기화 대상 불일치 · 기존 프로젝트와 소유자 설정을 확인하세요")
             true
         } catch (_: OversizedEvent) {
-            state.value = "전송 한도를 넘은 기록은 이 기기에 보관했어요."
+            state.show("전송 한도를 넘은 기록은 이 기기에 보관했어요.")
             true
         } catch (error: Exception) {
             val denied = error is FirebaseFirestoreException &&
                 error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
-            state.value = if (denied) "동기화 권한을 확인하세요" else "연결 실패 · 자동 재시도 예정"
+            state.show(if (denied) "동기화 권한을 확인하세요" else "연결 실패 · 자동 재시도 예정")
             denied
         }
     }
