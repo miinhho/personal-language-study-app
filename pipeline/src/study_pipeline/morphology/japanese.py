@@ -12,6 +12,19 @@ from ..sources import DATA, JAPANESE_MORPHOLOGY, verify
 NONPAST, PAST, CONJUNCTIVE, PROVISIONAL, POTENTIAL = range(1, 6)
 VOLITIONAL, CONTINUATIVE = 9, 13
 PROGRESSIVE = "いる"
+PROGRESSIVE_ENDINGS = ("て" + PROGRESSIVE, "で" + PROGRESSIVE)
+# Compare variant readings in one script without changing the indexed surface.
+HIRAGANA = {cp: cp - (ord("ァ") - ord("ぁ")) for cp in range(ord("ァ"), ord("ヶ") + 1)}
+
+
+def takes_progressive(word: str, tag: str, auxiliary: bool) -> bool:
+    if auxiliary:
+        return False
+    if tag != "v1":
+        return tag.startswith("v") and tag != "v5r-i"
+    # Restrict segmentation to ichidan verbs. A godan verb can have the
+    # same kana reading with a different stem, e.g. 気に入る (きにいる).
+    return not (word == PROGRESSIVE or word.endswith(PROGRESSIVE_ENDINGS))
 
 
 def index_rule(tag: str, kind: int, negative: bool, formal: bool) -> bool:
@@ -110,9 +123,7 @@ def conjugate(word: str, tags, *, auxiliary: bool = False) -> tuple[set[str], se
         if not word.endswith(base.ending):
             continue
         traditional = tag in {"vs-i", "vs-s"} and not word.endswith(base.kana + base.ending)
-        progressive = (
-            tag.startswith("v") and tag != "v5r-i" and not auxiliary and word != PROGRESSIVE
-        )
+        progressive = takes_progressive(word, tag, auxiliary)
         for rule in rules[1:]:
             if rule.trim > len(word):
                 continue
@@ -152,10 +163,20 @@ def lookup_forms(forms: list[tuple[str, str]], tags, entry_tags: set[str]):
     # preceding word, not a freestanding spelling of that adjective.
     if "adj-ix" in entry_tags and "suf" in tags and "adj-i" in tags:
         return aliases, derived
+    # A short -teru/-deru spelling is ambiguous. Treat it as a contraction
+    # only if this sense also supplies the corresponding full reading.
+    blocked_readings = set()
+    if "v1" in tags:
+        for spelling, kana in forms:
+            reading = kana.translate(HIRAGANA)
+            if reading.endswith(PROGRESSIVE_ENDINGS):
+                blocked_readings.update((reading, reading.removesuffix(PROGRESSIVE) + "る"))
+            if "exp" in tags and spelling.endswith("居る"):
+                blocked_readings.add(reading)
+        if "aux-v" in entry_tags:
+            blocked_readings.add(PROGRESSIVE)
     for spelling, kana in forms:
-        # Only the auxiliary itself must avoid recursive attachment. Other
-        # verbs with the same reading or a separate auxiliary sense can inflect.
-        auxiliary = "aux-v" in entry_tags and kana == PROGRESSIVE
+        auxiliary = bool(blocked_readings) and kana.translate(HIRAGANA) in blocked_readings
         for surface in {spelling, kana}:
             direct, potentials = conjugate(surface, tags, auxiliary=auxiliary)
             aliases.update(direct)

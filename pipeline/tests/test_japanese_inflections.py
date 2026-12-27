@@ -162,6 +162,34 @@ def test_progressive_is_excluded_only_for_the_auxiliary_itself():
     assert "上げている" in lookup_forms([("上げる", "あげる")], ["v1"], {"v1", "aux-v"})[0]
 
 
+@pytest.mark.parametrize("lemma", ["向いている", "間に合っている", "死んでいる", "食べている"])
+def test_progressive_has_no_second_aspect_but_still_inflects(lemma):
+    forms, _ = conjugate(lemma, ["exp", "v1"])
+    stem = lemma[:-1]
+    assert {stem + "た", stem + "ます", stem + "て"} <= forms
+    assert not {stem + "ている", stem + "てる"} & forms
+
+
+def test_contracted_progressive_uses_variant_evidence_not_bare_ending():
+    forms, _ = lookup_forms(
+        [("変わってる", "かわってる"), ("変わっている", "かわっている")], ["exp", "v1"], {"v1"}
+    )
+    assert "変わってた" in forms and "変わってている" not in forms
+    variants = [("付いている", "ついている"), ("ツイてる", "ツイてる")]
+    forms, _ = lookup_forms(variants, ["exp", "v1"], {"exp", "v1"})
+    assert "ツイてた" in forms and "ツイてている" not in forms
+    for lemma in ["悔いる", "用いる", "音を立てる", "家を出る"]:
+        assert lemma[:-1] + "ている" in conjugate(lemma, ["v1"])[0]
+
+
+def test_existential_spelling_and_godan_homophone_are_distinct():
+    forms, _ = lookup_forms([("誰かが居る", "だれかがいる")], ["exp", "v1"], {"exp", "v1"})
+    assert "誰かが居た" in forms and "誰かが居ている" not in forms
+    assert "だれかがいている" not in forms
+    forms, _ = lookup_forms([("気に入る", "きにいる")], ["exp", "v5r"], {"exp", "v5r"})
+    assert {"気に入っている", "きにいっている"} <= forms
+
+
 def test_adjectival_suffix_is_not_an_independent_regular_form_of_an_irregular_adjective():
     spellings = [("いい", "いい")]
     tags = {"adj-ix", "suf", "adj-i"}
