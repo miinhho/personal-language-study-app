@@ -1,10 +1,50 @@
-package database
+package lexicon_test
 
 import (
+	"bytes"
 	"database/sql"
 	"os"
 	"testing"
+
+	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/lexicon"
 )
+
+func TestStemCuesUseSameSensesAsLookup(t *testing.T) {
+	ctx := t.Context()
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	_, err = db.Exec(`CREATE TABLE senses(id TEXT PRIMARY KEY,lang,lemma,gloss,reading);
+        CREATE TABLE forms(lemma,reading,sense,ordinal);
+        CREATE TABLE usage_hints(sense,part_of_speech);
+        CREATE TABLE embeddings(sense TEXT PRIMARY KEY,vector BLOB);
+        INSERT INTO senses VALUES ('verb','ja','預ける','entrust','あずける'),('noun','ja','預け','deposit','あずけ'),
+          ('other','en','預け','other language',''),('false','ja','名詞','noun','めいし');
+        INSERT INTO forms VALUES ('預けます','','verb',0),('預け','あずけ','noun',1),
+          ('預けます','','false',0);
+        INSERT INTO usage_hints VALUES ('verb','Ichidan verb'),('false','noun');
+        INSERT INTO embeddings VALUES ('verb',X'01'),('noun',X'02'),('other',X'03'),('false',X'04');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hits, err := lexicon.Candidates(ctx, db, "ja", "預け")
+	if err != nil || len(hits) != 2 || hits[0].Sense.ID != "noun" || hits[1].Sense.ID != "verb" {
+		t.Fatalf("candidates=%+v err=%v", hits, err)
+	}
+	cues, err := lexicon.CueVectors(ctx, db, "ja", "預け")
+	if err != nil || len(cues) != len(hits) {
+		t.Fatalf("cues=%v err=%v", cues, err)
+	}
+	for _, hit := range hits {
+		if !bytes.Equal(cues[0], hit.Vector) && !bytes.Equal(cues[1], hit.Vector) {
+			t.Fatalf("missing cue for %s", hit.Sense.ID)
+		}
+	}
+}
 
 func TestValidSurface(t *testing.T) {
 	db, err := sql.Open("sqlite3", ":memory:")
@@ -31,7 +71,7 @@ func TestValidSurface(t *testing.T) {
 		{"ja", "c", "急ぐ", "急いて\u3099", true},
 		{"en", "c", "急ぐ", "急ぐ", false},
 	} {
-		got, err := ValidSurface(t.Context(), db, tc.lang, tc.sense, tc.lemma, tc.surface)
+		got, err := lexicon.ValidSurface(t.Context(), db, tc.lang, tc.sense, tc.lemma, tc.surface)
 		if err != nil || got != tc.want {
 			t.Errorf("%+v: %v, %v", tc, got, err)
 		}
@@ -66,7 +106,7 @@ func TestJapaneseVerbStemRequiresGeneratedPoliteForm(t *testing.T) {
 		{"c", "猫", "犬", false},
 		{"d", "する", "", false},
 	} {
-		got, err := ValidSurface(t.Context(), db, "ja", tc.sense, tc.lemma, tc.surface)
+		got, err := lexicon.ValidSurface(t.Context(), db, "ja", tc.sense, tc.lemma, tc.surface)
 		if err != nil || got != tc.want {
 			t.Errorf("%+v: %v %v", tc, got, err)
 		}
@@ -90,14 +130,14 @@ func TestJapaneseDerivedFormsRankAfterIndependentSenses(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, term := range []string{"もらえる", "もらえます"} {
-		hits, err := LemmaSenses(t.Context(), db, "ja", term, 0)
+		hits, err := lexicon.LemmaSenses(t.Context(), db, "ja", term, 0)
 		if err != nil || len(hits) != 2 || hits[0].ID != "z-independent" || hits[1].ID != "a-base" {
 			t.Fatalf("%s: %+v %v", term, hits, err)
 		}
-		if ok, err := ValidSurface(t.Context(), db, "ja", "a-base", "貰う", term); err != nil || !ok {
+		if ok, err := lexicon.ValidSurface(t.Context(), db, "ja", "a-base", "貰う", term); err != nil || !ok {
 			t.Fatalf("derived surface: %t %v", ok, err)
 		}
-		if ok, err := ValidSurface(t.Context(), db, "ja", "z-independent", "もらえる", "もらえた"); err != nil || ok {
+		if ok, err := lexicon.ValidSurface(t.Context(), db, "ja", "z-independent", "もらえる", "もらえた"); err != nil || ok {
 			t.Fatalf("unregistered surface: %t %v", ok, err)
 		}
 	}
@@ -108,12 +148,12 @@ func TestPipelineJapanesePotentialRanking(t *testing.T) {
 	if path == "" {
 		t.Skip("set STUDY_LOOKUP_DB to the pipeline database")
 	}
-	db, err := OpenLexicon(t.Context(), path)
+	db, err := database.OpenLexicon(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	hits, err := LemmaSenses(t.Context(), db, "ja", "もらえます", 0)
+	hits, err := lexicon.LemmaSenses(t.Context(), db, "ja", "もらえます", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +177,7 @@ func TestPipelineJapanesePotentialRanking(t *testing.T) {
 		{"ja-c9757d692b665f2ec56e2da2", "貰う", "もらえますか", false},
 		{"ja-c9757d692b665f2ec56e2da2", "貰う", "買えます", false},
 	} {
-		valid, err := ValidSurface(t.Context(), db, "ja", tc.sense, tc.lemma, tc.surface)
+		valid, err := lexicon.ValidSurface(t.Context(), db, "ja", tc.sense, tc.lemma, tc.surface)
 		if err != nil || valid != tc.valid {
 			t.Errorf("%+v: %t %v", tc, valid, err)
 		}

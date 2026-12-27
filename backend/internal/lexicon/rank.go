@@ -1,4 +1,4 @@
-// Package lexicon ranks dictionary senses independently of storage and transport.
+// Package lexicon queries the pipeline dictionary and ranks matching senses.
 package lexicon
 
 import (
@@ -26,22 +26,48 @@ type Candidate struct {
 }
 
 // The pipeline stores unit-normalized E5 embeddings as little-endian float32.
-type vector [384]float64
+type vector struct {
+	values      [384]float64
+	normSquared float64
+}
 
 func decodeVector(blob []byte) (vector, error) {
 	var v vector
-	if len(blob) != 4*len(v) {
+	if len(blob) != 4*len(v.values) {
 		return v, errors.New("expected a 384-dimensional dictionary vector")
 	}
-	var norm float64
-	for i := range v {
-		v[i] = float64(math.Float32frombits(binary.LittleEndian.Uint32(blob[i*4:])))
-		norm += v[i] * v[i]
+	for i := range v.values {
+		x := float64(math.Float32frombits(binary.LittleEndian.Uint32(blob[i*4:])))
+		v.values[i] = x
+		v.normSquared += x * x
 	}
-	if math.IsNaN(norm) || math.Abs(norm-1) > 1e-4 {
+	if math.IsNaN(v.normSquared) || math.Abs(v.normSquared-1) > 1e-4 {
 		return v, errors.New("invalid dictionary vector norm")
 	}
 	return v, nil
+}
+
+func (v *vector) dot(other *vector) float64 {
+	var sum float64
+	for i, x := range v.values {
+		sum += x * other.values[i]
+	}
+	return sum
+}
+
+// Cosine reports whether both embeddings are usable. A missing or damaged
+// optional embedding lets the caller fall back to a stored relation score.
+func Cosine(a, b []byte) (float64, bool) {
+	left, err := decodeVector(a)
+	if err != nil {
+		return 0, false
+	}
+	right, err := decodeVector(b)
+	if err != nil {
+		return 0, false
+	}
+	score := left.dot(&right) / math.Sqrt(left.normSquared*right.normSquared)
+	return max(-1, min(1, score)), true
 }
 
 // Rank scores all matches before paging, preserving dictionary order on ties.
@@ -64,11 +90,7 @@ func Rank(matches []Candidate, blobs [][]byte, offset int) ([]Sense, error) {
 			}
 			best := math.Inf(-1)
 			for j := range cues {
-				var dot float64
-				for i, x := range v {
-					dot += x * cues[j][i]
-				}
-				best = max(best, dot)
+				best = max(best, v.dot(&cues[j]))
 			}
 			s.CueScore = &best
 		}

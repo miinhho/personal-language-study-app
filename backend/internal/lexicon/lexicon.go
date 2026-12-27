@@ -1,4 +1,4 @@
-package database
+package lexicon
 
 import (
 	"context"
@@ -7,7 +7,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/miinhho/personal-language-study-app/backend/internal/lexicon"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -16,29 +15,23 @@ import (
 const matchCTE = `WITH matches(id,priority) AS (
     SELECT ?2,0
     UNION ALL SELECT id,1 FROM senses WHERE lang=?1 AND lemma IN (?2,?3)
-    UNION ALL SELECT sense,2 FROM forms WHERE lemma IN (?2,?3)
 `
 
-// Derived Japanese forms are useful fallbacks, but an independently authored
-// word or its direct inflection should rank first.
-const japaneseMatchCTE = `WITH matches(id,priority) AS (
-    SELECT ?2,0
-    UNION ALL SELECT id,1 FROM senses WHERE lang=?1 AND lemma IN (?2,?3)
-    UNION ALL SELECT sense,CASE WHEN ordinal<0 THEN 3 ELSE 2 END FROM forms WHERE lemma IN (?2,?3)
-`
+// Derived Japanese forms rank after authored entries and direct inflections.
+const ordinaryForms = `    UNION ALL SELECT sense,2 FROM forms WHERE lemma IN (?2,?3)`
+const japaneseForms = `    UNION ALL SELECT sense,CASE WHEN ordinal<0 THEN 3 ELSE 2 END FROM forms WHERE lemma IN (?2,?3)`
 
-const matchSelect = `)
+const matchSelect = `
 SELECT s.id,s.lemma,s.gloss,s.reading,`
-
-const lemmaMatches = matchCTE + matchSelect
 
 // Only a generated polite form belonging to a verb can establish a stem.
 // This keeps nouns and authored expressions ending in ます out of the match.
+const generatedVerb = `f.ordinal=0
+      AND (lower(h.part_of_speech) LIKE '% verb%' OR lower(h.part_of_speech) LIKE 'verb%')`
+
 const stemMatches = `
     UNION ALL SELECT f.sense,4 FROM forms f JOIN usage_hints h ON h.sense=f.sense
-    WHERE ?1='ja' AND length(?2)>0 AND f.lemma=?2||'ます' AND f.ordinal=0
-      AND (lower(h.part_of_speech) LIKE '% verb%' OR lower(h.part_of_speech) LIKE 'verb%')
-`
+    WHERE ?1='ja' AND length(?2)>0 AND f.lemma=?2||'ます' AND ` + generatedVerb
 
 func hasStemIndex(ctx context.Context, db *sql.DB, lang string) (bool, error) {
 	if lang != "ja" {
@@ -57,9 +50,9 @@ func matchingSQL(ctx context.Context, db *sql.DB, lang string) (string, error) {
 		return "", err
 	}
 	if available {
-		return japaneseMatchCTE + stemMatches + matchSelect, nil
+		return matchCTE + japaneseForms + stemMatches + ")", nil
 	}
-	return lemmaMatches, nil
+	return matchCTE + ordinaryForms + ")", nil
 }
 
 const lemmaOrder = `
@@ -130,46 +123,18 @@ func ValidSurface(ctx context.Context, db *sql.DB, lang, sense, lemma, surface s
 	}
 	err = db.QueryRowContext(ctx, `SELECT EXISTS(
         SELECT 1 FROM forms f JOIN usage_hints h ON h.sense=f.sense
-        WHERE f.lemma=? AND f.sense=? AND f.ordinal=0
-          AND (lower(h.part_of_speech) LIKE '% verb%' OR lower(h.part_of_speech) LIKE 'verb%')
+        WHERE f.lemma=? AND f.sense=? AND `+generatedVerb+`
     )`, term+"ます", sense).Scan(&valid)
 	return valid, err
 }
 
-func RelatedSenses(ctx context.Context, db *sql.DB, lang, id string, offset int) ([]lexicon.Sense, error) {
+func RelatedSenses(ctx context.Context, db *sql.DB, lang, id string, offset int) ([]Sense, error) {
 	return scanSenses(db.QueryContext(ctx, `SELECT s.id,s.lemma,s.gloss,s.reading,r.kind,r.score
  FROM relations r JOIN senses s ON s.id=r.target JOIN senses src ON src.id=r.source
  WHERE s.lang=?1 AND src.lang=?1 AND r.source=?2 ORDER BY r.score DESC,s.id,r.kind LIMIT 50 OFFSET ?3`, lang, id, offset))
 }
 
-// SenseSynonyms returns a small set of explicit same-language synonym lemmas
-// for one sense. Older dictionaries may omit the relations table.
-func SenseSynonyms(ctx context.Context, db *sql.DB, lang, id string) ([]string, error) {
-	var available bool
-	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='relations')`).Scan(&available)
-	if err != nil || !available {
-		return nil, err
-	}
-	rows, err := db.QueryContext(ctx, `SELECT DISTINCT s.lemma FROM relations r
-		JOIN senses s ON s.id=r.target JOIN senses src ON src.id=r.source
-		WHERE r.source=? AND r.kind='synonym' AND s.lang=? AND src.lang=? AND s.lemma<>src.lemma
-		ORDER BY s.lemma LIMIT 3`, id, lang, lang)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var result []string
-	for rows.Next() {
-		var lemma string
-		if err := rows.Scan(&lemma); err != nil {
-			return nil, err
-		}
-		result = append(result, lemma)
-	}
-	return result, rows.Err()
-}
-
-func LemmaSenses(ctx context.Context, db *sql.DB, lang, lemma string, offset int) ([]lexicon.Sense, error) {
+func LemmaSenses(ctx context.Context, db *sql.DB, lang, lemma string, offset int) ([]Sense, error) {
 	matches, err := matchingSQL(ctx, db, lang)
 	if err != nil {
 		return nil, err
@@ -178,7 +143,7 @@ func LemmaSenses(ctx context.Context, db *sql.DB, lang, lemma string, offset int
 	if err != nil {
 		return nil, err
 	}
-	return scanSenses(db.QueryContext(ctx, matches+`'',0`+order+` LIMIT 50 OFFSET ?4`,
+	return scanSenses(db.QueryContext(ctx, matches+matchSelect+`'',0`+order+` LIMIT 50 OFFSET ?4`,
 		lang, lemma, folded(lang, lemma), offset))
 }
 
@@ -195,15 +160,15 @@ func senseQuery(ctx context.Context, db *sql.DB) (string, error) {
 	return "SELECT id,lemma,gloss,reading,'','','' FROM senses WHERE lang=?", nil
 }
 
-func scanContext(row interface{ Scan(...any) error }) (lexicon.UsageContext, error) {
-	var c lexicon.UsageContext
+func scanContext(row interface{ Scan(...any) error }) (UsageContext, error) {
+	var c UsageContext
 	s := &c.Target
 	err := row.Scan(&s.ID, &s.Lemma, &s.Gloss, &s.Reading, &c.PartOfSpeech, &c.RegisterNote, &c.SynsetExample)
 	return c, err
 }
 
 // ReviewSenses returns competing meanings independent of the author's choice.
-func ReviewSenses(ctx context.Context, db *sql.DB, lang, lemma string) ([]lexicon.UsageContext, error) {
+func ReviewSenses(ctx context.Context, db *sql.DB, lang, lemma string) ([]UsageContext, error) {
 	query, err := senseQuery(ctx, db)
 	if err != nil {
 		return nil, err
@@ -213,7 +178,7 @@ func ReviewSenses(ctx context.Context, db *sql.DB, lang, lemma string) ([]lexico
 		return nil, err
 	}
 	defer rows.Close()
-	var result []lexicon.UsageContext
+	var result []UsageContext
 	for rows.Next() {
 		c, err := scanContext(rows)
 		if err != nil {
@@ -226,22 +191,22 @@ func ReviewSenses(ctx context.Context, db *sql.DB, lang, lemma string) ([]lexico
 	return result, rows.Err()
 }
 
-func SenseContext(ctx context.Context, db *sql.DB, lang, id string) (lexicon.UsageContext, error) {
+func SenseContext(ctx context.Context, db *sql.DB, lang, id string) (UsageContext, error) {
 	query, err := senseQuery(ctx, db)
 	if err != nil {
-		return lexicon.UsageContext{}, err
+		return UsageContext{}, err
 	}
 	return scanContext(db.QueryRowContext(ctx, query+" AND id=?", lang, id))
 }
 
-func scanSenses(rows *sql.Rows, err error) ([]lexicon.Sense, error) {
+func scanSenses(rows *sql.Rows, err error) ([]Sense, error) {
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	result := []lexicon.Sense{}
+	result := []Sense{}
 	for rows.Next() {
-		var s lexicon.Sense
+		var s Sense
 		if err := rows.Scan(&s.ID, &s.Lemma, &s.Gloss, &s.Reading, &s.Relation, &s.Score); err != nil {
 			return nil, err
 		}
@@ -259,12 +224,13 @@ func CueVectors(ctx context.Context, db *sql.DB, lang, cue string) ([][]byte, er
 	}
 	// An inflection can match several senses. Rank considers all distinct
 	// same-language cue senses, taking the best similarity for each candidate.
-	rows, err := db.QueryContext(ctx, `WITH cue(id) AS (
-	    SELECT ?2 UNION SELECT id FROM senses WHERE lang=?1 AND lemma IN (?2,?3)
-	    UNION SELECT sense FROM forms WHERE lemma IN (?2,?3)
-	)
-	SELECT e.vector FROM cue c CROSS JOIN senses s ON s.id=c.id
-	CROSS JOIN embeddings e ON e.sense=s.id WHERE s.lang=?1`, lang, cue, folded(lang, cue))
+	matches, err := matchingSQL(ctx, db, lang)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, matches+`
+	SELECT e.vector FROM matches m CROSS JOIN senses s ON s.id=m.id
+	CROSS JOIN embeddings e ON e.sense=s.id WHERE s.lang=?1 GROUP BY s.id`, lang, cue, folded(lang, cue))
 	if err != nil {
 		return nil, err
 	}
@@ -281,7 +247,7 @@ func CueVectors(ctx context.Context, db *sql.DB, lang, cue string) ([][]byte, er
 	return cues, rows.Err()
 }
 
-func Candidates(ctx context.Context, db *sql.DB, lang, lemma string) ([]lexicon.Candidate, error) {
+func Candidates(ctx context.Context, db *sql.DB, lang, lemma string) ([]Candidate, error) {
 	matches, err := matchingSQL(ctx, db, lang)
 	if err != nil {
 		return nil, err
@@ -290,21 +256,21 @@ func Candidates(ctx context.Context, db *sql.DB, lang, lemma string) ([]lexicon.
 	if err != nil {
 		return nil, err
 	}
-	rows, err := db.QueryContext(ctx, matches+`(SELECT vector FROM embeddings WHERE sense=s.id)`+order,
+	rows, err := db.QueryContext(ctx, matches+matchSelect+`(SELECT vector FROM embeddings WHERE sense=s.id)`+order,
 		lang, lemma, folded(lang, lemma))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var hits []lexicon.Candidate
+	var hits []Candidate
 	for rows.Next() {
-		var s lexicon.Sense
+		var s Sense
 		var blob []byte
 		if err := rows.Scan(&s.ID, &s.Lemma, &s.Gloss, &s.Reading, &blob); err != nil {
 			return nil, err
 		}
 
-		hits = append(hits, lexicon.Candidate{Sense: s, Vector: blob})
+		hits = append(hits, Candidate{Sense: s, Vector: blob})
 	}
 	return hits, rows.Err()
 }
