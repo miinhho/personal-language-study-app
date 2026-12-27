@@ -210,6 +210,9 @@ object Sync {
         } catch (_: SyncTargetMismatch) {
             state.value = "동기화 대상 불일치 · 기존 프로젝트와 소유자 설정을 확인하세요"
             true
+        } catch (_: OversizedEvent) {
+            state.value = "전송 한도를 넘은 기록은 이 기기에 보관했어요."
+            true
         } catch (error: Exception) {
             val denied = error is FirebaseFirestoreException &&
                 error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED

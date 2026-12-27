@@ -16,6 +16,8 @@ internal const val PAGE_SIZE = 25
 private const val MAX_EVENT_BYTES = 1_047_000
 private const val MAX_BATCH_BYTES = 8_000_000
 
+internal class OversizedEvent : Exception("Event exceeds the relay document limit")
+
 internal data class Envelope(
     val id: String,
     val version: Long?,
@@ -107,6 +109,7 @@ internal suspend fun exchange(repository: StudyRepository, relay: Relay): Boolea
 // checks for PC ACKs and restores documents missing from the relay.
 internal suspend fun publishPending(repository: StudyRepository, relay: Relay, onlyNew: Boolean): Boolean {
     var valid = true
+    var oversized = false
     suspend fun publish(sent: List<Envelope>) {
         val existing = relay.publish(sent)
         val expected = sent.associateBy { it.id }
@@ -132,7 +135,7 @@ internal suspend fun publishPending(repository: StudyRepository, relay: Relay, o
             val payload = json.encodeToString(event)
             val size = payload.encodeToByteArray().size
             if (size > MAX_EVENT_BYTES) {
-                valid = false
+                oversized = true
                 continue
             }
             if (bytes + size > MAX_BATCH_BYTES) {
@@ -147,5 +150,7 @@ internal suspend fun publishPending(repository: StudyRepository, relay: Relay, o
         if (page.size < PAGE_SIZE) break
         after = page.last().id
     }
+    // Keep older unpublishable history locally, but finish every other page first.
+    if (oversized) throw OversizedEvent()
     return valid
 }

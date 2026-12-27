@@ -100,10 +100,10 @@ class ExchangeTest {
         enqueue(lookup(180_000))
         enqueue(lookup(1).copy(id = "next"))
         val relay = FakeRelay(emptyList())
-        assertFalse(exchange(local, relay))
+        assertTrue(runCatching { exchange(local, relay) }.exceptionOrNull() is OversizedEvent)
         assertEquals(setOf("next"), relay.events.keys)
         relay.events.replaceAll { _, value -> value.copy(acked = true) }
-        assertFalse(exchange(local, relay))
+        assertTrue(runCatching { exchange(local, relay) }.exceptionOrNull() is OversizedEvent)
         assertEquals("lookup", local.pending().single().id)
     }
 
