@@ -7,6 +7,7 @@ import pytest
 from study_pipeline.english import english
 from study_pipeline.lexicon import SCHEMA
 from study_pipeline.morphology.english import EnglishMorphology
+from study_pipeline.sources import DATA, ENGLISH_MORPHOLOGY, verify
 
 
 def test_plural_aliases_respect_dictionary_forms_and_skip_existing_plurals():
@@ -275,3 +276,23 @@ def test_instrumental_derivation_can_only_choose_an_attested_paradigm(lemma, irr
     # Removing the attested regular paradigm may not synthesize the missing form.
     restricted = EnglishMorphology(rows[:1], {})
     assert regular not in restricted.forms(lemma, "v", denominal=True)
+
+
+def test_pinned_source_preserves_regional_spellings_and_labeled_paradigms():
+    path = DATA / "scowl-pre.txt"
+    if not path.exists():
+        pytest.skip("CI and full builds prepare the pinned English morphology source")
+    verify(path, ENGLISH_MORPHOLOGY[path.name][1])
+    with path.open(encoding="utf-8") as stream:
+        morph = EnglishMorphology(stream, {})
+    assert {"employees"} == morph.forms("employee", "n")
+    assert "organisations" not in morph.forms("organization", "n")
+    assert "organizations" in morph.forms("organization", "n")
+    assert "organisations" in morph.forms("organisation", "n")
+    assert "singeing" in morph.forms("singe", "v")
+    assert "singing" not in morph.forms("singe", "v")
+    assert "rang" in morph.forms("ring", "v", "a sound")
+    assert "rang" not in morph.forms("ring", "v", denominal=True)
+    assert "ringed" in morph.forms("ring", "v", denominal=True)
+    assert "flies" in morph.forms("fly", "v", "baseball")
+    assert "flew" not in morph.forms("fly", "v", "baseball")
