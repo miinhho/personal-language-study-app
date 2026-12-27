@@ -32,7 +32,7 @@ func (m *manuscript) run(ctx context.Context) (bool, error) {
 	j := &m.job
 	for {
 		if m.publisher.now().Format(time.DateOnly) != j.Day {
-			return false, errDayEnded
+			return false, publication.ErrDayEnded
 		}
 		if j.Draft == nil || j.Feedback != "" {
 			raw, err := m.write(ctx)
@@ -191,7 +191,7 @@ func (m *manuscript) checkpoint(ctx context.Context) error {
 func (m *manuscript) finish(ctx context.Context, p *wire.Practice) (bool, error) {
 	j := m.job
 	if m.publisher.now().Format(time.DateOnly) != j.Day {
-		return false, errDayEnded
+		return false, publication.ErrDayEnded
 	}
 	var scene string
 	if p != nil {
@@ -205,7 +205,7 @@ func (m *manuscript) finish(ctx context.Context, p *wire.Practice) (bool, error)
 	if err != nil {
 		return false, err
 	}
-	return publication.FinishSlot(ctx, m.db, m.lang, j.Day, m.owner, m.payload, j.Slot, p, scene, replacement)
+	return publication.FinishSlot(ctx, m.db, m.lang, j.Day, m.owner, m.payload, j.Slot, p, scene, replacement, m.publisher.now)
 }
 
 func (m *manuscript) assessTranscript(ctx context.Context, p wire.Practice) (review.Verdict, error) {

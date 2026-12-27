@@ -91,7 +91,7 @@ func TestPublishedScenesFollowCommittedPractices(t *testing.T) {
 		p := reviewPractice(attempt.id, attempt.reply)
 		p.Situation = attempt.id
 		scene := fmt.Sprintf(`{"practiceId":%q,"publishedSituation":%q}`, p.ID, p.Situation)
-		published, err := FinishSlot(ctx, db, "en", day, "owner", pending, attempt.slot, &p, scene, "")
+		published, err := FinishSlot(ctx, db, "en", day, "owner", pending, attempt.slot, &p, scene, "", slotClock(day))
 		if err != nil || published != attempt.accepted {
 			t.Fatalf("publication %s: %v %v", p.ID, published, err)
 		}

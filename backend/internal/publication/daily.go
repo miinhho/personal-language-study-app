@@ -176,9 +176,11 @@ func StartDay(ctx context.Context, db *sql.DB, lang, day, owner string, assignme
 	return &DayPlan{Day: day, Daily: daily, UnreadLimit: limit, Assignments: frozen}, nil
 }
 
+var ErrDayEnded = errors.New("local date changed during generation")
+
 // FinishSlot consumes the lease, staged job and attempt together with any
 // published practice. Transport or storage errors leave all three intact.
-func FinishSlot(ctx context.Context, db *sql.DB, lang, day, owner, payload string, slot int, p *wire.Practice, scene, replacement string) (bool, error) {
+func FinishSlot(ctx context.Context, db *sql.DB, lang, day, owner, payload string, slot int, p *wire.Practice, scene, replacement string, now func() time.Time) (bool, error) {
 	var job struct {
 		ID   string
 		Day  string `json:"day"`
@@ -241,6 +243,11 @@ func FinishSlot(ctx context.Context, db *sql.DB, lang, day, owner, payload strin
 	if _, err = tx.ExecContext(ctx, `UPDATE daily_plans SET assignments=?,published=?,failures=?
         WHERE lang=? AND day=?`, string(raw), plan.Published, plan.Failures, lang, day); err != nil {
 		return false, err
+	}
+	// Lock acquisition and writing the practice and outbox may span midnight.
+	// The entire slot must still belong to the active day at commit time.
+	if now().Format(time.DateOnly) != day {
+		return false, ErrDayEnded
 	}
 	if err := tx.Commit(); err != nil {
 		return false, err

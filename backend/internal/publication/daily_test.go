@@ -130,6 +130,14 @@ func TestDayPolicyAndPlanAreStableAcrossLateEventsAndRestart(t *testing.T) {
 	}
 }
 
+func slotClock(day string) func() time.Time {
+	now, err := time.Parse(time.DateOnly, day)
+	if err != nil {
+		panic(err)
+	}
+	return func() time.Time { return now }
+}
+
 func TestFinishSlotConsumesLeaseOnlyWithCompletePublication(t *testing.T) {
 	ctx, db := t.Context(), openDailyStore(t)
 	const day = "2027-01-03"
@@ -149,7 +157,7 @@ func TestFinishSlotConsumesLeaseOnlyWithCompletePublication(t *testing.T) {
 	p := reviewPractice("first", "Here we go!")
 	const scene = `{"practiceId":"first"}`
 	wrong := reviewPractice("other", "We go!")
-	if ok, err := FinishSlot(ctx, db, "en", day, "a", payload, 0, &wrong, `{"practiceId":"other"}`, ""); err == nil || ok {
+	if ok, err := FinishSlot(ctx, db, "en", day, "a", payload, 0, &wrong, `{"practiceId":"other"}`, "", slotClock(day)); err == nil || ok {
 		t.Fatal("wrong job accepted", err)
 	}
 
@@ -162,13 +170,13 @@ func TestFinishSlotConsumesLeaseOnlyWithCompletePublication(t *testing.T) {
 		{"a", payload, "{}", 0},
 		{"a", `{"day":"2027-01-03","slot":0,"extra":1}`, scene, 0},
 	} {
-		if ok, err := FinishSlot(ctx, db, "en", day, bad.owner, bad.job, bad.slot, &p, bad.scene, ""); err == nil || ok {
+		if ok, err := FinishSlot(ctx, db, "en", day, bad.owner, bad.job, bad.slot, &p, bad.scene, "", slotClock(day)); err == nil || ok {
 			t.Fatal("accepted invalid completion", bad)
 		}
 	}
 	invalid := p
 	invalid.Title = ""
-	if ok, err := FinishSlot(ctx, db, "en", day, "a", payload, 0, &invalid, scene, ""); err == nil || ok {
+	if ok, err := FinishSlot(ctx, db, "en", day, "a", payload, 0, &invalid, scene, "", slotClock(day)); err == nil || ok {
 		t.Fatal("accepted invalid practice", err)
 	}
 	// Fail after the practice, outbox and history inserts. All writes,
@@ -176,7 +184,7 @@ func TestFinishSlotConsumesLeaseOnlyWithCompletePublication(t *testing.T) {
 	if _, err := db.Exec("CREATE TRIGGER fail_task BEFORE INSERT ON practice_tasks BEGIN SELECT RAISE(ABORT,'full'); END"); err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := FinishSlot(ctx, db, "en", day, "a", payload, 0, &p, scene, ""); err == nil || ok {
+	if ok, err := FinishSlot(ctx, db, "en", day, "a", payload, 0, &p, scene, "", slotClock(day)); err == nil || ok {
 		t.Fatal("published without recording the scene", err)
 	}
 	if _, err := db.Exec("DROP TRIGGER fail_task"); err != nil {
@@ -191,13 +199,13 @@ func TestFinishSlotConsumesLeaseOnlyWithCompletePublication(t *testing.T) {
 	if _, err := db.Exec("UPDATE refill_leases SET expires_at=1"); err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := FinishSlot(ctx, db, "en", day, "a", payload, 0, &p, scene, ""); err == nil || ok {
+	if ok, err := FinishSlot(ctx, db, "en", day, "a", payload, 0, &p, scene, "", slotClock(day)); err == nil || ok {
 		t.Fatal(ok, err)
 	}
 	if err := AcquireGeneration(ctx, db, "en", "b"); err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := FinishSlot(ctx, db, "en", day, "b", payload, 0, &p, scene, ""); err != nil || !ok {
+	if ok, err := FinishSlot(ctx, db, "en", day, "b", payload, 0, &p, scene, "", slotClock(day)); err != nil || !ok {
 		t.Fatal(ok, err)
 	}
 	for _, query := range []string{"SELECT count(*) FROM practices", "SELECT count(*) FROM outbox", "SELECT count(*) FROM practice_tasks", "SELECT count(*) FROM generation_history WHERE stage='published_scene'"} {
@@ -218,7 +226,7 @@ func TestFinishSlotConsumesLeaseOnlyWithCompletePublication(t *testing.T) {
 		if attempt == 1 {
 			candidate = nil
 		}
-		if ok, err := FinishSlot(ctx, db, "en", day, "c", next, 1, candidate, scene, ""); err != nil || ok {
+		if ok, err := FinishSlot(ctx, db, "en", day, "c", next, 1, candidate, scene, "", slotClock(day)); err != nil || ok {
 			t.Fatal(ok, err)
 		}
 		plan, err := DailyPlan(ctx, db, "en", day)
@@ -255,7 +263,7 @@ func TestDailyImportPausesExistingPlanWithoutConsumingIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	candidate := reviewPractice("second", "Not now.")
-	if ok, err := FinishSlot(ctx, db, "en", day, "owner", payload, 0, &candidate, `{"practiceId":"second"}`, ""); err == nil || ok {
+	if ok, err := FinishSlot(ctx, db, "en", day, "owner", payload, 0, &candidate, `{"practiceId":"second"}`, "", slotClock(day)); err == nil || ok {
 		t.Fatal(ok, err)
 	}
 	if got, err := PendingReview(ctx, db, "en"); err != nil || got != payload {
@@ -273,7 +281,7 @@ func TestDailyImportPausesExistingPlanWithoutConsumingIt(t *testing.T) {
 	if n, err := DailyQuota(ctx, db, "en", day); err != nil || n != 1 {
 		t.Fatal(n, err)
 	}
-	if ok, err := FinishSlot(ctx, db, "en", day, "owner", payload, 0, &candidate, `{"practiceId":"second"}`, ""); err != nil || !ok {
+	if ok, err := FinishSlot(ctx, db, "en", day, "owner", payload, 0, &candidate, `{"practiceId":"second"}`, "", slotClock(day)); err != nil || !ok {
 		t.Fatal(ok, err)
 	}
 	if n, err := DailyQuota(ctx, db, "en", day); err != nil || n != 0 {

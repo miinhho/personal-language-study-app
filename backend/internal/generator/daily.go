@@ -40,11 +40,17 @@ func (s Publisher) call(ctx context.Context, day, role, prompt string) (string, 
 		return "", err
 	}
 	if s.now().Format(time.DateOnly) != day {
-		return "", errDayEnded
+		return "", publication.ErrDayEnded
 	}
 	if s.BeforeCall != nil {
 		if err := s.BeforeCall(ctx, day); err != nil {
 			return "", err
+		}
+		// A reservation can wait for the SQLite writer through midnight.
+		// Keep the durable charge on its original day, but never send the
+		// expired request or spend any of tomorrow's budget on it.
+		if s.now().Format(time.DateOnly) != day {
+			return "", publication.ErrDayEnded
 		}
 	}
 	raw, err := s.Request(ctx, prompt)
@@ -53,8 +59,6 @@ func (s Publisher) call(ctx context.Context, day, role, prompt string) (string, 
 	}
 	return raw, nil
 }
-
-var errDayEnded = errors.New("local date changed during generation")
 
 // Daily freezes the day's assignments once, including a zero allotment.
 // A new date abandons any unfinished slots. Opening content later in the
@@ -70,7 +74,7 @@ func (s Publisher) DailyForDay(ctx context.Context, db, lex *sql.DB, lang, day s
 		return errors.New("expected en or ja")
 	}
 	if s.now().Format(time.DateOnly) != day {
-		return errDayEnded
+		return publication.ErrDayEnded
 	}
 	if err := publication.GenerationReady(ctx, db, day); err != nil {
 		return err
@@ -119,7 +123,7 @@ func (s Publisher) DailyForDay(ctx context.Context, db, lex *sql.DB, lang, day s
 		}
 		m := manuscript{publisher: s, db: db, lex: lex, lang: lang, owner: owner, job: j, payload: payload}
 		published, err := m.run(ctx)
-		if errors.Is(err, errDayEnded) {
+		if errors.Is(err, publication.ErrDayEnded) {
 			return nil
 		}
 		if err != nil {
