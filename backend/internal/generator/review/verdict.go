@@ -23,9 +23,10 @@ const (
 // The reviewer supplies separate findings. Only the PC decides whether
 // every learner-facing view passed. Persist both findings and disposition.
 type Verdict struct {
-	Decision Decision     `json:"decision"`
-	Feedback string       `json:"feedback"`
-	Review   reviewReport `json:"review"`
+	cardsOnly bool
+	Decision  Decision     `json:"decision"`
+	Feedback  string       `json:"feedback"`
+	Review    reviewReport `json:"review"`
 }
 
 type reviewReport struct {
@@ -51,6 +52,7 @@ func Parse(ctx context.Context, lex *sql.DB, p wire.Practice, raw string) (Verdi
 	if err != nil {
 		return Verdict{}, &InvalidReport{err}
 	}
+	cardsOnly := len(findings) == 0 && len(report.Cards) > 0
 	for _, card := range report.Cards {
 		target, err := card.target(p.Lines)
 		if err != nil {
@@ -63,7 +65,7 @@ func Parse(ctx context.Context, lex *sql.DB, p wire.Practice, raw string) (Verdi
 		}
 		findings = append(findings, card.feedback())
 	}
-	v := Verdict{Decision: Approve, Review: report, Feedback: strings.Join(findings, "\n")}
+	v := Verdict{cardsOnly: cardsOnly, Decision: Approve, Review: report, Feedback: strings.Join(findings, "\n")}
 	if *report.Replace && len(findings) == 0 {
 		return Verdict{}, &InvalidReport{errors.New("replacement requires a reason")}
 	}

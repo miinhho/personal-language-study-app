@@ -84,15 +84,41 @@ func (m *manuscript) run(ctx context.Context) (bool, error) {
 		if verdict.Decision == review.Approve {
 			return m.finish(ctx, &p)
 		}
-		j.Feedback = verdict.Feedback
 		if verdict.Decision != review.Revise || j.Edits >= 2 {
+			j.Feedback = verdict.Feedback
 			return m.finish(ctx, nil)
+		}
+		if !j.recordReview(p, verdict) {
+			if err := m.correctMeanings(ctx, p, verdict); err != nil {
+				return false, err
+			}
 		}
 		j.Edits++
 		if err := m.checkpoint(ctx); err != nil {
 			return false, err
 		}
 	}
+}
+
+// The next checkpoint queues either the corrected draft for independent
+// review or the original draft and all findings for the editor.
+func (m *manuscript) correctMeanings(ctx context.Context, p wire.Practice, v review.Verdict) error {
+	draft, ok := v.CorrectMeanings(p)
+	if !ok {
+		return nil
+	}
+	j := &m.job
+	if _, err := draft.Practice(ctx, m.lex, m.lang, j.ID, j.CreatedAt, j.Assignment.Category); err != nil {
+		var defect *lesson.Defect
+		if errors.As(err, &defect) {
+			return nil
+		}
+		return err
+	}
+	j.Draft = &draft
+	j.Feedback = ""
+	j.InvalidReview = false
+	return nil
 }
 
 func (m *manuscript) write(ctx context.Context) (string, error) {
