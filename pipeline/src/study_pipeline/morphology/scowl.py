@@ -21,12 +21,13 @@ def _spellings(fields: str):
             # Skip archaic/invalid spellings, possessives and empty slots.
             form = form.rstrip("*†")
             if not any(x in flags for x in "@x") and re.fullmatch("[a-z]+", form):
-                yield form
+                yield form, flags == "~"
 
 
 def read_scowl(lines: Iterable[str]) -> dict[tuple[str, str], dict[str, set[str]]]:
     """Index ordinary words up to size 70, excluding names and abbreviations."""
     index = {}
+    secondary = {}
     for nonempty, block in groupby(lines, key=lambda line: bool(line.strip())):
         if not nonempty:
             continue
@@ -44,5 +45,23 @@ def read_scowl(lines: Iterable[str]) -> dict[tuple[str, str], dict[str, set[str]
             variants = index.setdefault((word, _POS[pos]), {})
             forms = variants.setdefault(label or "", set())
             if fields:
-                forms.update(_spellings(fields))
+                for form, legacy in _spellings(fields):
+                    if legacy:
+                        secondary.setdefault((word, _POS[pos], label or ""), set()).add(form)
+                    else:
+                        forms.add(form)
+    # A legacy variant (~:) is weaker evidence than an explicit spelling
+    # attached to another sense. Retain alternatives unique to this family.
+    for (word, pos), variants in index.items():
+        primary = set.union(*variants.values())
+        for label, forms in variants.items():
+            if alternates := secondary.get((word, pos, label)):
+                forms.update(alternates - primary)
+        # A labeled verb group may omit slots already given in the
+        # ordinary paradigm. Never import a competing past into it.
+        if pos == "v" and "" in variants:
+            base = variants[""]
+            for forms in variants.values():
+                if forms and forms < base:
+                    forms.update(base)
     return index

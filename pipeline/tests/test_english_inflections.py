@@ -275,7 +275,7 @@ def test_instrumental_derivation_can_only_choose_an_attested_paradigm(lemma, irr
         ) == {(regular, "use a tool"), (irregular, "unrelated")}
     # Removing the attested regular paradigm may not synthesize the missing form.
     restricted = EnglishMorphology(rows[:1], {})
-    assert regular not in restricted.forms(lemma, "v", denominal=True)
+    assert regular not in restricted.forms(lemma, "v", instruments={"uses"})
 
 
 def test_pinned_source_preserves_regional_spellings_and_labeled_paradigms():
@@ -292,7 +292,49 @@ def test_pinned_source_preserves_regional_spellings_and_labeled_paradigms():
     assert "singeing" in morph.forms("singe", "v")
     assert "singing" not in morph.forms("singe", "v")
     assert "rang" in morph.forms("ring", "v", "a sound")
-    assert "rang" not in morph.forms("ring", "v", denominal=True)
-    assert "ringed" in morph.forms("ring", "v", denominal=True)
+    assert "rang" not in morph.forms("ring", "v", instruments={"uses"})
+    assert "ringed" in morph.forms("ring", "v", instruments={"uses"})
     assert "flies" in morph.forms("fly", "v", "baseball")
     assert "flew" not in morph.forms("fly", "v", "baseball")
+
+
+def test_primary_sense_wins_over_cross_listed_legacy_spelling():
+    rows = [
+        "35: wind <v> {blow}: (winded | ~: wound), winding, winds",
+        "",
+        "35: wind <v> {curve}: (wound | ~: winded), winding, winds",
+        "",
+        "35: person <n>: (persons | ~: people)",
+    ]
+    morph = EnglishMorphology(rows, {("wind", "v"): {"wound"}})
+    assert morph.forms("wind", "v", "coil a spring") == {"wound", "winding", "winds"}
+    assert morph.forms("wind", "v", "blow") == {"winded", "winding", "winds"}
+    assert morph.forms("person", "n") == {"persons", "people"}
+
+
+def test_only_compatible_paradigms_inherit_disconnected_slots():
+    rows = [
+        "35: program <v>: programmed, programming, programs",
+        "",
+        "35: program <v> {computer program}: programmed, -, programs",
+        "",
+        "35: shine <v>: shone, shining, shines",
+        "",
+        "35: shine <v> {polish}: shined, shining, shines",
+    ]
+    morph = EnglishMorphology(rows, {})
+    assert "programming" in morph.forms("program", "v", "write a computer program")
+    assert "shone" not in morph.forms("shine", "v", "polish")
+
+
+def test_ambiguous_means_relation_needs_lexical_support():
+    rows = [
+        "35: spit <v> {pierce}: spitted, spitting, spits",
+        "",
+        "35: spit <v> {saliva}: (spit | ~: spat), spitting, spits",
+    ]
+    for past in [{"spat", "spitted"}, {"spat"}]:
+        morph = EnglishMorphology(rows, {("spit", "v"): past})
+        forms = morph.forms("spit", "v", "drive a skewer through", instruments={"by_means_of"})
+        assert ("spitted" in forms) == ("spitted" in past)
+        assert ("spat" in forms) != ("spitted" in past)

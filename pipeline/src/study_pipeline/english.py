@@ -16,7 +16,7 @@ class Sense:
     lemma: str
     pos: str
     group: str
-    instruments: tuple[str, ...]
+    instruments: tuple[tuple[str, str], ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,7 +37,9 @@ class Synset:
 def _instruments(links):
     derived = {target for kind, target in links if kind == "derivation"}
     return tuple(
-        target for kind, target in links if kind in {"uses", "instrument"} and target in derived
+        (kind, target)
+        for kind, target in links
+        if kind in {"uses", "instrument", "by_means_of"} and target in derived
     )
 
 
@@ -45,14 +47,15 @@ def _aliases(morphology, senses, groups, members):
     for group, items in members.items():
         evidence = groups[group].evidence(group, members)
         for sense in items:
-            denominal = any(
-                noun.pos == "n"
+            instruments = {
+                kind
+                for kind, target in sense.instruments
+                if (noun := senses.get(target)) is not None
+                and noun.pos == "n"
                 and noun.lemma == sense.lemma
                 and groups[noun.group].lexfile == "noun.artifact"
-                for target in sense.instruments
-                if (noun := senses.get(target)) is not None
-            )
-            forms = morphology.forms(sense.lemma, sense.pos, evidence, denominal=denominal)
+            }
+            forms = morphology.forms(sense.lemma, sense.pos, evidence, instruments=instruments)
             for form in sorted(forms):
                 yield form, sense.id
 

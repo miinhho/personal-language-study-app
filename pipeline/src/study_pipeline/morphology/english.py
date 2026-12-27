@@ -22,7 +22,7 @@ def _fallback(lemma, pos, supplied):
     return forms
 
 
-def _select(paradigms, supplied, evidence, head, denominal):
+def _select(paradigms, supplied, evidence, head, instruments):
     """A shared spelling is not enough to assign all tenses to every sense."""
     if len(paradigms) == 1:
         return next(iter(paradigms.values()))
@@ -37,11 +37,15 @@ def _select(paradigms, supplied, evidence, head, denominal):
             if term and term != head
         )
     ]
-    if not matches and denominal:
+    if not matches and instruments:
         # For verbs derived from an instrument noun, prefer a regular past
         # only when it singles out an attested SCOWL paradigm. The model
         # never supplies an alias itself.
         regular = set(getAllInflectionsOOV(head, "VERB")["VBD"])
+        # A means may also be a process or pattern. Require independent
+        # lexical support before treating that relation as a tool.
+        if instruments == {"by_means_of"}:
+            regular &= supplied
         matches = [forms for forms in paradigms.values() if (forms - common) & regular]
     if not matches and "" in paradigms:
         return paradigms[""]
@@ -57,7 +61,7 @@ class EnglishMorphology:
         self.paradigms = read_scowl(scowl)
         self.supplied = supplied
 
-    def forms(self, lemma, pos, evidence="", *, denominal=False):
+    def forms(self, lemma, pos, evidence="", *, instruments=frozenset()):
         if pos not in _UPOS or not lemma.islower():
             return set()
         # Phrasal verbs inherit the paradigm of the head. Forms already
@@ -73,7 +77,7 @@ class EnglishMorphology:
             if analyses and head not in analyses["NOUN"]:
                 return set()
         if paradigms:
-            forms = _select(paradigms, supplied, evidence, head, denominal)
+            forms = _select(paradigms, supplied, evidence, head, instruments)
         else:
             forms = _fallback(head, pos, supplied)
         aliases = {form + sep + tail for form in forms if form != head}
