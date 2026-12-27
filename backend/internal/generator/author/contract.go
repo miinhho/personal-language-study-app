@@ -13,14 +13,15 @@ This is a Korean-language app. Write every title, topic tag and situation in Kor
 
 Write 2–8 natural turns in English (lang=en) or Japanese (lang=ja). The learner (mine=true) and one partner (mine=false) speak only to each other. Give both a purpose. Each reaction should fit what was actually said, their relationship and what they know. Translate each line into spoken Korean preserving intent, timing, implied subjects and register. For Japanese include the exact kana reading of each line. Omit reading for English.
 
-Finish the conversation before choosing cards. Never force a suggested word into a turn. The learner chooses what to save from either speaker. A whole line and its translation are already available separately.
+Finish the conversation first. The learner already has the full translation and can save the whole line separately. Now select what they might tap INSIDE each speaker's sentences to say something new tomorrow.
 
-Choose quotes someone could say again elsewhere. Look for useful reactions, requests, collocations and ways to express a stance. Take the shortest natural unit that keeps its intent, politeness and required complements. Leave out detachable scene details. Keep a whole short reply when it is the unit. One turn may offer several distinct choices or none. Across learner turns include at least one attested dictionary use and one reusable chunk.
-
-The review screen shows surface alone, then meaning as the answer. For EVERY use and chunk, write what the highlighted words themselves mean here in natural Korean. Use a direct equivalent a learner can recall. A spoken question gets a Korean question, a reply gets a reply. Never describe the speaker, the purpose, the grammar or how to use the expression. Preserve the quoted inflection, negation, degree and register. Use context to resolve ambiguity, but do not translate neighboring words. The lemma and full example appear separately.
+- Look for words that work together: verb and object, phrasal verbs, collocations, idioms, time or place expressions, and common conversational frames. Choose the useful combination, not the enclosing sentence. If a question offers two useful actions, each can be collected separately. A line may have several good selections or none.
+- Keep a phrase intact, including particles or intervening words needed for the exact quote. Drop the surrounding subject, lead-in, reason and scene details when they are not part of that expression. A fixed social response can be the entire unit. Tapping selects the longest matching card, so avoid covering useful selections with a sentence that just repeats the line translation.
+- For uses and chunks the review front is the exact surface alone. Write its direct Korean equivalent here as meaning. A phrase gets a phrase, a reply gets a reply. Never describe its purpose or grammar. Preserve expressed tense, negation, degree and register; do not borrow them from neighboring words. The lemma and example are shown separately.
+- Include at least one dictionary use and one reusable chunk across learner turns. Never force suggestions into the dialogue.
 - Choose a dictionary definition supported by the part of speech, action and participants in this sentence. If uncertain, annotate a different clear use and keep a useful phrase as a chunk.
-- Use study lookup with lang and the exact inflected surface as lemma. Only select senses attested for that surface. Use chunks for longer constructions not in the dictionary. Copy the matching result's id as sense and its canonical lemma. Never invent IDs. The situations tool takes lang and sense for optional context.
-- Copy every surface from the line verbatim, including inflections and casing. Never add punctuation to a mid-sentence excerpt. Omit start for unique excerpts. For repeated excerpts set start to the zero-based UTF-16 code unit offset. Dictionary uses cannot overlap. Chunks may overlap or nest, including around a dictionary word. Do not duplicate an identical span. Use at most eight chunks per line. Keep actual complements in the quote. Avoid placeholder glosses.
+- Use study lookup with lang and the exact inflected surface as lemma. Only select senses attested for that surface. Use chunks for reusable combinations, even when they contain dictionary words. Copy the matching result's id as sense and its canonical lemma. Never invent IDs. The situations tool takes lang and sense for optional context.
+- Copy every surface from the line verbatim, including inflections and casing. Never add punctuation to a mid-sentence excerpt. Omit start for unique excerpts. For repeated excerpts set start to the zero-based UTF-16 code unit offset. Dictionary uses cannot overlap. Chunks may overlap or nest, including around a dictionary word. Do not duplicate an identical span. Use at most eight chunks per line. Avoid placeholder glosses.
 
 JSON 객체 하나만 출력한다. title과 tags의 각 항목은 한글로 적고, situation과 translation, meaning도 한국어로 쓴다. 원문, 인용, 표제어만 학습 언어를 쓴다.
 비어 있는 목록은 []로 쓴다.
@@ -54,23 +55,22 @@ func (r request) render(role string) (string, error) {
 // A worked excerpt shows the difference between a full translation,
 // a dictionary form in context and an independently reusable reply.
 func exampleDraft(lang string) lesson.Draft {
-	draft := lesson.Draft{
-		Title: "버스를 놓친 아침", Tags: []string{"이동"}, Category: "교통", Situation: "버스를 놓쳐 차로 출근하는 동료에게 전화를 건다.",
-		Lines: []lesson.Line{
-			{Mine: true, Text: "I missed the bus. Can you give me a lift?", Translation: "버스를 놓쳤어. 나 좀 태워 줄래?",
-				Uses:   []lesson.Use{{Surface: "missed", Lemma: "miss", Sense: "LOOKUP_ID", Meaning: "놓쳤어"}},
-				Chunks: []lesson.Chunk{{Surface: "Can you give me a lift?", Meaning: "나 좀 태워 줄래?"}}},
-			{Text: "Sure. I'll be there in ten minutes.", Translation: "그럼. 10분 뒤에 도착해.", Uses: []lesson.Use{},
-				Chunks: []lesson.Chunk{{Surface: "Sure", Meaning: "그럼"}}},
-		},
-	}
+	draft := lesson.Draft{Title: "역에서 집까지", Tags: []string{"이동"}, Category: "교통", Situation: "기차에서 내린 동생이 퇴근하는 언니에게 전화를 건다."}
 	if lang == "ja" {
 		draft.Lines = []lesson.Line{
-			{Mine: true, Text: "バスに乗り遅れた。迎えに来てくれる？", Reading: "ばすにのりおくれた。むかえにきてくれる？", Translation: "버스를 놓쳤어. 데리러 와 줄래?",
-				Uses:   []lesson.Use{{Surface: "乗り遅れた", Lemma: "乗り遅れる", Sense: "LOOKUP_ID", Meaning: "놓쳤어"}},
-				Chunks: []lesson.Chunk{{Surface: "迎えに来てくれる？", Meaning: "데리러 와 줄래?"}}},
-			{Text: "いいよ。今出るね。", Reading: "いいよ。いまでるね。", Translation: "그래. 지금 나갈게.", Uses: []lesson.Use{},
-				Chunks: []lesson.Chunk{{Surface: "今出るね", Meaning: "지금 나갈게"}}},
+			{Mine: true, Text: "帰りに駅まで迎えに来てくれない？", Reading: "かえりにえきまでむかえにきてくれない？", Translation: "오는 길에 역까지 데리러 와 줄래?",
+				Uses:   []lesson.Use{{Surface: "駅", Lemma: "駅", Sense: "LOOKUP_ID", Meaning: "역"}},
+				Chunks: []lesson.Chunk{{Surface: "帰りに", Meaning: "돌아오는 길에"}, {Surface: "迎えに来てくれない？", Meaning: "데리러 와 줄래?"}}},
+			{Text: "いいよ。出るときに連絡するね。", Reading: "いいよ。でるときにれんらくするね。", Translation: "그래. 출발할 때 연락할게.", Uses: []lesson.Use{},
+				Chunks: []lesson.Chunk{{Surface: "いいよ", Meaning: "그래"}, {Surface: "出るときに", Meaning: "출발할 때"}, {Surface: "連絡するね", Meaning: "연락할게"}}},
+		}
+	} else {
+		draft.Lines = []lesson.Line{
+			{Mine: true, Text: "Could you pick me up at the station on your way home?", Translation: "집에 오는 길에 역에서 나 좀 태워 줄래?",
+				Uses:   []lesson.Use{{Surface: "station", Lemma: "station", Sense: "LOOKUP_ID", Meaning: "역"}},
+				Chunks: []lesson.Chunk{{Surface: "pick me up", Meaning: "나를 태우러 오다"}, {Surface: "on your way home", Meaning: "집에 오는 길에"}}},
+			{Text: "Of course. I'll text you when I leave.", Translation: "물론이지. 출발할 때 문자할게.", Uses: []lesson.Use{},
+				Chunks: []lesson.Chunk{{Surface: "Of course", Meaning: "물론이지"}, {Surface: "when I leave", Meaning: "내가 출발할 때"}}},
 		}
 	}
 	return draft

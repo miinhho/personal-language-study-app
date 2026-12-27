@@ -4,16 +4,18 @@ package plan
 // and speaker order. They guide the writer only. See the interaction scales
 // in the CEFR Companion Volume (conversation, discussion, collaboration,
 // information exchange and transactions).
+// Give the writer a reason to talk. Prescribing speech acts in sequence
+// encourages speakers to announce an intention even after it is settled.
 var functions = [...]string{
-	"Compare options and explain a preference",
-	"Clear up a misunderstanding",
-	"Relate an experience and respond to the other person's reaction",
-	"Offer a practical solution and explain how it works",
-	"Turn down a suggestion tactfully and offer an alternative",
-	"Find out what happened by asking a follow-up question",
-	"React to news and express a feeling",
-	"Negotiate a compromise between different constraints",
-	"Check an assumption and explain the consequences",
+	"Two people have a choice to make. A detail one of them knows matters to the decision.",
+	"The speakers have different understandings of the same thing.",
+	"Something happened to one person that the other would care about.",
+	"Something is getting in the way and the other person might be able to help.",
+	"An invitation or suggestion puts one person in an awkward position.",
+	"One speaker has only part of the story and wants to know more.",
+	"One person has news that affects how the other feels.",
+	"Both want the same outcome but have different constraints.",
+	"Someone is about to act on an assumption the other can check.",
 }
 
 // Advance on publication, including across short days. The nine functions

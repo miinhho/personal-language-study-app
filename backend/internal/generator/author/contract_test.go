@@ -57,19 +57,35 @@ func TestProductionExampleMatchesLanguage(t *testing.T) {
 		if c.Lines[0].Mine == c.Lines[1].Mine || len(c.Lines[0].Uses) == 0 {
 			t.Fatal("missing example speaker or dictionary use", shape)
 		}
+		// Demonstrate distinct tap targets inside a single sentence.
+		// Two separate sentences in the same turn would not demonstrate this.
+		first := c.Lines[0]
+		if len(first.Chunks) < 2 || strings.ContainsAny(strings.TrimRight(first.Text, ".?!。！？"), ".?!。！？") {
+			t.Fatal("expected multiple selections inside the opening sentence", first)
+		}
 		for _, l := range c.Lines {
-			if len(l.Chunks) == 0 || l.Chunks[0].Meaning == l.Translation || l.Chunks[0].Surface == l.Text {
-				t.Fatal("missing selectable phrase", shape)
+			if len(l.Chunks) == 0 {
+				t.Fatal("missing partner or learner example", l)
+			}
+			var spans [][2]int
+			check := func(surface, meaning string, start *int) {
+				t.Helper()
+				lo, hi, err := lesson.CardRange(lang, l.Text, surface, start)
+				if err != nil || !lesson.Korean(meaning) || meaning == l.Translation {
+					t.Fatalf("invalid card %q -> %q: %v", surface, meaning, err)
+				}
+				for _, other := range spans {
+					if lo < other[1] && other[0] < hi {
+						t.Fatalf("another example card would mask a tap on %q", surface)
+					}
+				}
+				spans = append(spans, [2]int{lo, hi})
 			}
 			for _, chunk := range l.Chunks {
-				if _, _, err := lesson.CardRange(lang, l.Text, chunk.Surface, chunk.Start); err != nil {
-					t.Fatal(err)
-				}
+				check(chunk.Surface, chunk.Meaning, chunk.Start)
 			}
 			for _, u := range l.Uses {
-				if _, _, err := lesson.CardRange(lang, l.Text, u.Surface, u.Start); err != nil || u.Surface == l.Chunks[0].Surface {
-					t.Fatal("invalid or duplicate range", shape)
-				}
+				check(u.Surface, u.Meaning, u.Start)
 			}
 			if (lang == "ja") != (l.Reading != "") {
 				t.Fatal(lang, shape)
