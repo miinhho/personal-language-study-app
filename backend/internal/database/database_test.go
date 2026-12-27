@@ -104,6 +104,34 @@ func TestOpenEmptyFile(t *testing.T) {
 	}
 }
 
+func TestResumeInterruptedFirstLaunch(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "initial.sqlite")
+	db, err := connect(path, "mode=rwc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	provider, err := migrationProvider(db, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current, _, err := provider.GetVersions(ctx); err != nil || current != 0 {
+		t.Fatal(current, err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	if err := studySchema(ctx, reopened); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestBaselineMatchesUpgradedDatabases(t *testing.T) {
 	ctx := t.Context()
 	fresh, err := Open(ctx, filepath.Join(t.TempDir(), "fresh.sqlite"))

@@ -57,9 +57,20 @@ func checkStudyPath(ctx context.Context, path string) error {
 		return err
 	}
 	defer db.Close()
-	var empty bool
-	if err := db.QueryRowContext(ctx, "SELECT NOT EXISTS (SELECT 1 FROM sqlite_schema)").Scan(&empty); err != nil || empty {
+	var objects int
+	var gooseOnly bool
+	if err := db.QueryRowContext(ctx, `SELECT count(*), count(*)=1 AND min(name)='goose_db_version'
+		FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'`).Scan(&objects, &gooseOnly); err != nil || objects == 0 {
 		return err
+	}
+	// Goose commits the initial marker before applying the baseline. A first
+	// launch interrupted between those commits still has no application data.
+	if gooseOnly {
+		var initial bool
+		if err := db.QueryRowContext(ctx, `SELECT count(*)=1 AND min(version_id)=0 AND min(is_applied)=1
+			FROM goose_db_version`).Scan(&initial); err != nil || initial {
+			return err
+		}
 	}
 	return studySchema(ctx, db)
 }
