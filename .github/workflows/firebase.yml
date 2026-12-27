@@ -8,6 +8,7 @@ on:
       - 'backend/**'
       - '.github/workflows/firebase.yml'
   push:
+    branches: [main]
     paths:
       - 'firebase/**'
       - 'contracts/**'
