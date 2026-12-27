@@ -40,12 +40,16 @@ func TestOnlyNudgeRepeatedOpeningRoles(t *testing.T) {
 
 func TestProductionExampleMatchesLanguage(t *testing.T) {
 	for _, lang := range []string{"en", "ja"} {
-		prompt, err := Write(lang, plan.Assignment{Category: "교통"}, "")
+		prompt, err := Write(lang, plan.Assignment{Category: "업무"}, "")
 		if err != nil {
 			t.Fatal(err)
 		}
 		_, body, ok := strings.Cut(prompt, lessonFormat)
-		shape, _, end := strings.Cut(body, productionData)
+		shape, requestJSON, end := strings.Cut(body, productionData)
+		var actual request
+		if !end || json.Unmarshal([]byte(requestJSON), &actual) != nil || actual.Assignment.Category != "업무" || actual.Lang != lang {
+			t.Fatal("example replaced the real assignment", requestJSON)
+		}
 		var c lesson.Draft
 		if !ok || !end || json.Unmarshal([]byte(shape), &c) != nil || len(c.Lines) != 2 || c.Category != "교통" {
 			t.Fatal(shape)
@@ -54,11 +58,16 @@ func TestProductionExampleMatchesLanguage(t *testing.T) {
 			t.Fatal("missing example speaker or dictionary use", shape)
 		}
 		for _, l := range c.Lines {
-			if len(l.Chunks) == 0 || !strings.Contains(l.Text, l.Chunks[0].Surface) {
+			if len(l.Chunks) == 0 || l.Chunks[0].Meaning == l.Translation || l.Chunks[0].Surface == l.Text {
 				t.Fatal("missing selectable phrase", shape)
 			}
+			for _, chunk := range l.Chunks {
+				if _, _, err := lesson.CardRange(lang, l.Text, chunk.Surface, chunk.Start); err != nil {
+					t.Fatal(err)
+				}
+			}
 			for _, u := range l.Uses {
-				if !strings.Contains(l.Text, u.Surface) || u.Surface == l.Chunks[0].Surface {
+				if _, _, err := lesson.CardRange(lang, l.Text, u.Surface, u.Start); err != nil || u.Surface == l.Chunks[0].Surface {
 					t.Fatal("invalid or duplicate range", shape)
 				}
 			}
