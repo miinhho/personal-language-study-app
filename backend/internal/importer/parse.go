@@ -86,6 +86,11 @@ func Parse(ctx context.Context, lex *sql.DB, src io.Reader, requested string) (w
 		if !lesson.Korean(l.Translation) || (p.Lang == "ja" && !lesson.Kana(l.Reading)) {
 			return p, lesson.Invalid(path, "provide a Korean translation and Japanese kana reading when applicable")
 		}
+		if p.Lang == "ja" {
+			if err := lesson.CheckReading(ctx, lex, path+".reading", l.Text, l.Reading); err != nil {
+				return p, err
+			}
+		}
 		line := wire.Line{Mine: *l.Mine, Text: l.Text, Translation: l.Translation, Reading: l.Reading, Uses: []wire.Usage{}}
 		convert := func(u importUsage, path string, dictionary bool) (wire.Usage, error) {
 			if u.Start == nil || u.End == nil {

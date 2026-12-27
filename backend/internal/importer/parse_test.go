@@ -9,6 +9,21 @@ import (
 	"github.com/miinhho/personal-language-study-app/backend/internal/lessontest"
 )
 
+func TestParseRejectsInconsistentJapaneseReading(t *testing.T) {
+	db := lessontest.Lexicon(t)
+	if _, err := db.Exec(`ALTER TABLE forms ADD COLUMN reading TEXT;
+		INSERT INTO forms(lemma,reading,sense,ordinal) VALUES ('来週','らいしゅう','arrive',1)`); err != nil {
+		t.Fatal(err)
+	}
+	const data = `{"lang":"ja","title":"다음 주","lines":[
+		{"mine":true,"text":"来週です。","reading":"らいげつです。","translation":"다음 주예요.","uses":[]},
+		{"mine":false,"text":"はい。","reading":"はい。","translation":"네.","uses":[]}
+	]}`
+	if _, err := Parse(t.Context(), db, strings.NewReader(data), ""); err == nil || !strings.Contains(err.Error(), "lines[0].reading") {
+		t.Fatalf("unexpected result: %v", err)
+	}
+}
+
 func TestParsePreservesWireImport(t *testing.T) {
 	lex := lessontest.Lexicon(t)
 	category := lesson.Categories()[0]

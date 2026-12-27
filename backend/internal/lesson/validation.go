@@ -98,6 +98,14 @@ func (c Draft) Practice(ctx context.Context, lex *sql.DB, lang, id string, creat
 		}
 		if (lang == "ja" && !Kana(l.Reading)) || (lang == "en" && l.Reading != "") {
 			issues = append(issues, Invalid(path+".reading", "provide a kana reading for Japanese and no reading for English"))
+		} else if lang == "ja" {
+			if err := CheckReading(ctx, lex, path+".reading", l.Text, l.Reading); err != nil {
+				var defect *Defect
+				if !errors.As(err, &defect) {
+					return wire.Practice{}, err
+				}
+				issues = append(issues, err)
+			}
 		}
 		learnerUse = learnerUse || l.Mine && len(l.Uses) > 0
 		learnerChunk = learnerChunk || l.Mine && len(l.Chunks) > 0
