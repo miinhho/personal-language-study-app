@@ -20,8 +20,8 @@ const (
 // never prompts, credentials, or transport metadata. Oversized output is marked
 // as truncated and cannot contribute to verdict counts.
 func RecordStage(ctx context.Context, db *sql.DB, lang, runID, stage, payload string) error {
-	if stage != "producer" && stage != "reviewer" && stage != "coherence" {
-		return errors.New("expected a producer, reviewer or coherence output")
+	if stage != "producer" && stage != "reviewer" {
+		return errors.New("expected a producer or reviewer output")
 	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -77,7 +77,8 @@ type StageStat struct {
 	ValidJSON          int    `json:"validJson"`
 	Accepted           int    `json:"accepted"`
 	Rejected           int    `json:"rejected"`
-	RevisionRequests   int    `json:"revisionRequests,omitempty"`
+	Corrected          int    `json:"corrected"`
+	InvalidResponses   int    `json:"invalidResponses"`
 	Truncated          int    `json:"truncated"`
 	PublishedPractices int    `json:"publishedPractices,omitempty"`
 }
@@ -92,14 +93,18 @@ func StageStats(ctx context.Context, db *sql.DB, lang string) ([]StageStat, erro
         FROM generation_history WHERE lang=?1
     ), reports AS (
         SELECT stage,truncated,data,
-          CASE WHEN stage IN ('reviewer','coherence') THEN json_extract(data,'$.decision') END AS decision,
+          CASE WHEN stage='reviewer' THEN
+            CASE WHEN json_type(data,'$.invalidResponse') IS NOT NULL THEN 'invalid'
+                 ELSE json_extract(data,'$.decision') END
+          END AS decision,
           CASE WHEN stage='published_scene' THEN json_extract(data,'$.practiceId') END AS practice
         FROM outputs
     )
     SELECT stage,count(*),count(data),sum(truncated),
         count(*) FILTER (WHERE decision='approve'),
         count(*) FILTER (WHERE decision='reject'),
-        count(*) FILTER (WHERE decision='revise'),
+        count(*) FILTER (WHERE decision='correct'),
+        count(*) FILTER (WHERE decision='invalid'),
         count(DISTINCT p.id)
     FROM reports r LEFT JOIN practices p ON p.id=r.practice AND p.lang=?1
     GROUP BY stage ORDER BY stage`, lang)
@@ -110,7 +115,7 @@ func StageStats(ctx context.Context, db *sql.DB, lang string) ([]StageStat, erro
 	stats := []StageStat{}
 	for rows.Next() {
 		var s StageStat
-		if err := rows.Scan(&s.Stage, &s.Outputs, &s.ValidJSON, &s.Truncated, &s.Accepted, &s.Rejected, &s.RevisionRequests, &s.PublishedPractices); err != nil {
+		if err := rows.Scan(&s.Stage, &s.Outputs, &s.ValidJSON, &s.Truncated, &s.Accepted, &s.Rejected, &s.Corrected, &s.InvalidResponses, &s.PublishedPractices); err != nil {
 			return nil, err
 		}
 		stats = append(stats, s)

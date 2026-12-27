@@ -18,8 +18,9 @@ func TestStageHistoryStatsAndRetention(t *testing.T) {
 	}
 	defer db.Close()
 	for _, payload := range []string{
-		`{"decision":"revise"}`,
-		`{"invalidResponse":"broken"}`, `broken`, strings.Repeat("한", maxStageBytes),
+		`{"decision":"approve"}`,
+		`{"invalidResponse":"broken"}`, `broken`,
+		`{"decision":"correct","reason":"번역","draft":{"title":"` + strings.Repeat("한", maxStageBytes) + `"}}`,
 	} {
 		if err := RecordStage(ctx, db, "en", "run", "reviewer", payload); err != nil {
 			t.Fatal(err)
@@ -29,7 +30,7 @@ func TestStageHistoryStatsAndRetention(t *testing.T) {
 		t.Fatal(err)
 	}
 	stats, err := StageStats(ctx, db, "en")
-	if err != nil || len(stats) != 1 || stats[0] != (StageStat{Stage: "reviewer", Outputs: 4, ValidJSON: 2, RevisionRequests: 1, Truncated: 1}) {
+	if err != nil || len(stats) != 1 || stats[0] != (StageStat{Stage: "reviewer", Outputs: 4, ValidJSON: 2, Accepted: 1, InvalidResponses: 1, Truncated: 1}) {
 		t.Fatalf("stats: %+v %v", stats, err)
 	}
 	if err := RecordStage(ctx, db, "en", "run", "published_scene", `{}`); err == nil {
@@ -152,10 +153,9 @@ func TestReviewDecisionsStaySeparateFromPublication(t *testing.T) {
 	for _, row := range []struct{ stage, body string }{
 		{"producer", `{"lines":[],"decision":"approve"}`},
 		{"reviewer", `{"decision":"approve"}`},
-		{"reviewer", `{"decision":"reject"}`},
-		{"coherence", `{"decision":"revise","report":{"gap":"답변 누락"}}`},
-		{"coherence", `{"decision":"approve","report":{"gap":""}}`},
-		{"coherence", `{"invalidResponse":"not JSON"}`},
+		{"reviewer", `{"decision":"reject","reason":"대화 흐름"}`},
+		{"reviewer", `{"decision":"correct","reason":"번역","draft":{"title":"수정본"}}`},
+		{"reviewer", `{"invalidResponse":"not JSON"}`},
 	} {
 		if err := RecordStage(ctx, db, "en", "run", row.stage, row.body); err != nil {
 			t.Fatal(err)
@@ -163,11 +163,15 @@ func TestReviewDecisionsStaySeparateFromPublication(t *testing.T) {
 	}
 	stats, err := StageStats(ctx, db, "en")
 	want := []StageStat{
-		{Stage: "coherence", Outputs: 3, ValidJSON: 3, Accepted: 1, RevisionRequests: 1},
 		{Stage: "producer", Outputs: 1, ValidJSON: 1},
-		{Stage: "reviewer", Outputs: 2, ValidJSON: 2, Accepted: 1, Rejected: 1},
+		{Stage: "reviewer", Outputs: 4, ValidJSON: 4, Accepted: 1, Rejected: 1, Corrected: 1, InvalidResponses: 1},
 	}
 	if err != nil || !slices.Equal(stats, want) {
 		t.Fatal(stats, err)
+	}
+	var title string
+	if err := db.QueryRowContext(ctx, `SELECT json_extract(payload,'$.draft.title') FROM generation_history
+        WHERE stage='reviewer' AND json_extract(payload,'$.decision')='correct'`).Scan(&title); err != nil || title != "수정본" {
+		t.Fatalf("corrected draft missing from history: %q %v", title, err)
 	}
 }
