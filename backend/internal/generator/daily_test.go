@@ -52,7 +52,7 @@ func writeLesson(t *testing.T, prompt string, n int) string {
 	return string(data)
 }
 
-const approveLesson = `{"listeners":[["친구"],["나"]],"quotedAudience":[],"categoryConflict":"","participants":["친구","나"],"literal":"Meeting","setup":"","dialogue":"","cards":"","replace":false}`
+const approveLesson = `{"listeners":[["B"],["A"]],"quotedAudience":[],"categoryConflict":"","participants":["B","A"],"literal":"Meeting","setup":"","dialogue":"","cards":[],"replace":false}`
 
 func TestInterruptedRevisionResumesOnlyItsOwnSlot(t *testing.T) {
 	ctx := t.Context()
@@ -72,7 +72,7 @@ func TestInterruptedRevisionResumesOnlyItsOwnSlot(t *testing.T) {
 			}
 			return writeLesson(t, prompt, calls), nil
 		case 2:
-			return `{"listeners":[["친구"],["나"]],"quotedAudience":[],"categoryConflict":"","participants":["친구","나"],"literal":"Meeting","setup":"","dialogue":"Clarify the request","cards":"","replace":false}`, nil
+			return `{"listeners":[["B"],["A"]],"quotedAudience":[],"categoryConflict":"","participants":["B","A"],"literal":"Meeting","setup":"","dialogue":"Clarify the request","cards":[],"replace":false}`, nil
 		case 4:
 			return "", lost
 		case 5, 7, 9:
@@ -290,7 +290,7 @@ func TestReplacementAvoidsRejectedPremiseAfterRestart(t *testing.T) {
 			}
 			return writeLesson(t, prompt, calls), nil
 		case 2:
-			return `{"listeners":[["친구"],["나"]],"quotedAudience":[],"categoryConflict":"","participants":["친구","나"],"literal":"At school","setup":"wrong category","cards":"","dialogue":"","replace":true}`, nil
+			return `{"listeners":[["B"],["A"]],"quotedAudience":[],"categoryConflict":"","participants":["B","A"],"literal":"At school","setup":"wrong category","cards":[],"dialogue":"","replace":true}`, nil
 		case 3, 4:
 			if !strings.Contains(prompt, "wrong category") || !strings.Contains(prompt, "친구에게 도움을 부탁하는 상황") || strings.Contains(prompt, `"prior":`) {
 				t.Fatal(prompt)
@@ -314,7 +314,7 @@ func TestReplacementAvoidsRejectedPremiseAfterRestart(t *testing.T) {
 func TestReplacementReceivesItsOwnEditorialBudget(t *testing.T) {
 	db, lex := dailyTestDB(t)
 	calls := 0
-	revise := strings.Replace(approveLesson, `"cards":""`, `"cards":"Fix cards"`, 1)
+	revise := strings.Replace(approveLesson, `"dialogue":""`, `"dialogue":"Fix dialogue"`, 1)
 	source := Publisher{Request: func(_ context.Context, prompt string) (string, error) {
 		calls++
 		switch calls {
@@ -358,11 +358,36 @@ func TestInconsistentCastRetriesReviewOnly(t *testing.T) {
 		}
 		reviews++
 		if reviews == 1 {
-			return strings.Replace(approveLesson, `[["친구"]`, `[["직원"]`, 1), nil
+			return strings.Replace(approveLesson, `[["B"]`, `[["C"]`, 1), nil
 		}
 		return approveLesson, nil
 	}}
 	if err := source.Daily(t.Context(), db, lex, "en"); err != nil || written != 3 || reviews != 4 {
 		t.Fatal(written, reviews, err)
+	}
+}
+
+func TestInvalidReportBudgetBelongsToReviewedVersion(t *testing.T) {
+	db, lex := dailyTestDB(t)
+	writes, reviews := 0, 0
+	source := Publisher{Request: func(_ context.Context, prompt string) (string, error) {
+		if strings.HasPrefix(prompt, "Produce one") {
+			writes++
+			if writes == 2 && !strings.HasPrefix(prompt, "Produce one corrected") {
+				t.Fatal("discarded valid draft")
+			}
+			return writeLesson(t, prompt, writes), nil
+		}
+		reviews++
+		switch reviews {
+		case 1, 3:
+			return "{}", nil
+		case 2:
+			return strings.Replace(approveLesson, `"dialogue":""`, `"dialogue":"clarify timing"`, 1), nil
+		}
+		return approveLesson, nil
+	}}
+	if err := source.Daily(t.Context(), db, lex, "en"); err != nil || writes != 4 || reviews != 6 {
+		t.Fatal(writes, reviews, err)
 	}
 }

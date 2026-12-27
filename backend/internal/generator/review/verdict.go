@@ -27,15 +27,15 @@ type Verdict struct {
 }
 
 type reviewReport struct {
-	Listeners        [][]string `json:"listeners"`
-	QuotedAudience   []string   `json:"quotedAudience"`
-	CategoryConflict *string    `json:"categoryConflict"`
-	Participants     []string   `json:"participants"`
-	Literal          string     `json:"literal"`
-	Setup            *string    `json:"setup"`
-	Dialogue         *string    `json:"dialogue"`
-	Cards            *string    `json:"cards"`
-	Replace          *bool      `json:"replace"`
+	Listeners        [][]string    `json:"listeners"`
+	QuotedAudience   []string      `json:"quotedAudience"`
+	CategoryConflict *string       `json:"categoryConflict"`
+	Participants     []string      `json:"participants"`
+	Literal          string        `json:"literal"`
+	Setup            *string       `json:"setup"`
+	Dialogue         *string       `json:"dialogue"`
+	Cards            []cardFinding `json:"cards"`
+	Replace          *bool         `json:"replace"`
 }
 
 func Parse(raw string, lines []wire.Line) (Verdict, error) {
@@ -53,8 +53,8 @@ func Parse(raw string, lines []wire.Line) (Verdict, error) {
 		if slices.Contains(report.Participants[:i], person) {
 			return Verdict{}, errors.New("duplicate participant")
 		}
-		if strings.TrimSpace(person) == "" {
-			return Verdict{}, errors.New("empty participant")
+		if len(person) != 1 || person[0] < 'A' || person[0] > 'Z' {
+			return Verdict{}, errors.New("invalid participant ID")
 		}
 	}
 	if len(report.Listeners) != len(lines) {
@@ -78,30 +78,33 @@ func Parse(raw string, lines []wire.Line) (Verdict, error) {
 			}
 		}
 	}
-	// A speaker may have several consecutive turns. With two live roles,
-	// speaker identity must still correspond one-to-one with listener identity.
-	if len(report.Participants) == 2 && len(lines) > 0 && len(findings) == 0 {
-		for i := 1; i < len(lines); i++ {
-			sameSpeaker := lines[i].Mine == lines[0].Mine
-			sameListener := report.Listeners[i][0] == report.Listeners[0][0]
-			if sameSpeaker != sameListener {
-				if *report.Dialogue == "" {
-					return Verdict{}, errors.New("listener audit contradicts the speaker assignments without a dialogue finding")
-				}
-				break
+	if !slices.Contains(report.Participants, "A") || !slices.Contains(report.Participants, "B") {
+		return Verdict{}, errors.New("missing speaker ID")
+	}
+	if len(report.Participants) == 2 && len(findings) == 0 {
+		for i, line := range lines {
+			if report.Listeners[i][0] == speakerID(line) && *report.Dialogue == "" {
+				return Verdict{}, errors.New("listener audit contradicts the speaker assignments without a dialogue finding")
 			}
 		}
 	}
 	if len(report.Participants) != 2 {
 		findings = append(findings, "두 사람만 서로에게 말하도록 대사를 고치세요. 발화와 청자에서 식별한 역할: "+strings.Join(report.Participants, ", "))
 	}
-	for _, issue := range []string{*report.CategoryConflict, *report.Setup, *report.Dialogue, *report.Cards} {
+	for _, issue := range []string{*report.CategoryConflict, *report.Setup, *report.Dialogue} {
 		if issue != "" {
 			if strings.TrimSpace(issue) == "" {
 				return Verdict{}, errors.New("blank review finding")
 			}
 			findings = append(findings, issue)
 		}
+	}
+	for _, card := range report.Cards {
+		feedback, err := card.feedback(lines)
+		if err != nil {
+			return Verdict{}, err
+		}
+		findings = append(findings, feedback)
 	}
 	v := Verdict{Decision: Approve, Review: report, Feedback: strings.Join(findings, "\n")}
 	if *report.Replace && len(findings) == 0 {

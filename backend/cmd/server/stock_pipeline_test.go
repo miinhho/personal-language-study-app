@@ -109,11 +109,11 @@ func (a *serverAdapter) generate(ctx context.Context, prompt string) (string, er
 				var n int
 				fmt.Sscan(m[1], &n)
 				if n%17 == 0 {
-					return `{"listeners":[["친구"],["나"]],"quotedAudience":[],"categoryConflict":"","participants":["친구","나"],"literal":"Meeting","setup":"","dialogue":"대화의 목적을 더 분명히 하세요.","cards":"","replace":false}`, nil
+					return `{"listeners":[["A"],["B"]],"quotedAudience":[],"categoryConflict":"","participants":["B","A"],"literal":"Meeting","setup":"","dialogue":"대화의 목적을 더 분명히 하세요.","cards":[],"replace":false}`, nil
 				}
 			}
 		}
-		return `{"listeners":[["친구"],["나"]],"quotedAudience":[],"categoryConflict":"","participants":["친구","나"],"literal":"Meeting","setup":"","dialogue":"","cards":"","replace":false}`, nil
+		return `{"listeners":[["A"],["B"]],"quotedAudience":[],"categoryConflict":"","participants":["B","A"],"literal":"Meeting","setup":"","dialogue":"","cards":[],"replace":false}`, nil
 	}
 	return "", fmt.Errorf("unexpected prompt %.80s", prompt)
 }

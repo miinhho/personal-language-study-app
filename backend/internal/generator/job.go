@@ -66,6 +66,8 @@ func (j *job) acceptDraft(raw string) bool {
 		j.Feedback = strings.TrimSpace(j.Feedback + "\nReturn one complete JSON dialogue matching the contract. " + err.Error())
 		return true
 	}
+	// Malformed reports are counted per reviewed draft, never across edits.
+	j.InvalidReview = false
 	j.Draft = &draft
 	j.Feedback = ""
 	return true

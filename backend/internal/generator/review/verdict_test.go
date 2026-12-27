@@ -1,6 +1,7 @@
 package review
 
 import (
+	"encoding/json/v2"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 	"strings"
 	"testing"
@@ -8,10 +9,10 @@ import (
 
 var exchange = []wire.Line{{Mine: true}, {Mine: false}}
 
-const approveLesson = `{"listeners":[["친구"],["나"]],"quotedAudience":[],"categoryConflict":"","participants":["친구","나"],"literal":"Meeting","setup":"","dialogue":"","cards":"","replace":false}`
+const approveLesson = `{"listeners":[["B"],["A"]],"quotedAudience":[],"categoryConflict":"","participants":["B","A"],"literal":"Meeting","setup":"","dialogue":"","cards":[],"replace":false}`
 
 func TestEveryReviewViewMustPass(t *testing.T) {
-	for _, field := range []string{"setup", "dialogue", "cards"} {
+	for _, field := range []string{"setup", "dialogue"} {
 		key := `"` + field + `":""`
 		issue := strings.Replace(approveLesson, key, `"`+field+`":"repair"`, 1)
 		if v, err := Parse(issue, exchange); err != nil || v.Decision != "revise" || v.Feedback != "repair" {
@@ -27,9 +28,9 @@ func TestEveryReviewViewMustPass(t *testing.T) {
 }
 
 func TestAuditIncludesSilentAddressees(t *testing.T) {
-	raw := strings.Replace(approveLesson, `["친구","나"]`, `["친구","나","직원"]`, 1)
+	raw := strings.Replace(approveLesson, `["B","A"]`, `["B","A","C"]`, 1)
 	v, err := Parse(raw, exchange)
-	if err != nil || v.Decision != "revise" || !strings.Contains(v.Feedback, "직원") {
+	if err != nil || v.Decision != "revise" || !strings.Contains(v.Feedback, "C") {
 		t.Fatal(v, err)
 	}
 }
@@ -46,11 +47,11 @@ func TestCategoryConflictNeedsReplacementAndQuotedAudienceIsSeparate(t *testing.
 }
 
 func TestOneBubbleCannotAddressTwoListeners(t *testing.T) {
-	raw := strings.Replace(approveLesson, `[["친구"]`, `[["친구","직원"]`, 1)
+	raw := strings.Replace(approveLesson, `[["B"]`, `[["B","C"]`, 1)
 	if _, err := Parse(raw, exchange); err == nil {
 		t.Fatal("inconsistent cast accepted")
 	}
-	raw = strings.Replace(raw, `"participants":["친구","나"]`, `"participants":["친구","나","직원"]`, 1)
+	raw = strings.Replace(raw, `"participants":["B","A"]`, `"participants":["B","A","C"]`, 1)
 	if v, err := Parse(raw, exchange); err != nil || v.Decision != "revise" {
 		t.Fatal(v, err)
 	}
@@ -60,14 +61,14 @@ func TestOneBubbleCannotAddressTwoListeners(t *testing.T) {
 }
 
 func TestInconsistentListenerAcrossTurnsRequiresFreshReview(t *testing.T) {
-	raw := strings.Replace(approveLesson, `[["친구"],["나"]]`, `[["친구"],["나"],["직원"]]`, 1)
+	raw := strings.Replace(approveLesson, `[["B"],["A"]]`, `[["B"],["A"],["C"]]`, 1)
 	if _, err := Parse(raw, []wire.Line{{Mine: true}, {}, {Mine: true}}); err == nil {
 		t.Fatal("unknown live listener accepted")
 	}
 }
 
 func TestListenersTrackSpeakerIdentityAcrossConsecutiveTurns(t *testing.T) {
-	raw := strings.Replace(approveLesson, `[["친구"],["나"]]`, `[["친구"],["친구"],["나"]]`, 1)
+	raw := strings.Replace(approveLesson, `[["B"],["A"]]`, `[["B"],["B"],["A"]]`, 1)
 	if v, err := Parse(raw, []wire.Line{{Mine: true}, {Mine: true}, {}}); err != nil || v.Decision != Approve {
 		t.Fatal(v, err)
 	}
@@ -78,5 +79,34 @@ func TestListenersTrackSpeakerIdentityAcrossConsecutiveTurns(t *testing.T) {
 	corrected := strings.Replace(raw, `"dialogue":""`, `"dialogue":"발화자 표시가 잘못됨"`, 1)
 	if v, err := Parse(corrected, alternating); err != nil || v.Decision != Revise {
 		t.Fatal(v, err)
+	}
+}
+
+func TestOnlyGroundedCardFindingsReachEditor(t *testing.T) {
+	lines := []wire.Line{{Mine: true, Text: "I can stay here.", Chunks: []wire.Usage{{Surface: "stay here", Meaning: "여기 머무르다"}}}, {}}
+	for _, tc := range []struct {
+		field, surface, replacement string
+		valid                       bool
+	}{
+		{"boundary", "stay here", "I can stay here.", true},
+		{"boundary", "stay here", "stay here", false},
+		{"boundary", "stay here", "stay there", false},
+		{"meaning", "stay here", "여기 머무르다", false},
+		{"missing", "stay here", "여기 머물다", false},
+		{"missing", "there", "저기", false},
+		{"missing", "I can stay here.", "여기 머무를 수 있어요.", true},
+		{"remove", "stay here", "", true},
+	} {
+		line := 0
+		finding := cardFinding{&line, tc.surface, tc.field, tc.replacement, "explain"}
+		data, err := json.Marshal([]cardFinding{finding})
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw := strings.Replace(approveLesson, `"cards":[]`, `"cards":`+string(data), 1)
+		v, err := Parse(raw, lines)
+		if tc.valid != (err == nil) || err == nil && (v.Decision != Revise || !strings.Contains(v.Feedback, tc.surface)) {
+			t.Fatal(tc, v, err)
+		}
 	}
 }

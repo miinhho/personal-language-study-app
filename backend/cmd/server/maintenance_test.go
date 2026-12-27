@@ -240,7 +240,7 @@ func firstRejected(a *serverAdapter, n int) func(context.Context, string) (strin
 	return func(ctx context.Context, prompt string) (string, error) {
 		raw, err := a.generate(ctx, prompt)
 		if err == nil && strings.HasPrefix(prompt, "Review one") && a.reviews <= n {
-			return `{"listeners":[["친구"],["나"]],"quotedAudience":[],"categoryConflict":"","participants":["친구","나"],"literal":"확인을 부탁한다.","setup":"","dialogue":"대화 목적이 불분명합니다.","cards":"","replace":true}`, nil
+			return `{"listeners":[["A"],["B"]],"quotedAudience":[],"categoryConflict":"","participants":["B","A"],"literal":"확인을 부탁한다.","setup":"","dialogue":"대화 목적이 불분명합니다.","cards":[],"replace":true}`, nil
 		}
 		return raw, err
 	}

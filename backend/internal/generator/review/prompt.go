@@ -23,17 +23,21 @@ Use the three views in order:
 Disambiguate each dictionary use independently. Read the original and compare the competing entries for that lemma, their definitions, examples and parts of speech. Select the closest sense for the actors, objects and action before comparing the proposed ID. A fluent Korean gloss can hide a wrong sense. Report incompatible senses under cards with the correct ID and definition, using study lookup if necessary. Allow genuinely synonymous senses.
 
 Return one JSON object. Include every key, even empty arrays, empty strings and false:
-{"quotedAudience":[],"listeners":[["..."]],"participants":["...","..."],"categoryConflict":"","literal":"...","setup":"","dialogue":"","cards":"","replace":false}
+{"quotedAudience":[],"listeners":[["..."]],"participants":["...","..."],"categoryConflict":"","literal":"...","setup":"","dialogue":"","cards":[],"replace":false}
 - quotedAudience: array of Korean role names addressed ONLY inside quoted speech, sample wording, or a document being discussed. Use [] when absent. These people are outside the conversation.
-- listeners: one array for EACH transcript line in order. Inside each, list the actual live recipient of EVERY spoken sentence in order using stable role names. Determine recipients from how each sentence is phrased and what action it asks of its listener. A speaker can answer one person and then address somebody else without a line break. Keep reported or quoted words within the enclosing speaker’s conversation.
-- participants: array of Korean role names who actually speak or are directly addressed in the live exchange, including any silent listener addressed in person. Do not count quotedAudience, people merely mentioned or hypothetical future readers. Use one unique role name per person. Include every live listener using exactly the same names as in listeners. Check whether the addressee changes even within a single turn.
+- listeners: one array for EACH transcript line in order. Inside each, list the actual live recipient of EVERY spoken sentence in order using only stable speaker IDs from speakerIds. Use additional IDs C, D, etc. for live outsiders. A listener is the person addressed, never the speaker. Determine recipients from how each sentence is phrased and what action it asks of its listener. A speaker can answer one person and then address somebody else without a line break. Keep reported or quoted words within the enclosing speaker’s conversation.
+- participants: array of distinct IDs for all people who actually speak or are directly addressed in the live exchange, including any silent listener addressed in person. Do not count quotedAudience, people merely mentioned or hypothetical future readers. Use only IDs A, B, C, etc. in both participants and listeners, never free-text descriptions. Check whether the addressee changes even within a single turn.
 - categoryConflict: use an empty string if the assigned category is plausible or outside this catalog. Overlap is normal. Only for a clearly misplaced main activity, write a concise Korean reason here. The PC will replace the entire premise. Never instruct the editor to change categories, and keep category findings out of all other fields.
 - literal: translate ONLY the Korean introduction literally into the target language. Preserve its exact claims even if incorrect. Do not silently fix it using the dialogue.
 - setup: compare that literal rendering to the original exchange. Report any misleading action, contradictory timing, unsupported outcome or spoiler.
 - dialogue: report issues in conversation, translations, readings or metadata.
-- cards: report issues in coverage, standalone usefulness, boundaries, glosses or dictionary senses.
+- cards: array of material defects. Inspect ALL cards now. Return [] when correct. For each defect use {"line":0,"surface":"verbatim excerpt","field":"boundary","replacement":"corrected excerpt","reason":"Korean explanation"}. Line index starts at 0. Use these fields:
+  boundary: copy the existing card surface exactly, then supply a DIFFERENT exact excerpt of that line, including the complement needed for a complete thought. If there is no viable excerpt, use remove with an empty replacement.
+  meaning: supply the corrected Korean gloss for the existing surface. sense: give the correct dictionary ID or use remove if no suitable entry exists.
+  missing: only for a key construction absent from a substantive learner turn or an idiom whose meaning would otherwise be misunderstood. Quote a complete standalone excerpt from the line and give its Korean gloss as replacement. An existing complete card that covers the expression is sufficient. Never request an incomplete fragment as a separate card.
+  Check that each proposed change differs from the supplied card. Do not list correct cards, optional additions, alternative wordings or doubts.
 - replace: boolean, true only when the premise itself must be replaced.
-Finish all three checks even after finding a problem. Quote exact substrings of the transcript for card boundaries. For each of setup, dialogue and cards, write an empty string when sound or one concise Korean string identifying all material problems and how to fix them. The introduction may establish plausible background not repeated in speech. Report actual contradictions, not merely absent detail. Do not flag optional extra cards, natural ellipsis or wording preferences. Equivalent idiomatic wording is fine. Do not include a verdict, explanations outside the JSON or a rewritten dialogue.
+Finish all three checks even after finding a problem. Quote exact substrings of the transcript for card boundaries. For each of setup and dialogue, write an empty string when sound or one concise Korean string identifying all material problems and how to fix them. The introduction may establish plausible background not repeated in speech. Report actual contradictions, not merely absent detail. Do not flag optional extra cards, natural ellipsis or wording preferences. Equivalent idiomatic wording is fine. Do not include a verdict, explanations outside the JSON or a rewritten dialogue.
 Review data: `
 
 // Keep dictionary facts separate from the author's proposed Korean glosses.
@@ -76,10 +80,11 @@ func reviewPrompt(ctx context.Context, lex *sql.DB, p wire.Practice, recent []st
 		Front string `json:"front"`
 		Back  string `json:"back"`
 	}
-	var transcript []string
+	var transcript, speakerIDs []string
 	var cards []card
 	for _, line := range p.Lines {
 		transcript = append(transcript, line.Text)
+		speakerIDs = append(speakerIDs, speakerID(line))
 		for _, chunk := range line.Chunks {
 			cards = append(cards, card{chunk.Surface, chunk.Meaning})
 		}
@@ -88,12 +93,13 @@ func reviewPrompt(ctx context.Context, lex *sql.DB, p wire.Practice, recent []st
 		Catalog      []string                        `json:"catalog"`
 		Introduction string                          `json:"introduction"`
 		Transcript   []string                        `json:"transcript"`
+		SpeakerIDs   []string                        `json:"speakerIds"`
 		Cards        []card                          `json:"cards"`
 		Lang         string                          `json:"lang"`
 		Recent       []string                        `json:"recent,omitempty"`
 		Dictionary   map[string]lexicon.UsageContext `json:"dictionary"`
 		Dialogue     lesson.Draft                    `json:"dialogue"`
-	}{lesson.Categories(), p.Situation, transcript, cards, p.Lang, recent, entries, lesson.FromPractice(p)})
+	}{lesson.Categories(), p.Situation, transcript, speakerIDs, cards, p.Lang, recent, entries, lesson.FromPractice(p)})
 	if err != nil {
 		return "", err
 	}
@@ -106,4 +112,11 @@ func Prompt(ctx context.Context, db, lex *sql.DB, p wire.Practice) (string, erro
 		return "", err
 	}
 	return reviewPrompt(ctx, lex, p, h.RecentSituations)
+}
+
+func speakerID(line wire.Line) string {
+	if line.Mine {
+		return "A"
+	}
+	return "B"
 }

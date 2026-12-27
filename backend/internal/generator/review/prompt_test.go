@@ -43,6 +43,7 @@ func TestReviewPromptUsesSelectedDictionarySense(t *testing.T) {
 	var data struct {
 		Introduction string
 		Transcript   []string
+		SpeakerIDs   []string
 		Cards        []struct{ Front, Back string }
 		Lang         string
 		Dialogue     lesson.Draft
@@ -51,6 +52,9 @@ func TestReviewPromptUsesSelectedDictionarySense(t *testing.T) {
 	}
 	if err := json.Unmarshal([]byte(raw), &data); err != nil {
 		t.Fatal(err)
+	}
+	if strings.Join(data.SpeakerIDs, "") != "AB" {
+		t.Fatal(data.SpeakerIDs)
 	}
 	if data.Introduction != p.Situation || len(data.Transcript) != 2 || data.Transcript[0] != p.Lines[0].Text || data.Transcript[1] != p.Lines[1].Text || len(data.Cards) == 0 || data.Cards[0].Front != p.Lines[0].Chunks[0].Surface || data.Cards[0].Back != "찍어도 될까요?" {
 		t.Fatal(raw)

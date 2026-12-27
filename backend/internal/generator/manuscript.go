@@ -121,7 +121,7 @@ func (m *manuscript) assess(ctx context.Context, p wire.Practice) (review.Verdic
 	verdict, parseErr := review.Parse(raw, p.Lines)
 	var record any = verdict
 	if parseErr != nil {
-		record = map[string]string{"invalidResponse": raw}
+		record = map[string]string{"invalidResponse": raw, "reason": parseErr.Error()}
 	}
 	data, err := json.Marshal(record)
 	if err != nil {
