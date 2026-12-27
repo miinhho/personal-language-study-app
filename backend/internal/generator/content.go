@@ -201,62 +201,102 @@ func (c Content) practice(ctx context.Context, lex *sql.DB, lang, id string, cre
 	if lang != "en" && lang != "ja" {
 		return p, contentError("lang", "expected en or ja")
 	}
-	if !contentKorean(c.Title) || !contentKorean(c.Situation) {
-		return p, contentError("metadata", "title and situation must be Korean")
-	}
-	if c.Category != category || !slices.Contains(categories(), category) {
-		return p, contentError("category", "expected assigned category %q", category)
-	}
 	if len(c.Lines) < 2 || len(c.Lines) > 8 {
 		return p, contentError("lines", "expected 2–8 lines")
+	}
+	// The editor gets one contract repair. Report independent defects together,
+	// but never spend that repair on a database failure.
+	var issues []error
+	if !contentKorean(c.Title) {
+		issues = append(issues, contentError("title", "write the title in Korean"))
+	}
+	if !contentKorean(c.Situation) {
+		issues = append(issues, contentError("situation", "write the introduction in Korean"))
+	}
+	if c.Category != category || !slices.Contains(categories(), category) {
+		issues = append(issues, contentError("category", "expected assigned category %q", category))
 	}
 	var learnerUse, learnerChunk bool
 	for i, l := range c.Lines {
 		path := fmt.Sprintf("lines[%d]", i)
-		if strings.TrimSpace(l.Text) == "" || !utf8.ValidString(l.Text) || !contentKorean(l.Translation) {
-			return p, contentError(path, "provide original text and Korean translation")
+		if !contentKorean(l.Translation) {
+			issues = append(issues, contentError(path+".translation", "provide a Korean translation"))
 		}
 		if (lang == "ja" && !contentKana(l.Reading)) || (lang == "en" && l.Reading != "") {
-			return p, contentError(path+".reading", "provide a kana reading for Japanese and no reading for English")
+			issues = append(issues, contentError(path+".reading", "provide a kana reading for Japanese and no reading for English"))
+		}
+		learnerUse = learnerUse || l.Mine && len(l.Uses) > 0
+		learnerChunk = learnerChunk || l.Mine && len(l.Chunks) > 0
+		if strings.TrimSpace(l.Text) == "" || !utf8.ValidString(l.Text) {
+			issues = append(issues, contentError(path+".text", "provide the original utterance"))
+			continue
 		}
 		line := wire.Line{Mine: l.Mine, Text: l.Text, Translation: l.Translation, Reading: l.Reading, Uses: []wire.Usage{}}
 		for j, u := range l.Uses {
 			up := fmt.Sprintf("%s.uses[%d]", path, j)
 			start, end, err := contentRange(l.Text, u.Surface, u.Start)
 			if err != nil {
-				return p, &ContentError{Path: up, Err: err}
+				issues = append(issues, quoteError(up, l.Text, u.Surface, err))
+				continue
 			}
 			use := wire.Usage{Start: start, End: end, Surface: u.Surface, Lemma: u.Lemma, Sense: u.Sense, Meaning: u.Meaning}
 			if err := contentDictionary(ctx, lex, lang, up, use); err != nil {
-				return p, err
+				var defect *ContentError
+				if !errors.As(err, &defect) {
+					return wire.Practice{}, err
+				}
+				issues = append(issues, defect)
+				continue
 			}
 			line.Uses = append(line.Uses, use)
-			learnerUse = learnerUse || l.Mine
+		}
+		contentSort(line.Uses)
+		type span struct{ start, end int }
+		seen := make(map[span]bool)
+		for j, u := range line.Uses {
+			if j > 0 && u.Start < line.Uses[j-1].End {
+				issues = append(issues, contentError(path+".uses", "%q overlaps %q. Choose one dictionary entry for the same text", u.Surface, line.Uses[j-1].Surface))
+			}
+			seen[span{u.Start, u.End}] = true
+		}
+		if len(l.Chunks) > 8 {
+			issues = append(issues, contentError(path+".chunks", "keep at most eight distinct phrases"))
 		}
 		for j, chunk := range l.Chunks {
 			cp := fmt.Sprintf("%s.chunks[%d]", path, j)
+			if !contentKorean(chunk.Meaning) {
+				issues = append(issues, contentError(cp+".meaning", "provide a Korean contextual meaning"))
+			}
 			start, end, quoted, err := phraseRange(l.Text, chunk.Surface, chunk.Start)
 			if err != nil {
-				return p, &ContentError{Path: cp, Err: err}
+				issues = append(issues, quoteError(cp, l.Text, chunk.Surface, err))
+				continue
 			}
-			if !contentKorean(chunk.Meaning) {
-				return p, contentError(cp, "provide a Korean contextual meaning")
+			if seen[span{start, end}] {
+				issues = append(issues, contentError(cp+".surface", "%q duplicates another card. Choose a different complete phrase from %q", quoted, l.Text))
+				continue
 			}
+			seen[span{start, end}] = true
 			line.Chunks = append(line.Chunks, wire.Usage{Start: start, End: end, Surface: quoted, Lemma: quoted,
 				Sense: fmt.Sprintf("chunk:%s:%d:%d:%d", id, i, start, end), Meaning: chunk.Meaning})
-			learnerChunk = learnerChunk || l.Mine
 		}
-		contentSort(line.Uses)
 		contentSort(line.Chunks)
 		p.Lines = append(p.Lines, line)
 	}
 	if !learnerUse || !learnerChunk {
-		return p, contentError("lines", "include at least one dictionary use and one contextual chunk on learner turns")
+		issues = append(issues, contentError("lines", "include at least one dictionary use and one contextual chunk on learner turns"))
+	}
+	if len(issues) != 0 {
+		return wire.Practice{}, errors.Join(issues...)
 	}
 	if err := p.Validate(); err != nil {
 		return p, &ContentError{Path: "practice", Err: err}
 	}
 	return p, nil
+}
+
+func quoteError(path, text, surface string, err error) error {
+	return contentError(path+".surface", "%v: %q in %q. Copy an exact span from this utterance, without placeholders, and match its Korean meaning", err, surface, text)
 }
 
 // contentFromPractice removes storage coordinates and synthetic chunk IDs from

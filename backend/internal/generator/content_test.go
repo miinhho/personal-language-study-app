@@ -124,6 +124,35 @@ func TestContentJSONRequiresExplicitFields(t *testing.T) {
 	}
 }
 
+func TestContractRepairReportsIndependentDefectsTogether(t *testing.T) {
+	lex := contentTestLex(t)
+	c := Content{Title: "電車", Category: categories()[0], Situation: "역으로 가는 길",
+		Lines: []ContentLine{
+			{Mine: true, Text: "間に合うよ。", Translation: "시간에 맞출 수 있어.",
+				Uses:   []ContentUse{{Surface: "間に合う", Lemma: "間に合う", Sense: "unknown", Meaning: "시간에 맞추다"}},
+				Chunks: []ContentChunk{{Surface: "〜合うよ", Meaning: "시간에 맞출 수 있어"}}},
+			{Text: "よかった。", Translation: "Great."},
+		}}
+	_, err := c.practice(t.Context(), lex, "ja", "p", 1, c.Category)
+	var issue *ContentError
+	if !errors.As(err, &issue) {
+		t.Fatalf("expected repairable defects, got %v", err)
+	}
+	for _, detail := range []string{"title", "lines[0].reading", "lines[0].uses[0]", "lines[0].chunks[0].surface",
+		"〜合うよ", "間に合うよ。", "lines[1].translation", "lines[1].reading"} {
+		if !strings.Contains(err.Error(), detail) {
+			t.Errorf("missing %q in repair feedback: %v", detail, err)
+		}
+	}
+	if err := lex.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.practice(t.Context(), lex, "ja", "p", 1, c.Category)
+	if err == nil || errors.As(err, &issue) {
+		t.Fatalf("dictionary outage masked by earlier title or reading errors: %v", err)
+	}
+}
+
 func TestContentJapaneseReading(t *testing.T) {
 	lex := contentTestLex(t)
 	category := categories()[0]
