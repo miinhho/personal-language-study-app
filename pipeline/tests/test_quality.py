@@ -21,7 +21,6 @@ def vector(x, y):
 def db():
     with closing(sqlite3.connect(":memory:")) as db:
         db.executescript(SCHEMA)
-        db.execute("CREATE TABLE embeddings(sense TEXT PRIMARY KEY,vector BLOB NOT NULL)")
         for sid, term, gloss, x, y in [
             ("a", "cold", "illness", 1, 0),
             ("b", "cold", "temperature", 0, 1),

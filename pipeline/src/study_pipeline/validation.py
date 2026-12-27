@@ -52,6 +52,27 @@ def check_neighbors(db, expected_k=None):
         raise ValueError("Incomplete neighbors")
 
 
+def check_scores(db, lang, rows, vectors):
+    positions = {row[0]: i for i, row in enumerate(rows)}
+    edges = db.execute(
+        """SELECT source,target,score FROM relations
+           WHERE source IN (SELECT id FROM senses WHERE lang=?) AND kind='embedding'""",
+        (lang,),
+    )
+    count = 0
+    for batch in batched(edges, 4096):
+        sources, targets, saved = zip(*batch, strict=True)
+        src = [positions[sid] for sid in sources]
+        dst = [positions[sid] for sid in targets]
+        actual = np.einsum("ij,ij->i", vectors[src], vectors[dst])
+        stale = ~np.isclose(actual, saved, atol=2e-5, rtol=0)
+        if stale.any():
+            i = int(np.argmax(stale))
+            raise ValueError(f"Stale neighbor score for {sources[i]} -> {targets[i]}")
+        count += len(batch)
+    print(lang, len(rows), "vectors,", count, "neighbor scores verified")
+
+
 def check_sample(db, rows, vectors):
     """Compare saved edges to exhaustive cosine scores, allowing ties near the cutoff."""
     indices = np.linspace(0, len(rows) - 1, min(16, len(rows)), dtype=int)

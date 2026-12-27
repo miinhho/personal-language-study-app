@@ -12,7 +12,6 @@ from study_pipeline.lexicon import SCHEMA
 def graph():
     with closing(sqlite3.connect(":memory:")) as db:
         db.executescript(SCHEMA)
-        db.execute("CREATE TABLE embeddings(sense TEXT PRIMARY KEY,vector BLOB NOT NULL)")
         for sid, word, x, y in [
             ("a", "alpha", 1, 0),
             ("b", "beta", 0.8, 0.6),

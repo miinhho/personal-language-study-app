@@ -54,8 +54,7 @@ def test_quality_detects_an_embedding_missing_all_neighbors():
         db.executescript(SCHEMA)
         db.executescript("""
             INSERT INTO senses VALUES ('a','en','first','first',''), ('b','en','next','next','');
-            CREATE TABLE embeddings(sense TEXT PRIMARY KEY);
-            INSERT INTO embeddings VALUES('a'),('b');
+            INSERT INTO embeddings VALUES('a',zeroblob(1536)),('b',zeroblob(1536));
             INSERT INTO relations VALUES('a','b','embedding',0.8);
         """)
         with pytest.raises(ValueError, match="Incomplete"):

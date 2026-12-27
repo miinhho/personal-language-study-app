@@ -6,6 +6,7 @@ import pytest
 
 from benchmarks.inputs import compare
 from benchmarks.search import load
+from study_pipeline.lexicon import SCHEMA
 
 
 def test_shared_lemma_ties_and_each_cue_uses_its_best_matching_sense():
@@ -23,11 +24,10 @@ def test_benchmark_rejects_extra_bytes_after_valid_vector():
     vector = np.zeros(384, dtype="<f4")
     vector[0] = 1
     with closing(sqlite3.connect(":memory:")) as db:
-        db.executescript("""
-            CREATE TABLE senses(id,lang);
-            CREATE TABLE embeddings(sense,vector);
-            INSERT INTO senses VALUES ('a','en'),('b','en');
-        """)
+        db.executescript(SCHEMA)
+        db.execute(
+            "INSERT INTO senses VALUES ('a','en','one','first',''),('b','en','two','second','')"
+        )
         db.execute("INSERT INTO embeddings VALUES('a',?)", (vector.tobytes(),))
         vectors, total = load(db, "en")
         assert total == 2
