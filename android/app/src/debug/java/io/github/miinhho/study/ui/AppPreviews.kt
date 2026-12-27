@@ -18,6 +18,14 @@ fun OwnerSetupPreview() {
 
 @Preview(widthDp = 380, heightDp = 724)
 @Composable
+fun OfflineSettingsPreview() {
+    StudyTheme("en") {
+        SettingsScreen(StudyState(), "동기화 설정 없음", {}, {}, { _, _ -> }, {}, canConnect = false)
+    }
+}
+
+@Preview(widthDp = 380, heightDp = 724)
+@Composable
 fun EnglishSettings() {
     StudyTheme("en") {
         val state = StudyState(unreadCounts = mapOf("en" to 6, "ja" to 21))

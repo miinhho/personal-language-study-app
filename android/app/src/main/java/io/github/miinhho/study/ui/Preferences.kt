@@ -44,6 +44,7 @@ fun SettingsScreen(
     submitGeneration: (String, GenerationSettings) -> Unit,
     connect: () -> Unit,
     setupUid: String? = null,
+    canConnect: Boolean = true,
 ) {
     val config = state.settings
     Column(Modifier.fillMaxSize()) {
@@ -59,18 +60,19 @@ fun SettingsScreen(
                     submitGeneration(code, updated)
                 }
             }
-            Section("대화 표시")
+            val language = if (state.lang == "ja") "일본어" else "영어"
+            Section("$language 대화 표시")
             Option("한국어 번역", config.translation) { change { copy(translation = it) } }
             if (state.lang == "ja") {
                 Option("후리가나", config.furigana) { change { copy(furigana = it) } }
             }
             Option("내 대사 가리기", config.mask) { change { copy(mask = it) } }
-            Section("음성")
+            Section("$language 음성")
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("재생 속도", Modifier.weight(1f))
                 TextButton({ change { copy(speed = nextSpeed()) } }) { Text("${config.speed}×") }
             }
-            Section("화면")
+            Section("$language 화면")
             Option("동작 줄이기", config.reduceMotion) { change { copy(reduceMotion = it) } }
             Section("자료와 학습 기록")
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -78,7 +80,7 @@ fun SettingsScreen(
                     status.replace(" · ", "\n"), Modifier.weight(1f), fontSize = 13.sp, lineHeight = 20.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                TextButton(connect) { Text("동기화") }
+                TextButton(connect, enabled = canConnect) { Text("동기화") }
             }
             if (setupUid != null) {
                 Text("동기화하려면 아래 UID를 소유자로 등록하세요.", fontSize = 14.sp)
@@ -87,16 +89,31 @@ fun SettingsScreen(
                 }
             }
             Section("어휘 자료 출처")
-            val links = LocalUriHandler.current
             Text("사전의 뜻을 바탕으로 문맥에 맞게 풀이했어요.", style = MaterialTheme.typography.bodyMedium)
-            TextButton({ links.openUri("https://en-word.net/") }) { Text("Open English Wordnet Community") }
-            TextButton({ links.openUri("https://creativecommons.org/licenses/by/4.0/") }) { Text("CC BY 4.0") }
-            TextButton({ links.openUri("https://www.edrdg.org/jmdict/j_jmdict.html") }) { Text("JMdict") }
+            SourceLink("Open English WordNet Community", "https://en-word.net/")
+            SourceLink("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/")
+            SourceLink("JMdict", "https://www.edrdg.org/jmdict/j_jmdict.html")
             Text("© James William Breen & Electronic Dictionary Research and Development Group", fontSize = 13.sp)
-            TextButton({ links.openUri("https://www.edrdg.org/edrdg/licence.html") }) {
-                Text("EDRDG 이용 조건 · CC BY-SA 4.0")
-            }
+            SourceLink("EDRDG 이용 조건 · CC BY-SA 4.0", "https://www.edrdg.org/edrdg/licence.html")
         }
+    }
+}
+
+@Composable
+private fun SourceLink(label: String, url: String) {
+    val links = LocalUriHandler.current
+    var unavailable by rememberSaveable(url) { mutableStateOf(false) }
+    TextButton(onClick = {
+        unavailable = try {
+            links.openUri(url)
+            false
+        } catch (_: IllegalArgumentException) {
+            true
+        }
+    }) { Text(label) }
+    if (unavailable) {
+        Text("링크를 열 수 없어요. 아래 주소를 복사해 주세요.", style = MaterialTheme.typography.bodyMedium)
+        SelectionContainer { Text(url, style = MaterialTheme.typography.bodyMedium) }
     }
 }
 

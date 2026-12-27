@@ -285,7 +285,7 @@ internal fun PracticeEmpty(catalog: PracticeCatalog, filter: Int, settings: (() 
             null, Modifier.size(34.dp), MaterialTheme.colorScheme.primary,
         )
         val label = when {
-            catalog.waiting -> "첫 동기화 대기 중"
+            catalog.waiting -> "아직 받은 실습이 없어요."
             catalog.all.isEmpty() -> "이 상황의 실습은 아직 없어요."
             filter == 1 -> "열어 본 실습이 없어요."
             filter == 2 -> "저장한 실습이 없어요."

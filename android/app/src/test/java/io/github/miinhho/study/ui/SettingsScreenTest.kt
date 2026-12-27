@@ -6,6 +6,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.Density
@@ -36,6 +38,23 @@ class SettingsScreenTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun unconfiguredSyncIsDisabledAndAnUnhandledLicenseLinkShowsItsAddress() {
+        val unavailable = object : UriHandler {
+            override fun openUri(uri: String) = throw IllegalArgumentException(uri)
+        }
+        ui.setContent {
+            CompositionLocalProvider(LocalUriHandler provides unavailable) {
+                StudyTheme("en") {
+                    SettingsScreen(state, "동기화 설정 없음", {}, {}, { _, _ -> }, {}, canConnect = false)
+                }
+            }
+        }
+        ui.onNodeWithText("동기화").performScrollTo().assertIsNotEnabled()
+        ui.onNodeWithText("JMdict").performScrollTo().performClick()
+        ui.onNodeWithText("https://www.edrdg.org/jmdict/j_jmdict.html").performScrollTo().assertIsDisplayed()
     }
 
     @Test

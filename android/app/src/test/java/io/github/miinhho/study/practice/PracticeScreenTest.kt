@@ -51,7 +51,7 @@ class PracticeScreenTest {
                 )
             }
         }
-        ui.onNodeWithText("첫 동기화 대기 중").assertIsDisplayed()
+        ui.onNodeWithText("아직 받은 실습이 없어요.").assertIsDisplayed()
         ui.onNodeWithText("상황별 실습").assertDoesNotExist()
         ui.onNodeWithText("여행·이동").assertDoesNotExist()
         ui.onNodeWithText("동기화 설정 열기").performClick()
