@@ -88,16 +88,23 @@ func studySchema(ctx context.Context, db *sql.DB) error {
         x.practice, x.line, x.start_unit, x.end_unit, x.surface, x.lemma, x.sense, x.meaning,
         o.id, o.payload, o.created_at, o.acked_at, o.attempts, o.next_attempt,
         e.id, e.payload, e.received_at, e.kind, e.lang, e.occurred_at, e.practice, e.word,
-        g.id, g.version_id, g.is_applied, g.tstamp
+        g.id, g.version_id, g.is_applied, g.tstamp,
+        c.practice, c.line, c.start_unit, c.end_unit, c.surface, c.lemma, c.sense, c.meaning,
+        l.lang, l.owner, l.expires_at, r.lang, r.payload, a.id, a.lang, a.payload, a.archived_at,
+        b.lang, b.utc_day, b.calls, h.id, h.lang, h.run_id, h.stage, h.payload, h.truncated, h.created_at,
+        k.practice, k.payload, d.lang, d.day, d.daily, d.unread_limit, d.assignments, d.published, d.failures,
+        f.singleton, f.project, f.uid, z.singleton, z.resume_after
         FROM situations s, practices p, tags t, utterances u, usages x,
-             outbox o, events e, goose_db_version g LIMIT 0`)
+             outbox o, events e, goose_db_version g, chunks c, refill_leases l,
+             pending_reviews r, archived_reviews a, daily_call_budget b, generation_history h,
+             practice_tasks k, daily_plans d, relay_binding f, generation_recovery z LIMIT 0`)
 	if err != nil {
-		return err
+		return fmt.Errorf("unrecognized study data, preserve the original and select a compatible database: %w", err)
 	}
 	if err := rows.Close(); err != nil {
 		return err
 	}
-	provider, err := migrationProvider(db, "migrations")
+	provider, err := migrationProvider(db)
 	if err != nil {
 		return err
 	}
@@ -106,101 +113,7 @@ func studySchema(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	if current < 1 || current > latest {
-		return fmt.Errorf("unsupported migration version %d (latest %d)", current, latest)
-	}
-	if current >= 2 {
-		rows, err := db.QueryContext(ctx, "SELECT lang, owner, expires_at FROM refill_leases LIMIT 0")
-		if err != nil {
-			return err
-		}
-		if err := rows.Close(); err != nil {
-			return err
-		}
-	}
-	if current >= 3 {
-		rows, err := db.QueryContext(ctx, "SELECT lang, payload FROM pending_reviews LIMIT 0")
-		if err != nil {
-			return err
-		}
-		if err := rows.Close(); err != nil {
-			return err
-		}
-	}
-	if current >= 4 {
-		rows, err := db.QueryContext(ctx, `SELECT m.lang, b.lang, b.utc_day, b.calls
-            FROM maintenance_state m, daily_call_budget b LIMIT 0`)
-		if err != nil {
-			return err
-		}
-		if err := rows.Close(); err != nil {
-			return err
-		}
-	}
-	if current >= 5 {
-		rows, err := db.QueryContext(ctx, `SELECT id,lang,run_id,stage,payload,truncated,created_at FROM generation_history LIMIT 0`)
-		if err != nil {
-			return err
-		}
-		if err := rows.Close(); err != nil {
-			return err
-		}
-	}
-	if current >= 6 && current < 12 {
-		rows, err := db.QueryContext(ctx, "SELECT lang,stage,digest,response FROM review_checkpoints LIMIT 0")
-		if err != nil {
-			return err
-		}
-		if err := rows.Close(); err != nil {
-			return err
-		}
-	}
-	if current >= 7 {
-		rows, err := db.QueryContext(ctx, "SELECT practice,payload FROM practice_tasks LIMIT 0")
-		if err != nil {
-			return err
-		}
-		if err := rows.Close(); err != nil {
-			return err
-		}
-	}
-	if current >= 8 {
-		rows, err := db.QueryContext(ctx, `SELECT practice,line,start_unit,end_unit,surface,lemma,sense,meaning FROM chunks LIMIT 0`)
-		if err != nil {
-			return err
-		}
-		if err := rows.Close(); err != nil {
-			return err
-		}
-	}
-	if current >= 12 {
-		rows, err := db.QueryContext(ctx, "SELECT id,lang,payload,archived_at FROM archived_reviews LIMIT 0")
-		if err != nil {
-			return err
-		}
-		if err := rows.Close(); err != nil {
-			return err
-		}
-	}
-	if current >= 13 {
-		fields := "lang,day,daily,unread_limit,assignments,published,failures"
-		if current == 13 {
-			fields += ",slot"
-		}
-		rows, err := db.QueryContext(ctx, "SELECT "+fields+" FROM daily_plans LIMIT 0")
-		if err != nil {
-			return err
-		}
-		if err := rows.Close(); err != nil {
-			return err
-		}
-	}
-	if current >= 15 {
-		rows, err := db.QueryContext(ctx, `SELECT r.singleton,r.project,r.uid,g.singleton,g.resume_after
-            FROM relay_binding r, generation_recovery g LIMIT 0`)
-		if err != nil {
-			return err
-		}
-		return rows.Close()
+		return fmt.Errorf("unsupported study database version %d (latest %d), preserve the original and select a compatible database", current, latest)
 	}
 	return nil
 }

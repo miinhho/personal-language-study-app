@@ -1,5 +1,4 @@
 -- +goose Up
--- This baseline shares the version of the final pre-release schema.
 
 CREATE TABLE situations (
     id INTEGER PRIMARY KEY,
@@ -105,9 +104,6 @@ CREATE TABLE archived_reviews (
     archived_at INTEGER NOT NULL
 );
 
-CREATE TABLE maintenance_state (
-    lang TEXT PRIMARY KEY CHECK (lang IN ('en','ja'))
-);
 CREATE TABLE daily_call_budget (
     lang TEXT NOT NULL CHECK (lang IN ('en','ja')),
     utc_day TEXT NOT NULL,
@@ -141,4 +137,18 @@ CREATE TABLE daily_plans (
     published INTEGER NOT NULL DEFAULT 0 CHECK(published BETWEEN 0 AND json_array_length(assignments)),
     failures INTEGER NOT NULL DEFAULT 0 CHECK(failures IN (0,1)),
     PRIMARY KEY(lang, day)
+);
+
+-- An outbox, incoming events and ACKs all belong to one Firebase user.
+-- No target is inferred for existing installations before the first sync.
+CREATE TABLE relay_binding (
+    singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+    project TEXT NOT NULL CHECK(length(project)>0),
+    uid TEXT NOT NULL CHECK(length(uid)>0)
+);
+
+-- No row on ordinary installs. A restore inserts a paused row.
+CREATE TABLE generation_recovery (
+    singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+    resume_after TEXT CHECK(resume_after IS NULL OR length(resume_after)=10)
 );

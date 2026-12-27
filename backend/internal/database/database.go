@@ -124,13 +124,11 @@ func connect(absolute, query string) (*sql.DB, error) {
 	return db, nil
 }
 
-//go:embed migrations
+//go:embed migrations/*.sql
 var migrations embed.FS
 
-const baselineVersion = 14
-
-func migrationProvider(db *sql.DB, dir string) (*goose.Provider, error) {
-	files, err := fs.Sub(migrations, dir)
+func migrationProvider(db *sql.DB) (*goose.Provider, error) {
+	files, err := fs.Sub(migrations, "migrations")
 	if err != nil {
 		return nil, err
 	}
@@ -138,27 +136,9 @@ func migrationProvider(db *sql.DB, dir string) (*goose.Provider, error) {
 }
 
 func migrate(ctx context.Context, db *sql.DB) error {
-	provider, err := migrationProvider(db, "migrations")
+	provider, err := migrationProvider(db)
 	if err != nil {
 		return err
-	}
-	current, latest, err := provider.GetVersions(ctx)
-	if err != nil {
-		return err
-	}
-	if current > latest {
-		return fmt.Errorf("unsupported migration version %d (latest %d)", current, latest)
-	}
-	// Only databases that already started the pre-release sequence need
-	// to finish it. New installs run the equivalent baseline in one step.
-	if current > 0 && current < baselineVersion {
-		legacy, err := migrationProvider(db, "migrations/legacy")
-		if err != nil {
-			return err
-		}
-		if _, err := legacy.UpTo(ctx, baselineVersion); err != nil {
-			return fmt.Errorf("upgrade pre-release database: %w", err)
-		}
 	}
 	_, err = provider.Up(ctx)
 	return err
