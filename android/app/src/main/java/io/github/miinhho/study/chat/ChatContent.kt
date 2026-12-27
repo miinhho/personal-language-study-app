@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -122,10 +121,11 @@ internal fun ChatContent(
         BoxWithConstraints(Modifier.weight(1f)) {
             val sheetLimit = maxHeight * 0.63f
             Column {
-                Box(Modifier.weight(1f)) {
+                // A collection confirmation must not intercept taps on the next line.
+                Column(Modifier.weight(1f)) {
                     LazyColumn(
                         state = list,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
                         contentPadding = PaddingValues(horizontal = 17.dp, vertical = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -156,7 +156,7 @@ internal fun ChatContent(
                             )
                         }
                     }
-                    SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+                    SnackbarHost(snackbar, Modifier.align(Alignment.CenterHorizontally))
                 }
                 if (selected == null) {
                     Controls(practice, settings.speed, playback, bookmarked, action)

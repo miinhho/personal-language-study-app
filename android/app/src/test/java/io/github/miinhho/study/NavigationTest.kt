@@ -59,14 +59,17 @@ class NavigationTest {
         val name = "incompatible-${java.util.UUID.randomUUID()}.db"
         fun open() = Room.databaseBuilder(context, StudyDatabase::class.java, name).build()
         val previous = open()
+        runBlocking { StudyRepository(previous).changeGeneration("ja") { copy(daily = 0) } }
         previous.openHelper.writableDatabase.version = 3
         previous.close()
         val db = open()
         val model = StudyViewModel(context, StudyRepository(db))
         try {
             ui.setContent { StudyRoot(model) {} }
-            ui.waitUntil(10_000) { model.storageUnavailable.value }
-            ui.onNodeWithText("앱이나 데이터를 삭제하지 말고", substring = true).assertIsDisplayed()
+            val warning = "앱이나 데이터를 삭제하지 말고"
+            ui.waitUntil(10_000) { ui.onAllNodesWithText(warning, substring = true).fetchSemanticsNodes().isNotEmpty() }
+            ui.onNodeWithText(warning, substring = true).assertIsDisplayed()
+            ui.onNodeWithText("전체 탐색").assertDoesNotExist()
         } finally {
             model.viewModelScope.cancel()
             db.close()

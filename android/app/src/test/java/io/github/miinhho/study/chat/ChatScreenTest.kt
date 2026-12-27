@@ -8,10 +8,13 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
@@ -81,13 +84,15 @@ class ChatScreenTest {
         show()
         val buttons = ui.onAllNodesWithContentDescription("문장 전체 담기")
         buttons.assertCountEquals(1)
-        buttons[0].performClick()
+        buttons[0].performScrollTo().assertIsDisplayed().performClick()
         ui.onNodeWithText("문장 뜻 · 서둘러!").assertIsDisplayed()
         ui.onNodeWithText("단어장에 담기").performClick()
 
-        ui.onNodeWithText("대사 보기", substring = true).performClick()
-        buttons.assertCountEquals(2)
-        buttons[1].performClick()
+        ui.onNode(hasScrollToIndexAction()).performScrollToKey("train:1")
+        ui.onNodeWithText("대사 보기", substring = true).performScrollTo().assertIsDisplayed().performClick()
+        ui.onNodeWithText("はい。").assertIsDisplayed()
+        // LazyColumn can dispose the first bubble once the second expands.
+        buttons.onLast().performScrollTo().assertIsDisplayed().performClick()
         ui.onNodeWithText("문장 뜻 · 네.").assertIsDisplayed()
         ui.onNodeWithText("단어장에 담기").performClick()
         ui.runOnIdle {
