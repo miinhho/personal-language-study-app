@@ -42,8 +42,8 @@ $backup = "$target.backup-$([guid]::NewGuid().ToString('N'))"
 - 의미 ID는 고정한 자료를 다시 처리해도 같다. 사전 판본을 바꾸면 의미 순번이나 풀이가 바뀔 수 있다. 판본 변경 전에 기존 실습과 수집 항목의 ID 대응을 확인한다.
 - 영어와 일본어를 따로 검색한다. 사전 관계의 점수는 1이고, `embedding` 관계의 점수는 코사인 유사도다. 유사한 문맥에 반의어도 나타날 수 있으므로 생성 시 의미와 용례를 확인한다.
 
-영어의 일부 명사 복수형, 구동사와 불규칙 동사, 일본어 동사와 형용사 등의 활용형은 조회용으로만 사용한다.
-명사의 수와 동사 활용을 의미별로 완전히 판별할 수는 없다. 조회되지 않는 형태로 실습을 작성하면 검증이 실패하므로 사전에 등록된 표기가 자연스럽게 쓰이도록 문장을 바꾼다.
+활용형은 표제어와 의미를 찾기 위한 검색 단서다. [영어 활용형](ENGLISH.md)은 OEWN의 표기와 SCOWL의 품사별 활용 자료를 사용하고 자료가 부족한 경우 LemmInflect의 사전에서 후보를 얻는다. [일본어 활용형](JAPANESE.md)은 JMdict의 품사와 JMdictDB의 활용표를 사용한다.
+명사의 수와 동사 활용을 의미별로 완전히 판별할 수는 없다. 표면형과 의미가 확인된 단어에만 사전 ID를 연결한다. 사전 밖의 자연스러운 표현도 대화 문맥과 함께 구절로 수집할 수 있다.
 다국어 E5에 기본형과 영문 풀이를 함께 넣고 토큰 128개까지 인코딩한다. 일본어에서 기본형과 풀이가 모두 같은 의미가 여러 개면 독음과 사전에 있는 용법 단서도 함께 넣는다.
 패딩을 제외한 평균 벡터를 정규화해 의미마다 384차원 little-endian float32로 보관한다.
 FAISS IndexFlatIP로 같은 언어의 전체 벡터를 정확 검색한다. 자기 표기와 중복 표기를 제외하고
@@ -60,7 +60,7 @@ uv run --locked python -X utf8 -m evaluation.quality
 uv run --locked python -X utf8 -m evaluation.check_lookup ../backend/bin/study.exe --strict
 ```
 
-첫 명령은 저장된 이웃을 대조하고 FAISS와 NumPy의 검색 점수를 비교한다.
+두 명령 모두 `--lexicon 경로`로 평가할 SQLite 파일 하나를 지정할 수 있다. 첫 명령은 모든 임베딩 관계 점수를 벡터 내적으로 검산한다. 언어별 16개 표본은 더 나은 이웃이 빠졌는지 전수 검색하고, 별도의 질의로 FAISS와 NumPy의 검색 점수를 비교한다.
 영어와 일본어 각각 다의어에 두 단서를 번갈아 주고, 기대한 뜻이 비교 대상보다 높은 점수를 받는지 본다.
 두 번째 명령은 실제 Go 검색 결과 전체에서 기대한 뜻의 순위를 확인한다.
 `--strict`는 기존 48건에서 단서가 있을 때 언어별 평균 역순위가 개선되는지 검사한다.
@@ -85,9 +85,11 @@ uv run --locked ruff format --check
 uv run --locked python -m pytest
 ```
 
-CI는 직접 작성한 작은 입력으로 테스트하며 사전과 모델을 배포하지 않는다.
+CI는 작은 사전 예시와 고정한 활용 자료로 테스트한다. 사전과 모델을 배포하지 않는다.
 
 ## 출처와 라이선스
+
+활용 자료의 고정 판본과 이용 조건은 [영어](ENGLISH.md) 및 [일본어](JAPANESE.md) 안내에서 확인한다.
 
 - [Open English Wordnet 2026](https://en-word.net/)은 Open English Wordnet Community가 Princeton WordNet을 바탕으로 만든 자료다. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)에 따라 의미별로 정규화하고 관계를 추출한다.
 - [JMdict](https://www.edrdg.org/jmdict/j_jmdict.html) © James William Breen 및 Electronic Dictionary Research and Development Group. [jmdict-simplified](https://github.com/scriptin/jmdict-simplified)의 2026-12-21 영어판을 사용해 표기·독음과 의미를 연결한다. [EDRDG 이용 조건](https://www.edrdg.org/edrdg/licence.html)과 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)이 적용된다. 가공 자료를 배포하려면 출처 표시, 문서 및 라이선스 제공과 동일조건변경허락 요건을 확인한다.
