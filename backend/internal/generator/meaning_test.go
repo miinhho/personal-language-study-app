@@ -20,7 +20,7 @@ func TestCorrectedMeaningResumesWithIndependentReview(t *testing.T) {
 	db, lex := dailyTestDB(t)
 	offline := errors.New("offline")
 	calls := 0
-	publisher := Publisher{Request: func(_ context.Context, prompt string) (string, error) {
+	publisher := Publisher{Request: withCoherenceChecks(t, func(_ context.Context, prompt string) (string, error) {
 		calls++
 		switch calls {
 		case 1, 5, 7:
@@ -40,7 +40,7 @@ func TestCorrectedMeaningResumesWithIndependentReview(t *testing.T) {
 		}
 		t.Fatalf("unexpected call %d", calls)
 		return "", nil
-	}}
+	})}
 	if err := publisher.Daily(ctx, db, lex, "en"); !errors.Is(err, offline) {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestLocalCorrectionsShareRevisionLimitWithEditor(t *testing.T) {
 	ctx := t.Context()
 	db, lex := dailyTestDB(t)
 	writes, reviews := 0, 0
-	publisher := Publisher{Request: func(_ context.Context, prompt string) (string, error) {
+	publisher := Publisher{Request: withCoherenceChecks(t, func(_ context.Context, prompt string) (string, error) {
 		if strings.HasPrefix(prompt, "Review one") {
 			reviews++
 			if reviews <= 3 {
@@ -83,7 +83,7 @@ func TestLocalCorrectionsShareRevisionLimitWithEditor(t *testing.T) {
 		}
 		writes++
 		return writeLesson(t, prompt, writes), nil
-	}}
+	})}
 	if err := publisher.Daily(ctx, db, lex, "en"); err != nil {
 		t.Fatal(err)
 	}

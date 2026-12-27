@@ -54,13 +54,32 @@ func writeLesson(t *testing.T, prompt string, n int) string {
 
 const approveLesson = `{"listeners":[["B"],["A"]],"quotedAudience":[],"categoryConflict":"","participants":["B","A"],"literal":"Meeting","setup":"","dialogue":"","cards":[],"replace":false}`
 
+// Keep the editorial scripts independent of the final check. Each fixture
+// publishes three lessons and must request exactly three coherence checks.
+func withCoherenceChecks(t *testing.T, editorial Generate) Generate {
+	t.Helper()
+	checks := 0
+	t.Cleanup(func() {
+		if checks != 3 {
+			t.Errorf("got %d final coherence checks, want 3", checks)
+		}
+	})
+	return func(ctx context.Context, prompt string) (string, error) {
+		if strings.HasPrefix(prompt, "You are a critical native dialogue editor") {
+			checks++
+			return `{"question":"도움을 받을 수 있을까?","answer":"만나자고 답했다.","gap":""}`, nil
+		}
+		return editorial(ctx, prompt)
+	}
+}
+
 func TestInterruptedRevisionResumesOnlyItsOwnSlot(t *testing.T) {
 	ctx := t.Context()
 	db, lex := dailyTestDB(t)
 	at := time.Date(2026, 3, 1, 9, 0, 0, 0, time.FixedZone("KST", 9*3600))
 	lost := errors.New("offline")
 	calls := 0
-	source := Publisher{Now: func() time.Time { return at }, Request: func(_ context.Context, prompt string) (string, error) {
+	source := Publisher{Now: func() time.Time { return at }, Request: withCoherenceChecks(t, func(_ context.Context, prompt string) (string, error) {
 		calls++
 		switch calls {
 		case 1, 3, 6, 8:
@@ -83,7 +102,7 @@ func TestInterruptedRevisionResumesOnlyItsOwnSlot(t *testing.T) {
 		}
 		t.Fatalf("unexpected call %d", calls)
 		return "", nil
-	}}
+	})}
 	if err := source.Daily(ctx, db, lex, "en"); !errors.Is(err, lost) {
 		t.Fatal(err)
 	}
@@ -105,7 +124,7 @@ func TestDayBoundaryNeverPublishesLateOrCatchesUp(t *testing.T) {
 	db, lex := dailyTestDB(t)
 	day := time.Date(2026, 3, 1, 23, 59, 0, 0, time.FixedZone("KST", 9*3600))
 	n := 0
-	source := Publisher{Now: func() time.Time { return day }, Request: func(_ context.Context, prompt string) (string, error) {
+	source := Publisher{Now: func() time.Time { return day }, Request: withCoherenceChecks(t, func(_ context.Context, prompt string) (string, error) {
 		if strings.HasPrefix(prompt, "Produce one") {
 			n++
 			return writeLesson(t, prompt, n), nil
@@ -114,7 +133,7 @@ func TestDayBoundaryNeverPublishesLateOrCatchesUp(t *testing.T) {
 			day = day.AddDate(0, 0, 4)
 		}
 		return approveLesson, nil
-	}}
+	})}
 	for _, want := range []int{0, 3, 3} {
 		if err := source.Daily(ctx, db, lex, "en"); err != nil {
 			t.Fatal(err)
@@ -132,7 +151,7 @@ func TestBrokenVerdictsCannotBlockRemainingLessons(t *testing.T) {
 	ctx := t.Context()
 	db, lex := dailyTestDB(t)
 	written, reviews := 0, 0
-	source := Publisher{Request: func(_ context.Context, prompt string) (string, error) {
+	source := Publisher{Request: withCoherenceChecks(t, func(_ context.Context, prompt string) (string, error) {
 		if strings.HasPrefix(prompt, "Produce one") {
 			written++
 			return writeLesson(t, prompt, written), nil
@@ -142,7 +161,7 @@ func TestBrokenVerdictsCannotBlockRemainingLessons(t *testing.T) {
 			return `{"decision":"approve","feedback":null}`, nil
 		}
 		return approveLesson, nil
-	}}
+	})}
 	if err := source.Daily(ctx, db, lex, "en"); err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +175,7 @@ func TestExhaustedWorkRotatesAndRemainsAvailableAfterRestart(t *testing.T) {
 	db, lex := dailyTestDB(t)
 	at := time.Date(2027, 1, 3, 12, 0, 0, 0, time.Local)
 	var categories []string
-	source := Publisher{Now: func() time.Time { return at }, Request: func(_ context.Context, prompt string) (string, error) {
+	source := Publisher{Now: func() time.Time { return at }, Request: withCoherenceChecks(t, func(_ context.Context, prompt string) (string, error) {
 		if strings.HasPrefix(prompt, "Produce one short dialogue") {
 			draft := writeLesson(t, prompt, len(categories)+1)
 			var c lesson.Draft
@@ -170,7 +189,7 @@ func TestExhaustedWorkRotatesAndRemainsAvailableAfterRestart(t *testing.T) {
 			return strings.Replace(approveLesson, `"categoryConflict":""`, `"categoryConflict":"different topic"`, 1), nil
 		}
 		return approveLesson, nil
-	}}
+	})}
 	if err := source.Daily(ctx, db, lex, "en"); err == nil || !strings.Contains(err.Error(), "daily plan incomplete") {
 		t.Fatal(err)
 	}
@@ -213,7 +232,7 @@ func TestNoReviewOrChargeForYesterdayAfterMidnight(t *testing.T) {
 func TestTechnicalRepairDoesNotConsumeEditorialRevision(t *testing.T) {
 	db, lex := dailyTestDB(t)
 	calls := 0
-	source := Publisher{Request: func(_ context.Context, prompt string) (string, error) {
+	source := Publisher{Request: withCoherenceChecks(t, func(_ context.Context, prompt string) (string, error) {
 		calls++
 		switch calls {
 		case 1:
@@ -233,7 +252,7 @@ func TestTechnicalRepairDoesNotConsumeEditorialRevision(t *testing.T) {
 		default:
 			return approveLesson, nil
 		}
-	}}
+	})}
 	if err := source.Daily(t.Context(), db, lex, "en"); err != nil || calls != 9 {
 		t.Fatal(calls, err)
 	}
@@ -243,7 +262,7 @@ func TestBrokenEditRetainsFeedbackWhenResuming(t *testing.T) {
 	db, lex := dailyTestDB(t)
 	calls := 0
 	offline := errors.New("offline")
-	source := Publisher{Request: func(_ context.Context, prompt string) (string, error) {
+	source := Publisher{Request: withCoherenceChecks(t, func(_ context.Context, prompt string) (string, error) {
 		calls++
 		switch calls {
 		case 1, 7, 9:
@@ -265,7 +284,7 @@ func TestBrokenEditRetainsFeedbackWhenResuming(t *testing.T) {
 		default:
 			return approveLesson, nil
 		}
-	}}
+	})}
 	if err := source.Daily(t.Context(), db, lex, "en"); !errors.Is(err, offline) {
 		t.Fatal(err)
 	}
@@ -278,7 +297,7 @@ func TestReplacementAvoidsRejectedPremiseAfterRestart(t *testing.T) {
 	db, lex := dailyTestDB(t)
 	calls := 0
 	offline := errors.New("offline")
-	source := Publisher{Request: func(_ context.Context, prompt string) (string, error) {
+	source := Publisher{Request: withCoherenceChecks(t, func(_ context.Context, prompt string) (string, error) {
 		calls++
 		if !strings.Contains(prompt, `"catalog":[`) {
 			t.Fatal("missing category context")
@@ -302,7 +321,7 @@ func TestReplacementAvoidsRejectedPremiseAfterRestart(t *testing.T) {
 		default:
 			return approveLesson, nil
 		}
-	}}
+	})}
 	if err := source.Daily(t.Context(), db, lex, "en"); !errors.Is(err, offline) {
 		t.Fatal(err)
 	}
@@ -315,7 +334,7 @@ func TestReplacementReceivesItsOwnEditorialBudget(t *testing.T) {
 	db, lex := dailyTestDB(t)
 	calls := 0
 	revise := strings.Replace(approveLesson, `"dialogue":""`, `"dialogue":"Fix dialogue"`, 1)
-	source := Publisher{Request: func(_ context.Context, prompt string) (string, error) {
+	source := Publisher{Request: withCoherenceChecks(t, func(_ context.Context, prompt string) (string, error) {
 		calls++
 		switch calls {
 		case 1, 5, 11, 13:
@@ -338,7 +357,7 @@ func TestReplacementReceivesItsOwnEditorialBudget(t *testing.T) {
 			t.Fatalf("unbounded work %d", calls)
 			return "", nil
 		}
-	}}
+	})}
 	if err := source.Daily(t.Context(), db, lex, "en"); err != nil || calls != 18 {
 		t.Fatal(calls, err)
 	}
@@ -351,7 +370,7 @@ func TestReplacementReceivesItsOwnEditorialBudget(t *testing.T) {
 func TestInconsistentCastRetriesReviewOnly(t *testing.T) {
 	db, lex := dailyTestDB(t)
 	written, reviews := 0, 0
-	source := Publisher{Request: func(_ context.Context, prompt string) (string, error) {
+	source := Publisher{Request: withCoherenceChecks(t, func(_ context.Context, prompt string) (string, error) {
 		if strings.HasPrefix(prompt, "Produce one") {
 			written++
 			return writeLesson(t, prompt, written), nil
@@ -361,7 +380,7 @@ func TestInconsistentCastRetriesReviewOnly(t *testing.T) {
 			return strings.Replace(approveLesson, `[["B"]`, `[["C"]`, 1), nil
 		}
 		return approveLesson, nil
-	}}
+	})}
 	if err := source.Daily(t.Context(), db, lex, "en"); err != nil || written != 3 || reviews != 4 {
 		t.Fatal(written, reviews, err)
 	}
@@ -370,7 +389,7 @@ func TestInconsistentCastRetriesReviewOnly(t *testing.T) {
 func TestInvalidReportBudgetBelongsToReviewedVersion(t *testing.T) {
 	db, lex := dailyTestDB(t)
 	writes, reviews := 0, 0
-	source := Publisher{Request: func(_ context.Context, prompt string) (string, error) {
+	source := Publisher{Request: withCoherenceChecks(t, func(_ context.Context, prompt string) (string, error) {
 		if strings.HasPrefix(prompt, "Produce one") {
 			writes++
 			if writes == 2 && !strings.HasPrefix(prompt, "Produce one corrected") {
@@ -386,7 +405,7 @@ func TestInvalidReportBudgetBelongsToReviewedVersion(t *testing.T) {
 			return strings.Replace(approveLesson, `"dialogue":""`, `"dialogue":"clarify timing"`, 1), nil
 		}
 		return approveLesson, nil
-	}}
+	})}
 	if err := source.Daily(t.Context(), db, lex, "en"); err != nil || writes != 4 || reviews != 6 {
 		t.Fatal(writes, reviews, err)
 	}
@@ -397,7 +416,7 @@ func TestSenseReviewOutagePreservesDraftAndInvalidReportRetry(t *testing.T) {
 	db, lex := dailyTestDB(t)
 	writes, reviews := 0, 0
 	propose := strings.Replace(approveLesson, `"cards":[]`, `"cards":[{"line":0,"surface":"bank on","field":"sense","replacement":"train","reason":"다른 뜻을 선택하세요."}]`, 1)
-	source := Publisher{Request: func(_ context.Context, prompt string) (string, error) {
+	source := Publisher{Request: withCoherenceChecks(t, func(_ context.Context, prompt string) (string, error) {
 		if strings.HasPrefix(prompt, "Produce one") {
 			if strings.Contains(prompt, "corrected edition") {
 				t.Fatal("unverified proposal spent an edit")
@@ -417,7 +436,7 @@ func TestSenseReviewOutagePreservesDraftAndInvalidReportRetry(t *testing.T) {
 			return propose, nil
 		}
 		return approveLesson, nil
-	}}
+	})}
 	if err := source.Daily(ctx, db, lex, "en"); err == nil || !strings.Contains(err.Error(), "check proposed sense") {
 		t.Fatal(err)
 	}
