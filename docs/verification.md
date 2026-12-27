@@ -27,7 +27,7 @@
 `backend`에서 별도 디렉터리를 지정해 실행한다. 기본 테스트와 CI는 실행하지 않는다. 이 명령은 인증된 Codex ACP Luna 사용량을 소모한다. 아래 두 경로는 로컬 설치에 맞춘다.
 
 ```powershell
-$env:STUDY_LIVE_LEXICON = (Resolve-Path ..\data\lexicon.sqlite).Path
+$env:STUDY_LIVE_LEXICON = (Resolve-Path ..\pipeline\data\lexicon.sqlite).Path
 $env:STUDY_LIVE_ADAPTER = (Resolve-Path ..\data\tools\acp6\node_modules\@agentclientprotocol\codex-acp\dist\index.js).Path
 $week = Join-Path (Resolve-Path ..\data) ("week-" + [guid]::NewGuid())
 go test -v -count=1 -timeout 3h -run '^TestLivePublicationWeek$' ./cmd/server -args -live-week $week
