@@ -79,4 +79,13 @@ func TestRelatedSensesReachWriter(t *testing.T) {
 	if err := publisher.Daily(ctx, db, lex, "en"); !errors.Is(err, stop) {
 		t.Fatal(err)
 	}
+	var frozen string
+	if err := db.QueryRow("SELECT assignments FROM daily_plans WHERE lang='en'").Scan(&frozen); err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"recentOpenings", "recentSituations", "stockLemmas"} {
+		if strings.Contains(frozen, field) {
+			t.Fatalf("daily plan captured transient writer field %q", field)
+		}
+	}
 }

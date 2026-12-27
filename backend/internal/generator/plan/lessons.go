@@ -108,11 +108,10 @@ func Lessons(ctx context.Context, db, lex *sql.DB, lang string, n int) ([]Assign
 				best = label
 			}
 		}
+		// Freeze only the daily choices. Each manuscript captures recent
+		// situations, openings and unread lemmas when its slot starts.
 		a := Assignment{Category: best, Learner: profile, Interaction: interaction(lang, history.Published+len(result)),
-			RecentSituations:   planScenes(history.RecentSituations, 12),
-			CategorySituations: planScenes(history.RecentByCategory[best], 4),
-			RecentOpenings:     history.RecentOpenings,
-			StockLemmas:        history.StockLemmas}
+			CategorySituations: planScenes(history.RecentByCategory[best], 4)}
 		if len(related) > 0 {
 			a.RelatedSenses = append([]PlanSense(nil), related[:min(3, len(related))]...)
 			related = append(related[1:], related[0])

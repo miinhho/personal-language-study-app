@@ -19,9 +19,13 @@ import (
 
 // Decode the wire names independently of the structs that encode the prompt.
 type writerAssignment struct {
-	Category    string `json:"category"`
-	Interaction string `json:"interaction"`
+	Category    string   `json:"category"`
+	Interaction string   `json:"interaction"`
+	Situations  []string `json:"recentSituations"`
+	Stock       []string `json:"stockLemmas"`
 	Recent      []struct {
+		Mine     bool     `json:"mine"`
+		Text     string   `json:"text"`
 		Category string   `json:"category"`
 		Turns    []string `json:"learnerTurns"`
 	} `json:"recentOpenings"`
@@ -62,7 +66,8 @@ func testWriterHistory(t *testing.T, lang string) {
 		categories = append(categories[half:], categories[:half]...)
 	}
 	var activities []string
-	var lastTurns []string
+	var lastTurns, stock []string
+	var lastSituation string
 	interrupted := errors.New("offline")
 	var pending string
 	publisher := Publisher{Now: func() time.Time { return now }, Request: func(_ context.Context, prompt string) (string, error) {
@@ -96,9 +101,15 @@ func testWriterHistory(t *testing.T, lang string) {
 		if len(a.Recent) != min(n, 12) {
 			t.Fatalf("slot %d: received %d recent openings", n, len(a.Recent))
 		}
+		if !slices.Equal(a.Stock, stock) {
+			t.Fatalf("slot %d: expected unread lemmas %q, got %q", n, stock, a.Stock)
+		}
+		if len(a.Situations) != min(n, 12) || (n > 0 && a.Situations[0] != lastSituation) {
+			t.Fatalf("slot %d: expected recent situations starting with %q, got %q", n, lastSituation, a.Situations)
+		}
 		if n > 0 {
 			latest := a.Recent[0]
-			if latest.Category != categories[(n-1)%len(categories)] || !slices.Equal(latest.Turns, lastTurns) {
+			if !latest.Mine || latest.Text != lastTurns[0] || latest.Category != categories[(n-1)%len(categories)] || !slices.Equal(latest.Turns, lastTurns) {
 				t.Fatalf("slot %d: expected most recent learner turns %q, got %+v", n, lastTurns, latest)
 			}
 		}
@@ -113,13 +124,25 @@ func testWriterHistory(t *testing.T, lang string) {
 		}
 		activities = append(activities, a.Interaction)
 		d := historyDialogue(lang, a.Category, n)
+		lastSituation = d.Situation
+		stock = []string{d.Lines[0].Uses[0].Lemma}
 		lastTurns = []string{d.Lines[0].Text, d.Lines[2].Text}
 		data, err := json.Marshal(d)
 		now = now.Add(time.Second)
 		return string(data), err
 	}}
+	openToday := func() {
+		t.Helper()
+		_, err := db.Exec(`INSERT INTO events(id,payload,received_at)
+            SELECT id,json_object('kind','open','lang',lang,'practiceId',id,'at',created_at),1
+            FROM practices WHERE created_at>=? AND NOT EXISTS(SELECT 1 FROM events e WHERE e.id=practices.id)`, now.Truncate(24*time.Hour).UnixMilli())
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	// Cross the 100-item scene history window with both short and multi-slot days.
 	for day := range 36 {
+		stock = nil
 		want := 3
 		if day < 2 {
 			want = 1
@@ -129,6 +152,10 @@ func testWriterHistory(t *testing.T, lang string) {
 			if !errors.Is(err, interrupted) {
 				t.Fatal("expected interruption", err)
 			}
+			// Reading the first publication changes the live stock. Restart
+			// must still use the checkpointed prompt for the interrupted slot.
+			openToday()
+			want--
 			if err := db.Close(); err != nil {
 				t.Fatal(err)
 			}
@@ -144,12 +171,7 @@ func testWriterHistory(t *testing.T, lang string) {
 		if got, err := learner.Unread(ctx, db, lang); err != nil || got != want {
 			t.Fatal(day, got, err)
 		}
-		_, err = db.Exec(`INSERT INTO events(id,payload,received_at)
-            SELECT id,json_object('kind','open','lang',lang,'practiceId',id,'at',created_at),1
-            FROM practices WHERE created_at>=?`, now.Truncate(24*time.Hour).UnixMilli())
-		if err != nil {
-			t.Fatal(err)
-		}
+		openToday()
 		now = now.AddDate(0, 0, 1)
 	}
 }
