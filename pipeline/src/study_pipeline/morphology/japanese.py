@@ -104,6 +104,27 @@ def paradigms() -> dict[str, list[Rule]]:
         return read_tables(pos, rules)
 
 
+def inflections(form: str, rule: Rule, progressive: bool):
+    yield form
+    # The pinned table has inconsistent negative conditional rows. Derive
+    # these uniformly from the actual past/negative.
+    if rule.kind == PAST and not rule.formal:
+        yield form + "ら"
+    if rule.kind == NONPAST and rule.negative and not rule.formal and form.endswith("ない"):
+        yield form[:-1] + "ければ"
+    if rule.kind == CONJUNCTIVE and progressive:
+        yield form + PROGRESSIVE
+        yield form + "る"
+
+
+def potential_forms(word: str):
+    # Ability takes ichidan inflection, but is not a fresh lexical verb
+    # licensed for further derivation (e.g. 読む -> 読める, not 読めたい).
+    for rule in paradigms()["v1"]:
+        if rule.kind in {NONPAST, PAST, CONJUNCTIVE, PROVISIONAL}:
+            yield from inflections(rule.apply(word), rule, progressive=True)
+
+
 def conjugate(word: str, tags, *, auxiliary: bool = False) -> tuple[set[str], set[str]]:
     direct, derived = set(), set()
     for tag in tags:
@@ -133,25 +154,11 @@ def conjugate(word: str, tags, *, auxiliary: bool = False) -> tuple[set[str], se
                 continue
             form = rule.apply(word)
             if rule.kind == POTENTIAL:
-                derived.add(form)
-                derived.update(conjugate(form, ("v1",))[0])
+                derived.update(potential_forms(form))
             elif rule.kind == CONTINUATIVE:
                 direct.add(form + "たい")
             else:
-                direct.add(form)
-                # The pinned table has inconsistent negative conditional
-                # rows. Derive these uniformly from the actual past/negative.
-                if rule.kind == PAST and not rule.formal:
-                    direct.add(form + "ら")
-                if (
-                    rule.kind == NONPAST
-                    and rule.negative
-                    and not rule.formal
-                    and form.endswith("ない")
-                ):
-                    direct.add(form[:-1] + "ければ")
-                if rule.kind == CONJUNCTIVE and progressive:
-                    direct.update((form + PROGRESSIVE, form + "る"))
+                direct.update(inflections(form, rule, progressive))
     return direct, derived
 
 

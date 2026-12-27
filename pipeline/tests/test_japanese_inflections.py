@@ -137,6 +137,8 @@ def test_japanese_affirmative_conditionals_follow_part_of_speech(lemma, tag, exp
         ("貰う", "v5u", "貰える", "貰えます"),
         ("もらう", "v5u", "もらえる", "もらえます"),
         ("急ぐ", "v5g", "急げる", "急げます"),
+        ("泳ぐ", "v5g", "泳げる", "泳げます"),
+        ("読む", "v5m", "読める", "読めます"),
         ("行く", "v5k-s", "行ける", "行けます"),
         ("帰る", "v5r", "帰れる", "帰れます"),
         ("話す", "v5s", "話せる", "話せます"),
@@ -146,6 +148,21 @@ def test_regular_godan_potential_is_conjugated_as_ichidan(lemma, tag, potential,
     forms = conjugate(lemma, [tag])[1]
     assert {potential, polite} <= forms
     assert polite + "か" not in forms
+    stem = potential[:-1]
+    assert not {stem + ending for ending in ("たい", "よう", "ましょう")} & forms
+    assert {
+        stem + ending
+        for ending in ("た", "ない", "て", "ている", "たら", "れば", "なければ", "ませんでした")
+    } <= forms
+
+
+def test_volition_belongs_to_lexical_verbs_even_when_potential_spelling_coincides():
+    direct, derived = conjugate("開く", ["v5k"])
+    assert {"開きたい", "開こう", "開きましょう"} <= direct
+    assert "開ける" in derived
+    independent = {"開けたい", "開けよう", "開けましょう"}
+    assert not derived & independent
+    assert independent <= conjugate("開ける", ["v1", "vt"])[0]
 
 
 @pytest.mark.parametrize(
