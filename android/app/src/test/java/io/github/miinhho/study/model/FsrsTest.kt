@@ -46,6 +46,15 @@ class FsrsTest {
     }
 
     @Test
+    fun delayedGoodRecallGrowsStabilityBetweenHardAndEasy() {
+        val initial = Fsrs.grade(Memory("ride"), 3, 1L)
+        val (hard, good, easy) = (2..4).map { Fsrs.grade(initial, it, initial.due) }
+        assertTrue(good.stability > initial.stability)
+        assertTrue(hard.stability < good.stability && good.stability < easy.stability)
+        assertTrue(hard.due < good.due && good.due < easy.due)
+    }
+
+    @Test
     fun repeatedLapsesKeepStabilityPositiveAndBoundDifficulty() {
         var memory = Memory("go")
         repeat(100) {

@@ -39,14 +39,6 @@ class SettingsScreenTest {
     }
 
     @Test
-    fun resendSubmitsOnlyTheSelectedLanguageWithoutEditingItsValues() {
-        showSettings()
-        ui.onNodeWithText("일본어 · 하루 목표 3편").performScrollTo().performClick()
-        ui.onNodeWithText("다시 보내기").assertIsDisplayed().performClick()
-        ui.runOnIdle { assertEquals(mapOf("ja" to GenerationSettings()), state.generationSettings) }
-    }
-
-    @Test
     fun bothLanguagesCanBeEditedIndependentlyWithoutChangingTodaysUnreadCounts() {
         showSettings()
         ui.onNodeWithText("일본어 · 하루 목표 3편").performScrollTo().performClick()

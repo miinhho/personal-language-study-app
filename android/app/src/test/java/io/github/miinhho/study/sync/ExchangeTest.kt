@@ -143,10 +143,15 @@ class ExchangeTest {
     }
 
     @Test fun unsupportedDocumentsAndOutstandingAcksDoNotStarveLaterPages() = runBlocking {
-        val invalid = List(PAGE_SIZE) { sample.copy(id = "bad-$it", version = 2) }
+        // Every payload must otherwise be valid. An ID mismatch also prevents an ACK.
+        val invalid = List(PAGE_SIZE) {
+            val id = "bad-$it"
+            sample.copy(id = id, version = 2, payload = requireNotNull(sample.payload).replace(sample.id, id))
+        }
         val relay = FakeRelay(invalid + sample.copy(id = "different") + sample)
         assertFalse(exchange(local, relay))
         assertEquals(setOf(sample.id), relay.acks)
+        assertEquals(listOf(sample.id), local.observe("en").first().practices.map { it.id })
         repeat(PAGE_SIZE + 1) { local.open(sample.id) }
         exchange(local, relay)
         assertEquals(PAGE_SIZE + 1, relay.events.size)
