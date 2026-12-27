@@ -3,15 +3,18 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/lesson"
 	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 )
 
@@ -179,7 +182,7 @@ func verifyWeekDay(ctx context.Context, db *sql.DB, lang string, date time.Time)
 	if err != nil {
 		return 0, err
 	}
-	if calls < 9 {
+	if calls < 6 {
 		return 0, fmt.Errorf("only %d calls for %s", calls, day)
 	}
 	start := time.Date(date.Year(), date.Month(), date.Day(), 0, 0, 0, 0, date.Location())
@@ -187,21 +190,19 @@ func verifyWeekDay(ctx context.Context, db *sql.DB, lang string, date time.Time)
 	err = db.QueryRowContext(ctx, `SELECT count(*),count(*) FILTER(WHERE
          o.id IS NOT NULL AND json_extract(o.payload,'$.id')=p.id
          AND EXISTS(SELECT 1 FROM generation_history h WHERE h.run_id=p.id AND h.lang=p.lang
-             AND h.stage='reviewer' AND NOT h.truncated AND json_extract(h.payload,'$.decision')='approve')
-         AND EXISTS(SELECT 1 FROM generation_history h WHERE h.run_id=p.id AND h.lang=p.lang
-             AND h.stage='coherence' AND NOT h.truncated AND json_extract(h.payload,'$.decision')='approve')
+             AND h.stage='reviewer' AND NOT h.truncated AND json_extract(h.payload,'$.decision') IN ('approve','correct'))
         ) FROM practices p LEFT JOIN outbox o ON o.id=p.id
         WHERE p.lang=? AND p.created_at>=? AND p.created_at<?`, lang, start.UnixMilli(), start.AddDate(0, 0, 1).UnixMilli()).Scan(&total, &verified)
 	if err != nil {
 		return 0, err
 	}
 	if total != 3 || verified != 3 {
-		return 0, fmt.Errorf("%s has %d publications, %d with both approvals and outbox", day, total, verified)
+		return 0, fmt.Errorf("%s has %d publications, %d with a successful review and outbox", day, total, verified)
 	}
 	return calls, nil
 }
 
-func TestWeekEvidenceRequiresExplicitResumeAndBothApprovals(t *testing.T) {
+func TestWeekEvidenceRequiresExplicitResumeAndSuccessfulReview(t *testing.T) {
 	ctx := t.Context()
 	root := t.TempDir()
 	if _, err := weekDirectory(root, ""); err != nil {
@@ -234,7 +235,24 @@ func TestWeekEvidenceRequiresExplicitResumeAndBothApprovals(t *testing.T) {
 	a := &serverAdapter{lang: "en"}
 	day := testDay(0)
 	later := day.Add(time.Hour)
-	first := maintenanceSource(db, "en", 4, a.generate, func() time.Time { return later })
+	const title = "안내 번호 확인 요청"
+	correctFirst := func(ctx context.Context, prompt string) (string, error) {
+		raw, err := a.generate(ctx, prompt)
+		if err != nil || raw != approved || a.reviews != 1 {
+			return raw, err
+		}
+		_, data, ok := strings.Cut(prompt, "Review data: ")
+		var request struct {
+			Draft lesson.Draft `json:"draft"`
+		}
+		if !ok || json.Unmarshal([]byte(data), &request) != nil {
+			t.Fatal("editor did not receive the draft")
+		}
+		request.Draft.Title = title
+		response, err := json.Marshal(map[string]any{"decision": "correct", "reason": "안내 번호가 필요한 대화임을 명시합니다.", "draft": request.Draft})
+		return string(response), err
+	}
+	first := maintenanceSource(db, "en", 3, correctFirst, func() time.Time { return later })
 	if err := dailyPass(ctx, db, lex, "en", first); !errors.Is(err, errDailyCalls) {
 		t.Fatal(err)
 	}
@@ -242,17 +260,23 @@ func TestWeekEvidenceRequiresExplicitResumeAndBothApprovals(t *testing.T) {
 	if err != nil || !next.After(later) {
 		t.Fatal(next, err)
 	}
-	resume := maintenanceSource(db, "en", 9, a.generate, func() time.Time { return next })
+	resume := maintenanceSource(db, "en", 6, a.generate, func() time.Time { return next })
 	if err := dailyPass(ctx, db, lex, "en", resume); err != nil {
 		t.Fatal(err)
 	}
-	if calls, err := verifyWeekDay(ctx, db, "en", day); err != nil || calls != 9 {
+	if calls, err := verifyWeekDay(ctx, db, "en", day); err != nil || calls != 6 {
 		t.Fatal(calls, err)
 	}
-	if _, err := db.Exec("DELETE FROM generation_history WHERE stage='coherence'"); err != nil {
+	var delivered string
+	if err := db.QueryRow(`SELECT json_extract(o.payload,'$.title') FROM outbox o
+        JOIN generation_history h ON h.run_id=o.id WHERE h.stage='reviewer'
+        AND json_extract(h.payload,'$.decision')='correct'`).Scan(&delivered); err != nil || delivered != title {
+		t.Fatal("corrected title missing from outbox", delivered, err)
+	}
+	if _, err := db.Exec("DELETE FROM generation_history WHERE stage='reviewer' AND json_extract(payload,'$.decision')='correct'"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := verifyWeekDay(ctx, db, "en", day); err == nil {
-		t.Fatal("accepted missing transcript approvals")
+		t.Fatal("accepted missing review evidence")
 	}
 }

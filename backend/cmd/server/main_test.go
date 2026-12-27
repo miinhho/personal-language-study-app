@@ -12,6 +12,7 @@ import (
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
 	"github.com/miinhho/personal-language-study-app/backend/internal/importer"
+	"github.com/miinhho/personal-language-study-app/backend/internal/lesson"
 	"github.com/miinhho/personal-language-study-app/backend/internal/lessontest"
 	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
@@ -37,20 +38,26 @@ func TestImportReviewBeforeSave(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const approved = `{"listeners":[["A"],["B"]],"quotedAudience":[],"categoryConflict":"","participants":["B","A"],"literal":"Meeting","setup":"","dialogue":"","cards":[],"replace":false}`
+	var original wire.Practice
+	if err := json.Unmarshal(data, &original); err != nil {
+		t.Fatal(err)
+	}
+	draft := lesson.FromPractice(original)
+	draft.Title = "막차를 타러 가는 길"
+	corrected, err := json.Marshal(map[string]any{"decision": "correct", "reason": "상황에 맞게 제목을 구체화했습니다.", "draft": draft})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
-		name, report, transcript  string
+		name, report              string
 		failure, manual, wantSave bool
 	}{
-		{"manual", "", "", false, true, true},
-		{"approved", approved, coherent, false, false, true},
-		{"coherence gap", approved, incoherent, false, false, false},
-		{"malformed coherence", approved, `{"gap":""}`, false, false, false},
-		{"coherence unavailable", approved, "", true, false, false},
-		{"revise", `{"listeners":[["A"],["B"]],"quotedAudience":[],"categoryConflict":"","participants":["B","A"],"literal":"Meeting","setup":"","dialogue":"번역을 확인하세요.","cards":[],"replace":false}`, "", false, false, false},
-		{"rejected", `{"listeners":[["A"],["B"]],"quotedAudience":[],"categoryConflict":"","participants":["B","A"],"literal":"Meeting","setup":"","dialogue":"상황이 맞지 않습니다.","cards":[],"replace":true}`, "", false, false, false},
-		{"malformed", `{"decision":"approve"}`, "", false, false, false},
-		{"adapter failed", "", "", true, false, false},
+		{"manual", "", false, true, true},
+		{"approved", approved, false, false, true},
+		{"do not silently edit an import", string(corrected), false, false, false},
+		{"rejected", rejected, false, false, false},
+		{"malformed", `{"decision":""}`, false, false, false},
+		{"adapter failed", "", true, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
@@ -63,19 +70,11 @@ func TestImportReviewBeforeSave(t *testing.T) {
 			if !tc.manual {
 				review = func(_ context.Context, prompt string) (string, error) {
 					calls++
-					if calls == 2 {
-						if !strings.HasPrefix(prompt, coherencePrefix) || !strings.Contains(prompt, "1. B: 🚆 Can we make it?\n2. A: If we hurry.") || strings.Contains(prompt, "arrive in time") {
-							t.Fatal("expected independent transcript without dictionary evidence")
-						}
-						if tc.failure {
-							return "", errors.New("coherence unavailable")
-						}
-						return tc.transcript, nil
+					transcript, details, ok := strings.Cut(prompt, "Review data: ")
+					if !ok || !strings.Contains(transcript, "1. B: 🚆 Can we make it?\n2. A: If we hurry.") || !strings.Contains(details, "arrive in time") {
+						t.Fatal("review missing raw dialogue before dictionary evidence")
 					}
-					if !strings.HasPrefix(prompt, "Review one") || !strings.Contains(prompt, "arrive in time") {
-						t.Fatal("review missing dialogue or dictionary evidence")
-					}
-					if tc.failure && tc.report == "" {
+					if tc.failure {
 						return "", errors.New("adapter failed")
 					}
 					return tc.report, nil
@@ -88,8 +87,6 @@ func TestImportReviewBeforeSave(t *testing.T) {
 			wantCalls := 1
 			if tc.manual {
 				wantCalls = 0
-			} else if tc.report == approved {
-				wantCalls = 2
 			}
 			if calls != wantCalls {
 				t.Fatalf("review calls=%d want=%d", calls, wantCalls)

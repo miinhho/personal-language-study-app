@@ -151,10 +151,10 @@ func simulateStock(t *testing.T, days int, provisioned bool) {
 			s.published += wantPublished
 
 			a.outage = outage
-			before := a.productions + a.reviews + a.checks
-			source := maintenanceSource(db, lang, 40, a.generate, dayClock(day))
+			before := a.productions + a.reviews
+			source := maintenanceSource(db, lang, 0, a.generate, dayClock(day))
 			err := dailyPass(ctx, db, lex, lang, source)
-			wantCalls := a.productions + a.reviews + a.checks - before
+			wantCalls := a.productions + a.reviews - before
 			if outage && wantPlanned > 0 {
 				if !errors.Is(err, errAdapterOutage) {
 					t.Fatalf("day %d %s expected adapter failure, got %v", day, lang, err)
@@ -166,7 +166,7 @@ func simulateStock(t *testing.T, days int, provisioned bool) {
 			}
 			date := testDay(day).Format(time.DateOnly)
 			used, err := publication.DailyCallsForDay(ctx, db, lang, date)
-			if err != nil || used != wantCalls || used > 40 {
+			if err != nil || used != wantCalls || used > 2*wantPlanned+2 {
 				t.Fatalf("day %d %s calls=%d want %d: %v", day, lang, used, wantCalls, err)
 			}
 			plan, err := publication.DailyPlan(ctx, db, lang, date)
@@ -196,10 +196,10 @@ func simulateStock(t *testing.T, days int, provisioned bool) {
 		if !provisioned && (s.failedCalls == 0 || s.outageMisses == 0) {
 			t.Fatalf("%s did not exercise an outage with unmet demand: %+v", lang, s)
 		}
-		if a.revisions == 0 || a.productions != published+a.revisions || a.reviews != a.productions || a.checks != published {
-			t.Fatalf("%s expected a review per draft, an edit per revision and one transcript check per publication: published=%d adapter=%+v", lang, published, a)
+		if a.rejections == 0 || a.productions != published+a.rejections || a.reviews != a.productions {
+			t.Fatalf("%s expected a review per draft and a replacement per rejection: published=%d adapter=%+v", lang, published, a)
 		}
-		t.Logf("%s %+v missed=%d revisions=%d", lang, *s, s.demand-s.served, a.revisions)
+		t.Logf("%s %+v missed=%d rejections=%d", lang, *s, s.demand-s.served, a.rejections)
 	}
 }
 
