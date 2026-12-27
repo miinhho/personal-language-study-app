@@ -122,3 +122,25 @@ func TestOpeningPreferenceFollowsLatestPublicationAndNeverOverridesEditor(t *tes
 		}
 	}
 }
+
+func TestProductionExampleMatchesLanguage(t *testing.T) {
+	for _, lang := range []string{"en", "ja"} {
+		for _, draft := range []*Content{nil, {Title: "교정"}} {
+			prompt, err := productionPrompt(lang, Assignment{Category: "교통"}, draft, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, body, ok := strings.Cut(prompt, lessonFormat)
+			shape, _, end := strings.Cut(body, productionData)
+			var c Content
+			if !ok || !end || json.Unmarshal([]byte(shape), &c) != nil || len(c.Lines) != 2 || c.Category != "교통" {
+				t.Fatal(shape)
+			}
+			for _, l := range c.Lines {
+				if (lang == "ja") != (l.Reading != "") {
+					t.Fatal(lang, shape)
+				}
+			}
+		}
+	}
+}
