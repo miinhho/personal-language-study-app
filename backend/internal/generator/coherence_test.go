@@ -24,9 +24,9 @@ func TestTranscriptGapReturnsOnlyThisDraftToEditing(t *testing.T) {
 				if err != nil || n != 0 {
 					t.Fatal(n, err)
 				}
-				return `{"question":"요청","answer":"무관한 답","gap":"대답이 질문과 연결되지 않습니다."}`, nil
+				return `{"turns":["요청","무관한 답"],"gap":"대답이 질문과 연결되지 않습니다."}`, nil
 			}
-			return `{"question":"요청","answer":"수락","gap":""}`, nil
+			return `{"turns":["요청","수락"],"gap":""}`, nil
 		case strings.HasPrefix(prompt, "Produce one corrected"):
 			edits++
 			if !strings.Contains(prompt, "대답이 질문과 연결되지 않습니다.") {
@@ -53,8 +53,8 @@ func TestTranscriptGapReturnsOnlyThisDraftToEditing(t *testing.T) {
 	}
 }
 func TestIncompleteCoherenceResponseIsNotApproval(t *testing.T) {
-	for _, raw := range []string{`{}`, `{"question":"q","answer":"a"}`, `{"question":"","answer":"a","gap":""}`, `{"question":"q","answer":"a","gap":" "}`} {
-		if _, err := review.CheckTranscript(raw); err == nil {
+	for _, raw := range []string{`{}`, `{"turns":["하나"],"gap":""}`, `{"turns":["q","a"]}`, `{"turns":["","a"],"gap":""}`, `{"turns":["q","a"],"gap":" "}`} {
+		if _, err := review.CheckTranscript(raw, 2); err == nil {
 			t.Fatal(raw)
 		}
 	}

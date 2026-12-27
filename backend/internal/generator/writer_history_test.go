@@ -75,7 +75,7 @@ func testWriterHistory(t *testing.T, lang string) {
 		case strings.HasPrefix(prompt, "Review one"):
 			return strings.Replace(approveLesson, `[["B"],["A"]]`, `[["B"],["A"],["B"]]`, 1), nil
 		case strings.HasPrefix(prompt, "You are a critical native dialogue editor"):
-			return `{"question":"언제 만날 수 있나?","answer":"시간을 합의했다.","gap":""}`, nil
+			return `{"turns":["언제 만날 수 있나?","시간을 제안했다.","시간을 합의했다."],"gap":""}`, nil
 		}
 		_, raw, ok := strings.Cut(prompt, "Production data: ")
 		var in struct {

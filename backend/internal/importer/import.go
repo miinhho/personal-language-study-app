@@ -52,7 +52,7 @@ func checkReview(ctx context.Context, db, lex *sql.DB, p wire.Practice, generate
 	if err != nil {
 		return fmt.Errorf("review transcript: %w", err)
 	}
-	report, err := review.CheckTranscript(raw)
+	report, err := review.CheckTranscript(raw, len(p.Lines))
 	if err != nil {
 		return err
 	}

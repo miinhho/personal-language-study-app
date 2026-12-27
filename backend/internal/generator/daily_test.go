@@ -67,7 +67,7 @@ func withCoherenceChecks(t *testing.T, editorial Generate) Generate {
 	return func(ctx context.Context, prompt string) (string, error) {
 		if strings.HasPrefix(prompt, "You are a critical native dialogue editor") {
 			checks++
-			return `{"question":"도움을 받을 수 있을까?","answer":"만나자고 답했다.","gap":""}`, nil
+			return `{"turns":["도움을 받을 수 있을까?","만나자고 답했다."],"gap":""}`, nil
 		}
 		return editorial(ctx, prompt)
 	}

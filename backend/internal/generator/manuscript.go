@@ -223,7 +223,7 @@ func (m *manuscript) assessTranscript(ctx context.Context, p wire.Practice) (rev
 	if err != nil {
 		return review.Verdict{}, err
 	}
-	report, parseErr := review.CheckTranscript(raw)
+	report, parseErr := review.CheckTranscript(raw, len(p.Lines))
 	decision := review.Approve
 	var entry any
 	if parseErr != nil {

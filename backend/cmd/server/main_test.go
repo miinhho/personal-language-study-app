@@ -64,7 +64,7 @@ func TestImportReviewBeforeSave(t *testing.T) {
 				review = func(_ context.Context, prompt string) (string, error) {
 					calls++
 					if calls == 2 {
-						if !strings.HasPrefix(prompt, coherencePrefix) || !strings.Contains(prompt, "B: 🚆 Can we make it?\nA: If we hurry.") || strings.Contains(prompt, "arrive in time") {
+						if !strings.HasPrefix(prompt, coherencePrefix) || !strings.Contains(prompt, "1. B: 🚆 Can we make it?\n2. A: If we hurry.") || strings.Contains(prompt, "arrive in time") {
 							t.Fatal("expected independent transcript without dictionary evidence")
 						}
 						if tc.failure {

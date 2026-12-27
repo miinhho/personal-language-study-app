@@ -21,8 +21,8 @@ var serverNumber = regexp.MustCompile(`(?:reference number is |案内番号は)(
 var errAdapterOutage = errors.New("simulated adapter outage")
 
 const coherencePrefix = "You are a critical native dialogue editor"
-const coherent = `{"question":"무엇을 확인해 달라는 요청인가?","answer":"확인 대상과 안내 번호를 제시한다.","gap":""}`
-const incoherent = `{"question":"시간을 묻는가?","answer":"장소를 알려 준다.","gap":"시간을 물었는데 장소로 답합니다."}`
+const coherent = `{"turns":["무엇을 확인해 달라는 요청인가?","확인 대상과 안내 번호를 제시한다."],"gap":""}`
+const incoherent = `{"turns":["시간을 묻는가?","장소를 알려 준다."],"gap":"시간을 물었는데 장소로 답합니다."}`
 
 // serverAdapter models the writer, independent review and final coherence check.
 // Its dictionary entries are provided by soakLexicon.
