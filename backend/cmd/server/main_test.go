@@ -143,10 +143,10 @@ func TestQualityStatsReportsOnlySelectedLanguageCounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, row := range []struct{ lang, payload string }{
-		{"en", `[{"accepted":true,"reason":"private learner content"},{"accepted":false}]`},
-		{"ja", `{"accepted":true}`},
+		{"en", `{"decision":"approve","feedback":"private learner content"}`},
+		{"ja", `{"decision":"reject"}`},
 	} {
-		if err := publication.RecordStage(ctx, db, row.lang, "run", "review", row.payload); err != nil {
+		if err := publication.RecordStage(ctx, db, row.lang, "run", "reviewer", row.payload); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -172,7 +172,7 @@ func TestQualityStatsReportsOnlySelectedLanguageCounts(t *testing.T) {
 		t.Fatal("quality stats exposed learner content")
 	}
 	var stats []publication.StageStat
-	if err := json.Unmarshal(data, &stats); err != nil || len(stats) != 1 || stats[0] != (publication.StageStat{Stage: "review", Outputs: 1, ValidJSON: 1, Accepted: 1, Rejected: 1}) {
+	if err := json.Unmarshal(data, &stats); err != nil || len(stats) != 1 || stats[0] != (publication.StageStat{Stage: "reviewer", Outputs: 1, ValidJSON: 1, Accepted: 1}) {
 		t.Fatalf("unexpected stats %s: %v", data, err)
 	}
 	if err := run(ctx, []string{"-db", path, "-quality-stats", "-check"}); err == nil {

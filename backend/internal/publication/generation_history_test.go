@@ -3,6 +3,7 @@ package publication
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -17,24 +18,24 @@ func TestStageHistoryStatsAndRetention(t *testing.T) {
 	}
 	defer db.Close()
 	for _, payload := range []string{
-		`[{"accepted":true},{"accepted":false},{"accepted":null}]`,
-		`{"accepted":true}`, `broken`, strings.Repeat("한", maxStageBytes),
+		`{"decision":"revise"}`,
+		`{"invalidResponse":"broken"}`, `broken`, strings.Repeat("한", maxStageBytes),
 	} {
-		if err := RecordStage(ctx, db, "en", "run", "editor", payload); err != nil {
+		if err := RecordStage(ctx, db, "en", "run", "reviewer", payload); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := RecordStage(ctx, db, "ja", "run", "editor", `{"accepted":false}`); err != nil {
+	if err := RecordStage(ctx, db, "ja", "run", "reviewer", `{"decision":"reject"}`); err != nil {
 		t.Fatal(err)
 	}
 	stats, err := StageStats(ctx, db, "en")
-	if err != nil || len(stats) != 1 || stats[0] != (StageStat{Stage: "editor", Outputs: 4, ValidJSON: 2, Accepted: 2, Rejected: 1, Truncated: 1}) {
+	if err != nil || len(stats) != 1 || stats[0] != (StageStat{Stage: "reviewer", Outputs: 4, ValidJSON: 2, RevisionRequests: 1, Truncated: 1}) {
 		t.Fatalf("stats: %+v %v", stats, err)
 	}
 	if err := RecordStage(ctx, db, "en", "run", "published_scene", `{}`); err == nil {
 		t.Fatal("scene recorded outside publication")
 	}
-	if err := RecordStage(ctx, db, "xx", "run", "editor", `{}`); err == nil {
+	if err := RecordStage(ctx, db, "xx", "run", "reviewer", `{}`); err == nil {
 		t.Fatal("invalid language accepted")
 	}
 	tx, err := db.BeginTx(ctx, nil)
@@ -43,7 +44,7 @@ func TestStageHistoryStatsAndRetention(t *testing.T) {
 	}
 	defer tx.Rollback()
 	for i := 0; i < stageRetention+1; i++ {
-		if err := recordStage(ctx, tx, "en", "run", "draft", `{}`); err != nil {
+		if err := recordStage(ctx, tx, "en", "run", "producer", `{}`); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -51,7 +52,7 @@ func TestStageHistoryStatsAndRetention(t *testing.T) {
 		t.Fatal(err)
 	}
 	stats, err = StageStats(ctx, db, "en")
-	if err != nil || len(stats) != 1 || stats[0].Stage != "draft" || stats[0].Outputs != stageRetention {
+	if err != nil || len(stats) != 1 || stats[0].Stage != "producer" || stats[0].Outputs != stageRetention {
 		t.Fatalf("retention: %+v %v", stats, err)
 	}
 	stats, err = StageStats(ctx, db, "ja")
@@ -146,78 +147,27 @@ func TestPublishedScenesFollowCommittedPractices(t *testing.T) {
 	check(restored)
 }
 
-func TestGenerationEfficiencyStats(t *testing.T) {
-	ctx := t.Context()
-	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	for _, row := range []struct{ stage, payload string }{
-		{"draft", `{"lines":[]}`}, {"draft", `[{"lines":[]},{"lines":[]},null]`},
-		{"draft", `broken`}, {"draft", strings.Repeat("x", maxStageBytes+1)},
-		{"selection", `{"requestedCount":3,"readyCount":2}`},
-		{"selection", `{"requestedCount":2,"readyCount":0}`},
-		{"selection", `{"requestedCount":2}`}, {"selection", `{"requestedCount":1,"readyCount":2}`},
+func TestReviewDecisionsStaySeparateFromPublication(t *testing.T) {
+	ctx, db := t.Context(), openDailyStore(t)
+	for _, row := range []struct{ stage, body string }{
+		{"producer", `{"lines":[],"decision":"approve"}`},
+		{"reviewer", `{"decision":"approve"}`},
+		{"reviewer", `{"decision":"reject"}`},
+		{"coherence", `{"decision":"revise","report":{"gap":"답변 누락"}}`},
+		{"coherence", `{"decision":"approve","report":{"gap":""}}`},
+		{"coherence", `{"invalidResponse":"not JSON"}`},
 	} {
-		if err := RecordStage(ctx, db, "en", "run", row.stage, row.payload); err != nil {
+		if err := RecordStage(ctx, db, "en", "run", row.stage, row.body); err != nil {
 			t.Fatal(err)
 		}
 	}
 	stats, err := StageStats(ctx, db, "en")
-	if err != nil || len(stats) != 2 {
-		t.Fatalf("stats: %+v %v", stats, err)
+	want := []StageStat{
+		{Stage: "coherence", Outputs: 3, ValidJSON: 3, Accepted: 1, RevisionRequests: 1},
+		{Stage: "producer", Outputs: 1, ValidJSON: 1},
+		{Stage: "reviewer", Outputs: 2, ValidJSON: 2, Accepted: 1, Rejected: 1},
 	}
-	if s := stats[0]; s.Stage != "draft" || s.Outputs != 4 || s.DraftItems != 3 || s.DraftCountMissing != 3 || s.Truncated != 1 {
-		t.Fatalf("draft stats: %+v", s)
-	}
-	if s := stats[1]; s.Stage != "selection" || s.RequestedCount != 5 || s.ReadyCount != 2 || s.SelectionCountMissing != 2 {
-		t.Fatalf("selection stats: %+v", s)
-	}
-}
-
-func TestLexicalStatsAcrossReviewFormats(t *testing.T) {
-	ctx := t.Context()
-	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	for _, raw := range []string{
-		`[{"accepted":true},{"accepted":false}]`,
-		`[{"decision":"ok"},{"decision":"교정: 번역"},{"decision":"다른 의미"}]`,
-		`[{"decision":"ok","accepted":false},{"decision":" "},{"decision":null}]`,
-	} {
-		if err := RecordStage(ctx, db, "ja", "run", "lexical", raw); err != nil {
-			t.Fatal(err)
-		}
-	}
-	stats, err := StageStats(ctx, db, "ja")
-	if err != nil || len(stats) != 1 || stats[0].Accepted != 2 || stats[0].Rejected != 3 {
-		t.Fatal(stats, err)
-	}
-}
-
-func TestProducerReviewerStats(t *testing.T) {
-	ctx := t.Context()
-	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	for _, row := range []struct{ stage, payload string }{
-		{"producer", `{"lines":[]}`}, {"producer", `invalid`},
-		{"reviewer", `{"decision":"approve","feedback":"ok"}`},
-		{"reviewer", `{"decision":"revise","feedback":"fix"}`},
-		{"reviewer", `{"decision":"reject","feedback":"bad"}`},
-		{"reviewer", `{"decision":"unknown","accepted":true}`},
-	} {
-		if err := RecordStage(ctx, db, "en", "run", row.stage, row.payload); err != nil {
-			t.Fatal(err)
-		}
-	}
-	stats, err := StageStats(ctx, db, "en")
-	if err != nil || len(stats) != 2 || stats[0].DraftItems != 1 || stats[0].DraftCountMissing != 1 || stats[1].Accepted != 1 || stats[1].Rejected != 1 || stats[1].RevisionRequests != 1 {
+	if err != nil || !slices.Equal(stats, want) {
 		t.Fatal(stats, err)
 	}
 }

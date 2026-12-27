@@ -20,8 +20,8 @@ const (
 // never prompts, credentials, or transport metadata. Oversized output is marked
 // as truncated and cannot contribute to verdict counts.
 func RecordStage(ctx context.Context, db *sql.DB, lang, runID, stage, payload string) error {
-	if stage == "published_scene" {
-		return errors.New("published scenes must be recorded with the practice")
+	if stage != "producer" && stage != "reviewer" && stage != "coherence" {
+		return errors.New("expected a producer, reviewer or coherence output")
 	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -69,176 +69,51 @@ func recordStage(ctx context.Context, tx *sql.Tx, lang, runID, stage, payload st
 	return err
 }
 
-// StageStat summarizes retained outputs. Verdict counts include only explicit
-// decisions in a JSON object or the objects of a JSON array.
+// StageStat counts retained outputs. A valid JSON envelope can describe an
+// invalid model response. Only explicit review decisions count as verdicts.
 type StageStat struct {
-	Stage                 string `json:"stage"`
-	Outputs               int    `json:"outputs"`
-	ValidJSON             int    `json:"validJson"`
-	Accepted              int    `json:"accepted"`
-	Rejected              int    `json:"rejected"`
-	RevisionRequests      int    `json:"revisionRequests,omitempty"`
-	Truncated             int    `json:"truncated"`
-	DraftItems            int    `json:"draftItems,omitempty"`
-	DraftCountMissing     int    `json:"draftCountMissing,omitempty"`
-	RequestedCount        int    `json:"requestedCount,omitempty"`
-	ReadyCount            int    `json:"readyCount,omitempty"`
-	SelectionCountMissing int    `json:"selectionCountMissing,omitempty"`
-	PublishedPractices    int    `json:"publishedPractices,omitempty"`
+	Stage              string `json:"stage"`
+	Outputs            int    `json:"outputs"`
+	ValidJSON          int    `json:"validJson"`
+	Accepted           int    `json:"accepted"`
+	Rejected           int    `json:"rejected"`
+	RevisionRequests   int    `json:"revisionRequests,omitempty"`
+	Truncated          int    `json:"truncated"`
+	PublishedPractices int    `json:"publishedPractices,omitempty"`
 }
 
-// MarshalJSON includes zero counts for stages where the metric applies.
-func (s StageStat) MarshalJSON() ([]byte, error) {
-	type plain StageStat
-	switch s.Stage {
-	case "draft", "producer":
-		return json.Marshal(struct {
-			plain
-			DraftItems int `json:"draftItems"`
-			Missing    int `json:"draftCountMissing"`
-		}{plain(s), s.DraftItems, s.DraftCountMissing})
-	case "selection":
-		return json.Marshal(struct {
-			plain
-			Requested int `json:"requestedCount"`
-			Ready     int `json:"readyCount"`
-			Missing   int `json:"selectionCountMissing"`
-		}{plain(s), s.RequestedCount, s.ReadyCount, s.SelectionCountMissing})
-	case "published_scene":
-		return json.Marshal(struct {
-			plain
-			Published int `json:"publishedPractices"`
-		}{plain(s), s.PublishedPractices})
-	default:
-		return json.Marshal(plain(s))
-	}
-}
-
-// StageStats reports actual retained outputs, including malformed responses.
 func StageStats(ctx context.Context, db *sql.DB, lang string) ([]StageStat, error) {
 	if !studyLanguage(lang) {
-		return nil, errors.New("invalid generation history language")
+		return nil, errors.New("invalid language")
 	}
-	rows, err := db.QueryContext(ctx, `SELECT stage,payload,truncated,
-        CASE WHEN stage='published_scene' AND NOT truncated AND json_valid(payload)
-        THEN (SELECT p.id FROM practices p WHERE p.id=json_extract(g.payload,'$.practiceId') AND p.lang=g.lang) END
-        FROM generation_history g WHERE lang=? ORDER BY stage,id`, lang)
+	rows, err := db.QueryContext(ctx, `WITH outputs AS (
+        SELECT stage,truncated,
+          CASE WHEN NOT truncated AND json_valid(payload) THEN payload END AS data
+        FROM generation_history WHERE lang=?1
+    ), reports AS (
+        SELECT stage,truncated,data,
+          CASE WHEN stage IN ('reviewer','coherence') THEN json_extract(data,'$.decision') END AS decision,
+          CASE WHEN stage='published_scene' THEN json_extract(data,'$.practiceId') END AS practice
+        FROM outputs
+    )
+    SELECT stage,count(*),count(data),sum(truncated),
+        count(*) FILTER (WHERE decision='approve'),
+        count(*) FILTER (WHERE decision='reject'),
+        count(*) FILTER (WHERE decision='revise'),
+        count(DISTINCT p.id)
+    FROM reports r LEFT JOIN practices p ON p.id=r.practice AND p.lang=?1
+    GROUP BY stage ORDER BY stage`, lang)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	stats := make([]StageStat, 0)
-	published := make(map[string]bool)
+	stats := []StageStat{}
 	for rows.Next() {
-		var stage, payload string
-		var truncated bool
-		var practiceID sql.NullString
-		if err := rows.Scan(&stage, &payload, &truncated, &practiceID); err != nil {
+		var s StageStat
+		if err := rows.Scan(&s.Stage, &s.Outputs, &s.ValidJSON, &s.Truncated, &s.Accepted, &s.Rejected, &s.RevisionRequests, &s.PublishedPractices); err != nil {
 			return nil, err
 		}
-		if len(stats) == 0 || stats[len(stats)-1].Stage != stage {
-			stats = append(stats, StageStat{Stage: stage})
-		}
-		s := &stats[len(stats)-1]
-		s.Outputs++
-		if practiceID.Valid && !published[practiceID.String] {
-			published[practiceID.String] = true
-			s.PublishedPractices++
-		}
-		if truncated {
-			s.Truncated++
-			if stage == "draft" || stage == "producer" {
-				s.DraftCountMissing++
-			}
-			if stage == "selection" {
-				s.SelectionCountMissing++
-			}
-			continue
-		}
-		var value any
-		if json.Unmarshal([]byte(payload), &value) != nil {
-			if stage == "draft" || stage == "producer" {
-				s.DraftCountMissing++
-			}
-			if stage == "selection" {
-				s.SelectionCountMissing++
-			}
-			continue
-		}
-		s.ValidJSON++
-		if stage == "draft" || stage == "producer" {
-			items := []any{value}
-			if array, ok := value.([]any); ok {
-				items = array
-			}
-			complete := true
-			for _, item := range items {
-				obj, ok := item.(map[string]any)
-				if !ok {
-					complete = false
-					continue
-				}
-				if _, ok := obj["lines"].([]any); !ok {
-					complete = false
-					continue
-				}
-				s.DraftItems++
-			}
-			if !complete {
-				s.DraftCountMissing++
-			}
-		}
-		if stage == "selection" {
-			var counts struct {
-				Requested *int `json:"requestedCount"`
-				Ready     *int `json:"readyCount"`
-			}
-			if json.Unmarshal([]byte(payload), &counts) != nil || counts.Requested == nil || counts.Ready == nil || *counts.Requested < 0 || *counts.Ready < 0 || *counts.Ready > *counts.Requested {
-				s.SelectionCountMissing++
-			} else {
-				s.RequestedCount += *counts.Requested
-				s.ReadyCount += *counts.Ready
-			}
-		}
-		count := func(v any) {
-			if obj, ok := v.(map[string]any); ok {
-				accepted, ok := obj["accepted"].(bool)
-				if stage == "reviewer" || stage == "coherence" {
-					decision, valid := obj["decision"].(string)
-					if !valid || (decision != "approve" && decision != "revise" && decision != "reject") {
-						return
-					}
-					if decision == "revise" {
-						s.RevisionRequests++
-						return
-					}
-					accepted, ok = decision == "approve", true
-				}
-				if decision, exists := obj["decision"]; stage == "lexical" && exists {
-					text, valid := decision.(string)
-					_, legacy := obj["accepted"]
-					_, reason := obj["reason"]
-					if !valid || legacy || reason || strings.TrimSpace(text) == "" {
-						return
-					}
-					accepted, ok = text == "ok", true
-				}
-				if ok {
-					if accepted {
-						s.Accepted++
-					} else {
-						s.Rejected++
-					}
-				}
-			}
-		}
-		if items, ok := value.([]any); ok {
-			for _, item := range items {
-				count(item)
-			}
-		} else {
-			count(value)
-		}
+		stats = append(stats, s)
 	}
 	return stats, rows.Err()
 }
