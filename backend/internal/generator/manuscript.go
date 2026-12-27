@@ -65,7 +65,7 @@ func (m *manuscript) run(ctx context.Context) (bool, error) {
 		}
 		verdict, err := m.assess(ctx, p)
 		if err != nil {
-			var invalid *invalidReport
+			var invalid *review.InvalidReport
 			if !errors.As(err, &invalid) {
 				return false, err
 			}
@@ -107,8 +107,6 @@ func (m *manuscript) write(ctx context.Context) (string, error) {
 	return raw, publication.RecordStage(ctx, m.db, m.lang, m.job.ID, "producer", raw)
 }
 
-type invalidReport struct{ error }
-
 func (m *manuscript) assess(ctx context.Context, p wire.Practice) (review.Verdict, error) {
 	prompt, err := review.Prompt(ctx, m.db, m.lex, p)
 	if err != nil {
@@ -118,9 +116,13 @@ func (m *manuscript) assess(ctx context.Context, p wire.Practice) (review.Verdic
 	if err != nil {
 		return review.Verdict{}, err
 	}
-	verdict, parseErr := review.Parse(raw, p.Lines)
+	verdict, parseErr := review.Parse(ctx, m.lex, p, raw)
 	var record any = verdict
 	if parseErr != nil {
+		var invalid *review.InvalidReport
+		if !errors.As(parseErr, &invalid) {
+			return review.Verdict{}, parseErr
+		}
 		record = map[string]string{"invalidResponse": raw, "reason": parseErr.Error()}
 	}
 	data, err := json.Marshal(record)
@@ -131,7 +133,7 @@ func (m *manuscript) assess(ctx context.Context, p wire.Practice) (review.Verdic
 		return review.Verdict{}, err
 	}
 	if parseErr != nil {
-		return review.Verdict{}, &invalidReport{parseErr}
+		return review.Verdict{}, parseErr
 	}
 	return verdict, nil
 }

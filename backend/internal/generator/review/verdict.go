@@ -1,6 +1,8 @@
 package review
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -38,39 +40,75 @@ type reviewReport struct {
 	Replace          *bool         `json:"replace"`
 }
 
-func Parse(raw string, lines []wire.Line) (Verdict, error) {
+// InvalidReport identifies a model response that needs a fresh review.
+// Storage errors and context cancellation must not consume that retry.
+type InvalidReport struct{ error }
+
+func (e *InvalidReport) Unwrap() error { return e.error }
+
+func Parse(ctx context.Context, lex *sql.DB, p wire.Practice, raw string) (Verdict, error) {
+	report, findings, err := parseReport(raw, p.Lines)
+	if err != nil {
+		return Verdict{}, &InvalidReport{err}
+	}
+	for _, card := range report.Cards {
+		target, err := card.target(p.Lines)
+		if err != nil {
+			return Verdict{}, &InvalidReport{err}
+		}
+		if card.Field == "sense" {
+			if err := card.verifySense(ctx, lex, p.Lang, target); err != nil {
+				return Verdict{}, err
+			}
+		}
+		findings = append(findings, card.feedback())
+	}
+	v := Verdict{Decision: Approve, Review: report, Feedback: strings.Join(findings, "\n")}
+	if *report.Replace && len(findings) == 0 {
+		return Verdict{}, &InvalidReport{errors.New("replacement requires a reason")}
+	}
+	if len(findings) > 0 {
+		v.Decision = Revise
+		if *report.Replace || *report.CategoryConflict != "" {
+			v.Decision = Reject
+		}
+	}
+	return v, nil
+}
+
+func parseReport(raw string, lines []wire.Line) (reviewReport, []string, error) {
 	var report reviewReport
 	if err := json.Unmarshal([]byte(raw), &report, json.RejectUnknownMembers(true)); err != nil {
-		return Verdict{}, fmt.Errorf("invalid review: %w", err)
+		return report, nil, fmt.Errorf("invalid review: %w", err)
 	}
 	if strings.TrimSpace(report.Literal) == "" || report.Setup == nil || report.Dialogue == nil || report.Cards == nil || report.Replace == nil {
-		return Verdict{}, errors.New("incomplete review")
+		return report, nil, errors.New("incomplete review")
 	}
 	if report.CategoryConflict == nil || report.QuotedAudience == nil || len(report.Participants) == 0 {
-		return Verdict{}, errors.New("missing participant audit")
+		return report, nil, errors.New("missing participant audit")
 	}
 	for i, person := range report.Participants {
 		if slices.Contains(report.Participants[:i], person) {
-			return Verdict{}, errors.New("duplicate participant")
+			return report, nil, errors.New("duplicate participant")
 		}
 		if len(person) != 1 || person[0] < 'A' || person[0] > 'Z' {
-			return Verdict{}, errors.New("invalid participant ID")
+			return report, nil, errors.New("invalid participant ID")
 		}
 	}
 	if len(report.Listeners) != len(lines) {
-		return Verdict{}, errors.New("incomplete listener audit")
+		return report, nil, errors.New("incomplete listener audit")
 	}
 	var findings []string
 	for i, listeners := range report.Listeners {
 		if len(listeners) == 0 {
-			return Verdict{}, errors.New("missing listener")
+			return report, nil, errors.New("missing listener")
 		}
 		for _, listener := range listeners {
 			if strings.TrimSpace(listener) == "" {
-				return Verdict{}, errors.New("blank listener")
+				return report, nil, errors.New("blank listener")
 			}
 			if !slices.Contains(report.Participants, listener) {
-				return Verdict{}, errors.New("listener absent from participant audit")
+				return report, nil, errors.New("listener absent from participant audit")
 			}
 			if listener != listeners[0] {
 				findings = append(findings, fmt.Sprintf("%d번째 발화 안에서 말을 건 대상이 달라집니다. 한 사람에게 이어서 말하도록 고치세요.", i+1))
@@ -79,12 +117,12 @@ func Parse(raw string, lines []wire.Line) (Verdict, error) {
 		}
 	}
 	if !slices.Contains(report.Participants, "A") || !slices.Contains(report.Participants, "B") {
-		return Verdict{}, errors.New("missing speaker ID")
+		return report, nil, errors.New("missing speaker ID")
 	}
 	if len(report.Participants) == 2 && len(findings) == 0 {
 		for i, line := range lines {
 			if report.Listeners[i][0] == speakerID(line) && *report.Dialogue == "" {
-				return Verdict{}, errors.New("listener audit contradicts the speaker assignments without a dialogue finding")
+				return report, nil, errors.New("listener audit contradicts the speaker assignments without a dialogue finding")
 			}
 		}
 	}
@@ -94,27 +132,10 @@ func Parse(raw string, lines []wire.Line) (Verdict, error) {
 	for _, issue := range []string{*report.CategoryConflict, *report.Setup, *report.Dialogue} {
 		if issue != "" {
 			if strings.TrimSpace(issue) == "" {
-				return Verdict{}, errors.New("blank review finding")
+				return report, nil, errors.New("blank review finding")
 			}
 			findings = append(findings, issue)
 		}
 	}
-	for _, card := range report.Cards {
-		feedback, err := card.feedback(lines)
-		if err != nil {
-			return Verdict{}, err
-		}
-		findings = append(findings, feedback)
-	}
-	v := Verdict{Decision: Approve, Review: report, Feedback: strings.Join(findings, "\n")}
-	if *report.Replace && len(findings) == 0 {
-		return Verdict{}, errors.New("replacement requires a reason")
-	}
-	if len(findings) > 0 {
-		v.Decision = Revise
-		if *report.Replace || *report.CategoryConflict != "" {
-			v.Decision = Reject
-		}
-	}
-	return v, nil
+	return report, findings, nil
 }

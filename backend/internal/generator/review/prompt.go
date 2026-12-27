@@ -31,9 +31,9 @@ Return one JSON object. Include every key, even empty arrays, empty strings and 
 - literal: translate ONLY the Korean introduction literally into the target language. Preserve its exact claims even if incorrect. Do not silently fix it using the dialogue.
 - setup: compare that literal rendering to the original exchange. Report any misleading action, contradictory timing, unsupported outcome or spoiler.
 - dialogue: report issues in conversation, translations, readings or metadata.
-- cards: array of material defects. Inspect ALL cards now. Return [] when correct. For each defect use {"line":0,"surface":"verbatim excerpt","field":"boundary","replacement":"corrected excerpt","reason":"Korean explanation"}. Line index starts at 0. Use these fields:
+- cards: array of material defects. Inspect ALL cards now. Return [] when correct. For each defect use {"line":0,"surface":"verbatim excerpt","field":"boundary","replacement":"corrected excerpt","reason":"Korean explanation"}. Line index starts at 0. If surface occurs more than once in that line, include "start" with its zero-based UTF-16 offset in the original text, also for missing. Otherwise omit start. Use these fields:
   boundary: copy the existing card surface exactly, then supply a DIFFERENT exact excerpt of that line, including the complement needed for a complete thought. If there is no viable excerpt, use remove with an empty replacement.
-  meaning: supply the corrected Korean gloss for the existing surface. sense: give the correct dictionary ID or use remove if no suitable entry exists.
+  meaning: supply the corrected Korean gloss for the existing surface. sense: only for a dictionary use, never a phrase chunk. Give the correct ID for the same lemma and exact surface or use remove if no suitable entry exists.
   missing: only for a key construction absent from a substantive learner turn or an idiom whose meaning would otherwise be misunderstood. Quote a complete standalone excerpt from the line and give its Korean gloss as replacement. An existing complete card that covers the expression is sufficient. Never request an incomplete fragment as a separate card.
   Check that each proposed change differs from the supplied card. Do not list correct cards, optional additions, alternative wordings or doubts.
 - replace: boolean, true only when the premise itself must be replaced.

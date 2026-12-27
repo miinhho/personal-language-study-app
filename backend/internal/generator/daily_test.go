@@ -391,3 +391,53 @@ func TestInvalidReportBudgetBelongsToReviewedVersion(t *testing.T) {
 		t.Fatal(writes, reviews, err)
 	}
 }
+
+func TestSenseReviewOutagePreservesDraftAndInvalidReportRetry(t *testing.T) {
+	ctx := t.Context()
+	db, lex := dailyTestDB(t)
+	writes, reviews := 0, 0
+	propose := strings.Replace(approveLesson, `"cards":[]`, `"cards":[{"line":0,"surface":"bank on","field":"sense","replacement":"train","reason":"다른 뜻을 선택하세요."}]`, 1)
+	source := Publisher{Request: func(_ context.Context, prompt string) (string, error) {
+		if strings.HasPrefix(prompt, "Produce one") {
+			if strings.Contains(prompt, "corrected edition") {
+				t.Fatal("unverified proposal spent an edit")
+			}
+			writes++
+			return writeLesson(t, prompt, writes), nil
+		}
+		reviews++
+		if reviews == 1 {
+			// The dictionary was available when preparing the review, but disappears
+			// before validating the agent's proposed replacement.
+			if _, err := lex.Exec("ALTER TABLE senses RENAME TO unavailable"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if reviews <= 2 {
+			return propose, nil
+		}
+		return approveLesson, nil
+	}}
+	if err := source.Daily(ctx, db, lex, "en"); err == nil || !strings.Contains(err.Error(), "check proposed sense") {
+		t.Fatal(err)
+	}
+	pending, err := publication.PendingReview(ctx, db, "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var j job
+	if err := json.Unmarshal([]byte(pending), &j); err != nil || j.Draft == nil || j.InvalidReview || j.Edits != 0 {
+		t.Fatal(pending, err)
+	}
+	var count int
+	if err := db.QueryRow("SELECT count(*) FROM generation_history WHERE stage='reviewer'").Scan(&count); err != nil || count != 0 {
+		t.Fatal(count, err)
+	}
+	if _, err := lex.Exec("ALTER TABLE unavailable RENAME TO senses"); err != nil {
+		t.Fatal(err)
+	}
+	// The second response is genuinely invalid. Only it consumes the review retry.
+	if err := source.Daily(ctx, db, lex, "en"); err != nil || writes != 3 || reviews != 5 {
+		t.Fatal(writes, reviews, err)
+	}
+}

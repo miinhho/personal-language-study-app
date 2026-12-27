@@ -41,7 +41,7 @@ func checkReview(ctx context.Context, db, lex *sql.DB, p wire.Practice, generate
 	if err != nil {
 		return fmt.Errorf("review import: %w", err)
 	}
-	v, err := review.Parse(raw, p.Lines)
+	v, err := review.Parse(ctx, lex, p, raw)
 	if err != nil {
 		return err
 	}

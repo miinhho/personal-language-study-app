@@ -1,71 +1,116 @@
 package review
 
 import (
+	"context"
+	"database/sql"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
+	"github.com/miinhho/personal-language-study-app/backend/internal/lesson"
+	"github.com/miinhho/personal-language-study-app/backend/internal/lexicon"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
 // The editor only receives findings grounded in this version of the dialogue.
 type cardFinding struct {
 	Line        *int   `json:"line"`
+	Start       *int   `json:"start,omitempty"`
 	Surface     string `json:"surface"`
 	Field       string `json:"field"`
 	Replacement string `json:"replacement"`
 	Reason      string `json:"reason"`
 }
 
-func (f cardFinding) feedback(lines []wire.Line) (string, error) {
+// target resolves the exact occurrence cited in the review. A missing card
+// can refer to a repeated phrase already annotated elsewhere on the line.
+func (f cardFinding) target(lines []wire.Line) (*wire.Usage, error) {
 	if f.Line == nil || *f.Line < 0 || *f.Line >= len(lines) || strings.TrimSpace(f.Reason) == "" || strings.TrimSpace(f.Surface) == "" {
-		return "", errors.New("incomplete card finding")
+		return nil, errors.New("incomplete card finding")
 	}
 	line := lines[*f.Line]
-	if !strings.Contains(line.Text, f.Surface) {
-		return "", errors.New("card evidence outside the cited line")
+	start, end, err := lesson.QuoteRange(line.Text, f.Surface, f.Start)
+	if err != nil {
+		return nil, fmt.Errorf("invalid card evidence: %w", err)
 	}
 	if f.Field != "remove" && strings.TrimSpace(f.Replacement) == "" {
-		return "", errors.New("empty card correction")
+		return nil, errors.New("empty card correction")
 	}
 	var current *wire.Usage
-	for _, u := range slices.Concat(line.Uses, line.Chunks) {
-		if u.Surface == f.Surface {
-			if current != nil {
-				return "", errors.New("ambiguous card evidence")
+	for i, u := range line.Uses {
+		if u.Start == start && u.End == end && u.Surface == f.Surface {
+			current = &line.Uses[i]
+			break
+		}
+	}
+	for i, c := range line.Chunks {
+		if c.Start == start && c.End == end && c.Surface == f.Surface {
+			if f.Field == "sense" {
+				return nil, errors.New("a phrase card has no dictionary sense")
 			}
-			current = &u
+			current = &line.Chunks[i]
+			break
 		}
 	}
 	if f.Field == "missing" {
 		if current != nil {
-			return "", errors.New("proposed card already present")
+			return nil, errors.New("proposed card already present")
 		}
 	} else {
 		if current == nil {
-			return "", errors.New("no such card on cited line")
+			return nil, errors.New("no such card on cited line")
 		}
 		switch f.Field {
 		case "boundary":
 			if f.Replacement == current.Surface || !strings.Contains(line.Text, f.Replacement) {
-				return "", errors.New("invalid boundary change")
+				return nil, errors.New("invalid boundary change")
 			}
 		case "meaning":
 			if strings.TrimSpace(f.Replacement) == current.Meaning {
-				return "", errors.New("unchanged meaning")
+				return nil, errors.New("unchanged meaning")
 			}
 		case "sense":
+			if strings.TrimSpace(f.Replacement) != f.Replacement || strings.HasPrefix(f.Replacement, "chunk:") {
+				return nil, errors.New("invalid dictionary ID")
+			}
 			if f.Replacement == current.Sense {
-				return "", errors.New("unchanged sense")
+				return nil, errors.New("unchanged sense")
 			}
 		case "remove":
 			if f.Replacement != "" {
-				return "", errors.New("removal cannot replace a card")
+				return nil, errors.New("removal cannot replace a card")
 			}
 		default:
-			return "", errors.New("unknown card field")
+			return nil, errors.New("unknown card field")
 		}
 	}
-	return fmt.Sprintf("Line %d, %s %q -> %q: %s", *f.Line, f.Field, f.Surface, f.Replacement, f.Reason), nil
+	return current, nil
+}
+
+func (f cardFinding) feedback() string {
+	location := fmt.Sprintf("Line %d", *f.Line)
+	if f.Start != nil {
+		location += fmt.Sprintf(" at UTF-16 start %d", *f.Start)
+	}
+	return fmt.Sprintf("%s, %s %q -> %q: %s", location, f.Field, f.Surface, f.Replacement, f.Reason)
+}
+
+// The editor must be able to use the suggested ID without changing the
+// cited surface or lemma. A dictionary failure belongs to the host.
+func (f cardFinding) verifySense(ctx context.Context, lex *sql.DB, lang string, target *wire.Usage) error {
+	valid, err := lexicon.ValidSurface(ctx, lex, lang, f.Replacement, target.Lemma, target.Surface)
+	if err != nil {
+		return fmt.Errorf("check proposed sense: %w", err)
+	}
+	if !valid {
+		return &InvalidReport{errors.New("replacement sense does not match this surface and lemma")}
+	}
+	entry, err := lexicon.SenseContext(ctx, lex, lang, f.Replacement)
+	if err != nil {
+		return fmt.Errorf("read proposed sense: %w", err)
+	}
+	if strings.TrimSpace(entry.Target.Gloss) == "" {
+		return &InvalidReport{errors.New("replacement sense has no definition")}
+	}
+	return nil
 }
