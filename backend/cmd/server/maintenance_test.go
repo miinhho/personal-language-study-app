@@ -6,21 +6,23 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/delivery"
 	"github.com/miinhho/personal-language-study-app/backend/internal/generator"
+	"github.com/miinhho/personal-language-study-app/backend/internal/learner"
+	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
 func testDay(day int) time.Time         { return time.Date(2026, 1, 1+day, 12, 0, 0, 0, time.Local) }
 func dayClock(day int) func() time.Time { return func() time.Time { return testDay(day) } }
 
-func dailyPass(ctx context.Context, db *sql.DB, lexicon, lang string, source generator.StockSource) error {
+func dailyPass(ctx context.Context, db *sql.DB, lexicon, lang string, source generator.Publisher) error {
 	_, err := runDaily(ctx, db, lexicon, lang, source)
 	return err
 }
@@ -47,10 +49,10 @@ func TestMidnightBetweenQuotaAndGenerationDoesNotStartTomorrow(t *testing.T) {
 	}
 	for _, d := range []int{0, 1} {
 		date := testDay(d).Format(time.DateOnly)
-		if plan, err := database.DailyPlan(ctx, db, "en", date); err != nil || plan != nil {
+		if plan, err := publication.DailyPlan(ctx, db, "en", date); err != nil || plan != nil {
 			t.Fatalf("unexpected plan %s: %+v %v", date, plan, err)
 		}
-		if calls, err := database.DailyCallsForDay(ctx, db, "en", date); err != nil || calls != 0 {
+		if calls, err := publication.DailyCallsForDay(ctx, db, "en", date); err != nil || calls != 0 {
 			t.Fatalf("unexpected calls %s: %d %v", date, calls, err)
 		}
 	}
@@ -76,7 +78,7 @@ func TestDailyFreezesPlanAndDoesNotBackfill(t *testing.T) {
 	if err := dailyPass(ctx, db, lex, "en", source); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := database.Unread(ctx, db, "en"); err != nil || n != 3 {
+	if n, err := learner.Unread(ctx, db, "en"); err != nil || n != 3 {
 		t.Fatalf("stock=%d %v", n, err)
 	}
 	if err := dailyPass(ctx, db, "missing.sqlite", "en", source); err != nil {
@@ -90,7 +92,7 @@ func TestDailyFreezesPlanAndDoesNotBackfill(t *testing.T) {
 	if err := dailyPass(ctx, db, lex, "en", source); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := database.Unread(ctx, db, "en"); err != nil || n != 6 {
+	if n, err := learner.Unread(ctx, db, "en"); err != nil || n != 6 {
 		t.Fatalf("backfilled stock=%d %v", n, err)
 	}
 	if a.productions != 6 || a.reviews != 6 {
@@ -110,7 +112,7 @@ func TestDailySettingsTakeEffectNextDayAndFreezeCapacity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := database.StoreEvent(ctx, db, event.ID, string(raw)); err != nil {
+	if err := delivery.StoreEvent(ctx, db, event.ID, string(raw)); err != nil {
 		t.Fatal(err)
 	}
 	a := &serverAdapter{lang: "en"}
@@ -118,13 +120,13 @@ func TestDailySettingsTakeEffectNextDayAndFreezeCapacity(t *testing.T) {
 	if err := dailyPass(ctx, db, lex, "en", maintenanceSource(db, "en", 40, a.generate, dayClock(0))); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := database.Unread(ctx, db, "en"); err != nil || n != 3 {
+	if n, err := learner.Unread(ctx, db, "en"); err != nil || n != 3 {
 		t.Fatalf("same-day settings applied: %d %v", n, err)
 	}
 	if err := dailyPass(ctx, db, "missing.sqlite", "en", maintenanceSource(db, "en", 40, a.generate, dayClock(1))); err != nil {
 		t.Fatal(err)
 	}
-	plan, err := database.DailyPlan(ctx, db, "en", testDay(1).Format(time.DateOnly))
+	plan, err := publication.DailyPlan(ctx, db, "en", testDay(1).Format(time.DateOnly))
 	if err != nil || plan == nil || len(plan.Assignments) != 0 || plan.UnreadLimit != 2 {
 		t.Fatalf("full shelf plan=%+v %v", plan, err)
 	}
@@ -142,7 +144,7 @@ func TestDailySettingsTakeEffectNextDayAndFreezeCapacity(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := database.StoreEvent(ctx, db, opened.ID, string(raw)); err != nil {
+		if err := delivery.StoreEvent(ctx, db, opened.ID, string(raw)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -152,7 +154,7 @@ func TestDailySettingsTakeEffectNextDayAndFreezeCapacity(t *testing.T) {
 	if err := dailyPass(ctx, db, lex, "en", maintenanceSource(db, "en", 40, a.generate, dayClock(2))); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := database.Unread(ctx, db, "en"); err != nil || n != 2 {
+	if n, err := learner.Unread(ctx, db, "en"); err != nil || n != 2 {
 		t.Fatalf("next-day cap: %d %v", n, err)
 	}
 }
@@ -169,14 +171,14 @@ func TestDailyPauseDoesNotOpenDictionary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := database.StoreEvent(ctx, db, event.ID, string(raw)); err != nil {
+	if err := delivery.StoreEvent(ctx, db, event.ID, string(raw)); err != nil {
 		t.Fatal(err)
 	}
 	source := maintenanceSource(db, "en", 40, func(context.Context, string) (string, error) { return "", errors.New("unexpected adapter call") }, dayClock(1))
 	if err := dailyPass(ctx, db, "missing.sqlite", "en", source); err != nil {
 		t.Fatal(err)
 	}
-	plan, err := database.DailyPlan(ctx, db, "en", testDay(1).Format(time.DateOnly))
+	plan, err := publication.DailyPlan(ctx, db, "en", testDay(1).Format(time.DateOnly))
 	if err != nil || plan == nil || plan.Daily != 0 || len(plan.Assignments) != 0 {
 		t.Fatalf("pause plan=%+v %v", plan, err)
 	}
@@ -265,7 +267,7 @@ func TestMaximumDailySettingsHaveSeparateLanguageBudgets(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := database.StoreEvent(ctx, db, e.ID, string(raw)); err != nil {
+		if err := delivery.StoreEvent(ctx, db, e.ID, string(raw)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -274,11 +276,11 @@ func TestMaximumDailySettingsHaveSeparateLanguageBudgets(t *testing.T) {
 		if err := dailyPass(ctx, db, lex, lang, maintenanceSource(db, lang, 0, firstRejected(a, 12), dayClock(1))); err != nil {
 			t.Fatal(err)
 		}
-		n, err := database.Unread(ctx, db, lang)
+		n, err := learner.Unread(ctx, db, lang)
 		if err != nil || n != 10 {
 			t.Fatalf("%s stock=%d %v", lang, n, err)
 		}
-		calls, err := database.DailyCallsForDay(ctx, db, lang, testDay(1).Format(time.DateOnly))
+		calls, err := publication.DailyCallsForDay(ctx, db, lang, testDay(1).Format(time.DateOnly))
 		if err != nil || calls != 44 {
 			t.Fatalf("%s calls=%d %v", lang, calls, err)
 		}

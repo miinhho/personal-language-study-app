@@ -1,4 +1,4 @@
-package database
+package delivery
 
 import (
 	"encoding/json"
@@ -8,12 +8,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
 func TestStoreEventRequiresCoordinatesAndExactReplay(t *testing.T) {
 	ctx := t.Context()
-	db, err := Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +28,7 @@ func TestStoreEventRequiresCoordinatesAndExactReplay(t *testing.T) {
 	if err := json.Unmarshal(raw, &p); err != nil {
 		t.Fatal(err)
 	}
-	if err := Save(ctx, db, p); err != nil {
+	if err := publication.Save(ctx, db, p); err != nil {
 		t.Fatal(err)
 	}
 	const payload = `{"id":"look","lang":"ja","kind":"lookup","at":1780000001000,"day":"2026-05-28",
@@ -57,7 +59,7 @@ func TestStoreEventRequiresCoordinatesAndExactReplay(t *testing.T) {
 func TestEventAgainstPersistedPractice(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "study.sqlite")
-	db, err := Open(ctx, path)
+	db, err := database.Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,13 +74,13 @@ func TestEventAgainstPersistedPractice(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := Save(ctx, db, p); err != nil {
+	if err := publication.Save(ctx, db, p); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	db, err = Open(ctx, path)
+	db, err = database.Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
 	}

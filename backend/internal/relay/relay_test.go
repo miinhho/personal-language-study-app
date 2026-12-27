@@ -18,6 +18,9 @@ import (
 
 	"cloud.google.com/go/firestore"
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/delivery"
+	"github.com/miinhho/personal-language-study-app/backend/internal/learner"
+	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 	"google.golang.org/api/fcm/v1"
 	"google.golang.org/api/option"
@@ -45,7 +48,7 @@ func TestAmbiguousOutboxRemainsPending(t *testing.T) {
 	db := testDB(t)
 	var p wire.Practice
 	fixture(t, "contracts/practice.json", &p)
-	check(t, database.Save(ctx, db, p))
+	check(t, publication.Save(ctx, db, p))
 	payload, err := jsonv2.Marshal(p)
 	check(t, err)
 	bad := strings.Replace(string(payload), `"title":`, `"Title":"other","title":`, 1)
@@ -56,9 +59,9 @@ func TestAmbiguousOutboxRemainsPending(t *testing.T) {
 		t.Fatal("accepted ambiguous practice")
 	}
 	now := time.Now()
-	due, err := database.NextDuePractice(ctx, db, now)
+	due, err := delivery.NextDuePractice(ctx, db, now)
 	check(t, err)
-	pending, err := database.NextPendingPractice(ctx, db, "")
+	pending, err := delivery.NextPendingPractice(ctx, db, "")
 	check(t, err)
 	if due != nil || pending == nil || pending.Attempts != 1 || pending.Payload != bad {
 		t.Fatal("failed attempt must back off and retain the original payload")
@@ -200,7 +203,7 @@ func TestEmulator(t *testing.T) {
 	if len(events) == 0 {
 		t.Fatal("no events")
 	}
-	check(t, database.Save(ctx, db, p))
+	check(t, publication.Save(ctx, db, p))
 	t.Run("disconnected", func(t *testing.T) {
 		t.Setenv("FIRESTORE_EMULATOR_HOST", "127.0.0.1:0")
 		offline, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
@@ -292,7 +295,7 @@ func TestEmulator(t *testing.T) {
 	if count != len(events) || !mobile(t, "events/"+first, nil).Acked {
 		t.Fatal("replay mismatch")
 	}
-	if n, err := database.Unread(ctx, db, p.Lang); err != nil || n != 0 {
+	if n, err := learner.Unread(ctx, db, p.Lang); err != nil || n != 0 {
 		t.Fatalf("unread=%d err=%v", n, err)
 	}
 	bad := r.user.Collection("events").Doc("wrong-id")

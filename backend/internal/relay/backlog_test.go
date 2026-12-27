@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"cloud.google.com/go/firestore"
-	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -37,7 +37,7 @@ func TestBacklog(t *testing.T) {
 	for i := range batchSize + 2 {
 		p.ID = fmt.Sprintf("item-%03d", i)
 		p.Lines[1].Text = fmt.Sprintf("Let's catch train %d.", i)
-		check(t, database.Save(ctx, db, p))
+		check(t, publication.Save(ctx, db, p))
 	}
 	// Even a due retry must yield to work with an earlier next_attempt.
 	_, err = db.Exec("UPDATE outbox SET next_attempt=1 WHERE id='item-000'")

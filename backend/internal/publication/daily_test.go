@@ -1,4 +1,4 @@
-package database
+package publication
 
 import (
 	"database/sql"
@@ -7,11 +7,14 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/learner"
 )
 
 func openDailyStore(t *testing.T) *sql.DB {
 	t.Helper()
-	db, err := Open(t.Context(), filepath.Join(t.TempDir(), "daily.sqlite"))
+	db, err := database.Open(t.Context(), filepath.Join(t.TempDir(), "daily.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,10 +93,10 @@ func TestDayPolicyAndPlanAreStableAcrossLateEventsAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "copy.sqlite")
-	if err := Restore(ctx, source, path); err != nil {
+	if err := database.Restore(ctx, source, path); err != nil {
 		t.Fatal(err)
 	}
-	copyDB, err := Open(ctx, path)
+	copyDB, err := database.Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +163,7 @@ func TestFinishSlotConsumesLeaseOnlyWithCompletePublication(t *testing.T) {
 			t.Fatal("accepted invalid completion", bad)
 		}
 	}
-	if n, err := Unread(ctx, db, "en"); err != nil || n != 0 {
+	if n, err := learner.Unread(ctx, db, "en"); err != nil || n != 0 {
 		t.Fatal(n, err)
 	}
 	if _, err := db.Exec("UPDATE refill_leases SET expires_at=1"); err != nil {
@@ -242,7 +245,7 @@ func TestDailyImportPausesExistingPlanWithoutConsumingIt(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO events(id,payload,received_at) VALUES('opened','{"kind":"open","lang":"en","practiceId":"imported","at":1}',1)`); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := Unread(ctx, db, "en"); err != nil || n != 0 {
+	if n, err := learner.Unread(ctx, db, "en"); err != nil || n != 0 {
 		t.Fatal(n, err)
 	}
 	if n, err := DailyQuota(ctx, db, "en", day); err != nil || n != 1 {
@@ -253,68 +256,6 @@ func TestDailyImportPausesExistingPlanWithoutConsumingIt(t *testing.T) {
 	}
 	if n, err := DailyQuota(ctx, db, "en", day); err != nil || n != 0 {
 		t.Fatal(n, err)
-	}
-}
-
-func TestPublicationMigrationPreservesDraftAndRecoversSkippedWork(t *testing.T) {
-	ctx := t.Context()
-	db := legacyStore(t, filepath.Join(t.TempDir(), "study.sqlite"), 13)
-	p := reviewPractice("second", "Let's go!")
-	p.CreatedAt = time.Date(2027, 1, 3, 12, 0, 0, 0, time.Local).UnixMilli()
-	if err := Save(ctx, db, p); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`INSERT INTO practice_tasks(practice,payload) VALUES('second','{}');
-        INSERT INTO daily_plans(lang,day,daily,unread_limit,assignments,slot,published,failures)
-        VALUES('en','2027-01-03',3,10,json_array('{"category":"A"}','{"category":"여행·이동"}','{"category":"B"}'),2,1,1),
-              ('ja','2027-01-03',1,10,json_array('{"category":"C"}'),1,0,0);
-        INSERT INTO pending_reviews VALUES('en','{"day":"2027-01-03","slot":2,"ID":"pending"}')`); err != nil {
-		t.Fatal(err)
-	}
-	if err := migrate(ctx, db); err != nil {
-		t.Fatal(err)
-	}
-	plan, err := DailyPlan(ctx, db, "en", "2027-01-03")
-	want := []string{`{"category":"여행·이동"}`, `{"category":"B"}`, `{"category":"A"}`}
-	if err != nil || plan.Published != 1 || plan.Failures != 1 || !slices.Equal(plan.Assignments, want) {
-		t.Fatal(plan, err)
-	}
-	if got, err := PendingReview(ctx, db, "en"); err != nil || got != `{"day":"2027-01-03","slot":1,"ID":"pending"}` {
-		t.Fatal(got, err)
-	}
-	if n, err := DailyQuota(ctx, db, "ja", "2027-01-03"); err != nil || n != 1 {
-		t.Fatal(n, err)
-	}
-}
-
-func TestPublicationMigrationMatchesEachPublishedPracticeOnlyOnce(t *testing.T) {
-	ctx := t.Context()
-	db := legacyStore(t, filepath.Join(t.TempDir(), "study.sqlite"), 13)
-	day := time.Date(2027, 1, 3, 12, 0, 0, 0, time.Local)
-	for i, category := range []string{"A", "B", "A", "A"} {
-		p := reviewPractice(fmt.Sprintf("p%d", i), fmt.Sprintf("See you at %d.", i+1))
-		p.Category = category
-		p.CreatedAt = day.UnixMilli()
-		if i == 3 {
-			p.CreatedAt = day.AddDate(0, 0, -1).UnixMilli()
-		}
-		if err := Save(ctx, db, p); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// p2 was imported, and p3 was published yesterday. Only p0 and p1 count.
-	if _, err := db.Exec(`INSERT INTO practice_tasks(practice,payload) VALUES('p0','{}'),('p1','{}'),('p3','{}');
-        INSERT INTO daily_plans(lang,day,daily,unread_limit,assignments,slot,published)
-        VALUES('en','2027-01-03',4,10,json_array('{"category":"A","n":1}','{"category":"A","n":2}','{"category":"B"}','{"category":"C"}'),4,2)`); err != nil {
-		t.Fatal(err)
-	}
-	if err := migrate(ctx, db); err != nil {
-		t.Fatal(err)
-	}
-	plan, err := DailyPlan(ctx, db, "en", "2027-01-03")
-	want := []string{`{"category":"A","n":1}`, `{"category":"B"}`, `{"category":"A","n":2}`, `{"category":"C"}`}
-	if err != nil || plan.Published != 2 || !slices.Equal(plan.Assignments, want) {
-		t.Fatal(plan, err)
 	}
 }
 

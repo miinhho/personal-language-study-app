@@ -11,7 +11,8 @@ import (
 	"testing"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
-	"github.com/miinhho/personal-language-study-app/backend/internal/generator"
+	"github.com/miinhho/personal-language-study-app/backend/internal/importer"
+	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
@@ -57,7 +58,7 @@ func TestImportReviewBeforeSave(t *testing.T) {
 			}
 			defer db.Close()
 			calls := 0
-			var review generator.Generate
+			var review func(context.Context, string) (string, error)
 			if !tc.manual {
 				review = func(_ context.Context, prompt string) (string, error) {
 					calls++
@@ -70,7 +71,7 @@ func TestImportReviewBeforeSave(t *testing.T) {
 					return tc.report, nil
 				}
 			}
-			err = importPractice(ctx, db, lex, strings.NewReader(string(data)), review)
+			err = importer.Import(ctx, db, lex, strings.NewReader(string(data)), review)
 			if (err == nil) != tc.wantSave {
 				t.Fatalf("unexpected result: %v", err)
 			}
@@ -130,7 +131,7 @@ func TestQualityStatsReportsOnlySelectedLanguageCounts(t *testing.T) {
 		{"en", `[{"accepted":true,"reason":"private learner content"},{"accepted":false}]`},
 		{"ja", `{"accepted":true}`},
 	} {
-		if err := database.RecordStage(ctx, db, row.lang, "run", "review", row.payload); err != nil {
+		if err := publication.RecordStage(ctx, db, row.lang, "run", "review", row.payload); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -155,8 +156,8 @@ func TestQualityStatsReportsOnlySelectedLanguageCounts(t *testing.T) {
 	if strings.Contains(string(data), "private") {
 		t.Fatal("quality stats exposed learner content")
 	}
-	var stats []database.StageStat
-	if err := json.Unmarshal(data, &stats); err != nil || len(stats) != 1 || stats[0] != (database.StageStat{Stage: "review", Outputs: 1, ValidJSON: 1, Accepted: 1, Rejected: 1}) {
+	var stats []publication.StageStat
+	if err := json.Unmarshal(data, &stats); err != nil || len(stats) != 1 || stats[0] != (publication.StageStat{Stage: "review", Outputs: 1, ValidJSON: 1, Accepted: 1, Rejected: 1}) {
 		t.Fatalf("unexpected stats %s: %v", data, err)
 	}
 	if err := run(ctx, []string{"-db", path, "-quality-stats", "-check"}); err == nil {
@@ -193,7 +194,7 @@ func TestSnapshot(t *testing.T) {
 	if err := json.Unmarshal(data, &practice); err != nil {
 		t.Fatal(err)
 	}
-	if err := database.Save(ctx, db, practice); err != nil {
+	if err := publication.Save(ctx, db, practice); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec("INSERT INTO refill_leases VALUES ('ja','old-worker',9999999999999)"); err != nil {

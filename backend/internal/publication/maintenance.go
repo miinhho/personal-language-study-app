@@ -1,4 +1,4 @@
-package database
+package publication
 
 import (
 	"context"
@@ -49,3 +49,5 @@ func ClaimDailyCallForDay(ctx context.Context, db *sql.DB, lang, day string, lim
 func ClaimDailyCall(ctx context.Context, db *sql.DB, lang string, limit int) (bool, error) {
 	return ClaimDailyCallForDay(ctx, db, lang, time.Now().Format(time.DateOnly), limit)
 }
+
+func studyLanguage(lang string) bool { return lang == "en" || lang == "ja" }

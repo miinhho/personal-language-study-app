@@ -1,14 +1,16 @@
-package database
+package learner
 
 import (
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"github.com/miinhho/personal-language-study-app/backend/internal/database"
 )
 
 func TestLearnerExposureIgnoresGrades(t *testing.T) {
 	ctx := t.Context()
-	db, err := Open(ctx, filepath.Join(t.TempDir(), "study.db"))
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -18,7 +20,11 @@ func TestLearnerExposureIgnoresGrades(t *testing.T) {
 	      'source',json_object('usage',json_object('sense','one','lemma','one'))),1),
 	    ('c2',json_object('kind','collect','lang','en','at',2,'wordId','w2',
 	      'source',json_object('usage',json_object('sense','two','lemma','two'))),2),
-	    ('g1',json_object('kind','grade','lang','en','at',3,'wordId','w1','direction','recognition','rating',4),3),
+	    ('m1',json_object('kind','collect','lang','en','at',3,
+          'source',json_object('usage',json_object('sense','manual:one:0','lemma','one'))),3),
+        ('m2',json_object('kind','collect','lang','en','at',4,
+          'source',json_object('usage',json_object('sense','manual:one:1','lemma','one'))),4),
+        ('g1',json_object('kind','grade','lang','en','at',3,'wordId','w1','direction','recognition','rating',4),3),
 	    ('g2',json_object('kind','grade','lang','en','at',4,'wordId','w2','direction','recognition','rating',4),4),
 	    ('g3',json_object('kind','grade','lang','en','at',5,'wordId','w2','direction','production','rating',1),5);`)
 	if err != nil {
@@ -54,7 +60,7 @@ func TestLearnerExposureIgnoresGrades(t *testing.T) {
 
 func TestLearnerReservesOnlyFocusedStockSenses(t *testing.T) {
 	ctx := t.Context()
-	db, err := Open(ctx, filepath.Join(t.TempDir(), "study.db"))
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

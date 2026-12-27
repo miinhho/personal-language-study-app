@@ -1,4 +1,4 @@
-package database
+package delivery
 
 import (
 	"encoding/json"
@@ -10,12 +10,15 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/learner"
+	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
 func TestChunkCollectionUsesPublishedSelectionWithoutDictionaryPersonalization(t *testing.T) {
 	ctx := t.Context()
-	db, err := Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +31,7 @@ func TestChunkCollectionUsesPublishedSelectionWithoutDictionaryPersonalization(t
 	if err := json.Unmarshal(raw, &p); err != nil {
 		t.Fatal(err)
 	}
-	if err := Save(ctx, db, p); err != nil {
+	if err := publication.Save(ctx, db, p); err != nil {
 		t.Fatal(err)
 	}
 	// The relay validates the exact outbox payload with strict decoding.
@@ -88,33 +91,9 @@ func TestChunkCollectionUsesPublishedSelectionWithoutDictionaryPersonalization(t
 			t.Fatal(err)
 		}
 	}
-	profile, err := LearnerForGeneration(ctx, db, "en")
+	profile, err := learner.LearnerForGeneration(ctx, db, "en")
 	if err != nil || profile.ExposedSenses != 0 || len(profile.Anchors) != 0 {
 		t.Fatalf("chunk treated as vocabulary: %+v %v", profile, err)
 	}
 
-}
-
-func TestNestedChunksMigrationPreservesExistingSelections(t *testing.T) {
-	ctx := t.Context()
-	db := legacyStore(t, filepath.Join(t.TempDir(), "study.sqlite"), 8)
-	raw, err := os.ReadFile("../../../contracts/practice-chunks.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var p wire.Practice
-	if err := json.Unmarshal(raw, &p); err != nil {
-		t.Fatal(err)
-	}
-	p.Lines[0].Chunks = p.Lines[0].Chunks[:1]
-	if err := Save(ctx, db, p); err != nil {
-		t.Fatal(err)
-	}
-	if err := migrate(ctx, db); err != nil {
-		t.Fatal(err)
-	}
-	var sense string
-	if err := db.QueryRowContext(ctx, `SELECT sense FROM chunks WHERE practice=?`, p.ID).Scan(&sense); err != nil || sense != p.Lines[0].Chunks[0].Sense {
-		t.Fatalf("migrated chunk: %q %v", sense, err)
-	}
 }

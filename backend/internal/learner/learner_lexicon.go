@@ -1,10 +1,10 @@
-package database
+package learner
 
 import (
 	"context"
 	"database/sql"
-	"encoding/binary"
-	"math"
+
+	"github.com/miinhho/personal-language-study-app/backend/internal/lexicon"
 )
 
 // LearnerNeighbor is a dictionary sense connected to an observed sense.
@@ -93,7 +93,7 @@ func LearnerNeighbors(ctx context.Context, lex *sql.DB, lang string, p LearnerPr
 					continue
 				}
 				s.Anchor = anchor.Sense
-				if similarity, ok := learnerCosine(vector, blob); ok {
+				if similarity, ok := lexicon.Cosine(vector, blob); ok {
 					s.Score = similarity
 				}
 				if s.Relation != "embedding" && s.Relation != "antonym" {
@@ -113,24 +113,4 @@ func LearnerNeighbors(ctx context.Context, lex *sql.DB, lang string, p LearnerPr
 		}
 	}
 	return result, nil
-}
-
-// Dictionary embeddings are normalized 384-dimensional float32 vectors.
-// Missing or invalid vectors leave the stored relation score as the fallback.
-func learnerCosine(a, b []byte) (float64, bool) {
-	if len(a) != 384*4 || len(b) != len(a) {
-		return 0, false
-	}
-	var dot, aa, bb float64
-	for i := 0; i < len(a); i += 4 {
-		x := float64(math.Float32frombits(binary.LittleEndian.Uint32(a[i:])))
-		y := float64(math.Float32frombits(binary.LittleEndian.Uint32(b[i:])))
-		dot += x * y
-		aa += x * x
-		bb += y * y
-	}
-	if math.IsNaN(dot) || math.IsInf(dot, 0) || math.Abs(aa-1) > 1e-4 || math.Abs(bb-1) > 1e-4 {
-		return 0, false
-	}
-	return max(-1, min(1, dot/math.Sqrt(aa*bb))), true
 }

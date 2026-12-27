@@ -1,4 +1,4 @@
-package database
+package publication
 
 import (
 	"context"
@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/miinhho/personal-language-study-app/backend/internal/learner"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
@@ -109,8 +110,8 @@ func saveBatch(ctx context.Context, tx *sql.Tx, ps []wire.Practice, lang, owner 
 		if err != nil {
 			return 0, err
 		}
-		var stock int
-		if err := tx.QueryRowContext(ctx, unreadQuery, lang).Scan(&stock); err != nil {
+		stock, err := learner.Unread(ctx, tx, lang)
+		if err != nil {
 			return 0, err
 		}
 		if stock >= target {
@@ -206,24 +207,4 @@ func insertPractice(ctx context.Context, tx *sql.Tx, prepared preparedPractice) 
 		return err
 	}
 	return nil
-}
-
-// A progress snapshot can arrive before the open event. A bookmark or
-// playback event alone is not evidence of opening. Legacy opens use event time.
-const openedAt = `CASE WHEN e.kind IN ('open','position','play','repeat','bookmark')
- AND json_type(e.payload,'$.progress.firstAt')='integer'
- AND json_type(e.payload,'$.progress.lastAt')='integer'
- AND json_extract(e.payload,'$.progress.firstAt') BETWEEN 1 AND json_extract(e.payload,'$.progress.lastAt')
- AND json_extract(e.payload,'$.progress.lastAt')<=e.occurred_at
- THEN json_extract(e.payload,'$.progress.firstAt')
- WHEN e.kind='open' THEN coalesce(e.occurred_at,0) END`
-
-const unopened = `NOT EXISTS (SELECT 1 FROM events e WHERE e.practice=p.id AND e.lang=p.lang AND (` + openedAt + `) IS NOT NULL)`
-const unreadQuery = `SELECT count(*) FROM practices p WHERE p.lang=? AND ` + unopened
-
-// Unread includes unsent practices. Neither delivery nor bookmarks consume stock.
-func Unread(ctx context.Context, db *sql.DB, lang string) (int, error) {
-	var n int
-	err := db.QueryRowContext(ctx, unreadQuery, lang).Scan(&n)
-	return n, err
 }

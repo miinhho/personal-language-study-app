@@ -10,6 +10,7 @@ import (
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/acp"
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 )
 
 // The adapter launches the current executable for read-only dictionary tools.
@@ -74,18 +75,16 @@ func runLiveDay(t *testing.T, path, lex, adapter, lang string, date time.Time, e
 	}
 	start := time.Now()
 	clock := func() time.Time { return date.Add(time.Since(start)) }
-	generate := func(ctx context.Context, prompt string) (string, error) {
-		return acp.Generate(ctx, []string{"node", adapter}, prompt, lex)
-	}
+	generate := acp.Adapter{Command: []string{"node", adapter}, Lexicon: lex}.Generate
 	source := maintenanceSource(db, lang, 0, generate, clock)
 	if err := dailyPass(ctx, db, lex, lang, source); err != nil {
 		t.Fatal(err)
 	}
-	plan, err := database.DailyPlan(ctx, db, lang, day)
+	plan, err := publication.DailyPlan(ctx, db, lang, day)
 	if err != nil || plan == nil || len(plan.Assignments) != 3 || plan.Published != 3 {
 		t.Fatalf("plan=%+v err=%v", plan, err)
 	}
-	calls, err := database.DailyCallsForDay(ctx, db, lang, day)
+	calls, err := publication.DailyCallsForDay(ctx, db, lang, day)
 	if err != nil || calls < 6 {
 		t.Fatalf("calls=%d err=%v", calls, err)
 	}
@@ -94,7 +93,7 @@ func runLiveDay(t *testing.T, path, lex, adapter, lang string, date time.Time, e
 	if err := dailyPass(ctx, db, lex, lang, source); err != nil {
 		t.Fatal(err)
 	}
-	if after, err := database.DailyCallsForDay(ctx, db, lang, day); err != nil || after != calls {
+	if after, err := publication.DailyCallsForDay(ctx, db, lang, day); err != nil || after != calls {
 		t.Fatalf("call budget changed %d -> %d: %v", calls, after, err)
 	}
 	var count int

@@ -1,9 +1,8 @@
-package database
+package learner
 
 import (
 	"context"
 	"database/sql"
-	"strings"
 )
 
 // LearnerProfile describes exposure to vocabulary and scenes.
@@ -42,7 +41,7 @@ func LearnerForGeneration(ctx context.Context, db *sql.DB, lang string) (Learner
         FROM events WHERE lang=?1 AND kind IN ('lookup','collect')
     )
     SELECT sense,coalesce(max(lemma),''),coalesce(max(at),0) FROM activity
-    WHERE sense IS NOT NULL AND sense<>'' AND sense NOT LIKE 'chunk:%'
+    WHERE sense IS NOT NULL AND sense<>'' AND sense NOT LIKE 'chunk:%' AND sense NOT LIKE 'manual:%'
     GROUP BY sense ORDER BY max(at) DESC,sense`, lang)
 	if err != nil {
 		return p, err
@@ -55,7 +54,7 @@ func LearnerForGeneration(ctx context.Context, db *sql.DB, lang string) (Learner
 		}
 		p.Seen[s.Sense] = true
 		p.ExposedSenses++
-		if !strings.HasPrefix(s.Sense, "manual:") && len(p.Anchors) < 8 {
+		if len(p.Anchors) < 8 {
 			p.Anchors = append(p.Anchors, s)
 		}
 	}

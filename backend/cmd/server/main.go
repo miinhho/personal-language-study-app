@@ -7,7 +7,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -18,7 +17,9 @@ import (
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/acp"
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
-	"github.com/miinhho/personal-language-study-app/backend/internal/generator"
+	"github.com/miinhho/personal-language-study-app/backend/internal/importer"
+	"github.com/miinhho/personal-language-study-app/backend/internal/learner"
+	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 	"github.com/miinhho/personal-language-study-app/backend/internal/relay"
 	"github.com/miinhho/personal-language-study-app/backend/internal/studytools"
 )
@@ -131,9 +132,7 @@ func run(ctx context.Context, args []string) error {
 	defer db.Close()
 	switch {
 	case *daily || *maintain:
-		generate := func(ctx context.Context, prompt string) (string, error) {
-			return acp.Generate(ctx, flags.Args(), prompt, *lexicon)
-		}
+		generate := acp.Adapter{Command: flags.Args(), Lexicon: *lexicon}.Generate
 		if *maintain {
 			return maintainStock(ctx, db, *lexicon, *lang, *dailyCalls, generate)
 		}
@@ -161,15 +160,13 @@ func run(ctx context.Context, args []string) error {
 			return err
 		}
 		defer src.Close()
-		var review generator.Generate
+		var request func(context.Context, string) (string, error)
 		if flags.NArg() > 0 {
-			review = func(ctx context.Context, prompt string) (string, error) {
-				return acp.Generate(ctx, flags.Args(), prompt, *lexicon)
-			}
+			request = acp.Adapter{Command: flags.Args(), Lexicon: *lexicon}.Generate
 		}
-		return importPractice(ctx, db, lex, src, review)
+		return importer.Import(ctx, db, lex, src, request)
 	case *qualityStats:
-		stats, err := database.StageStats(ctx, db, *lang)
+		stats, err := publication.StageStats(ctx, db, *lang)
 		if err != nil {
 			return err
 		}
@@ -188,11 +185,11 @@ func run(ctx context.Context, args []string) error {
 }
 
 func dailyStatus(ctx context.Context, db *sql.DB, lang, day string) (string, error) {
-	n, err := database.Unread(ctx, db, lang)
+	n, err := learner.Unread(ctx, db, lang)
 	if err != nil {
 		return "", err
 	}
-	plan, err := database.DailyPlan(ctx, db, lang, day)
+	plan, err := publication.DailyPlan(ctx, db, lang, day)
 	if err != nil {
 		return "", err
 	}
@@ -204,23 +201,4 @@ func dailyStatus(ctx context.Context, db *sql.DB, lang, day string) (string, err
 		return "", err
 	}
 	return fmt.Sprintf("%s unread: %d\n%s", lang, n, progress), nil
-}
-
-// An adapter is optional for manual imports. When provided, its independent
-// review must succeed before the practice or its outbox entry can be saved.
-func importPractice(ctx context.Context, db, lex *sql.DB, src io.Reader, review generator.Generate) error {
-	p, err := generator.Parse(ctx, lex, src, "")
-	if err != nil {
-		return err
-	}
-	if review != nil {
-		if err := generator.ReviewImport(ctx, db, lex, p, review); err != nil {
-			return err
-		}
-	}
-	if err := database.Save(ctx, db, p); err != nil {
-		return err
-	}
-	slog.Info("practice queued", "id", p.ID)
-	return nil
 }

@@ -70,8 +70,6 @@ func connect(absolute, query string) (*sql.DB, error) {
 //go:embed migrations
 var migrations embed.FS
 
-func studyLanguage(lang string) bool { return lang == "en" || lang == "ja" }
-
 const baselineVersion = 14
 
 func migrationProvider(db *sql.DB, dir string) (*goose.Provider, error) {

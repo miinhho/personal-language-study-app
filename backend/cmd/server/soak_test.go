@@ -12,6 +12,9 @@ import (
 	"time"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/delivery"
+	"github.com/miinhho/personal-language-study-app/backend/internal/learner"
+	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
@@ -89,10 +92,10 @@ func TestStockMaintenanceFirstPublication(t *testing.T) {
 	if err := dailyPass(ctx, db, soakLexicon(t), "en", source); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := database.Unread(ctx, db, "en"); err != nil || n != 3 {
+	if n, err := learner.Unread(ctx, db, "en"); err != nil || n != 3 {
 		t.Fatalf("stock=%d %v", n, err)
 	}
-	used, err := database.DailyCallsForDay(ctx, db, "en", testDay(0).Format(time.DateOnly))
+	used, err := publication.DailyCallsForDay(ctx, db, "en", testDay(0).Format(time.DateOnly))
 	if err != nil || used != a.productions+a.reviews || a.reviews < 3 {
 		t.Fatalf("calls=%d adapter=%+v err=%v", used, a, err)
 	}
@@ -173,7 +176,7 @@ func TestStockMaintenanceSoak(t *testing.T) {
 						if err != nil {
 							t.Fatal(err)
 						}
-						if err := database.StoreEvent(ctx, db, e.ID, string(raw)); err != nil {
+						if err := delivery.StoreEvent(ctx, db, e.ID, string(raw)); err != nil {
 							t.Fatal(err)
 						}
 						s.served++
@@ -184,18 +187,18 @@ func TestStockMaintenanceSoak(t *testing.T) {
 					if err != nil && !(a.outage && strings.Contains(err.Error(), "simulated adapter outage")) {
 						t.Fatalf("day %d %s: %v", day, lang, err)
 					}
-					used, err := database.DailyCallsForDay(ctx, db, lang, testDay(actual).Format(time.DateOnly))
+					used, err := publication.DailyCallsForDay(ctx, db, lang, testDay(actual).Format(time.DateOnly))
 					if err != nil || used > 40 {
 						t.Fatalf("day %d %s calls=%d %v", day, lang, used, err)
 					}
-					plan, err := database.DailyPlan(ctx, db, lang, testDay(actual).Format(time.DateOnly))
+					plan, err := publication.DailyPlan(ctx, db, lang, testDay(actual).Format(time.DateOnly))
 					if err != nil || plan == nil || plan.Published > 3 || plan.Published > len(plan.Assignments) {
 						t.Fatalf("day %d %s plan=%+v %v", day, lang, plan, err)
 					}
 					if !a.outage && plan.Published != len(plan.Assignments) {
 						t.Fatalf("healthy day %d %s published %d/%d with %d calls", day, lang, plan.Published, len(plan.Assignments), used)
 					}
-					stock, err := database.Unread(ctx, db, lang)
+					stock, err := learner.Unread(ctx, db, lang)
 					if err != nil || stock > 21 {
 						t.Fatalf("day %d %s stock=%d %v", day, lang, stock, err)
 					}
@@ -213,7 +216,7 @@ func TestStockMaintenanceSoak(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				stock, err := database.Unread(ctx, db, lang)
+				stock, err := learner.Unread(ctx, db, lang)
 				if err != nil {
 					t.Fatal(err)
 				}

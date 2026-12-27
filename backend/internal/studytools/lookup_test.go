@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/lexicon"
 )
 
 func TestLookupAlternatesAndPaging(t *testing.T) {
@@ -157,7 +158,7 @@ func TestPipelineLookup(t *testing.T) {
 			}
 			for _, hit := range hits {
 				if hit.Lemma == tc.lemma {
-					if ok, err := database.ValidSurface(ctx, db, tc.lang, hit.ID, hit.Lemma, tc.surface); err != nil || !ok {
+					if ok, err := lexicon.ValidSurface(ctx, db, tc.lang, hit.ID, hit.Lemma, tc.surface); err != nil || !ok {
 						t.Fatalf("lookup form failed validation: %v", err)
 					}
 					exact, err := Search(ctx, db, Lookup{Lang: tc.lang, Lemma: hit.ID})

@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/learner"
+	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 )
 
 var serverNumber = regexp.MustCompile(`(?:reference number is |案内番号は)([0-9]+)`)
@@ -142,7 +144,7 @@ func TestDailyBudgetResumesDraftAfterRestart(t *testing.T) {
 	if err != nil || !strings.Contains(status, "0/3 published, 3 remaining, ACP calls=1") {
 		t.Fatalf("status=%s %v", status, err)
 	}
-	if n, err := database.DailyCallsForDay(ctx, db, "en", testDay(0).Format("2006-01-02")); err != nil || n != 1 {
+	if n, err := publication.DailyCallsForDay(ctx, db, "en", testDay(0).Format("2006-01-02")); err != nil || n != 1 {
 		t.Fatalf("calls=%d %v", n, err)
 	}
 	if err := db.Close(); err != nil {
@@ -164,7 +166,7 @@ func TestDailyBudgetResumesDraftAfterRestart(t *testing.T) {
 	if a.productions != 3 || a.reviews != 3 {
 		t.Fatalf("draft regenerated: %+v", a)
 	}
-	if n, err := database.Unread(ctx, db, "en"); err != nil || n != 3 {
+	if n, err := learner.Unread(ctx, db, "en"); err != nil || n != 3 {
 		t.Fatalf("stock=%d %v", n, err)
 	}
 }
@@ -184,7 +186,7 @@ func TestUnfinishedDayIsNotBackfilled(t *testing.T) {
 	if err := dailyPass(ctx, db, lex, "en", maintenanceSource(db, "en", 40, a.generate, dayClock(5))); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := database.Unread(ctx, db, "en"); err != nil || n != 3 {
+	if n, err := learner.Unread(ctx, db, "en"); err != nil || n != 3 {
 		t.Fatalf("backfill stock=%d %v", n, err)
 	}
 	if a.productions != 4 || a.reviews != 4 {
@@ -214,7 +216,7 @@ func TestMidnightStopsBeforeChargingAnotherCall(t *testing.T) {
 		t.Fatal(err)
 	}
 	for day, want := range map[int]int{0: 1, 1: 0} {
-		n, err := database.DailyCallsForDay(ctx, db, "en", testDay(day).Format(time.DateOnly))
+		n, err := publication.DailyCallsForDay(ctx, db, "en", testDay(day).Format(time.DateOnly))
 		if err != nil || n != want {
 			t.Fatalf("day %d calls=%d want=%d: %v", day, n, want, err)
 		}

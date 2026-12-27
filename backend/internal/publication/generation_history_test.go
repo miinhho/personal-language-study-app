@@ -1,16 +1,17 @@
-package database
+package publication
 
 import (
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/miinhho/personal-language-study-app/backend/internal/database"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
 func TestStageHistoryStatsAndRetention(t *testing.T) {
 	ctx := t.Context()
-	db, err := Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +64,7 @@ func TestPublishedScenesFollowCommittedPractices(t *testing.T) {
 	ctx := t.Context()
 	dir := t.TempDir()
 	source := filepath.Join(dir, "study.sqlite")
-	db, err := Open(ctx, source)
+	db, err := database.Open(ctx, source)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +112,7 @@ func TestPublishedScenesFollowCommittedPractices(t *testing.T) {
 	}
 	check := func(dbPath string) {
 		t.Helper()
-		copyDB, err := Open(ctx, dbPath)
+		copyDB, err := database.Open(ctx, dbPath)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -122,10 +123,10 @@ func TestPublishedScenesFollowCommittedPractices(t *testing.T) {
 		}
 	}
 	backup, restored := filepath.Join(dir, "backup.sqlite"), filepath.Join(dir, "restored.sqlite")
-	if err := Backup(ctx, source, backup); err != nil {
+	if err := database.Backup(ctx, source, backup); err != nil {
 		t.Fatal(err)
 	}
-	if err := Restore(ctx, backup, restored); err != nil {
+	if err := database.Restore(ctx, backup, restored); err != nil {
 		t.Fatal(err)
 	}
 	check(restored)
@@ -133,7 +134,7 @@ func TestPublishedScenesFollowCommittedPractices(t *testing.T) {
 
 func TestGenerationEfficiencyStats(t *testing.T) {
 	ctx := t.Context()
-	db, err := Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +164,7 @@ func TestGenerationEfficiencyStats(t *testing.T) {
 
 func TestLexicalStatsAcrossReviewFormats(t *testing.T) {
 	ctx := t.Context()
-	db, err := Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +186,7 @@ func TestLexicalStatsAcrossReviewFormats(t *testing.T) {
 
 func TestProducerReviewerStats(t *testing.T) {
 	ctx := t.Context()
-	db, err := Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}

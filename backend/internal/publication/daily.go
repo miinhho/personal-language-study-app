@@ -1,4 +1,4 @@
-package database
+package publication
 
 import (
 	"context"
@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/miinhho/personal-language-study-app/backend/internal/learner"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
@@ -93,8 +94,8 @@ func availableSlots(ctx context.Context, q dayReader, lang string, remaining, li
 	if remaining == 0 {
 		return 0, nil
 	}
-	var unread int
-	if err := q.QueryRowContext(ctx, unreadQuery, lang).Scan(&unread); err != nil {
+	unread, err := learner.Unread(ctx, q, lang)
+	if err != nil {
 		return 0, err
 	}
 	return min(remaining, max(0, limit-unread)), nil

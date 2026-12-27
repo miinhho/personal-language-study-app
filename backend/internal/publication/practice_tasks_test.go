@@ -1,13 +1,16 @@
-package database
+package publication
 
 import (
 	"path/filepath"
 	"testing"
+
+	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/learner"
 )
 
 func TestFocusSensesIgnoreIncidentalAnnotations(t *testing.T) {
 	ctx := t.Context()
-	db, err := Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -21,7 +24,7 @@ func TestFocusSensesIgnoreIncidentalAnnotations(t *testing.T) {
 	}
 	check := func() {
 		t.Helper()
-		h, err := ExposureHistory(ctx, db, "en")
+		h, err := learner.ExposureHistory(ctx, db, "en")
 		if err != nil || len(h.StockSenses) != 1 || !h.StockSenses["rush"] || len(h.StockLemmas) != 1 || h.StockLemmas[0] != "hurry" {
 			t.Fatalf("focus stock: %+v %v", h, err)
 		}
@@ -36,7 +39,7 @@ func TestFocusSensesIgnoreIncidentalAnnotations(t *testing.T) {
 	if _, err := db.ExecContext(ctx, `UPDATE practice_tasks SET payload='{"practiceId":"a","sense":"rush"}' WHERE practice='a'`); err != nil {
 		t.Fatal(err)
 	}
-	h, err := ExposureHistory(ctx, db, "en")
+	h, err := learner.ExposureHistory(ctx, db, "en")
 	if err != nil || !h.StockSenses["incidental"] {
 		t.Fatal(h.StockSenses, err)
 	}

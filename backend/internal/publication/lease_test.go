@@ -1,14 +1,16 @@
-package database
+package publication
 
 import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/miinhho/personal-language-study-app/backend/internal/database"
 )
 
 func TestLeaseCoversTurnUntilNextCheckpoint(t *testing.T) {
 	ctx := t.Context()
-	db, err := Open(ctx, filepath.Join(t.TempDir(), "study.db"))
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

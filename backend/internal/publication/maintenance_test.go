@@ -1,20 +1,22 @@
-package database
+package publication
 
 import (
 	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
+
+	"github.com/miinhho/personal-language-study-app/backend/internal/database"
 )
 
 func TestDailyBudgetPersistsAndIsAtomic(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "study.sqlite")
-	first, err := Open(ctx, path)
+	first, err := database.Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := Open(ctx, path)
+	second, err := database.Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +59,7 @@ func TestDailyBudgetPersistsAndIsAtomic(t *testing.T) {
 	if err := second.Close(); err != nil {
 		t.Fatal(err)
 	}
-	reopened, err := Open(ctx, path)
+	reopened, err := database.Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +81,7 @@ func TestDailyBudgetSnapshot(t *testing.T) {
 	ctx := t.Context()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "study.sqlite")
-	db, err := Open(ctx, path)
+	db, err := database.Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,13 +92,13 @@ func TestDailyBudgetSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	backup, restored := filepath.Join(dir, "backup.sqlite"), filepath.Join(dir, "restored.sqlite")
-	if err := Backup(ctx, path, backup); err != nil {
+	if err := database.Backup(ctx, path, backup); err != nil {
 		t.Fatal(err)
 	}
-	if err := Restore(ctx, backup, restored); err != nil {
+	if err := database.Restore(ctx, backup, restored); err != nil {
 		t.Fatal(err)
 	}
-	copyDB, err := Open(ctx, restored)
+	copyDB, err := database.Open(ctx, restored)
 	if err != nil {
 		t.Fatal(err)
 	}

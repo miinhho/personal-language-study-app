@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/miinhho/personal-language-study-app/backend/internal/learner"
+	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 )
 
 // Exercise the original creation path so the fixtures include the real
@@ -54,7 +57,7 @@ func TestBaselineMatchesUpgradedDatabases(t *testing.T) {
 		t.Run(fmt.Sprintf("v%d", v), func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "upgrade.sqlite")
 			old := legacyStore(t, path, v)
-			if err := Save(ctx, old, reviewPractice("existing", "Still here.")); err != nil {
+			if err := publication.Save(ctx, old, migrationPractice("existing", "Still here.")); err != nil {
 				t.Fatal(err)
 			}
 			if err := old.Close(); err != nil {
@@ -68,7 +71,7 @@ func TestBaselineMatchesUpgradedDatabases(t *testing.T) {
 			if got := schema(t, db); got != want {
 				t.Fatalf("upgrade differs from fresh install: %s", got)
 			}
-			if n, err := Unread(ctx, db, "en"); err != nil || n != 1 {
+			if n, err := learner.Unread(ctx, db, "en"); err != nil || n != 1 {
 				t.Fatal("lost existing practice", n, err)
 			}
 		})

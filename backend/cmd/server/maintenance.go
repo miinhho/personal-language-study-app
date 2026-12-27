@@ -10,6 +10,7 @@ import (
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
 	"github.com/miinhho/personal-language-study-app/backend/internal/generator"
+	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 )
 
 const (
@@ -33,7 +34,7 @@ func (b *callBudget) take(ctx context.Context, day string) error {
 	}
 	limit := b.limit
 	if limit == 0 {
-		plan, err := database.DailyPlan(ctx, b.db, b.lang, day)
+		plan, err := publication.DailyPlan(ctx, b.db, b.lang, day)
 		if err != nil {
 			return err
 		}
@@ -43,7 +44,7 @@ func (b *callBudget) take(ctx context.Context, day string) error {
 		// Scale with the initial target, never the shrinking remainder.
 		limit = max(40, 12*len(plan.Assignments))
 	}
-	ok, err := database.ClaimDailyCallForDay(ctx, b.db, b.lang, day, limit)
+	ok, err := publication.ClaimDailyCallForDay(ctx, b.db, b.lang, day, limit)
 	if err != nil {
 		return err
 	}
@@ -53,13 +54,13 @@ func (b *callBudget) take(ctx context.Context, day string) error {
 	return nil
 }
 
-func maintenanceSource(db *sql.DB, lang string, dailyCalls int, generate generator.Generate, now func() time.Time) generator.StockSource {
+func maintenanceSource(db *sql.DB, lang string, dailyCalls int, generate generator.Generate, now func() time.Time) generator.Publisher {
 	budget := &callBudget{db: db, lang: lang, limit: dailyCalls}
-	return generator.StockSource{Request: generate, Now: now, BeforeCall: budget.take}
+	return generator.Publisher{Request: generate, Now: now, BeforeCall: budget.take}
 }
 
-func dailyProgress(ctx context.Context, db *sql.DB, lang string, plan *database.DayPlan) (string, error) {
-	calls, err := database.DailyCallsForDay(ctx, db, lang, plan.Day)
+func dailyProgress(ctx context.Context, db *sql.DB, lang string, plan *publication.DayPlan) (string, error) {
+	calls, err := publication.DailyCallsForDay(ctx, db, lang, plan.Day)
 	if err != nil {
 		return "", err
 	}
@@ -69,7 +70,7 @@ func dailyProgress(ctx context.Context, db *sql.DB, lang string, plan *database.
 }
 
 // Return the date actually checked so status and retries refer to that same day.
-func runDaily(ctx context.Context, db *sql.DB, lexicon, lang string, source generator.StockSource) (string, error) {
+func runDaily(ctx context.Context, db *sql.DB, lexicon, lang string, source generator.Publisher) (string, error) {
 	now := time.Now
 	if source.Now != nil {
 		now = source.Now
@@ -81,7 +82,7 @@ func runDaily(ctx context.Context, db *sql.DB, lexicon, lang string, source gene
 	}
 	// Running out of capacity, crossing midnight or exhausting a call budget
 	// cannot turn an incomplete publication target into a successful command.
-	plan, readErr := database.DailyPlan(ctx, db, lang, day)
+	plan, readErr := publication.DailyPlan(ctx, db, lang, day)
 	if readErr != nil {
 		return day, errors.Join(err, readErr)
 	}
@@ -106,13 +107,13 @@ func runDaily(ctx context.Context, db *sql.DB, lexicon, lang string, source gene
 
 // Completed days, paused settings and full unread stock need no dictionary
 // or adapter access.
-func publishDay(ctx context.Context, db *sql.DB, lexicon, lang string, source generator.StockSource, day string) (err error) {
-	quota, err := database.DailyQuota(ctx, db, lang, day)
+func publishDay(ctx context.Context, db *sql.DB, lexicon, lang string, source generator.Publisher, day string) (err error) {
+	quota, err := publication.DailyQuota(ctx, db, lang, day)
 	if err != nil {
 		return err
 	}
 	if quota == 0 {
-		plan, err := database.DailyPlan(ctx, db, lang, day)
+		plan, err := publication.DailyPlan(ctx, db, lang, day)
 		if err != nil || plan != nil {
 			return err
 		}

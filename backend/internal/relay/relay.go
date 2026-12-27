@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"cloud.google.com/go/firestore"
-	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/delivery"
 	"google.golang.org/api/fcm/v1"
 	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
@@ -89,7 +89,7 @@ func (r relay) pull(ctx context.Context) error {
 			return err
 		}
 		if err := r.receive(ctx, doc); err != nil {
-			if !errors.Is(err, database.ErrInvalidEvent) {
+			if !errors.Is(err, delivery.ErrInvalidEvent) {
 				return fmt.Errorf("receive %s: %w", doc.Ref.ID, err)
 			}
 			if rejected == nil {
@@ -140,9 +140,9 @@ func (r relay) prunePage(ctx context.Context, name string, before time.Time, aft
 	}
 	docs := q.Documents(ctx)
 	defer docs.Stop()
-	knownLocally := database.HasEvent
+	knownLocally := delivery.HasEvent
 	if name == "practices" {
-		knownLocally = database.HasAcknowledgedPractice
+		knownLocally = delivery.HasAcknowledgedPractice
 	}
 	for range batchSize {
 		doc, err := docs.Next()
@@ -197,7 +197,7 @@ func (r relay) maintain(ctx context.Context, cursors map[string]cleanup, now tim
 func (r relay) listen(ctx context.Context) error {
 	// A snapshot materializes the entire initial result. Stream any offline
 	// backlog first. The snapshot then covers writes racing with that drain.
-	if err := r.pull(ctx); err != nil && !errors.Is(err, database.ErrInvalidEvent) {
+	if err := r.pull(ctx); err != nil && !errors.Is(err, delivery.ErrInvalidEvent) {
 		return err
 	}
 	snapshots := r.pending().Snapshots(ctx)
@@ -214,7 +214,7 @@ func (r relay) listen(ctx context.Context) error {
 			if err := r.receive(ctx, change.Doc); err != nil {
 				// Reopening for the same immutable, invalid document would
 				// repeatedly read it and delay all subsequent events.
-				if errors.Is(err, database.ErrInvalidEvent) {
+				if errors.Is(err, delivery.ErrInvalidEvent) {
 					slog.Warn("leaving event unacknowledged", "id", change.Doc.Ref.ID, "error", err)
 					continue
 				}

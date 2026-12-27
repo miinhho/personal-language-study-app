@@ -1,10 +1,12 @@
-package database
+package publication
 
 import (
 	"context"
 	"database/sql"
 	"fmt"
 	"time"
+
+	"github.com/miinhho/personal-language-study-app/backend/internal/learner"
 )
 
 // Checkpoints renew the lease between adapter turns. Leave room for a
@@ -15,7 +17,7 @@ func ReserveGeneration(ctx context.Context, db *sql.DB, lang, owner string, targ
 	if err := AcquireGeneration(ctx, db, lang, owner); err != nil {
 		return false, err
 	}
-	stock, err := Unread(ctx, db, lang)
+	stock, err := learner.Unread(ctx, db, lang)
 	return stock < target, err
 }
 

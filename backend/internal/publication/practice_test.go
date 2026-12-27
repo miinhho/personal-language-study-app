@@ -1,4 +1,4 @@
-package database
+package publication
 
 import (
 	"encoding/json/v2"
@@ -8,12 +8,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/learner"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
 func TestPracticePayloadByteLimit(t *testing.T) {
 	ctx := t.Context()
-	db, err := Open(ctx, filepath.Join(t.TempDir(), "study.db"))
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +40,7 @@ func TestPracticePayloadByteLimit(t *testing.T) {
 	if err := Save(ctx, db, oversized); err == nil {
 		t.Fatal("accepted oversized transfer")
 	}
-	if count, err := Unread(ctx, db, p.Lang); err != nil || count != 0 {
+	if count, err := learner.Unread(ctx, db, p.Lang); err != nil || count != 0 {
 		t.Fatalf("undeliverable practice counted as stock: %d, %v", count, err)
 	}
 	if err := Save(ctx, db, p); err != nil {
@@ -55,7 +57,7 @@ func TestPracticePayloadByteLimit(t *testing.T) {
 
 func TestAtomicPublicationAndUnread(t *testing.T) {
 	ctx := t.Context()
-	db, err := Open(ctx, filepath.Join(t.TempDir(), "study.db"))
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +74,7 @@ func TestAtomicPublicationAndUnread(t *testing.T) {
 	}
 	count := func(n int) {
 		t.Helper()
-		if got, err := Unread(ctx, db, "en"); err != nil || got != n {
+		if got, err := learner.Unread(ctx, db, "en"); err != nil || got != n {
 			t.Fatalf("unread=%d want %d, %v", got, n, err)
 		}
 	}
@@ -85,7 +87,7 @@ func TestAtomicPublicationAndUnread(t *testing.T) {
 	if err := Save(ctx, db, p); err != nil {
 		t.Fatal(err)
 	}
-	h, err := ExposureHistory(ctx, db, "en")
+	h, err := learner.ExposureHistory(ctx, db, "en")
 	if err != nil || len(h.RecentByCategory[p.Category]) != 1 || h.RecentByCategory[p.Category][0] != p.Situation {
 		t.Fatalf("missing scene for editorial review: %v, %v", h, err)
 	}
@@ -102,7 +104,7 @@ func TestAtomicPublicationAndUnread(t *testing.T) {
 
 func TestSaveGeneratedBatchValidationAndStock(t *testing.T) {
 	ctx := t.Context()
-	db, err := Open(ctx, filepath.Join(t.TempDir(), "study.db"))
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +169,7 @@ func TestSaveGeneratedBatchValidationAndStock(t *testing.T) {
 
 func TestSaveUniqueGeneratedBatch(t *testing.T) {
 	ctx := t.Context()
-	db, err := Open(ctx, filepath.Join(t.TempDir(), "study.db"))
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

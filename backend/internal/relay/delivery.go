@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"cloud.google.com/go/firestore"
-	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/delivery"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -34,9 +34,9 @@ func readEnvelope(fields map[string]any) (envelope, bool) {
 func (r relay) receive(ctx context.Context, doc *firestore.DocumentSnapshot) error {
 	msg, ok := readEnvelope(doc.Data())
 	if !ok || msg.Acked {
-		return fmt.Errorf("%w: invalid envelope", database.ErrInvalidEvent)
+		return fmt.Errorf("%w: invalid envelope", delivery.ErrInvalidEvent)
 	}
-	if err := database.StoreEvent(ctx, r.db, doc.Ref.ID, msg.Payload); err != nil {
+	if err := delivery.StoreEvent(ctx, r.db, doc.Ref.ID, msg.Payload); err != nil {
 		return err
 	}
 
@@ -48,15 +48,15 @@ func (r relay) receive(ctx context.Context, doc *firestore.DocumentSnapshot) err
 	return err
 }
 
-type delivery int
+type deliveryState int
 
 const (
-	waiting delivery = iota
+	waiting deliveryState = iota
 	created
 	confirmed
 )
 
-func (r relay) publish(ctx context.Context, id, payload string) (delivery, error) {
+func (r relay) publish(ctx context.Context, id, payload string) (deliveryState, error) {
 	// Keep time for the parent to persist backoff even when an RPC stalls.
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
