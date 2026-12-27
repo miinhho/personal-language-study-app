@@ -1,6 +1,7 @@
 package publication
 
 import (
+	"errors"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
@@ -32,11 +33,11 @@ func TestDailyBudgetPersistsAndIsAtomic(t *testing.T) {
 			if i%2 != 0 {
 				db = second
 			}
-			ok, err := ClaimDailyCallForDay(ctx, db, "en", day, 4)
-			if err != nil {
-				errs <- err
-			} else if ok {
+			err := claimDailyCall(ctx, db, "en", day, 4)
+			if err == nil {
 				charged.Add(1)
+			} else if !errors.Is(err, ErrDailyCalls) {
+				errs <- err
 			}
 		}()
 	}
@@ -49,8 +50,8 @@ func TestDailyBudgetPersistsAndIsAtomic(t *testing.T) {
 		t.Fatalf("charged=%d", charged.Load())
 	}
 	for _, pair := range [][2]string{{"ja", day}, {"en", "2026-12-28"}} {
-		if ok, err := ClaimDailyCallForDay(ctx, second, pair[0], pair[1], 1); err != nil || !ok {
-			t.Fatalf("independent budget %v: %v %v", pair, ok, err)
+		if err := claimDailyCall(ctx, second, pair[0], pair[1], 1); err != nil {
+			t.Fatalf("independent budget %v: %v", pair, err)
 		}
 	}
 	if err := first.Close(); err != nil {
@@ -67,11 +68,11 @@ func TestDailyBudgetPersistsAndIsAtomic(t *testing.T) {
 	if n, err := DailyCallsForDay(ctx, reopened, "en", day); err != nil || n != 4 {
 		t.Fatalf("restored=%d %v", n, err)
 	}
-	if ok, err := ClaimDailyCallForDay(ctx, reopened, "en", day, 4); err != nil || ok {
-		t.Fatalf("restarted budget %v %v", ok, err)
+	if err := claimDailyCall(ctx, reopened, "en", day, 4); !errors.Is(err, ErrDailyCalls) {
+		t.Fatalf("restarted budget %v", err)
 	}
 	for _, day := range []string{"", "2026-02-30", "2026-1-2"} {
-		if _, err := ClaimDailyCallForDay(ctx, reopened, "en", day, 1); err == nil {
+		if err := claimDailyCall(ctx, reopened, "en", day, 1); err == nil {
 			t.Fatalf("accepted day %q", day)
 		}
 	}
@@ -85,8 +86,8 @@ func TestDailyBudgetSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := ClaimDailyCallForDay(ctx, db, "ja", "2027-01-03", 1); err != nil || !ok {
-		t.Fatalf("claim %v %v", ok, err)
+	if err := claimDailyCall(ctx, db, "ja", "2027-01-03", 1); err != nil {
+		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
@@ -106,7 +107,7 @@ func TestDailyBudgetSnapshot(t *testing.T) {
 	if n, err := DailyCallsForDay(ctx, copyDB, "ja", "2027-01-03"); err != nil || n != 1 {
 		t.Fatalf("restored=%d %v", n, err)
 	}
-	if ok, err := ClaimDailyCallForDay(ctx, copyDB, "ja", "2027-01-03", 1); err != nil || ok {
-		t.Fatalf("restored budget %v %v", ok, err)
+	if err := claimDailyCall(ctx, copyDB, "ja", "2027-01-03", 1); !errors.Is(err, ErrDailyCalls) {
+		t.Fatalf("restored budget %v", err)
 	}
 }

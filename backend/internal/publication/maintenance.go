@@ -24,20 +24,23 @@ func DailyCallsForDay(ctx context.Context, db *sql.DB, lang, day string) (int, e
 	return calls, err
 }
 
-// ClaimDailyCallForDay atomically charges an attempted call. Failed calls
-// remain charged, including after a restart.
-func ClaimDailyCallForDay(ctx context.Context, db *sql.DB, lang, day string, limit int) (bool, error) {
-	if !validBudgetDay(lang, day) || limit <= 0 {
-		return false, errors.New("invalid budget language, day or limit")
+var ErrDailyCalls = errors.New("daily ACP call limit reached")
+
+func claimDailyCall(ctx context.Context, db dayReader, lang, day string, limit int) error {
+	if !validBudgetDay(lang, day) {
+		return errors.New("invalid budget language or day")
+	}
+	if limit <= 0 {
+		return ErrDailyCalls
 	}
 	var calls int
 	err := db.QueryRowContext(ctx, `INSERT INTO daily_call_budget(lang,day,calls)
         VALUES(?,?,1) ON CONFLICT(lang,day) DO UPDATE SET calls=calls+1
         WHERE calls < ? RETURNING calls`, lang, day, limit).Scan(&calls)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+		return ErrDailyCalls
 	}
-	return err == nil, err
+	return err
 }
 
 func studyLanguage(lang string) bool { return lang == "en" || lang == "ja" }

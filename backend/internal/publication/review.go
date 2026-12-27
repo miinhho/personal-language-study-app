@@ -22,6 +22,22 @@ func PendingReview(ctx context.Context, db *sql.DB, lang string) (string, error)
 
 // ReplaceReview stages a draft or replaces the exact previous checkpoint under a live lease.
 func ReplaceReview(ctx context.Context, db *sql.DB, lang, owner, previous, payload string) error {
+	return replaceReview(ctx, db, lang, "", owner, previous, payload, 0)
+}
+
+// ChargeReview commits the call reservation and its manuscript checkpoint
+// together before sending a request. A failed request still spends the call.
+func ChargeReview(ctx context.Context, db *sql.DB, lang, day, owner, previous, payload string, limit int) error {
+	var job struct {
+		Day string `json:"day"`
+	}
+	if day == "" || json.Unmarshal([]byte(payload), &job) != nil || job.Day != day {
+		return errors.New("review does not match budget day")
+	}
+	return replaceReview(ctx, db, lang, day, owner, previous, payload, limit)
+}
+
+func replaceReview(ctx context.Context, db *sql.DB, lang, day, owner, previous, payload string, limit int) error {
 	if !studyLanguage(lang) || owner == "" || !json.Valid([]byte(payload)) {
 		return errors.New("invalid review language, owner or JSON payload")
 	}
@@ -47,6 +63,11 @@ func ReplaceReview(ctx context.Context, db *sql.DB, lang, owner, previous, paylo
 		return err
 	} else if n != 1 {
 		return errors.New("review already pending")
+	}
+	if day != "" {
+		if err := claimDailyCall(ctx, tx, lang, day, limit); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }
