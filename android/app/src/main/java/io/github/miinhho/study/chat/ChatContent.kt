@@ -119,7 +119,7 @@ internal fun ChatContent(
             IconButton({ action(ChatAction.Settings) }) { Icon(Icons.Default.SettingsIcon, "학습 설정") }
         }
         BoxWithConstraints(Modifier.weight(1f)) {
-            val sheetLimit = maxHeight * 0.63f
+            val sheetLimit = maxHeight * 0.78f
             Column {
                 // A collection confirmation must not intercept taps on the next line.
                 Column(Modifier.weight(1f)) {
@@ -392,7 +392,7 @@ private fun ExpressionSheet(
             val original = LocalTextStyle.current.copy(localeList = LocaleList(lang))
             val manual = use.sense.startsWith("manual:")
             val scroll = key(use.sense, use.start, use.end) { rememberScrollState() }
-            Column(Modifier.weight(1f, fill = false).verticalScroll(scroll)) {
+            Column(Modifier.weight(1f, fill = false).padding(bottom = 12.dp).verticalScroll(scroll)) {
                 Row(verticalAlignment = Alignment.Top) {
                     Text(
                         use.surface, Modifier.weight(1f), style = original,

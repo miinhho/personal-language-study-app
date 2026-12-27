@@ -14,12 +14,15 @@ internal class FirestoreRelay(
     private val practices = user.collection("practices")
     private val events = user.collection("events")
 
-    private fun document(doc: DocumentSnapshot) = Envelope(
-        id = doc.id,
-        version = doc.get("version") as? Long,
-        payload = doc.get("payload") as? String,
-        acked = doc.get("acked") as? Boolean,
-    )
+    private fun document(doc: DocumentSnapshot): Envelope {
+        if (doc.data?.keys != setOf("version", "payload", "acked")) return Envelope(doc.id, null, null, null)
+        return Envelope(
+            id = doc.id,
+            version = doc.get("version") as? Long,
+            payload = doc.get("payload") as? String,
+            acked = doc.get("acked") as? Boolean,
+        )
+    }
 
     override suspend fun practices(after: String): List<Envelope> {
         val first = practices.whereEqualTo("acked", false)
