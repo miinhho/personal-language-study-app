@@ -57,10 +57,14 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
         lastRow.distinctUntilChanged().collect { through ->
             val additions = read(cursor ?: 0L, through)
             if (cursor == null || additions.isNotEmpty()) {
+                // Most writes append a single current event. Only sort if the
+                // new rows could interleave with the ordered history.
+                val prepend = additions.size == 1 &&
+                    (snapshot.isEmpty() || timestamp(additions.first()) >= timestamp(snapshot.first()))
                 snapshot = buildList(additions.size + snapshot.size) {
                     addAll(additions)
                     addAll(snapshot)
-                    sortByDescending(timestamp)
+                    if (!prepend) sortByDescending(timestamp)
                 }
                 emit(snapshot)
             }

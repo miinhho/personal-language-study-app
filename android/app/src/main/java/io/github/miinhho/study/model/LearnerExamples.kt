@@ -5,17 +5,22 @@ package io.github.miinhho.study.model
 internal fun StudyState.learnerExample(word: Word, linked: Collection<Source>): Source? {
     if (word.lang != lang) return null
     val linkedLines = linked.mapTo(mutableSetOf()) { it.practiceId to it.line }
-    return practices.asSequence()
-        .filter { it.lang == word.lang && progress[it.id]?.firstAt != null }
-        .sortedWith(
-            compareByDescending<Practice> { progress[it.id]?.lastAt ?: progress[it.id]?.firstAt }
-                .thenBy { it.id },
-        )
-        .mapNotNull { practice ->
-            practice.lines.withIndex().firstNotNullOfOrNull { (index, line) ->
-                if (!line.mine || (practice.id to index) in linkedLines) null else line.expressions.firstOrNull { it.lemma == word.lemma && it.sense == word.sense }
-                    ?.let { Source(practice.id, index, it) }
-            }
+    fun matches(usage: Usage) = usage.lemma == word.lemma && usage.sense == word.sense
+    var best: Source? = null
+    var latest = Long.MIN_VALUE
+    for (practice in practices) {
+        if (practice.lang != lang) continue
+        val opened = progress[practice.id] ?: continue
+        val first = opened.firstAt ?: continue
+        val at = opened.lastAt ?: first
+        if (at < latest || (at == latest && best != null && practice.id >= best.practiceId)) continue
+        for ((index, line) in practice.lines.withIndex()) {
+            if (!line.mine || (practice.id to index) in linkedLines) continue
+            val usage = line.uses.firstOrNull(::matches) ?: line.chunks.firstOrNull(::matches) ?: continue
+            best = Source(practice.id, index, usage)
+            latest = at
+            break
         }
-        .firstOrNull()
+    }
+    return best
 }

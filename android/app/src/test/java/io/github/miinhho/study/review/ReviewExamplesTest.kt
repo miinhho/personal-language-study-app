@@ -25,19 +25,20 @@ class ReviewExamplesTest {
         val practices = listOf(
             practice("original"), practice("old"),
             practice("recent", listOf(line.copy(mine = false), line)),
-            practice("unopened"), practice("partner", listOf(line.copy(mine = false))),
+            practice("sameTime"), practice("unopened"), practice("partner", listOf(line.copy(mine = false))),
             practice("otherSense", listOf(line.copy(uses = listOf(usage.copy(sense = "expect"))))),
             practice("otherLang").copy(lang = "ja"),
         )
         val progress = practices.filter { it.id != "unopened" }.associate {
             it.id to Progress(it.id, firstAt = 1L, lastAt = when (it.id) {
                 "old" -> 2L
-                "recent" -> 3L
+                "recent", "sameTime" -> 3L
                 else -> 10L
             })
         }
         val state = StudyState("en", practices, progress)
         assertEquals(Source("recent", 1, usage), state.learnerExample(word, word.sources))
+        assertEquals(Source("recent", 1, usage), state.copy(practices = practices.reversed()).learnerExample(word, word.sources))
         assertNull(state.learnerExample(word.copy(sense = "manual:original:0:0:4"), word.sources))
         assertNull(state.copy(lang = "ja").learnerExample(word, word.sources))
     }
