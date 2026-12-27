@@ -5,8 +5,15 @@ from io import BytesIO
 
 import pytest
 
-from study_pipeline.japanese import japanese, japanese_forms, japanese_potentials
+from study_pipeline.japanese import japanese
 from study_pipeline.lexicon import SCHEMA
+from study_pipeline.morphology.japanese import conjugate, lookup_forms
+from study_pipeline.sources import DATA, JAPANESE_MORPHOLOGY
+
+pytestmark = pytest.mark.skipif(
+    not all((DATA / name).exists() for name in JAPANESE_MORPHOLOGY),
+    reason="Install the two pinned JMdictDB tables per pipeline/JAPANESE.md",
+)
 
 
 @pytest.mark.parametrize(
@@ -27,10 +34,17 @@ from study_pipeline.lexicon import SCHEMA
         ("来る", "vk", "来ました", "来りました"),
         ("くる", "vk", "こない", "くない"),
         ("早い", "adj-i", "早かった", "早いかった"),
+        ("いい", "adj-ix", "よかった", "いかった"),
+        ("良い", "adj-ix", "良くなかった", "よくなかった"),
+        ("かっこいい", "adj-ix", "かっこよければ", "かっこいければ"),
+        ("問う", "v5u-s", "問うた", "問った"),
+        ("乞う", "v5u-s", "乞うて", "乞って"),
+        ("くる", "vk", "こなければ", "くなければ"),
+        ("行く", "v5k-s", "行きましょう", "行きましている"),
     ],
 )
 def test_japanese_class_specific_forms(lemma, tag, expected, wrong):
-    forms = set(japanese_forms(lemma, [tag]))
+    forms = conjugate(lemma, [tag])[0]
     assert expected in forms
     assert wrong not in forms
 
@@ -63,7 +77,7 @@ def test_japanese_class_specific_forms(lemma, tag, expected, wrong):
     ],
 )
 def test_japanese_common_constructions(lemma, tag, expected, excluded):
-    forms = set(japanese_forms(lemma, [tag]))
+    forms = conjugate(lemma, [tag])[0]
     assert expected <= forms
     assert not excluded & forms
 
@@ -81,11 +95,13 @@ def test_japanese_common_constructions(lemma, tag, expected, excluded):
         ("予約", "vs", {"予約したら", "予約しなかったら"}, {"予約たら"}),
         ("為る", "vs-i", set(), {"為たら"}),
         ("早い", "adj-i", {"早かったら", "早くなかったら"}, {"早いたら"}),
+        ("会う", "v5u", {"会わなかったら"}, {"会わかったら"}),
+        ("待つ", "v5t", {"待ったら"}, {"待ちまったら"}),
         ("冷める", "n", set(), {"冷めたら"}),
     ],
 )
 def test_japanese_conditionals_follow_confirmed_past(lemma, tag, expected, excluded):
-    forms = set(japanese_forms(lemma, [tag]))
+    forms = conjugate(lemma, [tag])[0]
     assert expected <= forms
     assert not excluded & forms
 
@@ -107,7 +123,7 @@ def test_japanese_conditionals_follow_confirmed_past(lemma, tag, expected, exclu
     ],
 )
 def test_japanese_affirmative_conditionals_follow_part_of_speech(lemma, tag, expected, wrong):
-    forms = set(japanese_forms(lemma, [tag]))
+    forms = conjugate(lemma, [tag])[0]
     if tag == "n":
         assert not forms
     else:
@@ -127,7 +143,7 @@ def test_japanese_affirmative_conditionals_follow_part_of_speech(lemma, tag, exp
     ],
 )
 def test_regular_godan_potential_is_conjugated_as_ichidan(lemma, tag, potential, polite):
-    forms = set(japanese_potentials(lemma, [tag]))
+    forms = conjugate(lemma, [tag])[1]
     assert {potential, polite} <= forms
     assert polite + "か" not in forms
 
@@ -137,7 +153,20 @@ def test_regular_godan_potential_is_conjugated_as_ichidan(lemma, tag, potential,
     [("貰う", "n"), ("ある", "v5r-i"), ("くださる", "v5aru"), ("食べる", "v1"), ("予約", "vs")],
 )
 def test_potential_projection_does_not_guess_other_classes(lemma, tag):
-    assert not list(japanese_potentials(lemma, [tag]))
+    assert not conjugate(lemma, [tag])[1]
+
+
+def test_progressive_is_excluded_only_for_the_auxiliary_itself():
+    assert "居ている" not in lookup_forms([("居る", "いる")], ["v1"], {"v1", "aux-v"})[0]
+    assert "射ている" in lookup_forms([("射る", "いる")], ["v1"], {"v1"})[0]
+    assert "上げている" in lookup_forms([("上げる", "あげる")], ["v1"], {"v1", "aux-v"})[0]
+
+
+def test_adjectival_suffix_is_not_an_independent_regular_form_of_an_irregular_adjective():
+    spellings = [("いい", "いい")]
+    tags = {"adj-ix", "suf", "adj-i"}
+    assert "よかった" in lookup_forms(spellings, ["adj-ix"], tags)[0]
+    assert not lookup_forms(spellings, ["suf", "adj-i"], tags)[0]
 
 
 def test_potential_alias_keeps_its_source_sense_and_lower_priority():

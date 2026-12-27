@@ -1,0 +1,163 @@
+"""Project JMdict senses through the pinned JMdictDB conjugation tables."""
+
+from collections import defaultdict
+from csv import DictReader
+from dataclasses import dataclass
+from functools import cache
+
+from ..sources import DATA, JAPANESE_MORPHOLOGY, verify
+
+# JMdictDB conj.csv identifiers. The application indexes ordinary speech,
+# keeping productive potentials distinct from direct inflections.
+NONPAST, PAST, CONJUNCTIVE, PROVISIONAL, POTENTIAL = range(1, 6)
+VOLITIONAL, CONTINUATIVE = 9, 13
+PROGRESSIVE = "いる"
+
+
+def index_rule(tag: str, kind: int, negative: bool, formal: bool) -> bool:
+    """Choose grammatical categories, leaving their actual spellings to JMdictDB."""
+    if kind in {NONPAST, PAST}:
+        return True
+    if kind == POTENTIAL:
+        # Only productive godan potentials are expanded as ichidan verbs.
+        return tag.startswith("v5") and tag not in {"v5aru", "v5r-i"} and not (negative or formal)
+    if kind == VOLITIONAL:
+        return tag.startswith("v") and not negative
+    return kind in {CONJUNCTIVE, PROVISIONAL, CONTINUATIVE} and not (negative or formal)
+
+
+@dataclass(frozen=True, slots=True)
+class Rule:
+    kind: int
+    negative: bool
+    formal: bool
+    trim: int
+    ending: str
+    kana: str
+    kanji: str
+
+    def apply(self, word: str) -> str:
+        # Irregular sound changes replace the last kana of the stem. Written
+        # kanji normally stay unchanged unless the table supplies a replacement.
+        stem = word[: len(word) - self.trim]
+        if stem and self.kana:
+            change = self.kana if "ぁ" <= stem[-1] <= "ゖ" else self.kanji
+            if change:
+                stem = stem[:-1] + change
+        return stem + self.ending
+
+
+def read_tables(positions, conjugations) -> dict[str, list[Rule]]:
+    tags = {r["id"]: r["kw"] for r in DictReader(positions, delimiter="\t")}
+    result = defaultdict(list)
+    for row in DictReader(conjugations, delimiter="\t"):
+        tag = tags[row["pos"]]
+        if not (tag.startswith("v") or tag in {"adj-i", "adj-ix"}):
+            continue
+        kind, negative, formal = int(row["conj"]), row["neg"] == "t", row["fml"] == "t"
+        if not index_rule(tag, kind, negative, formal):
+            continue
+        result[tag].append(
+            Rule(
+                kind,
+                negative,
+                formal,
+                int(row["stem"]),
+                row["okuri"],
+                row["euphr"],
+                row["euphk"],
+            )
+        )
+    for tag, rules in result.items():
+        first = rules[0]
+        if first.kind != NONPAST or first.negative or first.formal:
+            raise ValueError(f"Missing citation form for {tag}")
+        # Honorific -aru has an exceptional polite stem before -masu. The
+        # desiderative follows the ordinary godan -ru continuative instead.
+        if tag == "v5aru":
+            regular = next(r for r in result["v5r"] if r.kind == CONTINUATIVE)
+            result[tag] = [regular if r.kind == CONTINUATIVE else r for r in rules]
+    return dict(result)
+
+
+@cache
+def paradigms() -> dict[str, list[Rule]]:
+    for name, (_, digest) in JAPANESE_MORPHOLOGY.items():
+        verify(DATA / name, digest)
+    with (
+        (DATA / "kwpos.csv").open(encoding="utf-8", newline="") as pos,
+        (DATA / "conjo.csv").open(encoding="utf-8", newline="") as rules,
+    ):
+        return read_tables(pos, rules)
+
+
+def conjugate(word: str, tags, *, auxiliary: bool = False) -> tuple[set[str], set[str]]:
+    direct, derived = set(), set()
+    for tag in tags:
+        if not (tag.startswith("v") or tag in {"adj-i", "adj-ix"}):
+            continue
+        rules = paradigms().get(tag)
+        if not rules:
+            continue
+        # The affirmative plain non-past row defines the citation ending.
+        base = rules[0]
+        if tag == "vs":
+            # Verbal nouns first acquire the auxiliary, then inflect as vs-i.
+            verb = base.apply(word)
+            direct.add(verb)
+            direct.update(conjugate(verb, ("vs-i",))[0])
+            continue
+        if not word.endswith(base.ending):
+            continue
+        traditional = tag in {"vs-i", "vs-s"} and not word.endswith(base.kana + base.ending)
+        progressive = (
+            tag.startswith("v") and tag != "v5r-i" and not auxiliary and word != PROGRESSIVE
+        )
+        for rule in rules[1:]:
+            if rule.trim > len(word):
+                continue
+            # Suru written with a kanji stem does not freely substitute into
+            # the kana paradigm. Index only the shared polite spellings.
+            if traditional and not (rule.formal and rule.kind in {NONPAST, PAST}):
+                continue
+            form = rule.apply(word)
+            if rule.kind == POTENTIAL:
+                derived.add(form)
+                derived.update(conjugate(form, ("v1",))[0])
+            elif rule.kind == CONTINUATIVE:
+                direct.add(form + "たい")
+            else:
+                direct.add(form)
+                # The pinned table has inconsistent negative conditional
+                # rows. Derive these uniformly from the actual past/negative.
+                if rule.kind == PAST and not rule.formal:
+                    direct.add(form + "ら")
+                if (
+                    rule.kind == NONPAST
+                    and rule.negative
+                    and not rule.formal
+                    and form.endswith("ない")
+                ):
+                    direct.add(form[:-1] + "ければ")
+                if rule.kind == CONJUNCTIVE and progressive:
+                    direct.update((form + PROGRESSIVE, form + "る"))
+    return direct, derived
+
+
+def lookup_forms(forms: list[tuple[str, str]], tags, entry_tags: set[str]):
+    """Only expand spellings and readings permitted for this particular sense."""
+    aliases = {kana for spelling, kana in forms if kana != spelling}
+    derived = set()
+    # A regular suffix in an irregular adjective entry is bound to a
+    # preceding word, not a freestanding spelling of that adjective.
+    if "adj-ix" in entry_tags and "suf" in tags and "adj-i" in tags:
+        return aliases, derived
+    for spelling, kana in forms:
+        # Only the auxiliary itself must avoid recursive attachment. Other
+        # verbs with the same reading or a separate auxiliary sense can inflect.
+        auxiliary = "aux-v" in entry_tags and kana == PROGRESSIVE
+        for surface in {spelling, kana}:
+            direct, potentials = conjugate(surface, tags, auxiliary=auxiliary)
+            aliases.update(direct)
+            derived.update(potentials)
+    return aliases, derived - aliases

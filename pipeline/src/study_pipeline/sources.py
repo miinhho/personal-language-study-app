@@ -8,7 +8,29 @@ from urllib.request import urlopen
 
 DATA = Path(__file__).resolve().parents[2] / "data"
 MODEL = "https://huggingface.co/intfloat/multilingual-e5-small/resolve/614241f622f53c4eeff9890bdc4f31cfecc418b3/onnx/"
+JMDICTDB = (
+    "https://gitlab.com/yamagoya/jmdictdb/-/raw/"
+    "c9c82328d0ba5b15c496c4a32116da105be29e4c/jmdictdb/data/"
+)
+JAPANESE_MORPHOLOGY = {
+    "kwpos.csv": (
+        JMDICTDB + "kwpos.csv",
+        "485b5ac5d8a23a8bcd18e69ca2fdf21d231fb740780a6c7d7ccf40d65ed831e4",
+    ),
+    "conjo.csv": (
+        JMDICTDB + "conjo.csv",
+        "b2919a24ecc7f3cdf9b9478eb13526b76cb086c53000316ecb1781ff947c14f3",
+    ),
+}
+ENGLISH_MORPHOLOGY = {
+    "scowl-pre.txt": (
+        "https://raw.githubusercontent.com/en-wl/wordlist/rel-2026.02.25/data/scowl-pre.txt",
+        "c4f5cfaabce46bc6fe151c2aa29b121425aa045a14166ed6daaffe2cc872f0f3",
+    ),
+}
 DICTIONARIES = {
+    **ENGLISH_MORPHOLOGY,
+    **JAPANESE_MORPHOLOGY,
     "oewn.xml.gz": (
         "https://github.com/globalwordnet/english-wordnet/releases/download/2026-edition/english-wordnet-2026.xml.gz",
         "4be64823834af267cb311995bcd46fca7a64f1c7d5b5f21c3fd747f78b861c5c",

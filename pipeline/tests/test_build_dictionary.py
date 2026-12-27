@@ -9,7 +9,7 @@ import pytest
 from study_pipeline import build
 from study_pipeline.encoder import cache_key, encode
 from study_pipeline.lexicon import SCHEMA
-from study_pipeline.sources import EMBEDDER
+from study_pipeline.sources import DICTIONARIES, EMBEDDER
 from study_pipeline.validation import check_sample, validate
 
 
@@ -64,7 +64,9 @@ def test_full_rebuild_reuses_identical_inputs_across_languages_and_restarts(dict
     with closing(sqlite3.connect(path)) as db:
         assert db.execute("SELECT count(*) FROM embeddings").fetchone() == (6,)
         assert db.execute("SELECT count(*) FROM relations").fetchone() == (12,)
-        assert db.execute("SELECT count(*) FROM provenance").fetchone() == (4,)
+        assert dict(db.execute("SELECT name,sha256 FROM provenance")) == {
+            name: digest for name, (_, digest) in (DICTIONARIES | EMBEDDER).items()
+        }
         # A dictionary-only sense must fail even if no edges refer to it.
         db.execute("INSERT INTO senses VALUES('extra','en','term9','new','')")
         with pytest.raises(ValueError, match="Incomplete embeddings"):

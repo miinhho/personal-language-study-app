@@ -1,0 +1,21 @@
+# 일본어 활용형 색인
+
+사전을 빌드하면 JMdict 원본과 함께 [JMdictDB](https://www.edrdg.org/~smg/)의 품사표와 활용표를 자동으로 준비한다. 활용형 테스트만 실행할 때는 `pipeline`에서 다음 명령을 사용한다.
+
+```powershell
+uv run --locked python -c "from study_pipeline.sources import JAPANESE_MORPHOLOGY, prepare; prepare(JAPANESE_MORPHOLOGY)"
+uv run --locked python -m pytest -q tests/test_japanese_morphology.py tests/test_japanese_inflections.py tests/test_japanese_suru.py
+```
+
+CI는 두 표를 준비하고 SHA-256을 확인한다. 인터넷 연결이 없고 처음 실행하는 경우 합성표를 사용하는 리더 단위 테스트만 실행할 수 있다. 나머지 활용형 테스트는 표가 준비될 때까지 건너뛴다. 실제 사전 빌드에서 파일이 없거나 해시가 다르면 빌드를 중단한다.
+
+## 표제어에서 활용형으로
+
+1. [JMdict 가져오기](src/study_pipeline/japanese.py)에서 의미별로 허용된 표기와 독음만 짝짓는다. 원본의 의미 ID와 표기 순번을 보존한다.
+2. [활용 처리](src/study_pipeline/morphology/japanese.py)에서 `kwpos.csv`로 품사 태그를 확인하고 `conjo.csv`의 활용형별 어간 절단 길이, 음운 변화, 어미를 적용한다. 예를 들어 같은 く로 끝나도 行く와 書く는 원본의 활용 분류가 달라 각각 行った와 書いた로 연결된다.
+3. 회화 검색에는 평서·공손체, 과거·부정, て형, 조건형, 의지형, 희망·진행 표현을 색인한다. 일부 조건형 행이 대응하는 과거형과 맞지 않아 たら형은 해당 과거형 뒤에 ら를 붙여 만든다. 부정 조건형도 해당 부정형에서 도출한다.
+4. 활용이 확인되지 않은 품사의 원문과 독음은 유지한다. 오단동사에서 파생한 가능형은 이미 등재된 독립 의미와 구별해 낮은 우선순위로 저장한다. 검색 결과의 활용 후보만으로 문장의 의미를 확정하지 않는다.
+
+## 원본과 이용 범위
+
+활용표 입력은 Stuart McGraw의 JMdictDB [고정 버전 자료](https://gitlab.com/yamagoya/jmdictdb/-/tree/c9c82328d0ba5b15c496c4a32116da105be29e4c/jmdictdb/data)다. [프로젝트 고지](https://gitlab.com/yamagoya/jmdictdb/-/blob/c9c82328d0ba5b15c496c4a32116da105be29e4c/README.md)는 별도의 고지가 없는 소프트웨어에 GPL-2.0-or-later를 명시한다. 표의 별도 재배포 허용을 전제하지 않는다. 원본 표와 가공한 색인은 개인 PC에 두고 공개 저장소에 올리지 않는다. 각 입력의 URL과 해시는 [입력 목록](src/study_pipeline/sources.py)과 빌드한 DB의 `provenance`에서 확인할 수 있다.

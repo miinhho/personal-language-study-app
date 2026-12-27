@@ -5,14 +5,21 @@ from io import BytesIO
 
 import pytest
 
-from study_pipeline.japanese import japanese, japanese_forms
+from study_pipeline.japanese import japanese
 from study_pipeline.lexicon import SCHEMA
+from study_pipeline.morphology.japanese import conjugate
+from study_pipeline.sources import DATA, JAPANESE_MORPHOLOGY
+
+pytestmark = pytest.mark.skipif(
+    not all((DATA / name).exists() for name in JAPANESE_MORPHOLOGY),
+    reason="Install the two pinned JMdictDB tables per pipeline/JAPANESE.md",
+)
 
 
 @pytest.mark.parametrize("word", ["愛する", "要する", "あいする"])
 def test_special_suru_verbs_keep_shared_forms_without_guessing_negatives(word):
     stem = word[:-2]
-    forms = set(japanese_forms(word, ["vs-s"]))
+    forms = conjugate(word, ["vs-s"])[0]
     assert {
         stem + ending
         for ending in (
@@ -32,11 +39,9 @@ def test_special_suru_verbs_keep_shared_forms_without_guessing_negatives(word):
 
 
 def test_ordinary_suru_and_traditional_spelling():
-    assert {"した", "して", "しない", "します"} <= set(japanese_forms("する", ["vs-i"]))
-    assert {"予約した", "予約しない", "予約します"} <= set(japanese_forms("予約する", ["vs-i"]))
-    assert {"為ます", "為ました", "為ません", "為ませんでした"} == set(
-        japanese_forms("為る", ["vs-i"])
-    )
+    assert {"した", "して", "しない", "します"} <= conjugate("する", ["vs-i"])[0]
+    assert {"予約した", "予約しない", "予約します"} <= conjugate("予約する", ["vs-i"])[0]
+    assert {"為ます", "為ました", "為ません", "為ませんでした"} == conjugate("為る", ["vs-i"])[0]
 
 
 def test_special_suru_forms_keep_the_original_sense():

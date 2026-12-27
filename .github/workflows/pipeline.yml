@@ -24,4 +24,6 @@ jobs:
       - run: uv sync --locked
       - run: uv run --locked ruff check
       - run: uv run --locked ruff format --check
+      - name: Verify pinned JMdictDB conjugation tables
+        run: uv run --locked python -c "from study_pipeline.sources import JAPANESE_MORPHOLOGY, prepare; prepare(JAPANESE_MORPHOLOGY)"
       - run: uv run --locked python -m pytest -q
