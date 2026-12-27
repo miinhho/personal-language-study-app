@@ -8,8 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
-	"github.com/pressly/goose/v3"
 )
 
 // Backup includes committed WAL changes without opening the source for migration.
@@ -96,7 +94,7 @@ func studySchema(ctx context.Context, db *sql.DB) error {
 	if err := rows.Close(); err != nil {
 		return err
 	}
-	provider, err := goose.NewProvider(goose.DialectSQLite3, db, migrations)
+	provider, err := migrationProvider(db, "migrations")
 	if err != nil {
 		return err
 	}

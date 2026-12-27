@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
-	"github.com/pressly/goose/v3"
 )
 
 func reviewPractice(id, reply string) wire.Practice {
@@ -20,18 +19,7 @@ func reviewPractice(id, reply string) wire.Practice {
 
 func TestLegacyReviewMigrationArchivesDraftAndPreservesLearner(t *testing.T) {
 	ctx := t.Context()
-	db, err := Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	provider, err := goose.NewProvider(goose.DialectSQLite3, db, migrations)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.DownTo(ctx, 11); err != nil {
-		t.Fatal(err)
-	}
+	db := legacyStore(t, filepath.Join(t.TempDir(), "study.sqlite"), 11)
 	if err := Save(ctx, db, reviewPractice("existing", "OK.")); err != nil {
 		t.Fatal(err)
 	}
@@ -170,15 +158,7 @@ func TestReviewSnapshotAndMigration(t *testing.T) {
 	ctx := t.Context()
 	dir := t.TempDir()
 	source := filepath.Join(dir, "source.sqlite")
-	db, err := Open(ctx, source)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Simulate a version 2 database and let Open apply migration 3.
-	if _, err := db.ExecContext(ctx, `DROP TABLE daily_plans; DROP TABLE archived_reviews; DROP TABLE chunks; DROP TABLE practice_tasks; DROP TABLE generation_history; DROP TABLE daily_call_budget; DROP TABLE maintenance_state;
-        DROP TABLE pending_reviews; DELETE FROM goose_db_version WHERE version_id>=3`); err != nil {
-		t.Fatal(err)
-	}
+	db := legacyStore(t, source, 2)
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}

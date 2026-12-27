@@ -7,8 +7,6 @@ import (
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/pressly/goose/v3"
 )
 
 func openDailyStore(t *testing.T) *sql.DB {
@@ -259,14 +257,8 @@ func TestDailyImportPausesExistingPlanWithoutConsumingIt(t *testing.T) {
 }
 
 func TestPublicationMigrationPreservesDraftAndRecoversSkippedWork(t *testing.T) {
-	ctx, db := t.Context(), openDailyStore(t)
-	provider, err := goose.NewProvider(goose.DialectSQLite3, db, migrations)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.DownTo(ctx, 13); err != nil {
-		t.Fatal(err)
-	}
+	ctx := t.Context()
+	db := legacyStore(t, filepath.Join(t.TempDir(), "study.sqlite"), 13)
 	p := reviewPractice("second", "Let's go!")
 	p.CreatedAt = time.Date(2027, 1, 3, 12, 0, 0, 0, time.Local).UnixMilli()
 	if err := Save(ctx, db, p); err != nil {
@@ -296,14 +288,8 @@ func TestPublicationMigrationPreservesDraftAndRecoversSkippedWork(t *testing.T) 
 }
 
 func TestPublicationMigrationMatchesEachPublishedPracticeOnlyOnce(t *testing.T) {
-	ctx, db := t.Context(), openDailyStore(t)
-	provider, err := goose.NewProvider(goose.DialectSQLite3, db, migrations)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.DownTo(ctx, 13); err != nil {
-		t.Fatal(err)
-	}
+	ctx := t.Context()
+	db := legacyStore(t, filepath.Join(t.TempDir(), "study.sqlite"), 13)
 	day := time.Date(2027, 1, 3, 12, 0, 0, 0, time.Local)
 	for i, category := range []string{"A", "B", "A", "A"} {
 		p := reviewPractice(fmt.Sprintf("p%d", i), fmt.Sprintf("See you at %d.", i+1))

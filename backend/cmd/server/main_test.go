@@ -268,7 +268,7 @@ func TestSnapshotRejectsInvalidSource(t *testing.T) {
 				}
 				query := map[string]string{
 					"foreign":    "CREATE TABLE senses(id TEXT PRIMARY KEY)",
-					"future":     "UPDATE goose_db_version SET version_id=999 WHERE version_id=2",
+					"future":     "UPDATE goose_db_version SET version_id=999 WHERE version_id=(SELECT max(version_id) FROM goose_db_version)",
 					"orphan":     "PRAGMA foreign_keys=OFF; INSERT INTO tags VALUES ('missing','travel')",
 					"incomplete": "DROP TABLE outbox",
 					"attempts":   "ALTER TABLE outbox DROP COLUMN attempts",
@@ -278,7 +278,9 @@ func TestSnapshotRejectsInvalidSource(t *testing.T) {
 					"previous": `DROP TABLE daily_plans; DROP TABLE archived_reviews;
 						CREATE TABLE review_checkpoints (lang TEXT NOT NULL REFERENCES pending_reviews(lang) ON DELETE CASCADE,
 						stage TEXT NOT NULL, digest TEXT NOT NULL, response TEXT NOT NULL, PRIMARY KEY(lang,stage));
-						DELETE FROM goose_db_version WHERE version_id>=12`,
+						DELETE FROM goose_db_version WHERE version_id>0;
+						WITH RECURSIVE versions(v) AS (VALUES(1) UNION ALL SELECT v+1 FROM versions WHERE v<11)
+						INSERT INTO goose_db_version(version_id,is_applied) SELECT v,1 FROM versions`,
 				}
 				if _, err := db.Exec(query[kind]); err != nil {
 					t.Fatal(err)

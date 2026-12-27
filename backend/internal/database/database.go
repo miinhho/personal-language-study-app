@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"embed"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -66,15 +67,43 @@ func connect(absolute, query string) (*sql.DB, error) {
 	return db, nil
 }
 
-//go:embed *.sql
+//go:embed migrations
 var migrations embed.FS
 
 func studyLanguage(lang string) bool { return lang == "en" || lang == "ja" }
 
+const baselineVersion = 14
+
+func migrationProvider(db *sql.DB, dir string) (*goose.Provider, error) {
+	files, err := fs.Sub(migrations, dir)
+	if err != nil {
+		return nil, err
+	}
+	return goose.NewProvider(goose.DialectSQLite3, db, files)
+}
+
 func migrate(ctx context.Context, db *sql.DB) error {
-	provider, err := goose.NewProvider(goose.DialectSQLite3, db, migrations)
+	provider, err := migrationProvider(db, "migrations")
 	if err != nil {
 		return err
+	}
+	current, latest, err := provider.GetVersions(ctx)
+	if err != nil {
+		return err
+	}
+	if current > latest {
+		return fmt.Errorf("unsupported migration version %d (latest %d)", current, latest)
+	}
+	// Only databases that already started the pre-release sequence need
+	// to finish it. New installs run the equivalent baseline in one step.
+	if current > 0 && current < baselineVersion {
+		legacy, err := migrationProvider(db, "migrations/legacy")
+		if err != nil {
+			return err
+		}
+		if _, err := legacy.UpTo(ctx, baselineVersion); err != nil {
+			return fmt.Errorf("upgrade pre-release database: %w", err)
+		}
 	}
 	_, err = provider.Up(ctx)
 	return err

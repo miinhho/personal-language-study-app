@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
-	"github.com/pressly/goose/v3"
 )
 
 func TestChunkCollectionUsesPublishedSelectionWithoutDictionaryPersonalization(t *testing.T) {
@@ -98,18 +97,7 @@ func TestChunkCollectionUsesPublishedSelectionWithoutDictionaryPersonalization(t
 
 func TestNestedChunksMigrationPreservesExistingSelections(t *testing.T) {
 	ctx := t.Context()
-	db, err := Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	provider, err := goose.NewProvider(goose.DialectSQLite3, db, migrations)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.DownTo(ctx, 8); err != nil {
-		t.Fatal(err)
-	}
+	db := legacyStore(t, filepath.Join(t.TempDir(), "study.sqlite"), 8)
 	raw, err := os.ReadFile("../../../contracts/practice-chunks.json")
 	if err != nil {
 		t.Fatal(err)
