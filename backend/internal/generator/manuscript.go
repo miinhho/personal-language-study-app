@@ -96,7 +96,7 @@ func (m *manuscript) run(ctx context.Context) error {
 		}
 		return m.finish(ctx, &original)
 	}
-	prompt, err := review.Prompt(ctx, m.db, m.lex, m.lang, j.Assignment.Category, *j.Draft, defects)
+	prompt, err := review.Prompt(ctx, m.db, m.lex, m.lang, j.Assignment.Category, *j.Draft, defects, original.Lines)
 	if err != nil {
 		return err
 	}

@@ -9,7 +9,6 @@ import (
 	"log/slog"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/generator/review"
-	"github.com/miinhho/personal-language-study-app/backend/internal/lesson"
 	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
@@ -34,7 +33,7 @@ func Import(ctx context.Context, db, lex *sql.DB, src io.Reader, request func(co
 }
 
 func checkReview(ctx context.Context, lex *sql.DB, p wire.Practice, generate func(context.Context, string) (string, error)) error {
-	prompt, err := review.ImportPrompt(ctx, lex, p.Lang, lesson.FromPractice(p))
+	prompt, err := review.ImportPrompt(ctx, lex, p)
 	if err != nil {
 		return err
 	}

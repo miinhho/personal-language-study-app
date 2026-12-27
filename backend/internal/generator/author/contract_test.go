@@ -84,6 +84,8 @@ func TestProductionExampleMatchesLanguage(t *testing.T) {
 			for _, chunk := range l.Chunks {
 				check(chunk.Surface, chunk.Meaning, chunk.Start)
 			}
+			// A word and its surrounding expression can both be saved.
+			spans = nil
 			for _, u := range l.Uses {
 				check(u.Surface, u.Meaning, u.Start)
 			}

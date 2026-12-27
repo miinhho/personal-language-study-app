@@ -19,8 +19,8 @@ Finish the conversation first. The learner already has the full translation and 
 - Keep a phrase intact, including particles or intervening words needed for the exact quote. Drop the surrounding subject, lead-in, reason and scene details when they are not part of that expression. A fixed social response can be the entire unit. Tapping selects the longest matching card, so avoid covering useful selections with a sentence that just repeats the line translation.
 - For uses and chunks the review front is the exact surface alone. Write its direct Korean equivalent here as meaning. A phrase gets a phrase, a reply gets a reply. Never describe its purpose or grammar. Preserve expressed tense, negation, degree and register; do not borrow them from neighboring words. The lemma and example are shown separately.
 - Include at least one dictionary use and one reusable chunk across learner turns. Never force suggestions into the dialogue.
-- Choose a dictionary definition supported by the part of speech, action and participants in this sentence. If uncertain, annotate a different clear use and keep a useful phrase as a chunk.
-- Use study lookup with lang and the exact inflected surface as lemma. Only select senses attested for that surface. Use chunks for reusable combinations, even when they contain dictionary words. Copy the matching result's id as sense and its canonical lemma. Never invent IDs. The situations tool takes lang and sense for optional context.
+- Work from the scene to the dictionary. Before looking up a word, decide what it contributes to the Korean line and any phrase containing it. The card must teach that same action or idea. A definition licenses the link, not the answer: never copy a literal gloss that would change the scene. If a word cannot carry that meaning outside an idiom, keep the idiom as a chunk and choose a different clear dictionary use.
+- Use study lookup with lang and the exact inflected surface as lemma. Check the part of speech, action, participants and object against the definition and examples. Use chunks for reusable combinations, even when they contain dictionary words. Copy the matching result's id as sense and its canonical lemma. Never invent IDs. The situations tool takes lang and sense for optional context.
 - Copy every surface from the line verbatim, including inflections and casing. Never add punctuation to a mid-sentence excerpt. Omit start for unique excerpts. For repeated excerpts set start to the zero-based UTF-16 code unit offset. Dictionary uses cannot overlap. Chunks may overlap or nest, including around a dictionary word. Do not duplicate an identical span. Use at most eight chunks per line. Avoid placeholder glosses.
 
 JSON 객체 하나만 출력한다. title과 tags의 각 항목은 한글로 적고, situation과 translation, meaning도 한국어로 쓴다. 원문, 인용, 표제어만 학습 언어를 쓴다.
@@ -61,7 +61,8 @@ func exampleDraft(lang string) lesson.Draft {
 			{Mine: true, Text: "帰りに駅まで迎えに来てくれない？", Reading: "かえりにえきまでむかえにきてくれない？", Translation: "오는 길에 역까지 데리러 와 줄래?",
 				Uses:   []lesson.Use{{Surface: "駅", Lemma: "駅", Sense: "LOOKUP_ID", Meaning: "역"}},
 				Chunks: []lesson.Chunk{{Surface: "帰りに", Meaning: "돌아오는 길에"}, {Surface: "迎えに来てくれない？", Meaning: "데리러 와 줄래?"}}},
-			{Text: "いいよ。出るときに連絡するね。", Reading: "いいよ。でるときにれんらくするね。", Translation: "그래. 출발할 때 연락할게.", Uses: []lesson.Use{},
+			{Text: "いいよ。出るときに連絡するね。", Reading: "いいよ。でるときにれんらくするね。", Translation: "그래. 출발할 때 연락할게.",
+				Uses:   []lesson.Use{{Surface: "出る", Lemma: "出る", Sense: "LOOKUP_ID_2", Meaning: "출발하다"}},
 				Chunks: []lesson.Chunk{{Surface: "いいよ", Meaning: "그래"}, {Surface: "出るときに", Meaning: "출발할 때"}, {Surface: "連絡するね", Meaning: "연락할게"}}},
 		}
 	} else {
@@ -69,7 +70,8 @@ func exampleDraft(lang string) lesson.Draft {
 			{Mine: true, Text: "Could you pick me up at the station on your way home?", Translation: "집에 오는 길에 역에서 나 좀 태워 줄래?",
 				Uses:   []lesson.Use{{Surface: "station", Lemma: "station", Sense: "LOOKUP_ID", Meaning: "역"}},
 				Chunks: []lesson.Chunk{{Surface: "pick me up", Meaning: "나를 태우러 오다"}, {Surface: "on your way home", Meaning: "집에 오는 길에"}}},
-			{Text: "Of course. I'll text you when I leave.", Translation: "물론이지. 출발할 때 문자할게.", Uses: []lesson.Use{},
+			{Text: "Of course. I'll text you when I leave.", Translation: "물론이지. 출발할 때 문자할게.",
+				Uses:   []lesson.Use{{Surface: "leave", Lemma: "leave", Sense: "LOOKUP_ID_2", Meaning: "출발하다"}},
 				Chunks: []lesson.Chunk{{Surface: "Of course", Meaning: "물론이지"}, {Surface: "when I leave", Meaning: "내가 출발할 때"}}},
 		}
 	}
