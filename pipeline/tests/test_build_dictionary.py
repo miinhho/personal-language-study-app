@@ -354,7 +354,7 @@ def test_search_policy_change_does_not_reimport_or_encode(dictionary, monkeypatc
         assert db.execute("SELECT count(*) FROM relations").fetchone() == (6,)
 
 
-@pytest.mark.parametrize("damage", ["none", "vector", "edge", "identity"])
+@pytest.mark.parametrize("damage", ["none", "vector", "edge", "missing", "identity"])
 def test_legacy_graph_requires_verified_inputs_and_scores(dictionary, monkeypatch, damage):
     path, model = dictionary
     build.rebuild(path)
@@ -363,6 +363,8 @@ def test_legacy_graph_requires_verified_inputs_and_scores(dictionary, monkeypatc
         db.execute("DROP TABLE build_manifest")
         if damage == "edge":
             db.execute("UPDATE relations SET score=0.9 WHERE source='ja1'")
+        elif damage == "missing":
+            db.execute("DELETE FROM relations WHERE source='ja1' AND target='ja2'")
         elif damage == "identity":
             db.execute("UPDATE senses SET lemma='changed' WHERE id='en1'")
     with closing(sqlite3.connect(path.with_name("encoder-cache.sqlite"))) as db, db:
@@ -376,7 +378,14 @@ def test_legacy_graph_requires_verified_inputs_and_scores(dictionary, monkeypatc
             )
     path.with_name("encoder-cache-v2.sqlite").rename(path.with_name("unavailable.sqlite"))
     before = path.read_bytes()
-    monkeypatch.setattr(build, "edges", lambda *_: pytest.fail("unexpected graph search"))
+    search = build.edges
+    searched = []
+
+    def track(rows, vectors, k):
+        searched.append({row[0] for row in rows})
+        return search(rows, vectors, k)
+
+    monkeypatch.setattr(build, "edges", track)
     if damage == "none":
         build.rebuild(path, reuse_only=True)
         with closing(sqlite3.connect(path)) as db:
@@ -386,12 +395,21 @@ def test_legacy_graph_requires_verified_inputs_and_scores(dictionary, monkeypatc
         error = {
             "vector": "inference required",
             "edge": "Stale neighbor score",
+            "missing": "neighbor count",
             "identity": "changed existing sense",
         }
         with pytest.raises(ValueError, match=error[damage]):
             build.rebuild(path, reuse_only=True)
         assert path.read_bytes() == before
-    assert not model.calls
+    assert not model.calls and not searched
+    if damage in {"edge", "missing"}:
+        build.rebuild(path)
+        assert searched == [{"ja0", "ja1", "ja2"}] and not model.calls
+        with closing(sqlite3.connect(path)) as db:
+            assert db.execute(
+                "SELECT target,score FROM relations WHERE source='ja1' ORDER BY target"
+            ).fetchall() == [("ja0", 0.0), ("ja2", 0.0)]
+            assert db.execute("SELECT count(*) FROM relations").fetchone() == (12,)
 
 
 def test_encoder_change_invalidates_cached_vectors_and_refuses_partial_refresh(
@@ -407,11 +425,13 @@ def test_encoder_change_invalidates_cached_vectors_and_refuses_partial_refresh(
     assert model.calls == [f"term{i}: definition" for i in range(3)]
 
 
-def test_foreign_vector_table_with_matching_columns_is_not_a_cache(dictionary):
+@pytest.mark.parametrize("empty", [True, False])
+def test_unmarked_database_is_not_a_cache(dictionary, empty):
     path, _ = dictionary
     cache = path.with_name("encoder-cache-v2.sqlite")
     with closing(sqlite3.connect(cache)) as other:
-        other.execute("CREATE TABLE vectors(key TEXT PRIMARY KEY, vector BLOB, checksum BLOB)")
+        if not empty:
+            other.execute("CREATE TABLE vectors(key TEXT PRIMARY KEY, vector BLOB, checksum BLOB)")
     before = cache.read_bytes()
     with pytest.raises(ValueError, match="Not a standalone encoder cache"):
         build.rebuild(path)
@@ -433,3 +453,19 @@ def test_inputs_changed_while_importing_cannot_publish(dictionary, monkeypatch):
     with pytest.raises(ValueError, match="Build inputs changed"):
         build.rebuild(path, language="en", reuse_only=True)
     assert path.read_bytes() == original
+
+
+def test_interrupted_cache_initialization_does_not_block_recovery(dictionary):
+    path, model = dictionary
+    build.rebuild(path)
+    model.calls.clear()
+    cache = path.with_name("encoder-cache-v2.sqlite")
+    with closing(sqlite3.connect(cache)) as db:
+        # The process exited after recording ownership, before creating vectors.
+        db.execute("DROP TABLE vectors")
+    before = cache.read_bytes()
+    build.rebuild(path, language="ja", reuse_only=True)
+    assert cache.read_bytes() == before and not model.calls
+    build.rebuild(path.with_name("next.sqlite"))
+    with closing(sqlite3.connect(cache)) as db:
+        assert db.execute("SELECT count(*) FROM vectors").fetchone() == (3,)

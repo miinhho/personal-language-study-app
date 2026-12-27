@@ -15,25 +15,41 @@ def matrix(blobs):
     return vectors
 
 
-def check_neighbors(db, expected_k=None):
+def check_neighbors(db, expected_k=None, *, only=None):
     # Start at senses. A missing embedding with no edges must fail too.
     senses = {
-        sid: (lang, lemma) for sid, lang, lemma in db.execute("SELECT id,lang,lemma FROM senses")
+        sid: (lang, lemma)
+        for sid, lang, lemma in db.execute(
+            "SELECT id,lang,lemma FROM senses WHERE ?1 IS NULL OR lang=?1", (only,)
+        )
     }
-    if db.execute("""SELECT 1 FROM senses s LEFT JOIN embeddings e ON e.sense=s.id
-                     WHERE e.sense IS NULL LIMIT 1""").fetchone():
+    if db.execute(
+        """SELECT 1 FROM senses s LEFT JOIN embeddings e ON e.sense=s.id
+                     WHERE (?1 IS NULL OR s.lang=?1) AND e.sense IS NULL LIMIT 1""",
+        (only,),
+    ).fetchone():
         raise ValueError("Incomplete embeddings")
     counts = {}
     if expected_k is not None:
         for lang, n in db.execute("SELECT lang,count(DISTINCT lemma) FROM senses GROUP BY lang"):
             counts[lang] = min(expected_k, n - 1)
     # Scan in primary key order instead of millions of independent target lookups.
-    rows = db.execute("SELECT source,target,kind FROM relations ORDER BY source,kind,target")
+    if only is None:
+        rows = db.execute("SELECT source,target,kind FROM relations ORDER BY source,kind,target")
+    else:
+        rows = db.execute(
+            """SELECT source,target,kind FROM relations
+            WHERE source IN (SELECT id FROM senses WHERE lang=?) AND kind='embedding'
+            ORDER BY source,kind,target""",
+            (only,),
+        )
     seen = set()
     for source, links in groupby(rows, itemgetter(0)):
         lang, lemma = senses[source]
         spellings = set()
         for _, target, kind in links:
+            if target not in senses:
+                raise ValueError("Invalid relation target")
             language, other = senses[target]
             if language != lang:
                 raise ValueError("Invalid relation")

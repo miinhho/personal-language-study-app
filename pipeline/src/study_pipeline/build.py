@@ -18,7 +18,7 @@ from .japanese import japanese
 from .lexicon import SCHEMA
 from .neighbors import DEFAULT_K, edges
 from .sources import DATA, DICTIONARIES, EMBEDDER, inflection_resources, prepare, verify
-from .validation import check_sample, check_scores, validate
+from .validation import check_neighbors, check_sample, check_scores, validate
 
 CACHE_ID = int.from_bytes(b"SVEC")
 
@@ -182,14 +182,25 @@ def add_language(db, cache, model, lang, destination, tables, state, manifest):
             and rows == old_rows
             and all(cache_key(f"{lemma}: {text}") in previous for _, lemma, text in rows)
         )
+    if reusable and not state:
+        # Test legacy edges before copying. A failure invalidates only this
+        # language's neighborhood, not its already verified input vectors.
+        with closing(sqlite3.connect(destination.as_uri() + "?mode=ro", uri=True)) as old:
+            try:
+                check_neighbors(old, DEFAULT_K, only=lang)
+                check_scores(old, lang, rows, vectors)
+                check_sample(old, rows, vectors)
+            except ValueError as error:
+                if model is None:
+                    raise
+                print(lang, "rebuilding invalid neighbors:", error, flush=True)
+                reusable = False
     if reusable:
         db.execute(
             """INSERT INTO relations SELECT r.* FROM old.relations r
             JOIN old.senses s ON s.id=r.source WHERE s.lang=? AND r.kind='embedding'""",
             (lang,),
         )
-        if not state:
-            check_scores(db, lang, rows, vectors)
     else:
         if model is None:
             raise ValueError(f"{lang} requires a full neighbor search")
@@ -197,21 +208,25 @@ def add_language(db, cache, model, lang, destination, tables, state, manifest):
             "INSERT INTO relations VALUES(?,?,'embedding',?)", edges(rows, vectors, DEFAULT_K)
         )
     print(lang, len(rows), "senses, neighbors", "reused" if reusable else "computed", flush=True)
-    check_sample(db, rows, vectors)
+    if not reusable or state:
+        check_sample(db, rows, vectors)
 
 
 @contextmanager
 def open_cache(path, reuse_only):
     if path.is_symlink():
         raise ValueError(f"Not a standalone encoder cache: {path}")
+    tables = existing_tables(path)
     if path.exists():
-        if existing_tables(path) != {"vectors"}:
+        if tables and tables != {"vectors"}:
             raise ValueError(f"Not a standalone encoder cache: {path}")
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
             if db.execute("PRAGMA application_id").fetchone() != (CACHE_ID,):
                 raise ValueError(f"Not a standalone encoder cache: {path}")
     if reuse_only:
-        target = path.as_uri() + "?mode=ro" if path.exists() else ":memory:"
+        # A previous process can stop after marking ownership but before
+        # the first batch creates vectors. Leave the empty cache untouched.
+        target = path.as_uri() + "?mode=ro" if tables else ":memory:"
         with closing(sqlite3.connect(target, uri=True)) as db:
             yield db
     else:
