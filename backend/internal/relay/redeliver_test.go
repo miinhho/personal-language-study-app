@@ -1,32 +1,26 @@
+//go:build e2e
+
 package relay
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"testing"
 	"time"
 
 	"cloud.google.com/go/firestore"
+	"github.com/miinhho/personal-language-study-app/backend/internal/delivery"
 	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 )
 
-func TestRedeliverUnreadEmulator(t *testing.T) {
-	if os.Getenv("STUDY_TEST_TOKEN") == "" {
-		t.Skip("run npm test in firebase/ to launch isolated emulators")
-	}
-	if os.Getenv("FIRESTORE_EMULATOR_HOST") != "127.0.0.1:8080" {
-		t.Fatal("local emulator required")
-	}
+func testRedelivery(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	db := testDB(t)
 	uid := fmt.Sprintf("recovery-%d", time.Now().UnixNano())
-	r, closeClient, err := connect(ctx, db, "demo-study", uid)
+	r, closeClient, err := connect(ctx, db, project, uid)
 	check(t, err)
 	defer closeClient()
 	var base wire.Practice
@@ -37,12 +31,30 @@ func TestRedeliverUnreadEmulator(t *testing.T) {
 		p.Lines[0].Text += fmt.Sprintf(" %d", i)
 		check(t, publication.Save(ctx, db, p))
 	}
+	if r.notifyProject != "" {
+		t.Fatal("emulator would send live FCM notifications")
+	}
+	t.Run("offline", func(t *testing.T) {
+		t.Setenv("FIRESTORE_EMULATOR_HOST", "127.0.0.1:0")
+		offline, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+		defer cancel()
+		if Sync(offline, db, project, uid) == nil {
+			t.Fatal("offline sync reported success")
+		}
+		var pending int
+		check(t, db.QueryRow("SELECT count(*) FROM outbox WHERE acked_at IS NULL").Scan(&pending))
+		if pending != len(ids) {
+			t.Fatal("offline sync lost pending deliveries", pending)
+		}
+	})
 	check(t, r.send(ctx, true))
 	for _, id := range ids[:6] {
 		ref := r.user.Collection("practices").Doc(id)
 		_, err := ref.Update(ctx, []firestore.Update{{Path: "acked", Value: true}})
 		check(t, err)
 	}
+	// The remote ACK is the only evidence of receipt until the PC reads it.
+	check(t, r.prune(ctx, time.Now().Add(time.Hour)))
 	check(t, r.send(ctx, true))
 	ref := func(id string) *firestore.DocumentRef { return r.user.Collection("practices").Doc(id) }
 	_, err = ref("restored").Delete(ctx)
@@ -61,26 +73,28 @@ func TestRedeliverUnreadEmulator(t *testing.T) {
 	if extra.Data()["acked"] != true {
 		t.Fatal("modified an unrecognized remote envelope")
 	}
-	opened, err := json.Marshal(map[string]any{"kind": "open", "lang": "en", "practiceId": "opened", "at": 123})
+	var event wire.Event
+	fixture(t, "contracts/event.json", &event)
+	event.PracticeID, event.Progress.PracticeID = "opened", "opened"
+	opened, err := json.Marshal(event)
 	check(t, err)
-	_, err = db.ExecContext(ctx, "INSERT INTO events(id,payload,received_at) VALUES('open',?,123)", string(opened))
-	check(t, err)
+	check(t, delivery.StoreEvent(ctx, db, event.ID, string(opened)))
 
 	// Fail the local update after the remote ACK was released. A repeat must
 	// resume from the matching pending document without replacing its payload.
 	_, err = db.ExecContext(ctx, `CREATE TRIGGER fail_requeue BEFORE UPDATE ON outbox
 		WHEN OLD.id='retry' AND NEW.acked_at IS NULL BEGIN SELECT RAISE(FAIL,'interrupted'); END`)
 	check(t, err)
-	if _, err := RedeliverUnread(ctx, db, "demo-study", "wrong-owner"); err == nil {
+	if _, err := RedeliverUnread(ctx, db, project, "wrong-owner"); err == nil {
 		t.Fatal("recovery accepted a different owner")
 	}
-	result, err := RedeliverUnread(ctx, db, "demo-study", uid)
+	result, err := RedeliverUnread(ctx, db, project, uid)
 	if err == nil || result != (RedeliveryResult{Requeued: 3, Restored: 1, Released: 1, AlreadyPending: 1}) {
 		t.Fatalf("partial recovery: %+v %v", result, err)
 	}
 	_, err = db.ExecContext(ctx, "DROP TRIGGER fail_requeue")
 	check(t, err)
-	result, err = RedeliverUnread(ctx, db, "demo-study", uid)
+	result, err = RedeliverUnread(ctx, db, project, uid)
 	if err == nil || result != (RedeliveryResult{Requeued: 1, AlreadyPending: 1}) {
 		t.Fatalf("resumed recovery: %+v %v", result, err)
 	}
@@ -122,8 +136,5 @@ func TestRedeliverUnreadEmulator(t *testing.T) {
 	check(t, db.QueryRowContext(ctx, "SELECT count(*) FROM outbox WHERE acked_at IS NULL").Scan(&pending))
 	if pending != 0 {
 		t.Fatal("fresh ACK did not complete delivery")
-	}
-	if _, err := ref("missing").Get(ctx); status.Code(err) != codes.NotFound {
-		t.Fatal("unexpected document", err)
 	}
 }

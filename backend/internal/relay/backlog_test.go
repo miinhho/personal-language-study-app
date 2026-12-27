@@ -1,3 +1,5 @@
+//go:build e2e
+
 package relay
 
 import (
@@ -16,14 +18,31 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-func TestBacklog(t *testing.T) {
-	if os.Getenv("STUDY_TEST_TOKEN") == "" {
-		t.Skip("run npm test in firebase/ to launch isolated emulators")
-	}
+const project = "demo-study"
+
+func TestEmulator(t *testing.T) {
 	if os.Getenv("FIRESTORE_EMULATOR_HOST") != "127.0.0.1:8080" {
-		t.Fatal("local emulator required")
+		t.Fatal("local Firestore emulator required at 127.0.0.1:8080")
 	}
-	const project = "demo-study"
+	t.Setenv("STUDY_FCM", "1")
+	t.Run("backlog", testBacklog)
+	t.Run("redelivery", testRedelivery)
+}
+
+func practiceWithID(p wire.Practice, id string) wire.Practice {
+	p.ID = id
+	p.Lines = append([]wire.Line(nil), p.Lines...)
+	for i := range p.Lines {
+		p.Lines[i].Chunks = append([]wire.Usage(nil), p.Lines[i].Chunks...)
+		for j := range p.Lines[i].Chunks {
+			c := &p.Lines[i].Chunks[j]
+			c.Sense = wire.ChunkSense(id, i, c.Start, c.End)
+		}
+	}
+	return p
+}
+
+func testBacklog(t *testing.T) {
 	uid := fmt.Sprintf("backlog-%d", time.Now().UnixNano())
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
@@ -31,6 +50,9 @@ func TestBacklog(t *testing.T) {
 	r, closeClient, err := connect(ctx, db, project, uid)
 	check(t, err)
 	defer closeClient()
+	if r.notifyProject != "" {
+		t.Fatal("emulator would send live FCM notifications")
+	}
 
 	var p wire.Practice
 	fixture(t, "contracts/practice.json", &p)
@@ -72,6 +94,12 @@ func TestBacklog(t *testing.T) {
 	for i := range 2 * batchSize {
 		post(i)
 	}
+	// A mismatched document ID must neither be acknowledged nor block valid events.
+	body, err := json.Marshal(e)
+	check(t, err)
+	invalid := events.Doc("invalid")
+	_, err = invalid.Create(ctx, envelope{Version: wire.Version, Payload: string(body)})
+	check(t, err)
 	// RAISE(FAIL) keeps the marker inserted by the trigger but prevents the
 	// event insert. Wait for that marker so recovery cannot race the failure.
 	_, err = db.Exec(`CREATE TABLE interruption (id TEXT);
@@ -123,6 +151,11 @@ func TestBacklog(t *testing.T) {
 	_, err = tail.Update(ctx, []firestore.Update{{Path: "acked", Value: false}})
 	check(t, err)
 	waitACK(tail)
+	rejected, err := invalid.Get(ctx)
+	check(t, err)
+	if rejected.Data()["acked"] != false {
+		t.Fatal("ACK for mismatched event ID")
+	}
 	var count int
 	check(t, db.QueryRow("SELECT count(*) FROM events").Scan(&count))
 	if count != 2*batchSize+1 {
