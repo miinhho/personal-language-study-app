@@ -114,9 +114,13 @@ class FirebaseEmulatorTest {
         return file.readLines().filter { it.isNotBlank() }.map { it.removePrefix("\uFEFF") }
     }
 
-    private fun assertStock(expected: Map<String, Int>) {
+    private fun assertPcState(expected: Map<String, Int>, settings: Map<String, GenerationSettings> = emptyMap()) {
         val lines = pc("-check").lines()
         for ((lang, count) in expected) assertTrue(lines.toString(), "$lang unread: $count" in lines)
+        for ((lang, policy) in settings) {
+            val status = lines.single { it.startsWith("$lang daily/unread limit:") }
+            assertTrue(status, " latest=${policy.daily}/${policy.unreadLimit} " in status)
+        }
     }
 
     private fun selections(practices: List<Practice>): List<Source> {
@@ -139,6 +143,7 @@ class FirebaseEmulatorTest {
                     line.chunks.map { Source(practice.id, index, it) }
                 }
             }
+            require(chunks.isNotEmpty()) { "No $lang phrase to collect in live fixture" }
             val chosen = ordinary.firstOrNull { sense == null || it.usage.sense == sense }
                 ?: error("No matching $lang sense in fixture: $sense")
             val overlap = chunks.firstNotNullOfOrNull { chunk ->
@@ -201,7 +206,7 @@ class FirebaseEmulatorTest {
                     }
                 }
                 pc("-sync")
-                assertStock(counts)
+                assertPcState(counts)
                 val local = StudyRepository(db)
                 val relay = session.relay(local)
                 val first = relay.practices("").first { envelope -> practices.any { it.id == envelope.id } }
@@ -250,7 +255,8 @@ class FirebaseEmulatorTest {
                 }
                 assertEquals(folder.id, events.single { it.kind == "deleteFolder" }.folderId)
                 val policies = events.filter { it.kind == "generation" }.associate { it.lang to it.generation }
-                assertEquals(mapOf("en" to GenerationSettings(0, 9), "ja" to GenerationSettings(4, 15)), policies)
+                val expectedPolicies = mapOf("en" to GenerationSettings(0, 9), "ja" to GenerationSettings(4, 15))
+                assertEquals(expectedPolicies, policies)
                 assertEquals(setOf("en", "ja"), events.filter { it.kind == "grade" && it.rating == rating }.map { it.lang }.toSet())
                 if (bulk) {
                     assertTrue(unique.size < practices.size)
@@ -264,7 +270,8 @@ class FirebaseEmulatorTest {
                 }
                 pc("-sync")
                 pc("-sync")
-                assertStock(counts.mapValues { 0 })
+                val allOpened = counts.mapValues { 0 }
+                assertPcState(allOpened, expectedPolicies)
                 assertTrue(exchange(local, relay))
                 assertTrue(local.pending().isEmpty())
 
@@ -274,6 +281,7 @@ class FirebaseEmulatorTest {
                     assertTrue(exchange(local, relay))
                     assertEquals(3, local.pending().single().generation?.daily)
                     pc("-sync")
+                    assertPcState(allOpened, expectedPolicies + ("en" to GenerationSettings(3, 9)))
                     assertTrue(exchange(local, relay))
                     assertTrue(local.pending().isEmpty())
                 }
