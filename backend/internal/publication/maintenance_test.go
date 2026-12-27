@@ -85,7 +85,7 @@ func TestDailyBudgetSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := ClaimDailyCall(ctx, db, "ja", 1); err != nil || !ok {
+	if ok, err := ClaimDailyCallForDay(ctx, db, "ja", "2027-01-03", 1); err != nil || !ok {
 		t.Fatalf("claim %v %v", ok, err)
 	}
 	if err := db.Close(); err != nil {
@@ -103,10 +103,10 @@ func TestDailyBudgetSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer copyDB.Close()
-	if n, err := DailyCalls(ctx, copyDB, "ja"); err != nil || n != 1 {
+	if n, err := DailyCallsForDay(ctx, copyDB, "ja", "2027-01-03"); err != nil || n != 1 {
 		t.Fatalf("restored=%d %v", n, err)
 	}
-	if ok, err := ClaimDailyCall(ctx, copyDB, "ja", 1); err != nil || ok {
+	if ok, err := ClaimDailyCallForDay(ctx, copyDB, "ja", "2027-01-03", 1); err != nil || ok {
 		t.Fatalf("restored budget %v %v", ok, err)
 	}
 }

@@ -1,12 +1,12 @@
 package publication
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
-	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
 func TestStageHistoryStatsAndRetention(t *testing.T) {
@@ -69,26 +69,36 @@ func TestPublishedScenesFollowCommittedPractices(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if ok, err := ReserveGeneration(ctx, db, "en", "owner", 2); err != nil || !ok {
-		t.Fatalf("reserve: %t %v", ok, err)
+	const day = "2027-01-03"
+	policyEvent(t, db, "settings", "2027-01-02", 1, 2, 10)
+	for i, attempt := range []struct {
+		id, reply string
+		slot      int
+		accepted  bool
+	}{{"a", "OK.", 0, true}, {"dup", "OK.", 1, false}, {"b", "Certainly.", 1, true}} {
+		if err := AcquireGeneration(ctx, db, "en", "owner"); err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			if _, err := StartDay(ctx, db, "en", day, "owner", []string{"{}", "{}"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		pending := fmt.Sprintf(`{"day":%q,"slot":%d,"ID":%q}`, day, attempt.slot, attempt.id)
+		if err := ReplaceReview(ctx, db, "en", "owner", "", pending); err != nil {
+			t.Fatal(err)
+		}
+		p := reviewPractice(attempt.id, attempt.reply)
+		p.Situation = attempt.id
+		scene := fmt.Sprintf(`{"practiceId":%q,"publishedSituation":%q}`, p.ID, p.Situation)
+		published, err := FinishSlot(ctx, db, "en", day, "owner", pending, attempt.slot, &p, scene, "")
+		if err != nil || published != attempt.accepted {
+			t.Fatalf("publication %s: %v %v", p.ID, published, err)
+		}
 	}
-	const pending = `[]`
-	if err := StageReview(ctx, db, "en", "owner", pending); err != nil {
-		t.Fatal(err)
-	}
-	a, duplicate, b := reviewPractice("a", "OK."), reviewPractice("dup", "OK."), reviewPractice("b", "Certainly.")
-	accepted := []wire.Practice{a, duplicate, b}
-	if _, err := FinishReviewWithScenes(ctx, db, "en", "owner", pending, accepted, 2, "run", map[string]string{"a": `{"goal":"first","practiceId":"a"}`}); err == nil {
-		t.Fatal("missing scene must roll back publication")
-	}
-	if scenes, err := RecentScenes(ctx, db, "en"); err != nil || len(scenes) != 0 {
-		t.Fatalf("rolled back scenes: %v %v", scenes, err)
-	}
-	published, err := FinishReviewWithScenes(ctx, db, "en", "owner", pending, accepted, 2, "run", map[string]string{
-		"a": `{"goal":"first","practiceId":"a"}`, "dup": `{"goal":"duplicate","practiceId":"dup"}`, "b": `{"goal":"second","practiceId":"b"}`,
-	})
-	if err != nil || len(published) != 2 || published[0].ID != "a" || published[1].ID != "b" {
-		t.Fatalf("publication: %v %v", published, err)
+	var situations int
+	if err := db.QueryRow("SELECT count(*) FROM situations").Scan(&situations); err != nil || situations != 2 {
+		t.Fatal("duplicate created a situation", situations, err)
 	}
 	// Repeated and orphan scene references must not inflate published practices.
 	tx, err := db.BeginTx(ctx, nil)
@@ -117,9 +127,13 @@ func TestPublishedScenesFollowCommittedPractices(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer copyDB.Close()
-		scenes, err := RecentScenes(ctx, copyDB, "en")
-		if err != nil || len(scenes) != 2 || scenes[0] != `{"goal":"second","practiceId":"b"}` || scenes[1] != `{"goal":"first","practiceId":"a"}` {
-			t.Fatalf("scenes: %v %v", scenes, err)
+		var ids string
+		if err := copyDB.QueryRow(`SELECT group_concat(json_extract(payload,'$.practiceId'),',' ORDER BY practice)
+              FROM practice_tasks WHERE practice=json_extract(payload,'$.publishedSituation')`).Scan(&ids); err != nil || ids != "a,b" {
+			t.Fatalf("restored published tasks: %q %v", ids, err)
+		}
+		if plan, err := DailyPlan(ctx, copyDB, "en", day); err != nil || plan.Published != 2 {
+			t.Fatalf("restored daily plan: %+v %v", plan, err)
 		}
 	}
 	backup, restored := filepath.Join(dir, "backup.sqlite"), filepath.Join(dir, "restored.sqlite")

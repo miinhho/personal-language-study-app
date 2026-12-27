@@ -15,11 +15,14 @@ func TestLeaseCoversTurnUntilNextCheckpoint(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	if err := AcquireGeneration(ctx, db, "en", ""); err == nil {
+		t.Fatal("accepted empty generation owner")
+	}
 	before := time.Now()
-	needed, err := ReserveGeneration(ctx, db, "en", "owner", 1)
+	err = AcquireGeneration(ctx, db, "en", "owner")
 	after := time.Now()
-	if err != nil || !needed {
-		t.Fatalf("reserve=%t: %v", needed, err)
+	if err != nil {
+		t.Fatal(err)
 	}
 	var expires int64
 	if err := db.QueryRowContext(ctx, "SELECT expires_at FROM refill_leases WHERE lang='en'").Scan(&expires); err != nil {
@@ -28,7 +31,7 @@ func TestLeaseCoversTurnUntilNextCheckpoint(t *testing.T) {
 	if expires < before.Add(8*time.Minute).UnixMilli() || expires > after.Add(8*time.Minute).UnixMilli() {
 		t.Fatalf("lease expiry %v does not match the checkpoint window", time.UnixMilli(expires))
 	}
-	if _, err := ReserveGeneration(ctx, db, "en", "other", 1); err == nil {
+	if err := AcquireGeneration(ctx, db, "en", "other"); err == nil {
 		t.Fatal("live lease was replaced")
 	}
 	if err := ReleaseGeneration(ctx, db, "en", "other"); err != nil {

@@ -37,7 +37,7 @@ func TestLaterPolicyWinsWhenTravelMovesLocalDateBack(t *testing.T) {
 	// The older setting was recorded on a later calendar date and synced last.
 	policyEvent(t, db, "pause", later.Format(time.DateOnly), later.UnixMilli(), 0, 12)
 	policyEvent(t, db, "resume", first.Format(time.DateOnly), first.UnixMilli(), 3, 21)
-	if daily, limit, err := DailyPolicy(ctx, db, "en", "2027-01-03"); err != nil || daily != 0 || limit != 12 {
+	if daily, limit, err := effectivePolicy(ctx, db, "en", "2027-01-03"); err != nil || daily != 0 || limit != 12 {
 		t.Fatalf("expected the later pause, got daily=%d limit=%d err=%v", daily, limit, err)
 	}
 }
@@ -49,7 +49,7 @@ func TestDayPolicyAndPlanAreStableAcrossLateEventsAndRestart(t *testing.T) {
 		t.Fatal(initial, err)
 	}
 	policyEvent(t, db, "today", day, 9, 0, 100)
-	if daily, limit, err := DailyPolicy(ctx, db, "en", day); err != nil || daily != 3 || limit != 21 {
+	if daily, limit, err := effectivePolicy(ctx, db, "en", day); err != nil || daily != 3 || limit != 21 {
 		t.Fatal(daily, limit, err)
 	}
 	policyEvent(t, db, "z", "2027-01-02", 4, 10, 2)
@@ -83,7 +83,7 @@ func TestDayPolicyAndPlanAreStableAcrossLateEventsAndRestart(t *testing.T) {
 	if err != nil || plan.Daily != 10 || !slices.Equal(plan.Assignments, []string{first}) {
 		t.Fatal(plan, err)
 	}
-	if err := StageReview(ctx, db, "en", "owner", `{"day":"2027-01-03","slot":0}`); err != nil {
+	if err := ReplaceReview(ctx, db, "en", "owner", "", `{"day":"2027-01-03","slot":0}`); err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
@@ -140,7 +140,7 @@ func TestFinishSlotConsumesLeaseOnlyWithCompletePublication(t *testing.T) {
 	if _, err := StartDay(ctx, db, "en", day, "a", []string{"{}", "{}", "{}"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := StageReview(ctx, db, "en", "a", payload); err != nil {
+	if err := ReplaceReview(ctx, db, "en", "a", "", payload); err != nil {
 		t.Fatal(err)
 	}
 	p := reviewPractice("first", "Here we go!")
@@ -162,6 +162,25 @@ func TestFinishSlotConsumesLeaseOnlyWithCompletePublication(t *testing.T) {
 		if ok, err := FinishSlot(ctx, db, "en", day, bad.owner, bad.job, bad.slot, &p, bad.scene, ""); err == nil || ok {
 			t.Fatal("accepted invalid completion", bad)
 		}
+	}
+	invalid := p
+	invalid.Title = ""
+	if ok, err := FinishSlot(ctx, db, "en", day, "a", payload, 0, &invalid, scene, ""); err == nil || ok {
+		t.Fatal("accepted invalid practice", err)
+	}
+	// Fail after the practice, outbox and history inserts. All writes,
+	// including removal of the pending job and lease, must roll back.
+	if _, err := db.Exec("CREATE TRIGGER fail_task BEFORE INSERT ON practice_tasks BEGIN SELECT RAISE(ABORT,'full'); END"); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := FinishSlot(ctx, db, "en", day, "a", payload, 0, &p, scene, ""); err == nil || ok {
+		t.Fatal("published without recording the scene", err)
+	}
+	if _, err := db.Exec("DROP TRIGGER fail_task"); err != nil {
+		t.Fatal(err)
+	}
+	if pending, err := PendingReview(ctx, db, "en"); err != nil || pending != payload {
+		t.Fatal(pending, err)
 	}
 	if n, err := learner.Unread(ctx, db, "en"); err != nil || n != 0 {
 		t.Fatal(n, err)
@@ -189,7 +208,7 @@ func TestFinishSlotConsumesLeaseOnlyWithCompletePublication(t *testing.T) {
 		if err := AcquireGeneration(ctx, db, "en", "c"); err != nil {
 			t.Fatal(err)
 		}
-		if err := StageReview(ctx, db, "en", "c", next); err != nil {
+		if err := ReplaceReview(ctx, db, "en", "c", "", next); err != nil {
 			t.Fatal(err)
 		}
 		candidate := &p // duplicate speech consumes one attempt without publication
@@ -226,7 +245,7 @@ func TestDailyImportPausesExistingPlanWithoutConsumingIt(t *testing.T) {
 	if _, err := StartDay(ctx, db, "en", day, "owner", []string{"{}", "{}"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := StageReview(ctx, db, "en", "owner", payload); err != nil {
+	if err := ReplaceReview(ctx, db, "en", "owner", "", payload); err != nil {
 		t.Fatal(err)
 	}
 	if err := Save(ctx, db, reviewPractice("imported", "Let's hurry.")); err != nil {
@@ -280,10 +299,10 @@ func TestCheckpointRenewsOnlyCurrentLiveOwner(t *testing.T) {
 	}
 	near := time.Now().Add(time.Minute).UnixMilli()
 	set(near)
-	if err := StageReview(ctx, db, "ja", "other", "{}"); err == nil || expires() != near {
+	if err := ReplaceReview(ctx, db, "ja", "other", "", "{}"); err == nil || expires() != near {
 		t.Fatal("wrong owner renewed lease")
 	}
-	if err := StageReview(ctx, db, "ja", "worker", "{}"); err != nil || expires() <= near {
+	if err := ReplaceReview(ctx, db, "ja", "worker", "", "{}"); err != nil || expires() <= near {
 		t.Fatal("checkpoint failed to renew", err)
 	}
 	set(near)

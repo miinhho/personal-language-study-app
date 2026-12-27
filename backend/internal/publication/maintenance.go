@@ -26,10 +26,6 @@ func DailyCallsForDay(ctx context.Context, db *sql.DB, lang, day string) (int, e
 	return calls, err
 }
 
-func DailyCalls(ctx context.Context, db *sql.DB, lang string) (int, error) {
-	return DailyCallsForDay(ctx, db, lang, time.Now().Format(time.DateOnly))
-}
-
 // ClaimDailyCallForDay atomically charges an attempted call. Failed calls
 // remain charged, including after a restart.
 func ClaimDailyCallForDay(ctx context.Context, db *sql.DB, lang, day string, limit int) (bool, error) {
@@ -44,10 +40,6 @@ func ClaimDailyCallForDay(ctx context.Context, db *sql.DB, lang, day string, lim
 		return false, nil
 	}
 	return err == nil, err
-}
-
-func ClaimDailyCall(ctx context.Context, db *sql.DB, lang string, limit int) (bool, error) {
-	return ClaimDailyCallForDay(ctx, db, lang, time.Now().Format(time.DateOnly), limit)
 }
 
 func studyLanguage(lang string) bool { return lang == "en" || lang == "ja" }

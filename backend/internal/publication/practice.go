@@ -8,9 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
-	"github.com/miinhho/personal-language-study-app/backend/internal/learner"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
@@ -22,26 +20,19 @@ var ErrDuplicatePractice = errors.New("duplicate dialogue")
 
 // Save publishes an immutable practice and its delivery record in one transaction.
 func Save(ctx context.Context, db *sql.DB, p wire.Practice) error {
-	_, err := save(ctx, db, []wire.Practice{p}, "", 0)
-	return err
-}
-
-// SaveUniqueGeneratedBatch publishes the unique dialogues in a generated batch.
-// It consumes the reservation and publishes at most the remaining demand.
-// Duplicates are skipped. Other errors roll back the entire batch.
-func SaveUniqueGeneratedBatch(ctx context.Context, db *sql.DB, ps []wire.Practice, owner string, target int) (int, error) {
-	if owner == "" || target <= 0 {
-		return 0, errors.New("missing refill reservation")
+	prepared, err := preparePractice(p)
+	if err != nil {
+		return err
 	}
-	if len(ps) == 0 {
-		return 0, errors.New("empty practice batch")
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
 	}
-	for _, p := range ps {
-		if p.Lang != ps[0].Lang {
-			return 0, errors.New("mixed languages in practice batch")
-		}
+	defer tx.Rollback()
+	if err := insertPractice(ctx, tx, prepared); err != nil {
+		return err
 	}
-	return save(ctx, db, ps, owner, target)
+	return tx.Commit()
 }
 
 type preparedPractice struct {
@@ -69,101 +60,41 @@ func preparePractice(p wire.Practice) (preparedPractice, error) {
 	return preparedPractice{p: p, payload: payload, fingerprint: fmt.Sprintf("%x", digest.Sum(nil))}, nil
 }
 
-func save(ctx context.Context, db *sql.DB, ps []wire.Practice, owner string, target int) (int, error) {
-	tx, err := db.BeginTx(ctx, nil)
+// publishReviewed writes one practice and its provenance with the active
+// plan. The caller holds the writer lock, so the duplicate check and insert
+// cannot race. A duplicate leaves neither an orphan situation nor a scene.
+func publishReviewed(ctx context.Context, tx *sql.Tx, p wire.Practice, scene string, unreadLimit int) (bool, error) {
+	prepared, err := preparePractice(p)
 	if err != nil {
-		return 0, err
+		return false, err
 	}
-	defer tx.Rollback()
-	saved, err := saveBatch(ctx, tx, ps, ps[0].Lang, owner, target, nil)
+	room, err := availableSlots(ctx, tx, p.Lang, 1, unreadLimit)
 	if err != nil {
-		return 0, err
+		return false, err
 	}
-	if err := tx.Commit(); err != nil {
-		return 0, err
+	if room == 0 {
+		return false, errors.New("unread limit reached during publication")
 	}
-	return saved, nil
-}
-
-// saveBatch shares the publication rules with review completion. Its caller
-// owns the transaction, including any pending-review changes.
-func saveBatch(ctx context.Context, tx *sql.Tx, ps []wire.Practice, lang, owner string, target int, scenes *scenePublication) (int, error) {
-	var first preparedPractice
-	var err error
-	// Preserve single-practice validation even when stock is already full.
-	if len(ps) > 0 {
-		first, err = preparePractice(ps[0])
-		if err != nil {
-			return 0, err
-		}
+	var exists bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM practices WHERE fingerprint=?)", prepared.fingerprint).Scan(&exists); err != nil || exists {
+		return false, err
 	}
-	limit := len(ps)
-	if owner != "" {
-		// Consume the lease first to take SQLite's writer lock. A timed-out
-		// request must not publish after another process has taken its slot.
-		var expires int64
-		err := tx.QueryRowContext(ctx, "DELETE FROM refill_leases WHERE lang=? AND owner=? RETURNING expires_at",
-			lang, owner).Scan(&expires)
-		if errors.Is(err, sql.ErrNoRows) || (err == nil && expires <= time.Now().UnixMilli()) {
-			return 0, errors.New("refill reservation expired")
-		}
-		if err != nil {
-			return 0, err
-		}
-		stock, err := learner.Unread(ctx, tx, lang)
-		if err != nil {
-			return 0, err
-		}
-		if stock >= target {
-			return 0, nil
-		}
-		limit = min(limit, target-stock)
+	var task struct {
+		PracticeID string `json:"practiceId"`
 	}
-	var saved int
-	for i := 0; i < len(ps) && saved < limit; i++ {
-		prepared := first
-		if i > 0 {
-			prepared, err = preparePractice(ps[i])
-			if err != nil {
-				return 0, err
-			}
-		}
-		if owner != "" {
-			// Consuming the lease above acquired the SQLite writer lock. Check
-			// before inserting the situation so skipped items leave no orphan.
-			var exists bool
-			if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM practices WHERE fingerprint=?)", prepared.fingerprint).Scan(&exists); err != nil {
-				return 0, err
-			}
-			if exists {
-				continue
-			}
-		}
-		if err := insertPractice(ctx, tx, prepared); err != nil {
-			return 0, err
-		}
-		if scenes != nil {
-			payload, ok := scenes.byPractice[prepared.p.ID]
-			if !ok {
-				return 0, errors.New("missing published scene")
-			}
-			var task struct {
-				PracticeID string `json:"practiceId"`
-			}
-			if err := json.Unmarshal([]byte(payload), &task); err != nil || task.PracticeID != prepared.p.ID {
-				return 0, errors.New("published scene does not match practice")
-			}
-			if err := recordStage(ctx, tx, lang, scenes.runID, "published_scene", payload); err != nil {
-				return 0, err
-			}
-			if _, err := tx.ExecContext(ctx, "INSERT INTO practice_tasks(practice,payload) VALUES(?,?)", prepared.p.ID, payload); err != nil {
-				return 0, err
-			}
-			scenes.saved = append(scenes.saved, prepared.p)
-		}
-		saved++
+	if err := json.Unmarshal([]byte(scene), &task); err != nil || task.PracticeID != p.ID {
+		return false, errors.New("published scene does not match practice")
 	}
-	return saved, nil
+	if err := insertPractice(ctx, tx, prepared); err != nil {
+		return false, err
+	}
+	if err := recordStage(ctx, tx, p.Lang, p.ID, "published_scene", scene); err != nil {
+		return false, err
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO practice_tasks(practice,payload) VALUES(?,?)", p.ID, scene); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func insertPractice(ctx context.Context, tx *sql.Tx, prepared preparedPractice) error {

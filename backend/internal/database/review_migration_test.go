@@ -26,11 +26,11 @@ func TestLegacyReviewMigrationArchivesDraftAndPreservesLearner(t *testing.T) {
 	if _, err := db.ExecContext(ctx, `INSERT INTO events(id,payload,received_at) VALUES('event','{"kind":"lookup","lang":"en","at":1}',1)`); err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := publication.ReserveGeneration(ctx, db, "ja", "old", 1); err != nil || !ok {
-		t.Fatal(ok, err)
+	if err := publication.AcquireGeneration(ctx, db, "ja", "old"); err != nil {
+		t.Fatal(err)
 	}
 	const payload = `{"drafts":["legacy"]}`
-	if err := publication.StageReview(ctx, db, "ja", "old", payload); err != nil {
+	if err := publication.ReplaceReview(ctx, db, "ja", "old", "", payload); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.ExecContext(ctx, `INSERT INTO review_checkpoints VALUES('ja','editor',?, '{"accepted":true}')`, strings.Repeat("a", 64)); err != nil {
@@ -93,11 +93,15 @@ func TestReviewSnapshotAndMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if ok, err := publication.ReserveGeneration(ctx, db, "ja", "old", 2); err != nil || !ok {
-		t.Fatalf("reserve: %v %v", ok, err)
+	if err := publication.AcquireGeneration(ctx, db, "ja", "old"); err != nil {
+		t.Fatal(err)
 	}
-	const payload = `{"drafts":["日本語"]}`
-	if err := publication.StageReview(ctx, db, "ja", "old", payload); err != nil {
+	const day = "2027-01-03"
+	if _, err := publication.StartDay(ctx, db, "ja", day, "old", []string{"{}", "{}", "{}"}); err != nil {
+		t.Fatal(err)
+	}
+	const payload = `{"ID":"resume","day":"2027-01-03","slot":0,"Feedback":"日本語"}`
+	if err := publication.ReplaceReview(ctx, db, "ja", "old", "", payload); err != nil {
 		t.Fatal(err)
 	}
 	backup, restored := filepath.Join(dir, "backup.sqlite"), filepath.Join(dir, "restored.sqlite")
@@ -119,13 +123,13 @@ func TestReviewSnapshotAndMigration(t *testing.T) {
 	if err := copyDB.QueryRowContext(ctx, "SELECT owner FROM refill_leases WHERE lang='ja'").Scan(&owner); err != sql.ErrNoRows {
 		t.Fatalf("restored lease %q: %v", owner, err)
 	}
-	if _, err := publication.FinishReview(ctx, copyDB, "ja", "old", payload, nil, 2); err == nil {
+	if _, err := publication.FinishSlot(ctx, copyDB, "ja", day, "old", payload, 0, nil, "", ""); err == nil {
 		t.Fatal("source lease survived restore")
 	}
-	if ok, err := publication.ReserveGeneration(ctx, copyDB, "ja", "new", 2); err != nil || !ok {
-		t.Fatalf("new lease: %v %v", ok, err)
+	if err := publication.AcquireGeneration(ctx, copyDB, "ja", "new"); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := publication.FinishReview(ctx, copyDB, "ja", "new", payload, nil, 2); err != nil {
+	if _, err := publication.FinishSlot(ctx, copyDB, "ja", day, "new", payload, 0, nil, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := publication.PendingReview(ctx, db, "ja"); err != nil || got != payload {

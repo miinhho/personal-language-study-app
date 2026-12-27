@@ -70,7 +70,7 @@ func recordStage(ctx context.Context, tx *sql.Tx, lang, runID, stage, payload st
 }
 
 // StageStat summarizes retained outputs. Verdict counts include only explicit
-// explicit decisions in a JSON object or the objects of a JSON array.
+// decisions in a JSON object or the objects of a JSON array.
 type StageStat struct {
 	Stage                 string `json:"stage"`
 	Outputs               int    `json:"outputs"`
@@ -241,25 +241,4 @@ func StageStats(ctx context.Context, db *sql.DB, lang string) ([]StageStat, erro
 		}
 	}
 	return stats, rows.Err()
-}
-
-// RecentScenes returns the newest published scene JSON, most recent first.
-func RecentScenes(ctx context.Context, db *sql.DB, lang string) ([]string, error) {
-	if !studyLanguage(lang) {
-		return nil, errors.New("invalid generation history language")
-	}
-	rows, err := db.QueryContext(ctx, `SELECT payload FROM generation_history WHERE lang=? AND stage='published_scene' ORDER BY id DESC LIMIT ?`, lang, sceneRetention)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	scenes := make([]string, 0)
-	for rows.Next() {
-		var scene string
-		if err := rows.Scan(&scene); err != nil {
-			return nil, err
-		}
-		scenes = append(scenes, scene)
-	}
-	return scenes, rows.Err()
 }

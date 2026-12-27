@@ -78,18 +78,6 @@ func effectivePolicy(ctx context.Context, q dayReader, lang, day string) (int, i
 	return daily, limit, nil
 }
 
-// DailyPolicy uses the frozen values once planning has begun.
-func DailyPolicy(ctx context.Context, db *sql.DB, lang, day string) (int, int, error) {
-	plan, err := readPlan(ctx, db, lang, day)
-	if err != nil {
-		return 0, 0, err
-	}
-	if plan != nil {
-		return plan.Daily, plan.UnreadLimit, nil
-	}
-	return effectivePolicy(ctx, db, lang, day)
-}
-
 func availableSlots(ctx context.Context, q dayReader, lang string, remaining, limit int) (int, error) {
 	if remaining == 0 {
 		return 0, nil
@@ -201,32 +189,21 @@ func FinishSlot(ctx context.Context, db *sql.DB, lang, day, owner, payload strin
 	if plan == nil || plan.Published != slot || slot >= len(plan.Assignments) {
 		return false, errors.New("daily slot is no longer active")
 	}
-	var practices []wire.Practice
-	var publication *scenePublication
+	if err := consumeGeneration(ctx, tx, lang, owner); err != nil {
+		return false, err
+	}
+	var published bool
 	if p != nil {
 		if p.Lang != lang || (job.ID != "" && job.ID != p.ID) {
 			return false, errors.New("practice does not match staged job")
 		}
-		practices = []wire.Practice{*p}
-		publication = &scenePublication{runID: p.ID, byPractice: map[string]string{p.ID: scene}}
-	}
-	n, err := saveBatch(ctx, tx, practices, lang, owner, plan.UnreadLimit, publication)
-	if err != nil {
-		return false, err
-	}
-	if n == 0 && p != nil {
-		// If an import raced the review, roll back the checkpoint removal.
-		// Only duplicate speech should trigger a replacement here.
-		room, err := availableSlots(ctx, tx, lang, 1, plan.UnreadLimit)
+		published, err = publishReviewed(ctx, tx, *p, scene, plan.UnreadLimit)
 		if err != nil {
 			return false, err
 		}
-		if room == 0 {
-			return false, errors.New("unread limit reached during publication")
-		}
 	}
 	switch {
-	case n == 1:
+	case published:
 		plan.Published++
 		plan.Failures = 0
 	case plan.Failures == 1:
@@ -255,5 +232,5 @@ func FinishSlot(ctx context.Context, db *sql.DB, lang, day, owner, payload strin
 	if err := tx.Commit(); err != nil {
 		return false, err
 	}
-	return n == 1, nil
+	return published, nil
 }
