@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/lesson"
 	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
@@ -79,5 +80,44 @@ func TestPlanScenesDeduplicates(t *testing.T) {
 	got := planScenes([]string{"A scene", " a  scene ", "", "another", "third"}, 2)
 	if len(got) != 2 || got[0] != "A scene" || got[1] != "another" {
 		t.Fatal(got)
+	}
+}
+
+func TestIndependentColdStartMenus(t *testing.T) {
+	ctx := t.Context()
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "menu.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	lex, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lex.Close()
+	seenTopics := map[string]bool{}
+	seenFunctions := map[string]bool{}
+	for _, lang := range []string{"en", "ja"} {
+		first, err := Lessons(ctx, db, lex, lang, 3)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range first {
+			if a.Interaction == "" || seenFunctions[a.Interaction] || seenTopics[a.Category] {
+				t.Fatal(a)
+			}
+			seenFunctions[a.Interaction] = true
+			seenTopics[a.Category] = true
+		}
+	}
+}
+
+func TestInteractionVariesAcrossRepeatedCatalogCycles(t *testing.T) {
+	for _, lang := range []string{"en", "ja"} {
+		for pos := 0; pos < 220; pos++ {
+			if interaction(lang, pos) == interaction(lang, pos+1) || interaction(lang, pos) == interaction(lang, pos+len(lesson.Categories())) {
+				t.Fatal(lang, pos)
+			}
+		}
 	}
 }

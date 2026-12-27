@@ -14,6 +14,7 @@ import (
 // Assignment describes a natural experience. RelatedSenses are optional
 // dictionary suggestions, never required words or review targets.
 type Assignment struct {
+	Interaction        string                 `json:"interaction,omitempty"`
 	Category           string                 `json:"category"`
 	RecentSituations   []string               `json:"recentSituations,omitempty"`
 	CategorySituations []string               `json:"categorySituations,omitempty"`
@@ -46,6 +47,12 @@ func Lessons(ctx context.Context, db, lex *sql.DB, lang string, n int) ([]Assign
 	labels := lesson.Categories()
 	if len(labels) == 0 {
 		return nil, errors.New("no lesson categories")
+	}
+	// Move only the last tie-breaker. Equal shelves in a bilingual library
+	// should not produce the same daily menu on both sides.
+	if lang == "ja" {
+		half := len(labels) / 2
+		labels = append(labels[half:], labels[:half]...)
 	}
 	stock := make(map[string]int, len(labels))
 	last := make(map[string]int, len(labels))
@@ -101,7 +108,7 @@ func Lessons(ctx context.Context, db, lex *sql.DB, lang string, n int) ([]Assign
 				best = label
 			}
 		}
-		a := Assignment{Category: best, Learner: profile,
+		a := Assignment{Category: best, Learner: profile, Interaction: interaction(lang, history.Published+len(result)),
 			RecentSituations:   planScenes(history.RecentSituations, 12),
 			CategorySituations: planScenes(history.RecentByCategory[best], 4),
 			RecentOpenings:     history.RecentOpenings,
