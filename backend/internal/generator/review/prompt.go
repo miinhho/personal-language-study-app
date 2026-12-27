@@ -22,7 +22,7 @@ Try removing each sentence in a reply. If nothing is lost except a repeat of wha
 Original:
 `
 const criteria = `
-Now scan both speakers for useful words that belong together. What would a learner tap inside each sentence to use in another situation? Compare those boundaries against the actual uses and chunks. A sentence containing a collocation does not give the learner that collocation as a card. The app already saves full lines. Tapping a word selects the longest covering card. Replace broad duplicates with their useful parts; keep independent social responses intact.
+Now scan both speakers for useful words that belong together. What would a learner tap inside each sentence to use in another situation? Compare those boundaries against the actual uses and chunks. A sentence containing a collocation does not give the learner that collocation as a card. The app already saves full lines. A tap initially selects the longest match, and the learner can choose the shorter word separately. Replace a sentence-sized chunk that merely repeats the line translation with its useful parts. Keep independent social responses intact.
 
 Then compare the draft with your reading. Check Korean translation, implied subjects, politeness and exact kana reading for Japanese. Check that title, tags and situation are Korean and the assigned category fits.
 ` + plan.Introduction + `
@@ -31,6 +31,8 @@ Check every card as a learner testing their memory, including the partner's card
 - Does the Korean match the quoted unit itself, whether a word, phrase or full reply? A description of what the expression does is a defective answer even when accurate.
 - Does the answer cover exactly the quote? Check for words borrowed from the rest of the sentence and for lost tense, negation, ability, degree or politeness. For example “arrived” in “arrived early” means “도착했어”, not “일찍 도착했어”. “行けなかった” means “갈 수 없었어”, not the base form “가다”.
 - Would this span work in another sentence? Keep required objects, particles and intervening words. Avoid fragments, invented gaps, and needless variants.
+
+A dictionary word inside a chunk is a valid separate learning choice. meaningPairs shows context for comparison, not conflicts. Preserve both cards when accurate. Never remove or swap a word just because it overlaps a phrase. For every card you change or drop, identify the specific defect in the original and verify the edit resolves it.
 
 Check contextual meaning separately from dictionary identity. For each word, put its Korean answer back into the translated line and any overlapping phrase in meaningPairs. Would it describe the same action, object and intent? Natural paraphrases are fine. A literal answer that changes the scene is a defect even if the dictionary sense is plausible. In “run a business”, run means “운영하다”, not “달리다”. In “電話をかける”, かける means “걸다”, not “뿌리다”. If only the phrase carries the intended meaning, keep the phrase and remove the misleading word card.
 Then verify the chosen definition supports that reading, including part of speech and participants. For ambiguous or unsupported senses call study lookup with lang and the exact inflected surface as lemma to compare other lemmas and parts of speech. Copy the actual id and canonical lemma. Never invent a sense.`
