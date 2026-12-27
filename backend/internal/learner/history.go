@@ -3,9 +3,11 @@ package learner
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 )
 
 type GenerationHistory struct {
+	Published        int
 	Interest         string
 	RecentTitles     []string
 	RecentSituations []string
@@ -19,10 +21,11 @@ type GenerationHistory struct {
 // OpeningTurn gives the writer concrete recent examples of who began a
 // conversation. Mine identifies the learner's voice.
 type OpeningTurn struct {
-	Mine         bool   `json:"mine"`
-	Text         string `json:"text"`
-	Category     string `json:"category"`
-	LearnerReply string `json:"learnerReply,omitempty"`
+	Mine         bool     `json:"mine"`
+	Text         string   `json:"text"`
+	Category     string   `json:"category"`
+	LearnerReply string   `json:"learnerReply,omitempty"`
+	LearnerTurns []string `json:"learnerTurns,omitempty"`
 }
 
 // Older tasks without a focus list retain the original all-usage behavior.
@@ -48,6 +51,10 @@ func ExposureHistory(ctx context.Context, db *sql.DB, lang string) (GenerationHi
 		return h, err
 	}
 	defer tx.Rollback()
+	// Keep the publication count independent of the bounded prompt history.
+	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM practices WHERE lang=?", lang).Scan(&h.Published); err != nil {
+		return h, err
+	}
 	err = tx.QueryRowContext(ctx, interest, lang).Scan(&h.Interest)
 	if err != nil && err != sql.ErrNoRows {
 		return h, err
@@ -103,10 +110,10 @@ func ExposureHistory(ctx context.Context, db *sql.DB, lang string) (GenerationHi
 	rows, err = tx.QueryContext(ctx, `WITH recent AS (
         SELECT id,situation,created_at FROM practices WHERE lang=? ORDER BY created_at DESC,id DESC LIMIT 12
     ) SELECT u.mine,substr(u.original,1,250),s.category,
-        CASE WHEN u.mine THEN '' ELSE coalesce((
-          SELECT substr(reply.original,1,250) FROM utterances reply
-          WHERE reply.practice=r.id AND reply.mine ORDER BY reply.line LIMIT 1
-        ),'') END
+        (SELECT json_group_array(turn) FROM (
+          SELECT substr(reply.original,1,250) AS turn FROM utterances reply
+          WHERE reply.practice=r.id AND reply.mine ORDER BY reply.line LIMIT 4
+        ))
       FROM recent r
       JOIN utterances u ON u.practice=r.id AND u.line=0 JOIN situations s ON s.id=r.situation
       ORDER BY r.created_at DESC,r.id DESC`, lang)
@@ -116,8 +123,15 @@ func ExposureHistory(ctx context.Context, db *sql.DB, lang string) (GenerationHi
 	defer rows.Close()
 	for rows.Next() {
 		var opening OpeningTurn
-		if err := rows.Scan(&opening.Mine, &opening.Text, &opening.Category, &opening.LearnerReply); err != nil {
+		var turns []byte
+		if err := rows.Scan(&opening.Mine, &opening.Text, &opening.Category, &turns); err != nil {
 			return h, err
+		}
+		if err := json.Unmarshal(turns, &opening.LearnerTurns); err != nil {
+			return h, err
+		}
+		if !opening.Mine && len(opening.LearnerTurns) > 0 {
+			opening.LearnerReply = opening.LearnerTurns[0]
 		}
 		h.RecentOpenings = append(h.RecentOpenings, opening)
 	}
