@@ -2,11 +2,13 @@ package plan
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/lesson"
 	"github.com/miinhho/personal-language-study-app/backend/internal/lessontest"
 	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
@@ -27,14 +29,7 @@ func TestPlanLessonsVariesExperiencesAfterConsumption(t *testing.T) {
 	if initial[0].Category == initial[1].Category || initial[1].Category == initial[2].Category {
 		t.Fatalf("repeated category in batch: %+v", initial)
 	}
-	raw, err := os.ReadFile("../../../../contracts/practice-ja.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var p wire.Practice
-	if err := json.Unmarshal(raw, &p); err != nil {
-		t.Fatal(err)
-	}
+	p := trainPractice(t)
 	p.Category = initial[0].Category
 	if err := publication.Save(ctx, db, p); err != nil {
 		t.Fatal(err)
@@ -94,5 +89,61 @@ func TestIndependentColdStartMenus(t *testing.T) {
 			seenFunctions[a.Interaction] = true
 			seenTopics[a.Category] = true
 		}
+	}
+}
+
+func trainPractice(t *testing.T) wire.Practice {
+	t.Helper()
+	raw, err := os.ReadFile("../../../../contracts/practice-ja.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p wire.Practice
+	if err := json.Unmarshal(raw, &p); err != nil {
+		t.Fatal(err)
+	}
+
+	return p
+}
+
+func TestCategoryRecencyUsesPublicationOrderWhenScenesRepeat(t *testing.T) {
+	ctx := t.Context()
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	p := trainPractice(t)
+	publish := func(category, description string) {
+		p.CreatedAt++
+		p.ID = fmt.Sprintf("ja-%d", p.CreatedAt)
+		p.Lines[1].Text = fmt.Sprintf("急いで行こう。%d", p.CreatedAt)
+		p.Category, p.Situation = category, description
+		if err := publication.Save(ctx, db, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	labels := lesson.Categories()
+	a, b := labels[0], labels[1]
+	for _, other := range labels[2:] {
+		publish(other, other)
+		publish(other, other)
+	}
+	// At equal stock, the latest three publications are A/x, B/y, A/x.
+	// Old publications with the same description must not age the latest A.
+	publish(a, "역으로 가는 길")
+	if _, err := db.Exec(`INSERT INTO events(id,payload,received_at)
+        VALUES('open', json_object('kind','open','lang','ja','practiceId',?,'at',?),1)`, p.ID, p.CreatedAt); err != nil {
+		t.Fatal(err)
+	}
+	publish(b, "기차 탑승 전")
+	publish(a, "역으로 가는 길")
+	assignments, err := Lessons(ctx, db, lessontest.NewLexicon(t, ":memory:"), "ja", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if assignments[0].Category != b {
+		t.Fatalf("want older category %q, got %q", b, assignments[0].Category)
 	}
 }

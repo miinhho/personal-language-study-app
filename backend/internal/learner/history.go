@@ -11,6 +11,7 @@ type GenerationHistory struct {
 	Interest         string
 	RecentSituations []string
 	RecentByCategory map[string][]string
+	LatestRank       map[string]int // Newest publication is 1. Zero means outside the recent window.
 	StockLemmas      []string
 	UnreadByCategory map[string]int
 	RecentOpenings   []OpeningTurn
@@ -74,7 +75,8 @@ func ExposureHistory(ctx context.Context, db *sql.DB, lang string) (GenerationHi
 		return h, err
 	}
 	h.RecentByCategory = make(map[string][]string)
-	h.RecentSituations, err = recentScenes(ctx, tx, lang, h.RecentByCategory)
+	h.LatestRank = make(map[string]int)
+	h.RecentSituations, err = recentScenes(ctx, tx, lang, &h)
 	if err != nil {
 		return h, err
 	}
@@ -142,7 +144,7 @@ func RecentSituations(ctx context.Context, db *sql.DB, lang string) ([]string, e
 
 func recentScenes(ctx context.Context, q interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}, lang string, byCategory map[string][]string) ([]string, error) {
+}, lang string, history *GenerationHistory) ([]string, error) {
 	var scenes []string
 	// Compare only recent material. Bound the input before ranking by category
 	// so an old library cannot make review cost grow with the entire history.
@@ -161,8 +163,13 @@ func recentScenes(ctx context.Context, q interface {
 			return nil, err
 		}
 		scenes = append(scenes, description)
-		if byCategory != nil && len(byCategory[label]) < 4 {
-			byCategory[label] = append(byCategory[label], description)
+		if history != nil {
+			if history.LatestRank[label] == 0 {
+				history.LatestRank[label] = len(scenes)
+			}
+			if len(history.RecentByCategory[label]) < 4 {
+				history.RecentByCategory[label] = append(history.RecentByCategory[label], description)
+			}
 		}
 	}
 	if err := rows.Err(); err != nil {

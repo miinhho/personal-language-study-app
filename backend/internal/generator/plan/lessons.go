@@ -54,22 +54,8 @@ func Lessons(ctx context.Context, db, lex *sql.DB, lang string, n int) ([]Assign
 		half := len(labels) / 2
 		labels = append(labels[half:], labels[:half]...)
 	}
-	stock := make(map[string]int, len(labels))
-	last := make(map[string]int, len(labels))
-	ages := make(map[string]int, len(history.RecentSituations))
-	for i, scene := range history.RecentSituations {
-		ages[planSceneKey(scene)] = i
-	}
-	for _, label := range labels {
-		stock[label] = history.UnreadByCategory[label]
-		last[label] = -1
-		for _, scene := range history.RecentByCategory[label] {
-			if age, ok := ages[planSceneKey(scene)]; ok {
-				last[label] = age
-				break
-			}
-		}
-	}
+	stock := history.UnreadByCategory
+	last := history.LatestRank
 	// Dictionary neighbors are optional and bounded to a few observed anchors.
 	bounded := profile
 	if len(bounded.Anchors) > 3 {
@@ -101,7 +87,7 @@ func Lessons(ctx context.Context, db, lex *sql.DB, lang string, n int) ([]Assign
 	for len(result) < n {
 		best := labels[0]
 		for _, label := range labels[1:] {
-			older := last[best] >= 0 && (last[label] < 0 || last[label] > last[best])
+			older := last[best] != 0 && (last[label] == 0 || last[label] > last[best])
 			if stock[label] < stock[best] ||
 				(stock[label] == stock[best] && older) ||
 				(stock[label] == stock[best] && last[label] == last[best] && label == history.Interest) {
