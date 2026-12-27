@@ -1,7 +1,6 @@
 package studytools
 
 import (
-	"database/sql"
 	"encoding/binary"
 	"fmt"
 	"math"
@@ -10,25 +9,15 @@ import (
 	"testing"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/lessontest"
 )
 
 func TestCueLookup(t *testing.T) {
 	ctx := t.Context()
-	db, err := sql.Open("sqlite3", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	db.SetMaxOpenConns(1)
-	_, err = db.Exec(`CREATE TABLE senses(id TEXT PRIMARY KEY,lang,lemma,gloss,reading);
-	    CREATE TABLE forms(lemma,sense);
-	    CREATE TABLE embeddings(sense TEXT PRIMARY KEY, vector BLOB NOT NULL);`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := lessontest.NewLexicon(t, ":memory:")
 	add := func(id, lang, lemma string, x, y float32) {
 		t.Helper()
-		if _, err := db.Exec("INSERT INTO senses VALUES(?,?,?,'','')", id, lang, lemma); err != nil {
+		if _, err := db.Exec("INSERT INTO senses VALUES(?,?,?,'definition','')", id, lang, lemma); err != nil {
 			t.Fatal(err)
 		}
 		if x != 0 || y != 0 {
@@ -84,7 +73,7 @@ func TestCueLookup(t *testing.T) {
 	}
 	add("go", "en", "go", 0, 1)
 	add("hurry", "ja", "急ぐ", 1, 0)
-	if _, err := db.Exec("INSERT INTO forms VALUES('went','go'),('急いで','hurry'),('急いで','hurry')"); err != nil {
+	if _, err := db.Exec("INSERT INTO forms VALUES('went','','go',0),('急いで','','hurry',0)"); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ lang, lemma, base, inflected string }{

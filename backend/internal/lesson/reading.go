@@ -14,6 +14,20 @@ import (
 
 var kanjiRun = regexp.MustCompile(`\p{Han}+`)
 
+// A kana-only line supplies its own pronunciation. Allow phonetic spelling
+// of particles and merged sounds. Long vowel marks need vowel context, so
+// leave ambiguous expansions to the bilingual reviewer.
+var phoneticKana = strings.NewReplacer("は", "わ", "へ", "え", "を", "お", "ぢ", "じ", "づ", "ず")
+
+func kanaSound(s string) string {
+	return phoneticKana.Replace(strings.Map(func(r rune) rune {
+		if unicode.IsPunct(r) || unicode.IsSpace(r) {
+			return -1
+		}
+		return r
+	}, s))
+}
+
 func foldKana(s string) string {
 	return strings.Map(func(r rune) rune {
 		if r >= 'ァ' && r <= 'ヶ' {
@@ -26,10 +40,17 @@ func foldKana(s string) string {
 // CheckReading only diagnoses a mismatch when the spelling and both reading
 // boundaries are unambiguous. Unresolved spans stay with the bilingual reviewer.
 func CheckReading(ctx context.Context, db *sql.DB, path, text, reading string) error {
-	written := strings.FieldsFunc(foldKana(text), unicode.IsPunct)
+	text, reading = foldKana(text), foldKana(reading)
+	if Kana(text) && !strings.ContainsAny(text+reading, "ー〜～") {
+		if kanaSound(text) != kanaSound(reading) {
+			return Invalid(path, "kana pronunciation %q does not match the written line %q", reading, text)
+		}
+		return nil
+	}
+	written := strings.FieldsFunc(text, unicode.IsPunct)
 	// Spaces can mark breath or word boundaries in the reading. Keep the
 	// written form intact so spaced kanji never become a new compound.
-	spoken := strings.FieldsFunc(strings.Join(strings.Fields(foldKana(reading)), ""), unicode.IsPunct)
+	spoken := strings.FieldsFunc(strings.Join(strings.Fields(reading), ""), unicode.IsPunct)
 	if len(written) != len(spoken) {
 		return nil
 	}

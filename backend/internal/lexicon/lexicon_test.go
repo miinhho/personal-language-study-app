@@ -2,31 +2,22 @@ package lexicon_test
 
 import (
 	"bytes"
-	"database/sql"
 	"os"
 	"testing"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/lessontest"
 	"github.com/miinhho/personal-language-study-app/backend/internal/lexicon"
 )
 
 func TestStemCuesUseSameSensesAsLookup(t *testing.T) {
 	ctx := t.Context()
-	db, err := sql.Open("sqlite3", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	db.SetMaxOpenConns(1)
-	_, err = db.Exec(`CREATE TABLE senses(id TEXT PRIMARY KEY,lang,lemma,gloss,reading);
-        CREATE TABLE forms(lemma,reading,sense,ordinal);
-        CREATE TABLE usage_hints(sense,part_of_speech);
-        CREATE TABLE embeddings(sense TEXT PRIMARY KEY,vector BLOB);
-        INSERT INTO senses VALUES ('verb','ja','預ける','entrust','あずける'),('noun','ja','預け','deposit','あずけ'),
+	db := lessontest.NewLexicon(t, ":memory:")
+	_, err := db.Exec(`INSERT INTO senses VALUES ('verb','ja','預ける','entrust','あずける'),('noun','ja','預け','deposit','あずけ'),
           ('other','en','預け','other language',''),('false','ja','名詞','noun','めいし');
-        INSERT INTO forms VALUES ('預けます','','verb',0),('預け','あずけ','noun',1),
+        INSERT INTO forms VALUES ('預け','','verb',-2),('預け','あずけ','noun',1),
           ('預けます','','false',0);
-        INSERT INTO usage_hints VALUES ('verb','Ichidan verb'),('false','noun');
+        INSERT INTO usage_hints VALUES ('verb','Ichidan verb','',''),('false','noun','','');
         INSERT INTO embeddings VALUES ('verb',X'01'),('noun',X'02'),('other',X'03'),('false',X'04');`)
 	if err != nil {
 		t.Fatal(err)
@@ -47,15 +38,9 @@ func TestStemCuesUseSameSensesAsLookup(t *testing.T) {
 }
 
 func TestValidSurface(t *testing.T) {
-	db, err := sql.Open("sqlite3", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	_, err = db.Exec(`CREATE TABLE senses(id,lang,lemma);
- CREATE TABLE forms(lemma,sense);
- INSERT INTO senses VALUES('a','en','take off'),('b','en','take off'),('c','ja','急ぐ');
- INSERT INTO forms VALUES('took off','a'),('急いで','c');`)
+	db := lessontest.NewLexicon(t, ":memory:")
+	_, err := db.Exec(`INSERT INTO senses VALUES('a','en','take off','leave',''),('b','en','take off','remove',''),('c','ja','急ぐ','hurry','いそぐ');
+ INSERT INTO forms VALUES('took off','','a',0),('急いで','','c',0);`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,18 +63,11 @@ func TestValidSurface(t *testing.T) {
 	}
 }
 
-func TestJapaneseVerbStemRequiresGeneratedPoliteForm(t *testing.T) {
-	db, err := sql.Open("sqlite3", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	_, err = db.Exec(`CREATE TABLE senses(id,lang,lemma);
-        CREATE TABLE forms(lemma, sense, ordinal);
-        CREATE TABLE usage_hints(sense, part_of_speech);
-        INSERT INTO senses VALUES ('a','ja','預ける'),('b','ja','名前'),('c','ja','猫'),('d','ja','する');
-        INSERT INTO forms VALUES ('預けます','a',0),('名ます','b',0),('犬ます','c',1),('します','d',0),('ます','d',0);
-        INSERT INTO usage_hints VALUES ('a','Ichidan verb'),('b','noun'),('c','Godan verb'),('d','suru verb');`)
+func TestJapaneseStemRequiresDictionaryEvidence(t *testing.T) {
+	db := lessontest.NewLexicon(t, ":memory:")
+	_, err := db.Exec(`INSERT INTO senses VALUES ('a','ja','預ける','entrust','あずける'),('b','ja','名前','name','なまえ'),('c','ja','猫','cat','ねこ'),('d','ja','する','do','する'),('e','ja','覚ます','wake','さます');
+        INSERT INTO forms VALUES ('預け','','a',-2),('名ます','','b',0),('犬ます','いぬます','c',1),('し','','d',-2),('さます','','e',0);
+        INSERT INTO usage_hints VALUES ('a','Ichidan verb','',''),('b','noun','',''),('c','Godan verb','',''),('d','suru verb','',''),('e','Godan verb','','');`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,6 +83,7 @@ func TestJapaneseVerbStemRequiresGeneratedPoliteForm(t *testing.T) {
 		{"c", "猫", "猫", true},
 		{"c", "猫", "犬", false},
 		{"d", "する", "", false},
+		{"e", "覚ます", "さ", false},
 	} {
 		got, err := lexicon.ValidSurface(t.Context(), db, "ja", tc.sense, tc.lemma, tc.surface)
 		if err != nil || got != tc.want {
@@ -114,18 +93,11 @@ func TestJapaneseVerbStemRequiresGeneratedPoliteForm(t *testing.T) {
 }
 
 func TestJapaneseDerivedFormsRankAfterIndependentSenses(t *testing.T) {
-	db, err := sql.Open("sqlite3", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	_, err = db.Exec(`CREATE TABLE senses(id,lang,lemma,gloss,reading);
-        CREATE TABLE forms(lemma,reading,sense,ordinal);
-        CREATE TABLE usage_hints(sense,part_of_speech);
-        INSERT INTO senses VALUES ('a-base','ja','貰う','receive','もらう'),('z-independent','ja','もらえる','can receive','もらえる');
+	db := lessontest.NewLexicon(t, ":memory:")
+	_, err := db.Exec(`INSERT INTO senses VALUES ('a-base','ja','貰う','receive','もらう'),('z-independent','ja','もらえる','can receive','もらえる');
         INSERT INTO forms VALUES ('もらえる','','a-base',-1),('もらえます','','a-base',-1),
             ('もらえる','もらえる','z-independent',1),('もらえます','','z-independent',0);
-        INSERT INTO usage_hints VALUES ('a-base','Godan verb'),('z-independent','Ichidan verb');`)
+        INSERT INTO usage_hints VALUES ('a-base','Godan verb','',''),('z-independent','Ichidan verb','','');`)
 	if err != nil {
 		t.Fatal(err)
 	}

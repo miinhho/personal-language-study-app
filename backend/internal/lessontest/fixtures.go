@@ -4,6 +4,8 @@ package lessontest
 import (
 	"database/sql"
 	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
 
 	_ "github.com/mattn/go-sqlite3"
@@ -11,19 +13,37 @@ import (
 	"github.com/miinhho/personal-language-study-app/backend/internal/lesson"
 )
 
-func Lexicon(t *testing.T) *sql.DB {
+// NewLexicon uses the pipeline's actual constraints for both in-memory
+// queries and temporary files that callers reopen through OpenLexicon.
+func NewLexicon(t *testing.T, path string) *sql.DB {
 	t.Helper()
-	db, err := sql.Open("sqlite3", ":memory:")
+	_, src, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("cannot locate test sources")
+	}
+	ddl, err := os.ReadFile(filepath.Join(filepath.Dir(src), "../../../pipeline/src/study_pipeline/lexicon.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite3", path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { db.Close() })
-	_, err = db.Exec(`CREATE TABLE senses(id,lang,lemma,gloss,reading);
-		CREATE TABLE forms(lemma,sense,ordinal);
-		INSERT INTO senses VALUES ('bank','en','bank on','rely on',''),('train','en','train','rail vehicle',''),
+	if _, err := db.Exec("PRAGMA foreign_keys=ON;" + string(ddl)); err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
+
+func Lexicon(t *testing.T) *sql.DB {
+	t.Helper()
+	db := NewLexicon(t, ":memory:")
+	_, err := db.Exec(`INSERT INTO senses VALUES ('bank','en','bank on','rely on',''),('train','en','train','rail vehicle',''),
 		('arrive','ja','間に合う','arrive in time','まにあう');
-		INSERT INTO forms VALUES ('trains','train',1);`)
+		INSERT INTO forms VALUES ('trains','','train',0),('間に合う','まにあう','arrive',1);
+		INSERT INTO usage_hints VALUES ('bank','verb','',''),('train','noun','',''),('arrive','Godan verb','','');`)
 	if err != nil {
 		t.Fatal(err)
 	}

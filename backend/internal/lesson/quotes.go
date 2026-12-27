@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
 )
@@ -37,11 +38,34 @@ func QuoteRange(text, surface string, start *int) (int, int, error) {
 	return match, match + len(quote), nil
 }
 
+// CardRange applies to authored cards, never to the user's manual selections.
+// Japanese words can be adjacent without separators. In English a dictionary
+// match inside a run of letters (e.g. rain in train) is not a usable card.
+func CardRange(lang, text, surface string, start *int) (int, int, error) {
+	lo, hi, err := QuoteRange(text, surface, start)
+	if err != nil || lang != "en" {
+		return lo, hi, err
+	}
+	var previous rune
+	offset := 0
+	for _, r := range text {
+		if (offset == lo || offset == hi) && unicode.Is(unicode.Latin, previous) && (unicode.Is(unicode.Latin, r) || unicode.IsMark(r)) {
+			return 0, 0, errors.New("quote cuts through an English word")
+		}
+		if offset >= hi {
+			break
+		}
+		offset += utf16.RuneLen(r)
+		previous = r
+	}
+	return lo, hi, nil
+}
+
 // The writer can capitalize a phrase as a standalone card. Resolve only
 // unambiguous ASCII case differences without changing the original utterance,
 // dictionary words, or any explicit coordinates. Review and store the exact slice.
-func phraseRange(text, surface string, start *int) (int, int, string, error) {
-	lo, hi, err := QuoteRange(text, surface, start)
+func phraseRange(lang, text, surface string, start *int) (int, int, string, error) {
+	lo, hi, err := CardRange(lang, text, surface, start)
 	if err == nil || start != nil {
 		return lo, hi, surface, err
 	}
@@ -51,7 +75,7 @@ func phraseRange(text, surface string, start *int) (int, int, string, error) {
 		}
 		return r
 	}
-	lo, hi, err = QuoteRange(strings.Map(fold, text), strings.Map(fold, surface), nil)
+	lo, hi, err = CardRange(lang, strings.Map(fold, text), strings.Map(fold, surface), nil)
 	if err != nil {
 		return 0, 0, "", err
 	}

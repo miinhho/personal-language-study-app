@@ -40,18 +40,20 @@ func TestContentRangesUTF16(t *testing.T) {
 	for _, tc := range []struct {
 		text, quote string
 		start       *int
-		want        int
+		want, end   int
 		ok          bool
 	}{
-		{"🚆 train train", "train", nil, 0, false},
-		{"🚆 train train", "train", new(9), 9, true},
-		{"🚆 train", "train", nil, 3, true},
-		{"🚆 train", "train", new(1), 0, false},
-		{"abc", "", nil, 0, false},
-		{"abc", "bc", new(-1), 0, false},
+		{"🚆 train train", "train", nil, 0, 5, false},
+		{"🚆 train train", "train", new(9), 9, 14, true},
+		{"🚆 train", "train", nil, 3, 8, true},
+		{"🚆 train", "train", new(1), 0, 5, false},
+		{"🚆急いで", "急いで", nil, 2, 5, true},
+		{"Hi 🚆", "🚆", nil, 3, 5, true},
+		{"abc", "", nil, 0, 0, false},
+		{"abc", "bc", new(-1), 0, 0, false},
 	} {
 		start, end, err := lesson.QuoteRange(tc.text, tc.quote, tc.start)
-		if (err == nil) != tc.ok || (tc.ok && (start != tc.want || end != tc.want+len(tc.quote))) {
+		if (err == nil) != tc.ok || (tc.ok && (start != tc.want || end != tc.end)) {
 			t.Fatalf("%q %q: [%d,%d), %v", tc.text, tc.quote, start, end, err)
 		}
 	}
@@ -80,7 +82,15 @@ func TestContentValidation(t *testing.T) {
 		{"translation", func(c *lesson.Draft) { c.Lines[0].Translation = "I can rely on you." }},
 		{"wrong sense", func(c *lesson.Draft) { c.Lines[0].Uses[0].Sense = "train" }},
 		{"wrong surface", func(c *lesson.Draft) { c.Lines[0].Chunks[0].Surface = "bank on me" }},
-		{"no learner chunk", func(c *lesson.Draft) { c.Lines[0].Mine = false; c.Lines[1].Mine = true }},
+		{"only partner has a chunk", func(c *lesson.Draft) {
+			c.Lines[0].Chunks = []lesson.Chunk{}
+			c.Lines[1].Chunks = []lesson.Chunk{{Surface: "Sure.", Meaning: "물론이지."}}
+		}},
+		{"only partner has a dictionary use", func(c *lesson.Draft) {
+			c.Lines[1].Text = "You can bank on me."
+			c.Lines[1].Translation = "나를 믿어도 돼."
+			c.Lines[1].Uses, c.Lines[0].Uses = c.Lines[0].Uses, []lesson.Use{}
+		}},
 		{"duplicate range", func(c *lesson.Draft) { c.Lines[0].Chunks[0].Surface = "bank on" }},
 		{"English reading", func(c *lesson.Draft) { c.Lines[0].Reading = "あ" }},
 	} {

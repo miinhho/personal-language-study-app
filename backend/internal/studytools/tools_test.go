@@ -1,23 +1,21 @@
 package studytools_test
 
 import (
-	"strings"
+	"encoding/json"
 	"testing"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/lessontest"
+	"github.com/miinhho/personal-language-study-app/backend/internal/lexicon"
 	"github.com/miinhho/personal-language-study-app/backend/internal/studytools"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func TestLookupTools(t *testing.T) {
 	ctx := t.Context()
-	lex := lessontest.LocalLexicon(t)
-	if _, err := lex.Exec("DELETE FROM senses"); err == nil {
-		t.Fatal("writable lexicon")
-	}
-	hits, err := studytools.Search(ctx, lex, studytools.Lookup{Lang: "en", Lemma: "train"})
-	if err != nil || len(hits) == 0 {
-		t.Fatalf("train lookup: %v %v", hits, err)
+	lex := lessontest.Lexicon(t)
+	if _, err := lex.Exec(`INSERT INTO senses VALUES('rail','en','railway','railroad','');
+		INSERT INTO relations VALUES('train','rail','related',1)`); err != nil {
+		t.Fatal(err)
 	}
 	in, out := mcp.NewInMemoryTransports()
 	srv, err := studytools.Server(lex).Connect(ctx, in, nil)
@@ -33,10 +31,9 @@ func TestLookupTools(t *testing.T) {
 	for _, test := range []struct {
 		name string
 		args any
-		want string
 	}{
-		{"lookup", studytools.Lookup{Lang: "en", Lemma: "train"}, hits[0].ID},
-		{"situations", studytools.SituationQuery{Lang: "en", Sense: hits[0].ID}, hits[0].ID},
+		{"lookup", studytools.Lookup{Lang: "en", Lemma: "trains"}},
+		{"situations", studytools.SituationQuery{Lang: "en", Sense: "train"}},
 	} {
 		res, err := c.CallTool(ctx, &mcp.CallToolParams{Name: test.name, Arguments: test.args})
 		if err != nil {
@@ -46,8 +43,21 @@ func TestLookupTools(t *testing.T) {
 			t.Fatalf("tool %s: %#v", test.name, res)
 		}
 		content, ok := res.Content[0].(*mcp.TextContent)
-		if !ok || !strings.Contains(content.Text, test.want) {
+		if !ok {
 			t.Fatalf("tool %s: %#v", test.name, res)
+		}
+		if test.name == "lookup" {
+			var hits []lexicon.Sense
+			if err := json.Unmarshal([]byte(content.Text), &hits); err != nil || len(hits) != 1 ||
+				hits[0].ID != "train" || hits[0].Lemma != "train" || hits[0].Gloss != "rail vehicle" {
+				t.Fatal(content.Text, err)
+			}
+		} else {
+			var item lexicon.UsageContext
+			if err := json.Unmarshal([]byte(content.Text), &item); err != nil || item.Target.ID != "train" ||
+				len(item.Neighbors) != 1 || item.Neighbors[0].ID != "rail" || item.Neighbors[0].Relation != "related" {
+				t.Fatal(content.Text, err)
+			}
 		}
 	}
 }
@@ -71,9 +81,9 @@ func TestSuggestions(t *testing.T) {
 	}
 }
 
-func TestCueWithoutEmbeddings(t *testing.T) {
+func TestCueWithoutMatchingSense(t *testing.T) {
 	ctx := t.Context()
-	db := lessontest.LocalLexicon(t)
+	db := lessontest.Lexicon(t)
 	base, err := studytools.Search(ctx, db, studytools.Lookup{Lang: "en", Lemma: "train"})
 	if err != nil || len(base) == 0 {
 		t.Fatalf("lookup: %v %v", base, err)

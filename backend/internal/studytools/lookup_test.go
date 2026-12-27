@@ -1,28 +1,22 @@
 package studytools
 
 import (
-	"database/sql"
 	"fmt"
 	"os"
 	"testing"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/lessontest"
 	"github.com/miinhho/personal-language-study-app/backend/internal/lexicon"
 )
 
 func TestLookupAlternatesAndPaging(t *testing.T) {
-	db, err := sql.Open("sqlite3", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	_, err = db.Exec(`CREATE TABLE senses(id TEXT PRIMARY KEY,lang,lemma,gloss,reading);
-		CREATE TABLE forms(lemma,sense);
-		INSERT INTO senses VALUES
+	db := lessontest.NewLexicon(t, ":memory:")
+	_, err := db.Exec(`INSERT INTO senses VALUES
 			('a','en','take off','leave',''),
 			('z','en','took off','exact',''),
 			('b','ja','急ぐ','hurry','いそぐ');
-		INSERT INTO forms VALUES ('took off','a'),('took off','a'),('急いで','b');`)
+		INSERT INTO forms VALUES ('took off','','a',0),('took off','','z',0),('急いで','','b',0);`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,14 +57,8 @@ func TestLookupAlternatesAndPaging(t *testing.T) {
 }
 
 func TestJapaneseSpellingBeforeGeneratedAliases(t *testing.T) {
-	db, err := sql.Open("sqlite3", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	_, err = db.Exec(`CREATE TABLE senses(id TEXT PRIMARY KEY,lang,lemma,gloss,reading);
-		CREATE TABLE forms(lemma,reading,sense,ordinal);
-		INSERT INTO senses VALUES
+	db := lessontest.NewLexicon(t, ":memory:")
+	_, err := db.Exec(`INSERT INTO senses VALUES
 		('a','ja','住む','live','すむ'),
 		('b','ja','やる','do','やる'),
 		('c','ja','行く','other sense','いく'),
@@ -97,19 +85,12 @@ func TestJapaneseSpellingBeforeGeneratedAliases(t *testing.T) {
 }
 
 func TestJapaneseVerbStemLookup(t *testing.T) {
-	db, err := sql.Open("sqlite3", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	_, err = db.Exec(`CREATE TABLE senses(id TEXT PRIMARY KEY,lang,lemma,gloss,reading);
-        CREATE TABLE forms(lemma,reading,sense,ordinal);
-        CREATE TABLE usage_hints(sense,part_of_speech);
-        INSERT INTO senses VALUES ('a','ja','預ける','entrust','あずける'),
+	db := lessontest.NewLexicon(t, ":memory:")
+	_, err := db.Exec(`INSERT INTO senses VALUES ('a','ja','預ける','entrust','あずける'),
           ('b','ja','名前','name','なまえ'),('c','ja','猫','cat','ねこ'),('d','ja','する','do','する');
-        INSERT INTO forms VALUES ('預けます','','a',0),('名前ます','','b',0),
-          ('猫ます','ねこます','c',1),('します','','d',0);
-        INSERT INTO usage_hints VALUES ('a','Ichidan verb'),('b','noun'),('c','Godan verb'),('d','suru verb');`)
+        INSERT INTO forms VALUES ('預け','','a',-2),('名前ます','','b',0),
+          ('猫ます','ねこます','c',1),('し','','d',-2);
+        INSERT INTO usage_hints VALUES ('a','Ichidan verb','',''),('b','noun','',''),('c','Godan verb','',''),('d','suru verb','','');`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,5 +151,35 @@ func TestPipelineLookup(t *testing.T) {
 			}
 			t.Fatalf("missing %s in %d senses", tc.lemma, len(hits))
 		})
+	}
+}
+
+func TestEnglishProperNounsAndCommonWordsShareSurfaceEvidence(t *testing.T) {
+	db := lessontest.NewLexicon(t, ":memory:")
+	if _, err := db.Exec(`INSERT INTO senses VALUES
+ ('month','en','May','fifth month',''),('modal','en','may','possibility','');`); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		term   string
+		months bool
+	}{
+		{"may", false}, {"May", true}, {"MAY", false},
+	} {
+		hits, err := Search(t.Context(), db, Lookup{Lang: "en", Lemma: tc.term})
+		if err != nil {
+			t.Fatal(err)
+		}
+		seen := map[string]bool{}
+		for _, hit := range hits {
+			seen[hit.ID] = true
+		}
+		for id, lemma := range map[string]string{"month": "May", "modal": "may"} {
+			valid, err := lexicon.ValidSurface(t.Context(), db, "en", id, lemma, tc.term)
+			want := id == "modal" || tc.months
+			if err != nil || valid != want || seen[id] != want {
+				t.Errorf("%s -> %s, lookup=%t valid=%t err=%v", tc.term, id, seen[id], valid, err)
+			}
+		}
 	}
 }

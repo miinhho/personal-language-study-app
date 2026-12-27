@@ -12,6 +12,7 @@ import (
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
 	"github.com/miinhho/personal-language-study-app/backend/internal/importer"
+	"github.com/miinhho/personal-language-study-app/backend/internal/lessontest"
 	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
@@ -20,18 +21,14 @@ func TestImportReviewBeforeSave(t *testing.T) {
 	ctx := t.Context()
 	dir := t.TempDir()
 	lexPath := filepath.Join(dir, "lex.sqlite")
-	lex, err := sql.Open("sqlite3", lexPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := lex.Exec(`CREATE TABLE senses(id,lang,lemma,gloss,reading); CREATE TABLE forms(lemma,sense);
-        INSERT INTO senses VALUES('en:arrive','en','make it','arrive in time','');`); err != nil {
+	lex := lessontest.NewLexicon(t, lexPath)
+	if _, err := lex.Exec(`INSERT INTO senses VALUES('en:arrive','en','make it','arrive in time','');`); err != nil {
 		t.Fatal(err)
 	}
 	if err := lex.Close(); err != nil {
 		t.Fatal(err)
 	}
-	lex, err = database.OpenLexicon(ctx, lexPath)
+	lex, err := database.OpenLexicon(ctx, lexPath)
 	if err != nil {
 		t.Fatal(err)
 	}

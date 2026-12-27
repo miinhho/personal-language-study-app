@@ -14,6 +14,7 @@ import (
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
 	"github.com/miinhho/personal-language-study-app/backend/internal/delivery"
 	"github.com/miinhho/personal-language-study-app/backend/internal/learner"
+	"github.com/miinhho/personal-language-study-app/backend/internal/lessontest"
 	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
@@ -40,18 +41,8 @@ var soakKorean = map[string]string{
 func soakLexicon(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "lexicon.sqlite")
-	db, err := sql.Open("sqlite3", path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := lessontest.NewLexicon(t, path)
 	defer db.Close()
-	_, err = db.Exec(`CREATE TABLE senses(id,lang,lemma,gloss,reading);
-        CREATE TABLE forms(lemma,sense);
-        CREATE TABLE relations(source,target,kind,score);
-        CREATE TABLE usage_hints(sense,part_of_speech,register_note,synset_example);`)
-	if err != nil {
-		t.Fatal(err)
-	}
 	for _, word := range soakTopics {
 		for _, lang := range []string{"en", "ja"} {
 			lemma, reading := word.en, ""
@@ -61,6 +52,11 @@ func soakLexicon(t *testing.T) string {
 			id := lang + ":" + word.en
 			if _, err := db.Exec("INSERT INTO senses VALUES(?,?,?,?,?)", id, lang, lemma, word.en, reading); err != nil {
 				t.Fatal(err)
+			}
+			if lang == "ja" {
+				if _, err := db.Exec("INSERT INTO forms VALUES(?,?,?,1)", lemma, reading, id); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if _, err := db.Exec("INSERT INTO usage_hints VALUES(?,'noun','','')", id); err != nil {
 				t.Fatal(err)

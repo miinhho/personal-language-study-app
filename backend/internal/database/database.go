@@ -96,8 +96,20 @@ func OpenLexicon(ctx context.Context, path string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Compile the columns the readers use once. No scan or vector load is
+	// needed, and an incomplete build cannot silently disable validation.
+	schema, err := db.PrepareContext(ctx, `SELECT
+        s.id,s.lang,s.lemma,s.gloss,s.reading,f.lemma,f.reading,f.sense,f.ordinal,
+        h.sense,h.part_of_speech,h.register_note,h.synset_example,
+        r.source,r.target,r.kind,r.score,e.sense,e.vector
+        FROM senses s, forms f, usage_hints h, relations r, embeddings e LIMIT 0`)
+	if err != nil {
+		db.Close()
+		return nil, fmt.Errorf("open lexicon %q: check the path and rebuild incomplete dictionaries: %w", path, err)
+	}
+	schema.Close()
 	var valid bool
-	err = db.QueryRowContext(ctx, `SELECT EXISTS (SELECT id,lang,lemma,gloss,reading FROM senses)
+	err = db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM senses)
 		AND NOT EXISTS (SELECT 1 FROM sqlite_schema
 		    WHERE lower(name) IN ('goose_db_version','practices','events','outbox'))`).Scan(&valid)
 	if err == nil && !valid {

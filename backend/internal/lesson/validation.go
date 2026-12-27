@@ -116,7 +116,7 @@ func (c Draft) Practice(ctx context.Context, lex *sql.DB, lang, id string, creat
 		line := wire.Line{Mine: l.Mine, Text: l.Text, Translation: l.Translation, Reading: l.Reading, Uses: []wire.Usage{}}
 		for j, u := range l.Uses {
 			up := fmt.Sprintf("%s.uses[%d]", path, j)
-			start, end, err := QuoteRange(l.Text, u.Surface, u.Start)
+			start, end, err := CardRange(lang, l.Text, u.Surface, u.Start)
 			if err != nil {
 				issues = append(issues, quoteError(up, l.Text, u.Surface, err))
 				continue
@@ -149,7 +149,7 @@ func (c Draft) Practice(ctx context.Context, lex *sql.DB, lang, id string, creat
 			if !Korean(chunk.Meaning) {
 				issues = append(issues, Invalid(cp+".meaning", "provide a Korean contextual meaning"))
 			}
-			start, end, quoted, err := phraseRange(l.Text, chunk.Surface, chunk.Start)
+			start, end, quoted, err := phraseRange(lang, l.Text, chunk.Surface, chunk.Start)
 			if err != nil {
 				issues = append(issues, quoteError(cp, l.Text, chunk.Surface, err))
 				continue
@@ -160,7 +160,7 @@ func (c Draft) Practice(ctx context.Context, lex *sql.DB, lang, id string, creat
 			}
 			seen[span{start, end}] = true
 			line.Chunks = append(line.Chunks, wire.Usage{Start: start, End: end, Surface: quoted, Lemma: quoted,
-				Sense: fmt.Sprintf("chunk:%s:%d:%d:%d", id, i, start, end), Meaning: chunk.Meaning})
+				Sense: wire.ChunkSense(id, i, start, end), Meaning: chunk.Meaning})
 		}
 		sortUses(line.Chunks)
 		p.Lines = append(p.Lines, line)
