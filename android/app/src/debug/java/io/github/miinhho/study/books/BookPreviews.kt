@@ -1,4 +1,4 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.books
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -14,6 +14,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import io.github.miinhho.study.model.Event
+import io.github.miinhho.study.model.Folder
+import io.github.miinhho.study.model.Line
+import io.github.miinhho.study.model.Memory
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Progress
+import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.StudyState
+import io.github.miinhho.study.model.Usage
+import io.github.miinhho.study.model.Word
+import io.github.miinhho.study.ui.HomeFrame
+import io.github.miinhho.study.ui.StudyTheme
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -121,5 +133,18 @@ fun FolderPickerPreview() {
 @Preview(widthDp = 380, heightDp = 724)
 @Composable
 fun WordDetailPreview() {
-    BookSheetPreview(bookSample("en"), false)
+    val sample = bookSample("en")
+    val usage = sample.words.first().sources.first().usage.copy(start = 6, end = 13)
+    val other = sample.practices.first().copy(
+        id = "lunch",
+        title = "점심 약속",
+        lines = listOf(Line(true, "I can make it by noon.", "정오까지 갈 수 있어.", listOf(usage))),
+    )
+    BookSheetPreview(
+        sample.copy(
+            practices = sample.practices + other,
+            progress = mapOf(other.id to Progress(other.id, firstAt = sample.now, lastAt = sample.now)),
+        ),
+        false,
+    )
 }

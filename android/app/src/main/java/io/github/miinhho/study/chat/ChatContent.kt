@@ -1,10 +1,10 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.chat
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Check
@@ -34,7 +35,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RepeatOne
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Settings as SettingsIcon
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Button
@@ -42,6 +43,7 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -51,6 +53,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -64,8 +67,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -73,6 +77,13 @@ import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.miinhho.study.model.Line
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Settings
+import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.Usage
+import io.github.miinhho.study.ui.BaseForm
+import io.github.miinhho.study.ui.TopBar
 
 @Composable
 internal fun ChatContent(
@@ -81,7 +92,7 @@ internal fun ChatContent(
     bookmarked: Boolean,
     playback: Playback,
     selected: Source? = null,
-    collected: Boolean = false,
+    collectionAction: CollectionAction = CollectionAction.Save,
     saving: Boolean = false,
     snackbar: SnackbarHostState = remember { SnackbarHostState() },
     action: (ChatAction) -> Unit,
@@ -105,15 +116,16 @@ internal fun ChatContent(
     }
     Column(Modifier.fillMaxSize().background(colors.background)) {
         TopBar(practice.title, { action(ChatAction.Back) }) {
-            IconButton({ action(ChatAction.Settings) }) { Icon(Icons.Default.Settings, "학습 설정") }
+            IconButton({ action(ChatAction.Settings) }) { Icon(Icons.Default.SettingsIcon, "학습 설정") }
         }
         BoxWithConstraints(Modifier.weight(1f)) {
-            val sheetLimit = maxHeight * 0.63f
+            val sheetLimit = maxHeight * 0.78f
             Column {
-                Box(Modifier.weight(1f)) {
+                // A collection confirmation must not intercept taps on the next line.
+                Column(Modifier.weight(1f)) {
                     LazyColumn(
                         state = list,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
                         contentPadding = PaddingValues(horizontal = 17.dp, vertical = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -144,12 +156,15 @@ internal fun ChatContent(
                             )
                         }
                     }
-                    SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+                    SnackbarHost(snackbar, Modifier.align(Alignment.CenterHorizontally))
                 }
                 if (selected == null) {
                     Controls(practice, settings.speed, playback, bookmarked, action)
                 } else {
-                    ExpressionSheet(selected.usage, collected, saving, Modifier.heightIn(max = sheetLimit), action)
+                    ExpressionSheet(
+                        practice.lang, selected.usage, practice.alternatives(selected),
+                        collectionAction, saving, Modifier.heightIn(max = sheetLimit), action,
+                    )
                 }
             }
         }
@@ -172,6 +187,7 @@ private fun Bubble(
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(if (mine) 19.dp else 5.dp, if (mine) 5.dp else 19.dp, 19.dp, 19.dp)
     var revealed by rememberSaveable(settings.mask) { mutableStateOf(false) }
+    val hidden = mine && settings.mask && !revealed
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
@@ -194,14 +210,14 @@ private fun Bubble(
                     .background(if (mine) colors.primaryContainer else colors.surfaceVariant, shape)
                     .padding(horizontal = 15.dp, vertical = 13.dp),
             ) {
-                if (mine && settings.mask && !revealed) {
+                if (hidden) {
                     TextButton({ revealed = true }) { Text("•••　대사 보기") }
                 } else {
                     if (practice.lang == "ja" && settings.furigana && line.reading.isNotBlank()) {
                         Text(
                             line.reading,
                             style = MaterialTheme.typography.labelSmall.copy(localeList = LocaleList("ja")),
-                            color = colors.onSurfaceVariant,
+                            color = if (mine) colors.onPrimaryContainer else colors.onSurfaceVariant,
                         )
                     }
                     OriginalText(practice, index, selected) { action(ChatAction.Select(it)) }
@@ -232,6 +248,14 @@ private fun Bubble(
                         ).padding(6.dp),
                         tint = if (looping) colors.primary else colors.onSurfaceVariant,
                     )
+                }
+                if (!hidden) {
+                    IconButton({ action(ChatAction.Select(practice.wholeLine(index))) }) {
+                        Icon(
+                            Icons.AutoMirrored.Outlined.PlaylistAdd, "문장 전체 담기", Modifier.size(21.dp),
+                            tint = colors.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }
@@ -348,8 +372,10 @@ private fun Controls(
 
 @Composable
 private fun ExpressionSheet(
+    lang: String,
     use: Usage,
-    collected: Boolean,
+    alternatives: List<Source>,
+    collectionAction: CollectionAction,
     saving: Boolean,
     modifier: Modifier,
     action: (ChatAction) -> Unit,
@@ -361,31 +387,49 @@ private fun ExpressionSheet(
         shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
     ) {
         Column(
-            Modifier.verticalScroll(rememberScrollState())
-                .padding(start = 22.dp, end = 22.dp, top = 11.dp, bottom = 23.dp),
+            Modifier.padding(start = 22.dp, end = 22.dp, top = 11.dp, bottom = 23.dp),
         ) {
-            Spacer(
-                Modifier.align(Alignment.CenterHorizontally).padding(bottom = 10.dp)
-                    .size(36.dp, 4.dp).background(MaterialTheme.colorScheme.outlineVariant, CircleShape),
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(use.lemma, Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 36.sp)
-                IconButton({ action(ChatAction.Select(null)) }) { Icon(Icons.Default.Close, "닫기") }
+            val original = LocalTextStyle.current.copy(localeList = LocaleList(lang))
+            val manual = use.sense.startsWith("manual:")
+            val scroll = key(use.sense, use.start, use.end) { rememberScrollState() }
+            Column(Modifier.weight(1f, fill = false).padding(bottom = 12.dp).verticalScroll(scroll)) {
+                Row(verticalAlignment = Alignment.Top) {
+                    Text(
+                        use.surface, Modifier.weight(1f), style = original,
+                        fontWeight = if (manual) FontWeight.Medium else FontWeight.Bold,
+                        fontSize = if (manual) 18.sp else 26.sp,
+                        lineHeight = if (manual) 28.sp else 36.sp,
+                    )
+                    IconButton({ action(ChatAction.Select(null)) }) { Icon(Icons.Default.Close, "닫기") }
+                }
+                val context = if (manual) "문장 뜻 · " else ""
+                Text(context + use.meaning, Modifier.padding(vertical = 4.dp), fontSize = 16.sp)
+                BaseForm(lang, use)
+                Spacer(Modifier.height(12.dp))
+                if (alternatives.isNotEmpty()) {
+                    Text("겹치는 표현", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                    alternatives.forEach { source ->
+                        Column(
+                            Modifier.fillMaxWidth().clickable(role = Role.Button) { action(ChatAction.Select(source)) }
+                                .heightIn(min = 48.dp).padding(vertical = 8.dp),
+                        ) {
+                            Text(source.usage.surface, style = original, fontSize = 16.sp, lineHeight = 23.sp)
+                            Text(source.usage.meaning, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                }
             }
-            if (use.lemma != use.surface) {
-                Text(use.surface, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            val context = if (use.sense.startsWith("manual:")) "문장 뜻 · " else ""
-            Text(context + use.meaning, Modifier.padding(top = 8.dp, bottom = 20.dp), fontSize = 16.sp)
             Button(
                 { action(ChatAction.Save) },
                 Modifier.fillMaxWidth().heightIn(min = 50.dp),
                 enabled = !saving,
                 shape = RoundedCornerShape(15.dp),
             ) {
-                Icon(if (collected) Icons.Default.Check else Icons.Default.Add, null, Modifier.size(18.dp))
+                val icon = if (collectionAction == CollectionAction.Open) Icons.Default.Check else Icons.Default.Add
+                Icon(icon, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(if (collected) "저장한 표현 보기" else "단어장에 담기")
+                Text(collectionAction.label)
             }
         }
     }

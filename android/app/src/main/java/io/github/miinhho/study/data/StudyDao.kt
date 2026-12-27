@@ -1,4 +1,4 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.data
 
 import androidx.room.Dao
 import androidx.room.Embedded
@@ -8,19 +8,35 @@ import androidx.room.Query
 import androidx.room.Relation
 import androidx.room.Transaction
 import androidx.room.Upsert
+import io.github.miinhho.study.model.Folder
+import io.github.miinhho.study.model.Memory
+import io.github.miinhho.study.model.Progress
+import io.github.miinhho.study.model.Word
 import kotlinx.coroutines.flow.Flow
 
 internal data class CollectedWord(
     @Embedded val word: WordRow,
+    val firstPractice: String?,
+    val firstLine: Int?,
+    val firstStart: Int?,
+    val firstEnd: Int?,
     @Relation(parentColumn = "id", entityColumn = "wordId")
     val sources: List<SourceRow>,
     @Relation(parentColumn = "id", entityColumn = "wordId")
     val memories: List<MemoryRow>,
 ) {
     fun model() = with(word) {
+        val ordered = sources.mapTo(ArrayList(sources.size)) { it.source() }
+        if (ordered.size > 1) {
+            val index = ordered.indexOfFirst {
+                it.practiceId == firstPractice && it.line == firstLine &&
+                    it.usage.start == firstStart && it.usage.end == firstEnd
+            }
+            if (index > 0) ordered.add(0, ordered.removeAt(index))
+        }
         Word(
             id, lang, lemma, sense, meaning, collectedAt, day,
-            sources.map { it.source() },
+            ordered,
             memories.firstOrNull { it.memory.direction == "recognition" }?.memory,
         )
     }
@@ -41,6 +57,12 @@ internal data class FolderWithWords(
 
 @Dao
 internal interface StudyDao {
+    @Query("SELECT * FROM sync_target WHERE singleton = 1")
+    suspend fun syncTarget(): SyncTargetRow?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertSyncTarget(row: SyncTargetRow): Long
+
     @Query("SELECT IFNULL(MAX(rowid), 0) FROM practices")
     fun latestPracticeRow(): Flow<Long>
 
@@ -67,8 +89,16 @@ internal interface StudyDao {
     @Upsert
     suspend fun save(row: ProgressRow)
 
+    // Room's relation has no order. The first append to sources belongs to the
+    // original collection, even when a later practice sorts earlier by ID.
     @Transaction
-    @Query("SELECT * FROM words WHERE lang = :lang ORDER BY collectedAt DESC")
+    @Query(
+        """
+        SELECT w.*, s.practiceId AS firstPractice, s.line AS firstLine, s.start AS firstStart, s.end AS firstEnd
+        FROM words w LEFT JOIN sources s ON s.rowid = (SELECT MIN(rowid) FROM sources WHERE wordId = w.id)
+        WHERE w.lang = :lang ORDER BY w.collectedAt DESC
+        """,
+    )
     fun words(lang: String): Flow<List<CollectedWord>>
 
     @Query("SELECT * FROM words WHERE lang = :lang AND lemma = :lemma AND sense = :sense")
@@ -93,9 +123,8 @@ internal interface StudyDao {
     @Query("SELECT * FROM folders WHERE lang = :lang ORDER BY rowid")
     fun folders(lang: String): Flow<List<FolderWithWords>>
 
-    @Transaction
-    @Query("SELECT * FROM folders WHERE id = :id")
-    suspend fun folder(id: String): FolderWithWords?
+    @Query("SELECT lang FROM folders WHERE id = :id")
+    suspend fun folderLanguage(id: String): String?
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun create(row: FolderRow): Long
@@ -107,7 +136,7 @@ internal interface StudyDao {
     suspend fun insert(row: MembershipRow)
 
     @Query("DELETE FROM memberships WHERE folderId = :folderId AND wordId = :wordId")
-    suspend fun remove(folderId: String, wordId: String)
+    suspend fun remove(folderId: String, wordId: String): Int
 
     @Query("SELECT IFNULL(MAX(rowid), 0) FROM events")
     fun latestEventRow(): Flow<Long>
@@ -135,6 +164,40 @@ internal interface StudyDao {
     )
     suspend fun pending(limit: Int, after: String): List<String>
 
+    @Query(
+        """
+        SELECT e.payload FROM outbox o JOIN events e ON e.id = o.id
+        WHERE o.published = 0 AND o.id > :after ORDER BY o.id LIMIT :limit
+        """,
+    )
+    suspend fun unpublished(limit: Int, after: String): List<String>
+
+    @Query("UPDATE outbox SET published = 1 WHERE id IN (:ids) AND published = 0")
+    suspend fun markPublished(ids: List<String>)
+
     @Query("DELETE FROM outbox WHERE id = :id")
     suspend fun acknowledge(id: String)
+
+    @Query("SELECT * FROM generation_settings")
+    fun generationSettings(): Flow<List<GenerationRow>>
+
+    @Query("SELECT * FROM generation_settings WHERE lang = :lang")
+    suspend fun generationSettings(lang: String): GenerationRow?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertGeneration(row: GenerationRow): Long
+
+    // A delayed or replayed update cannot replace a newer setting.
+    @Query("""
+        UPDATE generation_settings SET daily = :daily, unreadLimit = :unreadLimit, at = :at, id = :id
+        WHERE lang = :lang AND (at < :at OR (at = :at AND id < :id))
+    """)
+    suspend fun updateGeneration(lang: String, daily: Int, unreadLimit: Int, at: Long, id: String)
+
+    @Query("""
+        SELECT r.lang AS lang, COUNT(*) AS count FROM practices r
+        LEFT JOIN progress p ON p.practiceId = r.id
+        WHERE p.firstAt IS NULL GROUP BY r.lang
+    """)
+    fun unreadCounts(): Flow<List<UnreadCount>>
 }

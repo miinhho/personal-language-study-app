@@ -1,21 +1,52 @@
-# PC 학습 서비스
+# PC에서 실습 준비하기
 
-Windows PowerShell에서 `backend`를 작업 폴더로 사용한다. Go 버전은 [go.mod](go.mod)를 따르며 SQLite 빌드에는 64비트 C 컴파일러가 필요하다.
+실습을 직접 [가져오거나](#실습-파일-가져오기) [Codex로 생성](#codex로-매일-실습-생성)한다. PC에 저장한 실습은 [동기화 서비스](#전달과-백업)가 기기에 전달한다. 생성과 동기화는 서로 다른 명령이다.
+
+## 빌드와 DB 확인
+
+Windows PowerShell의 `backend` 폴더에서 실행한다. [go.mod](go.mod)에 맞는 Go와 SQLite 빌드용 64비트 C 컴파일러가 필요하다. 사용 중인 실행 파일을 교체할 때는 기존 버전으로 먼저 [백업](RECOVERY.md)하고 서비스를 종료한다.
 
 ```powershell
 $env:Path = "$HOME\scoop\apps\go\current\bin;C:\msys64\ucrt64\bin;$env:Path"
 $env:CGO_ENABLED = '1'
-go test ./...
-go vet ./...
 go build -o bin/study.exe ./cmd/server
-.\bin\study.exe -check
+if ($LASTEXITCODE) { throw '빌드 실패' }
+.\bin\study.exe -db data/demo.sqlite -check
 ```
 
-기본 DB는 `%APPDATA%\language-study\study.sqlite`다. 로컬 실험에는 모든 명령에 같은 `-db data/demo.sqlite`를 추가한다. 첫 실행은 디렉터리를 만들고 내장 Goose 마이그레이션을 적용한다. `-check`가 표시하는 재고는 전송 여부와 무관하게 대화를 한 번도 열지 않은 실습 수다.
+실습 생성·전달 예시는 데모 전용 `data/demo.sqlite`를 쓴다. 생성·전달·백업에서 같은 파일을 지정한다. `-db`를 생략하면 Windows에서 `%APPDATA%\language-study\study.sqlite`를 사용한다. 데모 프로젝트의 `-sync`와 `-serve`에는 `-db`가 필수다.
 
-## 사전 조회와 오프라인 가져오기
+**`-check`도 경로에 파일이 없으면 새 DB를 만든다.** 기존 자료를 확인할 때는 먼저 `Resolve-Path`로 실제 파일을 확인한다. 현재 스키마와 호환되지 않는 미배포 개발 DB는 원본을 보존하고 새 경로에서 시작한다.
 
-[파이프라인](../pipeline/)으로 사전을 구축한 뒤 실행한다. 다른 위치에 구축했다면 `-lexicon`으로 SQLite 파일을 지정한다. 사전은 읽기 전용이다.
+| `-check` 표시 | 확인할 내용 |
+|---|---|
+| `generation recovery: no hold` | 복원에 따른 생성 차단이 없다. |
+| `today=3/21 latest=0/9` | 오늘의 설정은 하루 3편·미열람 상한 21편이다. PC가 받은 설정 중 변경 시점이 가장 늦은 값은 생성 중지·상한 9편이다. 괄호 안은 변경일이고 `default`는 받은 설정이 없다는 뜻이다. |
+| `unread` | PC가 열람을 확인하지 못한 편수다. 아직 전송 중인 실습도 포함된다. |
+| `not started` | 오늘 계획이 아직 없다. `today`는 지금 시작하면 적용할 설정이다. |
+| `2/3 published, 1 remaining, ACP calls=8, default limit=9` | 오늘 계획 3편 중 2편을 발행했다. 자동 생성에 8회를 썼고 기본 한도는 9회다. `-daily-calls`로 따로 정한 한도는 해당 실행에서만 `invocation limit`으로 표시한다. |
+
+## 복원 후 생성 재개
+
+[`-restore`로 복원한 DB](RECOVERY.md)는 생성을 멈춘 상태로 시작한다. 확인 전에는 `-daily`와 `-maintain`이 오류로 종료하며 Codex 호출은 발생하지 않는다. 복원 연습이라면 재개하지 않아도 된다.
+
+1. [복구 확인과 서비스 전환](RECOVERY.md#서비스-전환)을 마치고 복원한 경로 `$recovered`에서 동기화만 실행한다. Android의 **학습 설정 → 새 실습**에서 영어와 일본어를 차례로 열어 **다시 보내기**를 누른다. 값을 바꿨다면 **저장**한다.
+2. 동기화 후 `.\bin\study.exe -db $recovered -check`를 실행한다. 두 언어 모두 `latest`와 기기 값을 대조한다. `default`가 남거나 값이 다르면 먼저 동기화를 확인한다.
+3. **기기에서 확인한 값**을 아래에 입력한다. 영어 하루 3편·미열람 상한 21편은 `3/21`, 일본어 생성 중지·상한 9편은 `0/9`다. 둘 중 하나라도 PC가 받은 값과 다르면 생성 중단을 유지한다.
+
+```powershell
+$en = Read-Host '영어 하루 생성량/미열람 상한'
+$ja = Read-Host '일본어 하루 생성량/미열람 상한'
+.\bin\study.exe -db $recovered -resume-generation -confirm-en $en -confirm-ja $ja
+if ($LASTEXITCODE) { throw '설정 대조 실패' }
+.\bin\study.exe -db $recovered -check
+```
+
+확인은 설정을 바꾸거나 실습을 만들지 않는다. 출력한 `Fresh plans may start after` 날짜가 **지난 뒤** 새 계획부터 시작한다. 확인일, 두 언어의 최신 변경일, 백업에 남은 마지막 계획일 중 가장 늦은 날이 기준이다. 그때까지 `-daily`는 유예 오류를 반환하고 `-maintain`은 다음 날짜를 기다린다. 기존 계획과 미완료 원고는 재실행하지 않는다.
+
+## 사전에서 뜻 찾기
+
+[사전 구축](../pipeline/README.md)을 마치면 기본 경로 `../pipeline/data/lexicon.sqlite`에서 조회할 수 있다. 다른 위치에 구축했다면 `-lexicon`으로 SQLite 파일을 지정한다. 사전은 읽기 전용이다.
 
 ```powershell
 .\bin\study.exe -lang ja -lookup 急ぐ
@@ -23,46 +54,118 @@ go build -o bin/study.exe ./cmd/server
 .\bin\study.exe -lang en -lookup bank -cue river
 .\bin\study.exe -lang en -lookup run -offset 50
 $senses = .\bin\study.exe -lang en -lookup train | ConvertFrom-Json
-$senses | Format-Table id, gloss
+$senses | Format-Table id, lemma, partOfSpeech, gloss
 .\bin\study.exe -lang en -related $senses[0].id
+```
+
+활용형은 원문에 나온 그대로 조회한다. 여러 표제어가 나오면 문장 속 품사와 뜻을 먼저 대조한다. `-cue`에는 같은 언어의 기본형이나 의미 ID를 넣어 후보 순서를 조정한다. 단서 벡터가 없으면 기존 순서를 유지한다. 한 번에 최대 50건을 반환하므로 다음 페이지는 `-offset`을 50씩 늘린다.
+
+MCP의 `lookup`에서도 `offset`과 `cue`를 쓸 수 있다. 사전이 제공하는 품사는 `lookup`의 각 결과에서 `partOfSpeech`, `situations`의 대상 의미에서 `target.partOfSpeech`로 확인한다.
+
+## 실습 파일 가져오기
+
+[실습 계약](../contracts/README.md#원문과-선택-범위)에 맞는 UTF-8 JSON 한 건을 준비한다. 계약 테스트용 예시는 실제 사전 ID와 다를 수 있다.
+
+```powershell
 .\bin\study.exe -db data/demo.sqlite -import ..\data\practice.json
 ```
 
-한 번에 최대 50건을 반환한다. 다음 페이지는 `-offset`을 50씩 늘린다. `-cue`에는 같은 언어의 기본형이나 의미 ID를 넣는다. 단서 벡터가 없으면 기존 순서를 유지한다. MCP의 `lookup`에서도 `offset`과 `cue`를 쓸 수 있다.
+- 파일은 500,000바이트 이내다. 가져올 때 명령줄 옵션 `-lang`은 생략하고 파일의 `lang`에 `en` 또는 `ja`를 지정한다. `mine`으로 두 화자를 구별하고 총 2~20개 발화를 넣는다. 제목, 번역, 표현의 뜻은 한국어로 쓰고 일본어에는 가나 읽기를 넣는다.
+- 발화마다 `uses`를 넣고 용례가 없으면 `[]`로 둔다. 실습 전체에 실제 사전의 `sense`와 `lemma`를 쓰는 용례가 한 개 이상 필요하다. `uses`와 `chunks` 모두 원문의 UTF-16 시작·끝 위치를 지정한다.
+- `id`와 `createdAt`은 생략하면 PC가 발급한다. **`id`를 생략하면 모든 `chunks[].sense`도 생략한다.** ID를 지정해도 구절의 의미 ID는 자동으로 채워진다. 직접 넣을 때는 [구절 ID 규격](../contracts/README.md#원문과-선택-범위)과 정확히 일치해야 한다.
 
-`practice.json`은 직접 준비한 [실습 계약](../contracts/) 형식의 UTF-8 JSON 한 건이다. 파일 크기는 500,000바이트 이내이며 두 화자가 2~20번 발화한다. ID와 생성 시각을 생략하면 PC가 발급한다. 제목·번역·문맥상 의미는 한국어로, 일본어 발화에는 가나 읽기를 넣는다. `uses`에 사전의 의미 ID와 기본형을 함께 넣는다. 원문 범위, 언어, 사전 연결과 대화 중복을 검사하고 SQLite와 전송 대기열에 한 번에 반영한다. 뜻의 문맥 적합성과 대화의 자연스러움은 사람이 추가로 검토한다.
+위 명령은 모델을 호출하지 않는다. 사전과 원문 범위를 확인한 뒤 실습과 전송 대기를 한 번에 저장한다. 직접 가져온 실습은 미열람 수에 포함되고 자동 생성의 발행 실적에는 들어가지 않는다.
 
-## 로컬 동기화와 백업
-
-[Firebase 에뮬레이터](../firebase/)를 시작한다. 한 번 동기화하려면 `-sync`, 계속 수신하고 재시도하려면 `-serve`를 사용한다. 기본 프로젝트는 `demo-study`, 소유자는 `study-owner`다.
-
-```powershell
-$env:FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080'
-.\bin\study.exe -db data/demo.sqlite -sync
-.\bin\study.exe -db data/demo.sqlite -serve
-```
-
-상시 실행은 Ctrl+C로 종료한다. ACK가 확인된 전송 문서는 7일 후 정리 대상이 된다. PC 데이터는 별도로 백업한다. 실행 중에도 `-backup`은 WAL에 기록된 내용까지 포함한 SQLite 사본을 만든다. 원본 DB가 없거나 비어 있으면 중단한다. 대상 폴더를 미리 만들고 접근 권한을 제한한다.
+모델 심사를 원하면 [Codex 연결](#codex로-매일-실습-생성)을 설정한 뒤 처음부터 아래 명령을 쓴다.
 
 ```powershell
-.\bin\study.exe -db data/demo.sqlite -backup "data/backup-$(Get-Date -Format yyyyMMdd-HHmmss).sqlite"
+.\bin\study.exe -db data/demo.sqlite -import ..\data\practice.json -- node.exe $adapter
 ```
 
-복구할 때는 [백업과 복원 절차](RECOVERY.md)에 따라 새 경로로 복원한 뒤 재고를 확인한다.
+파일 검사 후 모델 심사를 한 번 요청한다. 원본을 그대로 승인한 경우에만 저장한다. 교정이 필요하면 파일을 직접 고쳐 다시 가져온다. 이 호출은 자동 생성의 `-daily-calls` 한도와 별도다. 이미 저장한 파일을 다시 심사하면 중복 거부 전에도 호출이 발생할 수 있다.
 
-## Codex로 실습 재고 보충
+## Codex로 매일 실습 생성
 
-관심 분류는 최근에 선택한 서로 다른 실습 최대 24편에서 집계한다. 읽지 않은 실습에 이미 등장하는 의미는 복습 후보에서 제외한다. 같은 DB에서 같은 언어를 동시에 보충하면 한 작업만 생성 요청을 보낸다. 비정상 종료로 잠금이 남으면 최대 5분 후 다시 시도한다.
+실제 생성과 모델 검토에는 Node.js, 로그인된 Codex와 [Codex ACP](https://github.com/agentclientprotocol/codex-acp)가 필요하다. 신뢰하는 어댑터만 사용하고 계정 사용량과 전송 범위를 먼저 확인한다. 사용 중인 계정에 비용이 발생할 수 있다. 에뮬레이터와 단위 테스트에는 이 단계가 필요 없다.
 
-실제 생성은 [Codex ACP](https://github.com/agentclientprotocol/codex-acp)를 설치하고 로그인한 뒤 사용량과 전송 범위를 확인하고 실행한다. 사용 중인 계정에 비용이 발생할 수 있다. 에뮬레이터와 단위 테스트에는 이 단계가 필요 없다.
+Windows PowerShell의 `backend` 폴더에서 설치한다. Codex CLI는 해당 계정으로 로그인해 둔다.
 
 ```powershell
-.\bin\study.exe -lang en -target 5 -- C:\Tools\codex-acp.exe
-.\bin\study.exe -lang ja -target 5 -- C:\Tools\codex-acp.exe
+npm.cmd install --prefix ../data/tools/acp6 --ignore-scripts --omit=optional --no-audit --no-fund @agentclientprotocol/codex-acp@2.18.0
+$env:CODEX_PATH = (Get-Command codex.exe).Source
+$adapter = (Resolve-Path ../data/tools/acp6/node_modules/@agentclientprotocol/codex-acp/dist/index.js).Path
 ```
 
-`--` 다음은 신뢰하는 로컬 어댑터 실행 파일과 인자다. 실제 설치 위치를 쓴다. JS 어댑터는 `node.exe`와 스크립트 절대 경로를 전달한다. 어댑터의 작업 폴더는 별도의 임시 경로다. 서비스는 읽기 전용 세션에 사전 조회와 상황 후보 MCP 도구를 제공하고 권한 요청은 거부한다. 프롬프트에는 최근 실습 제목, 관심 분류, 다시 연습할 의미 ID가 들어간다.
+`--` 다음은 신뢰하는 로컬 어댑터 실행 파일과 인자다. JS 어댑터에는 `node.exe`와 스크립트 절대 경로를 전달한다. 서비스는 임시 작업 폴더를 사용하고 `gpt-6-luna` 모델과 읽기 전용 모드가 확인된 세션에서만 프롬프트를 보낸다. 권한 요청은 거부하고 사전 조회 MCP 도구를 제공한다. 읽기 전용 모드가 어댑터 자체의 모든 도구나 사용자 설정을 격리하지는 않는다. 어댑터와 Codex 설정에 연결된 도구도 확인한다.
 
-목표 수량은 언어별 1~50개다. 생성한 대화에는 발화 4~8개와 한국어 상황 설명이 필요하다. 부족한 수만큼만 호출하고 실패 시 해당 실행을 멈춘다. 유효한 결과는 한 편씩 저장되어 다음 실행에서 이어진다. Windows 작업 스케줄러에서는 실행 프로그램에 `study.exe`의 절대 경로, 시작 위치에 `backend`의 절대 경로를 설정한다. 로그인 시 `-serve`를 시작하고 생성은 별도 일정으로 등록한다. 같은 생성 작업은 중복 실행하지 않는다. 각 작업에 동일한 DB 경로와 사용자 환경을 설정한다.
+외부 모델에 보낼 수 있는 자료인지 먼저 확인한다. 작성자는 최근 상황과 대화의 첫 발화, 학습자가 맡은 대사, 분류별 열람과 어휘 노출 집계, 미열람 실습의 어휘와 사전 정보를 참고한다. 자동 생성 심사에는 최근 상황, 원고 전체, 사전 정보와 PC가 발견한 오류가 포함된다. 직접 가져온 자료도 심사를 요청하거나 이후 실습의 참고 자료로 사용될 수 있다. 개인 DB와 백업은 공개하지 않는다.
 
-운영 전환 시에는 테스트 DB와 분리하고 `FIRESTORE_EMULATOR_HOST`를 해제한 뒤 `-project`와 `-owner`를 지정한다. `demo-`로 시작하는 프로젝트에서만 소유자 기본값을 사용할 수 있다. PC는 Google Application Default Credentials를 사용한다. 실제 알림은 운영 프로젝트에서 `STUDY_FCM=1`로 켜며 공개 `sync` 토픽에 동기화 신호만 전송한다. 서비스 계정 키와 백업 파일은 저장소 밖에 둔다.
+### 오늘 분량 생성하기
+
+Android의 **학습 설정 → 새 실습**에서 언어별로 하루 0~10편(기본 3편), 미열람 상한 1~100편(기본 21편)을 정한다. 0편은 생성 중지다. 설정을 바꾼 날의 다음 날부터 PC가 수신한 값을 새 계획에 반영한다. 최신 값을 적용하려면 생성 전에 동기화와 `-check`를 마친다.
+
+```powershell
+foreach ($lang in 'en','ja') {
+    .\bin\study.exe -db data/demo.sqlite -lang $lang -daily -- node.exe $adapter
+    if ($LASTEXITCODE) { Write-Warning "$lang 발행 상태와 오류를 확인하세요." }
+}
+.\bin\study.exe -db data/demo.sqlite -check
+```
+
+PC의 현지 날짜별로 첫 계획을 확정한다. 예를 들어 하루 3편·상한 21편에 이미 20편이 미열람이면 목표는 1편이다. 자리가 없으면 0편으로 정상 종료한다. [계획](../docs/DOMAIN.md#하루-실습-수량)은 당일에 더 읽어도 늘지 않는다.
+
+[독립 심사](../docs/ARCHITECTURE.md#pc의-실습-생산-과정) 뒤 실습과 전송 대기가 함께 저장돼야 발행 1편으로 센다. `-daily`가 실패하면 해당 명령 직후의 `$LASTEXITCODE`와 `remaining`을 확인한다. 자정이 지나면 전날 미달분을 더 만들지 않는다.
+
+### 매일 자동 실행하기
+
+```powershell
+.\bin\study.exe -db data/demo.sqlite -lang ja -maintain -- node.exe $adapter
+```
+
+영어는 별도 터미널에서 `-lang en`으로 실행한다. 새 터미널에서는 설치 단계를 반복할 필요 없이 `$env:CODEX_PATH`와 `$adapter`만 다시 설정한다. 같은 언어의 생성 프로세스는 한 개만 둔다. 중지할 때는 Ctrl+C를 누른다. 당장 멈추려면 예약 작업도 중지한다. Android에서 하루 0편으로 바꾸는 설정은 익일부터 적용된다.
+
+작업 스케줄러에서는 Codex에 로그인한 계정으로 실행한다. 시작 위치를 `backend`로 설정하고 실행 파일, DB, 사전과 어댑터 경로를 절대 경로로 지정한다. 대화형 셸의 변수는 예약 작업에 전달되지 않으므로 같은 환경을 구성한다.
+
+### 호출 한도와 중단 복구
+
+원고별 호출 횟수를 저장하지 않던 개발 버전에서 진행 중인 계획이 있으면 다음 PC 현지 날짜부터 새 버전을 사용한다. 이미 발행한 실습은 유지된다.
+
+호출 1회는 앱에서 ACP 세션 하나를 시작하기 위한 예약이다. 세션 내부의 모델 추론 횟수, 도구 사용 횟수나 토큰 사용량은 이 한도에 포함하지 않는다.
+
+기본 한도는 미열람 상한까지 반영한 **언어별 당일 계획**에 따라 정한다. 계획이 0편이면 호출하지 않는다. 한 편 이상이면 작성과 심사에 편당 2회, 실패에 대비해 편당 1회(최소 2회)를 더한다.
+
+| 당일 계획 | 작성·심사 | 추가 여유 | 하루 최대 호출 |
+|---|---:|---:|---:|
+| 1편 | 2회 | 2회 | 4회 |
+| 3편 | 6회 | 3회 | 9회 |
+| 10편 | 20회 | 10회 | 30회 |
+
+- 원고 하나에 작성과 심사를 합쳐 최대 3회, 각 단계는 최대 2회까지 호출한다. 심사자가 교정본을 함께 반환하므로 교정에 별도 호출은 없다. 한 번만 남으면 저장된 초안의 심사에만 쓴다. 확정본의 발행을 재시도할 때는 모델을 호출하지 않는다.
+- 한 과제에 대체 원고는 한 편까지 허용한다. [다른 과제를 먼저 처리](../docs/ARCHITECTURE.md#pc의-실습-생산-과정)한 뒤 일일 한도가 남으면 대체 원고를 작성한다.
+- `-daily-calls`를 `--` 앞에 지정하면 해당 실행의 일일 한도를 2~200회로 정할 수 있다. 원고와 과제의 한도는 그대로다. 호출 직전에 차감하므로 통신 실패도 횟수에 포함된다. 같은 날 8회를 쓴 뒤 한도를 10으로 다시 실행하면 최대 2회 더 시도할 수 있다.
+- `-maintain`은 시작 즉시 확인하고 평소 5분마다 확인한다. ACP 장애가 연속되면 30분, 1시간, 이후 2시간 간격으로 재시도하되 다음 날 계획을 위해 자정까지만 기다린다. `-daily`는 원인을 해결한 뒤 같은 날짜·DB·언어로 다시 실행한다.
+
+| 증상 | 조치 |
+|---|---|
+| `daily ACP call limit reached` | 자동 실행은 다음 날짜까지 호출하지 않는다. 먼저 사용량과 미달 원인을 확인한다. 같은 날 계속하려면 기존 프로세스를 종료하고 한도를 늘려 다시 실행한다. |
+| `all remaining assignments exhausted` | 미발행 과제마다 대체 기회까지 썼다. 일일 한도를 높여도 오늘은 추가 작성하지 않는다. [생성 기록](#생성-기록-확인)에서 실패 원인을 확인한다. |
+| `generation provider failed` | ACP 실행 경로, 로그인 상태와 연결을 확인한다. 같은 날 재개하면 저장된 원고와 남은 호출 횟수를 사용한다. |
+| `generation already in progress` | 같은 DB와 언어의 실행 작업을 확인한다. 강제 종료됐다면 마지막 저장 시점부터 최대 8분 동안 점유가 남을 수 있다. |
+| `daily publication incomplete` 또는 `unread limit reached during publication` | 날짜, 남은 편수, 미열람 수를 확인한다. 계획 확정 후 수동 등록으로 자리가 찼으면 실습을 열고 PC에 동기화한 뒤 같은 날 재개한다. |
+| `generation paused after restore` | 자동 실행도 종료된다. [복원 후 생성 재개](#복원-후-생성-재개)에서 언어별 설정을 대조한다. |
+
+### 생성 기록 확인
+
+```powershell
+.\bin\study.exe -db data/demo.sqlite -lang ja -quality-stats
+```
+
+언어별로 최근 발행 기록 100건과 나머지 단계의 최근 출력 합계 500건을 별도로 보관한다. `publishedPractices`는 보관된 발행 기록과 일치하는 실습 수다. [일별 발행 편수와 호출 횟수](../docs/verification.md#실제-생성-품질과-비용-확인)는 따로 확인한다.
+
+심사 결과(`reviewer`)에서 원본 승인(`accepted`), 교정(`corrected`), 반려(`rejected`), 잘못된 응답(`invalidResponses`)을 구분한다. 잘려서 저장된 출력(`truncated`)은 이 네 가지 집계에서 빠진다. `validJson`은 저장된 JSON 형식만 세므로 오류를 기록한 객체도 포함한다.
+
+## 전달과 백업
+
+- [에뮬레이터와 PC 연결](../firebase/README.md#기기와-연결하기)에서 같은 DB로 한 번 전달하거나 계속 수신한다. 생성 프로세스는 전달을 담당하지 않는다.
+- 운영 연결은 [Phase 5 체크리스트](../docs/verification.md#phase-5-체크리스트)를 따른다.
+- [백업과 복원](RECOVERY.md)은 전달 상태와 PC가 이미 받은 학습 기록을 포함한다.

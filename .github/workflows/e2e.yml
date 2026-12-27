@@ -1,0 +1,72 @@
+name: Delivery E2E
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'android/app/src/e2e/**'
+      - 'android/app/src/test/**/sync/**'
+      - 'android/app/src/main/**/SyncWorker.kt'
+      - 'android/app/src/main/**/sync/**'
+      - 'android/app/src/main/**/data/**'
+      - 'android/app/src/main/**/model/**'
+      - 'android/app/build.gradle.kts'
+      - 'backend/cmd/server/**'
+      - 'backend/internal/relay/**'
+      - 'backend/internal/delivery/**'
+      - 'backend/internal/wire/**'
+      - 'backend/internal/database/**'
+      - 'backend/internal/publication/**'
+      - 'backend/internal/importer/**'
+      - 'pipeline/tests/relay_fixture.py'
+      - 'pipeline/src/study_pipeline/lexicon.*'
+      - 'contracts/*.json'
+      - 'firebase/firestore.rules'
+      - 'firebase/firebase.json'
+      - 'firebase/package*.json'
+      - '.github/workflows/e2e.yml'
+permissions:
+  contents: read
+jobs:
+  delivery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-37.0 build-tools;36.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: firebase/package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - run: npm ci
+        working-directory: firebase
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Prepare PC service and shared contract fixtures
+        working-directory: .
+        run: |
+          (cd backend && go build -o bin/study ./cmd/server)
+          PYTHONPATH=pipeline/src python3 pipeline/tests/relay_fixture.py "$RUNNER_TEMP/relay.sqlite"
+      - name: Verify PC recovery and exchange with the Android SDK
+        working-directory: firebase
+        env:
+          STUDY_TEST_LEXICON: ${{ runner.temp }}/relay.sqlite
+        run: |
+          ./node_modules/.bin/firebase emulators:exec --project demo-study --only auth,firestore \
+            'go -C ../backend test -tags=e2e -count=1 -run ^TestEmulator$ ./internal/relay && JAVA_HOME="$JAVA_HOME_21_X64" ../android/gradlew -p ../android -PstudyE2E :app:testDebugUnitTest'

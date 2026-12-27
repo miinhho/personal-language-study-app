@@ -1,4 +1,4 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.books
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -25,6 +25,16 @@ import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.miinhho.study.model.Folder
+import io.github.miinhho.study.model.Line
+import io.github.miinhho.study.model.StudyState
+import io.github.miinhho.study.model.Usage
+import io.github.miinhho.study.model.Word
+import io.github.miinhho.study.model.learnerExample
+import io.github.miinhho.study.model.dueWords
+import io.github.miinhho.study.model.isManual
+import io.github.miinhho.study.ui.BaseForm
+import io.github.miinhho.study.ui.TopBar
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -197,14 +207,17 @@ internal fun WordContent(
     var creating by rememberSaveable(word.id) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp)) {
         val original = LocalTextStyle.current.copy(localeList = LocaleList(Locale(word.lang)))
+        val use = word.original?.usage
+        val surface = use?.surface ?: word.lemma
         if (picking) {
             Text("단어장에 추가", fontSize = 20.sp, fontWeight = FontWeight.Bold)
             LazyColumn(Modifier.weight(1f, fill = false)) {
                 item(key = "lemma", contentType = "lemma") {
                     Text(
-                        word.lemma, Modifier.padding(top = 8.dp), style = original,
+                        surface, Modifier.padding(top = 8.dp), style = original,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    BaseForm(word.lang, use)
                 }
                 itemsIndexed(
                     state.folders, key = { _, item -> item.id }, contentType = { _, _ -> "folder" },
@@ -222,19 +235,27 @@ internal fun WordContent(
                 item(key = "detail", contentType = "detail") {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            word.lemma, Modifier.weight(1f), style = original,
+                            surface, Modifier.weight(1f), style = original,
                             fontSize = 22.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold,
                         )
                         IconButton(onClick = close) { Icon(Icons.Default.Close, "닫기") }
                     }
-                    if (word.meaning.isNotBlank()) Text(word.meaning, fontSize = 17.sp)
+                    val meaning = use?.meaning ?: word.meaning
+                    if (!word.isManual && meaning.isNotBlank()) Text(meaning, fontSize = 17.sp)
+                    BaseForm(word.lang, use)
                     Spacer(Modifier.height(16.dp))
                 }
-                items(
+                itemsIndexed(
                     word.sources,
-                    key = { "${it.practiceId}:${it.line}:${it.usage.start}:${it.usage.end}" },
-                    contentType = { "example" },
-                ) { source ->
+                    key = { _, it -> "${it.practiceId}:${it.line}:${it.usage.start}:${it.usage.end}" },
+                    contentType = { _, _ -> "example" },
+                ) { index, source ->
+                    if (index > 0 && !word.isManual) {
+                        Text(
+                            "${source.usage.surface} · ${source.usage.meaning}", Modifier.padding(bottom = 8.dp),
+                            style = original, fontWeight = FontWeight.Medium,
+                        )
+                    }
                     val line = practices[source.practiceId]?.lines?.getOrNull(source.line)
                     if (line != null) {
                         WordExample(word.lang, line, source.usage)
@@ -246,6 +267,21 @@ internal fun WordContent(
                             contentPadding = PaddingValues(0.dp),
                         ) {
                             Text("원래 대화 보기")
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(16.dp))
+                        }
+                    }
+                }
+                val learnerExample = state.learnerExample(word, word.sources)
+                if (learnerExample != null) {
+                    item(key = "learnerExample", contentType = "action") {
+                        TextButton(
+                            onClick = {
+                                close()
+                                open(learnerExample.practiceId, learnerExample.line)
+                            },
+                            contentPadding = PaddingValues(0.dp),
+                        ) {
+                            Text("내 대사 보기")
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(16.dp))
                         }
                     }
@@ -284,7 +320,8 @@ fun WordExample(lang: String, line: Line, usage: Usage) {
             style = LocalTextStyle.current.copy(localeList = LocaleList(Locale(lang))),
         )
         Text(
-            line.translation, Modifier.padding(top = 7.dp),
+            if (usage.sense.startsWith("manual:")) "문장 뜻 · ${line.translation}" else line.translation,
+            Modifier.padding(top = 7.dp),
             fontSize = 13.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }

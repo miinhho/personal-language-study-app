@@ -59,10 +59,92 @@ func TestV1(t *testing.T) {
 	}
 }
 
+func TestContextualChunks(t *testing.T) {
+	var p Practice
+	fixture(t, "practice", &p)
+	if err := p.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, mutate := range []func(*Usage){
+		func(c *Usage) { c.Sense = "en:arrive" },
+		func(c *Usage) { c.Lemma = "make it" },
+		func(c *Usage) { c.Meaning = "can we make it" },
+		func(c *Usage) { c.Start = 1; c.Sense = "chunk:en-train:0:1:17" },
+		func(c *Usage) {
+			c.Start = 10
+			c.Surface = "make it"
+			c.Lemma = "make it"
+			c.Sense = "chunk:en-train:0:10:17"
+		},
+	} {
+		q := p
+		q.Lines = append([]Line(nil), p.Lines...)
+		q.Lines[0].Chunks = append([]Usage(nil), p.Lines[0].Chunks...)
+		mutate(&q.Lines[0].Chunks[0])
+		if q.Validate() == nil {
+			t.Fatalf("accepted invalid chunk: %+v", q.Lines[0].Chunks[0])
+		}
+	}
+	q := p
+	q.Lines = append([]Line(nil), p.Lines...)
+	q.Lines[0].Chunks = append(append([]Usage(nil), p.Lines[0].Chunks...), p.Lines[0].Chunks[0])
+	if q.Validate() == nil {
+		t.Fatal("accepted duplicate chunk")
+	}
+	q.Lines[0].Chunks = []Usage{p.Lines[0].Chunks[1], p.Lines[0].Chunks[0], p.Lines[0].Chunks[2]}
+	if q.Validate() == nil {
+		t.Fatal("accepted incorrect order for nested chunks")
+	}
+	q.Lines[0].Chunks = append([]Usage(nil), p.Lines[0].Chunks...)
+	for i := range 6 {
+		q.Lines[0].Chunks = append(q.Lines[0].Chunks, p.Lines[0].Chunks[i%3])
+	}
+	if q.Validate() == nil {
+		t.Fatal("accepted more than eight chunks")
+	}
+}
+
+func TestFolderChangesAreIndividualOperations(t *testing.T) {
+	base := Event{ID: "event", Lang: "en", At: 1, Day: "2026-12-27"}
+	for _, tc := range []struct {
+		event Event
+		valid bool
+	}{
+		{Event{Kind: "folder", Folder: &Folder{ID: "f", Name: "여행", WordIDs: []string{}}}, true},
+		{Event{Kind: "folder", Folder: &Folder{ID: "f", Name: "여행", WordIDs: []string{"w"}}}, true},
+		{Event{Kind: "folder", Folder: &Folder{ID: "f", Name: "여행", WordIDs: []string{"w", "x"}}}, false},
+		{Event{Kind: "folder", Folder: &Folder{ID: "f", Name: "여행"}}, false},
+		{Event{Kind: "deleteFolder", FolderID: "f"}, true},
+		{Event{Kind: "deleteFolder", Folder: &Folder{ID: "f", Name: "여행", WordIDs: []string{}}}, false},
+		{Event{Kind: "addMember", FolderID: "f", WordID: "w"}, true},
+		{Event{Kind: "removeMember", FolderID: "f", WordID: "w"}, true},
+		{Event{Kind: "addMember", FolderID: "f"}, false},
+		{Event{Kind: "removeMember", WordID: "w"}, false},
+		{Event{Kind: "addMember", FolderID: "f", WordID: "w", Folder: &Folder{ID: "f"}}, false},
+	} {
+		e := tc.event
+		e.ID, e.Lang, e.At, e.Day = base.ID, base.Lang, base.At, base.Day
+		if err := e.Validate(); (err == nil) != tc.valid {
+			t.Errorf("%+v valid=%v: %v", e, tc.valid, err)
+		}
+	}
+}
+
+func TestDictionaryUsesCannotImpersonateManualSelections(t *testing.T) {
+	var p Practice
+	fixture(t, "practice", &p)
+	for _, sense := range []string{"manual:en-train:0:10:17", "chunk:en-train:0:10:17"} {
+		p.Lines[0].Uses[0].Sense = sense
+		if p.Validate() == nil {
+			t.Fatalf("accepted reserved sense %q", sense)
+		}
+	}
+}
+
 func TestFirestoreDocumentIDs(t *testing.T) {
 	var p Practice
 	var e Event
-	fixture(t, "practice", &p)
+	fixture(t, "practice-ja", &p)
 	fixture(t, "event", &e)
 	for _, id := range []string{"___", "__train_", "train__", strings.Repeat("x", 128)} {
 		p.ID, e.ID, e.PracticeID, e.Progress.PracticeID = id, id, id, id
@@ -98,6 +180,14 @@ func TestDecodeEventMatchesSQLiteFieldNames(t *testing.T) {
 	}
 }
 
+func TestProgressDefaultsToStart(t *testing.T) {
+	e, err := DecodeEvent([]byte(`{"id":"pos","kind":"position","lang":"en","at":1780000000000,
+		"day":"2026-05-28","practiceId":"train","progress":{"practiceId":"train"}}`))
+	if err != nil || e.Validate() != nil || e.Progress.Line != 0 || e.Progress.Offset != 0 {
+		t.Fatalf("invalid default playback position: %+v, %v", e.Progress, err)
+	}
+}
+
 func TestMemorySnapshots(t *testing.T) {
 	var e Event
 	fixture(t, "collect-ja", &e)
@@ -126,5 +216,51 @@ func TestMemorySnapshots(t *testing.T) {
 	e.Rating = 1
 	if e.Validate() == nil {
 		t.Fatal("accepted inconsistent grade")
+	}
+}
+
+func TestGenerationSettings(t *testing.T) {
+	var fixtureEvent Event
+	fixture(t, "generation", &fixtureEvent)
+	if err := fixtureEvent.Validate(); err != nil || fixtureEvent.Generation == nil ||
+		fixtureEvent.Generation.Daily != 0 || fixtureEvent.Generation.UnreadLimit != 20 {
+		t.Fatalf("invalid fixture: %+v, %v", fixtureEvent, err)
+	}
+	const prefix = `{"id":"settings","kind":"generation","lang":"en","at":1798156800000,"day":"2026-12-25","generation":`
+	for _, settings := range []string{
+		`{"daily":0,"unreadLimit":1}`,
+		`{"daily":10,"unreadLimit":100}`,
+	} {
+		e, err := DecodeEvent([]byte(prefix + settings + "}"))
+		if err != nil || e.Validate() != nil {
+			t.Fatalf("rejected %s: %v, %v", settings, err, e.Validate())
+		}
+	}
+	for _, tail := range []string{
+		`null}`, `{}}`, `{"unreadLimit":20}}`, `{"daily":0}}`,
+		`{"daily":null,"unreadLimit":20}}`, `{"daily":0,"unreadLimit":null}}`,
+		`{"daily":-1,"unreadLimit":20}}`, `{"daily":11,"unreadLimit":20}}`,
+		`{"daily":1,"unreadLimit":0}}`, `{"daily":1,"unreadLimit":101}}`,
+		`{"daily":1.5,"unreadLimit":20}}`, `{"daily":0,"unreadLimit":20,"extra":0}}`,
+		`{"daily":0,"daily":1,"unreadLimit":20}}`,
+		`{"Daily":0,"unreadLimit":20}}`,
+		`{"daily":0,"unreadLimit":20},"rating":0}`,
+		`{"daily":0,"unreadLimit":20},"practiceId":""}`,
+		`{"daily":0,"unreadLimit":20},"progress":null}`,
+	} {
+		e, err := DecodeEvent([]byte(prefix + tail))
+		if err == nil && e.Validate() == nil {
+			t.Fatalf("accepted invalid generation event: %s", tail)
+		}
+	}
+	e := fixtureEvent
+	e.Kind, e.PracticeID, e.Progress = "position", "p", &Progress{PracticeID: "p"}
+	if e.Validate() == nil {
+		t.Fatal("accepted generation settings on another event")
+	}
+	e = fixtureEvent
+	e.Progress = &Progress{}
+	if e.Validate() == nil {
+		t.Fatal("accepted unrelated progress on generation event")
 	}
 }

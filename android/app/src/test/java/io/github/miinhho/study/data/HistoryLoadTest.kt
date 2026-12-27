@@ -1,8 +1,18 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.data
 
 import android.app.Application
 import androidx.room.Room
 import androidx.room.withTransaction
+import io.github.miinhho.study.books.BookHistory
+import io.github.miinhho.study.model.Event
+import io.github.miinhho.study.model.Fsrs
+import io.github.miinhho.study.model.Memory
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Progress
+import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.StudyState
+import io.github.miinhho.study.model.validate
+import io.github.miinhho.study.sync.withTestId
 import java.io.File
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -42,11 +52,13 @@ class HistoryLoadTest {
             val at = day.atTime(if (index % 2 == 0) 9 else 18, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
             val id = "train-$index"
             val word = "word-$index"
-            val line = template.lines.first()
+            val conversation = template.withTestId(id)
+            val line = conversation.lines.first()
             val use = line.uses.single().copy(sense = "sense-$index")
-            val practice = template.copy(
-                id = id, createdAt = at, lines = listOf(line.copy(uses = listOf(use)), template.lines.last()),
+            val practice = conversation.copy(
+                createdAt = at, lines = listOf(line.copy(uses = listOf(use))) + conversation.lines.drop(1),
             )
+            practice.validate()
             dao.insert(PracticeRow(id, "en", at, json.encodeToString(practice)))
             val opening = Progress(id, firstAt = at, lastAt = at)
             val event = Event("open-$id", "en", "open", at, day.toString(), practiceId = id, progress = opening)

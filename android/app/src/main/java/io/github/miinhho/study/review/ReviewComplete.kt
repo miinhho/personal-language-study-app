@@ -1,4 +1,4 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.review
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing

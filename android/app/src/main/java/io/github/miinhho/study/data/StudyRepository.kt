@@ -1,6 +1,17 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.data
 
 import androidx.room.withTransaction
+import io.github.miinhho.study.model.Event
+import io.github.miinhho.study.model.Folder
+import io.github.miinhho.study.model.GenerationSettings
+import io.github.miinhho.study.model.Fsrs
+import io.github.miinhho.study.model.Memory
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Progress
+import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.StudyState
+import io.github.miinhho.study.model.expressions
+import io.github.miinhho.study.model.validate
 import java.time.Instant
 import java.time.ZoneId
 import java.util.UUID
@@ -13,12 +24,26 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 
 @Singleton
 class StudyRepository @Inject constructor(private val db: StudyDatabase) {
     private val dao = db.study()
     private val json = Json { encodeDefaults = true }
+    private val generationChanges = Mutex()
+
+    // The first authenticated destination owns all existing and future data.
+    // The transaction also serializes concurrent workers attempting to bind.
+    internal suspend fun bindSyncTarget(project: String, owner: String): Boolean {
+        require(project.isNotBlank() && owner.isNotBlank())
+        return db.withTransaction {
+            dao.insertSyncTarget(SyncTargetRow(project = project, owner = owner))
+            val target = checkNotNull(dao.syncTarget())
+            target.project == project && target.owner == owner
+        }
+    }
 
     // Both tables are append-only. A rowid cursor lives only for this subscription,
     // never in persistent storage. Late arrivals can have older or equal timestamps.
@@ -32,10 +57,14 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
         lastRow.distinctUntilChanged().collect { through ->
             val additions = read(cursor ?: 0L, through)
             if (cursor == null || additions.isNotEmpty()) {
+                // Most writes append a single current event. Only sort if the
+                // new rows could interleave with the ordered history.
+                val prepend = additions.size == 1 &&
+                    (snapshot.isEmpty() || timestamp(additions.first()) >= timestamp(snapshot.first()))
                 snapshot = buildList(additions.size + snapshot.size) {
                     addAll(additions)
                     addAll(snapshot)
-                    sortByDescending(timestamp)
+                    if (!prepend) sortByDescending(timestamp)
                 }
                 emit(snapshot)
             }
@@ -55,6 +84,10 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
         }, Event::at),
     ) { practices, progress, words, folders, events ->
         StudyState(lang, practices, progress, words, folders, events)
+    }.combine(dao.generationSettings()) { state, rows ->
+        state.copy(generationSettings = rows.associate { it.lang to it.model() })
+    }.combine(dao.unreadCounts()) { state, counts ->
+        state.copy(unreadCounts = counts.associate { it.lang to it.count })
     }.flowOn(Dispatchers.Default)
 
     suspend fun receive(practice: Practice) {
@@ -69,10 +102,16 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
         }
     }
 
-    suspend fun pending(limit: Int = 100, after: String = ""): List<Event> {
+    suspend fun pending(limit: Int = 100, after: String = "", onlyNew: Boolean = false): List<Event> {
         require(limit > 0)
-        return dao.pending(limit, after).map { json.decodeFromString<Event>(it) }
+        val payloads = if (onlyNew) dao.unpublished(limit, after) else dao.pending(limit, after)
+        return payloads.map { json.decodeFromString<Event>(it) }
     }
+
+    internal suspend fun markPublished(ids: List<String>) = dao.markPublished(ids)
+
+    // Events are append-only, so ACKs do not trigger another sync.
+    internal fun eventChanges(): Flow<Long> = dao.latestEventRow().distinctUntilChanged()
 
     suspend fun acknowledge(id: String) = dao.acknowledge(id)
 
@@ -88,6 +127,34 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
         dao.insert(EventRow(event.id, event.lang, event.kind, event.at, json.encodeToString(event)))
         dao.insert(OutboxRow(event.id))
     }
+
+    /** Commit the preference and its outbox event together, including while offline. */
+    suspend fun changeGeneration(
+        lang: String,
+        sendUnchanged: Boolean = false,
+        transform: GenerationSettings.() -> GenerationSettings,
+    ) =
+        generationChanges.withLock {
+            require(lang == "en" || lang == "ja")
+            db.withTransaction {
+                val previous = dao.generationSettings(lang)
+                val old = previous?.model() ?: GenerationSettings()
+                val next = old.transform()
+                // Explicit recovery must create a new event even for a fresh install's defaults.
+                if (next == old && !sendUnchanged) return@withTransaction
+                val now = Instant.now()
+                // Persist the clock with the setting, so same-millisecond edits and
+                // clock rollback remain ordered across process restarts.
+                val at = maxOf(now.toEpochMilli(), previous?.let { Math.addExact(it.at, 1L) } ?: Long.MIN_VALUE)
+                val id = UUID.randomUUID().toString()
+                val day = now.atZone(ZoneId.systemDefault()).toLocalDate().toString()
+                val row = GenerationRow(lang, next.daily, next.unreadLimit, at, id)
+                if (dao.insertGeneration(row) == -1L) {
+                    dao.updateGeneration(lang, next.daily, next.unreadLimit, at, id)
+                }
+                record(Event(id, lang, "generation", at, day, generation = next))
+            }
+        }
 
     suspend fun open(practiceId: String, line: Int? = null) = db.withTransaction {
         val practice = practice(practiceId)
@@ -148,7 +215,7 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
         require(source.practiceId == id && source.line in lines.indices)
         val line = lines[source.line]
         val usage = source.usage
-        if (usage in line.uses) return
+        if (usage in line.expressions) return
         with(usage) {
             require(sense == "manual:$id:${source.line}:$start:$end")
             require(start >= 0 && start < end && end <= line.text.length)
@@ -188,23 +255,21 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
     }
 
     suspend fun deleteFolder(folderId: String) = db.withTransaction {
-        val folder = dao.folder(folderId) ?: return@withTransaction
+        val lang = dao.folderLanguage(folderId) ?: return@withTransaction
         dao.deleteFolder(folderId)
-        record(event(folder.folder.lang, "deleteFolder").copy(folder = folder.model()))
+        record(event(lang, "deleteFolder").copy(folderId = folderId))
     }
 
     suspend fun toggle(folderId: String, wordId: String) = db.withTransaction {
-        val folder = dao.folder(folderId) ?: return@withTransaction
-        require(dao.wordLanguage(wordId) == folder.folder.lang)
-        val members = folder.words.toMutableSet()
-        if (members.remove(wordId)) {
-            dao.remove(folderId, wordId)
+        val lang = dao.folderLanguage(folderId) ?: return@withTransaction
+        require(dao.wordLanguage(wordId) == lang)
+        val kind = if (dao.remove(folderId, wordId) == 1) {
+            "removeMember"
         } else {
             dao.insert(MembershipRow(folderId, wordId))
-            members.add(wordId)
+            "addMember"
         }
-        val snapshot = Folder(folderId, folder.folder.name, members)
-        record(event(folder.folder.lang, "folder").copy(folder = snapshot))
+        record(event(lang, kind).copy(folderId = folderId, wordId = wordId))
     }
 
     suspend fun grade(wordId: String, rating: Int) = db.withTransaction {

@@ -8,8 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
-	"github.com/pressly/goose/v3"
 )
 
 // Backup includes committed WAL changes without opening the source for migration.
@@ -77,6 +75,9 @@ func snapshot(ctx context.Context, source, destination string, restore bool) err
 }
 
 func studySchema(ctx context.Context, db *sql.DB) error {
+	if err := rejectDictionary(ctx, db); err != nil {
+		return err
+	}
 	// Resolve the original schema before asking Goose for a version. A foreign
 	// file must never trigger initialization of a migration table.
 	rows, err := db.QueryContext(ctx, `SELECT
@@ -87,16 +88,23 @@ func studySchema(ctx context.Context, db *sql.DB) error {
         x.practice, x.line, x.start_unit, x.end_unit, x.surface, x.lemma, x.sense, x.meaning,
         o.id, o.payload, o.created_at, o.acked_at, o.attempts, o.next_attempt,
         e.id, e.payload, e.received_at, e.kind, e.lang, e.occurred_at, e.practice, e.word,
-        g.id, g.version_id, g.is_applied, g.tstamp
+        g.id, g.version_id, g.is_applied, g.tstamp,
+        c.practice, c.line, c.start_unit, c.end_unit, c.surface, c.lemma, c.sense, c.meaning,
+        l.lang, l.owner, l.expires_at, r.lang, r.payload,
+        b.lang, b.day, b.calls, h.id, h.lang, h.run_id, h.stage, h.payload, h.truncated, h.created_at,
+        d.lang, d.day, d.daily, d.unread_limit, d.assignments, d.published,
+        f.singleton, f.project, f.uid, z.singleton, z.resume_after
         FROM situations s, practices p, tags t, utterances u, usages x,
-             outbox o, events e, goose_db_version g LIMIT 0`)
+             outbox o, events e, goose_db_version g, chunks c, refill_leases l,
+             pending_reviews r, daily_call_budget b, generation_history h,
+             daily_plans d, relay_binding f, generation_recovery z LIMIT 0`)
 	if err != nil {
-		return err
+		return fmt.Errorf("unrecognized study data, preserve the original and select a compatible database: %w", err)
 	}
 	if err := rows.Close(); err != nil {
 		return err
 	}
-	provider, err := goose.NewProvider(goose.DialectSQLite3, db, migrations)
+	provider, err := migrationProvider(db)
 	if err != nil {
 		return err
 	}
@@ -105,14 +113,7 @@ func studySchema(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	if current < 1 || current > latest {
-		return fmt.Errorf("unsupported migration version %d (latest %d)", current, latest)
-	}
-	if current >= 2 {
-		rows, err := db.QueryContext(ctx, "SELECT lang, owner, expires_at FROM refill_leases LIMIT 0")
-		if err != nil {
-			return err
-		}
-		return rows.Close()
+		return fmt.Errorf("unsupported study database version %d (latest %d), preserve the original and select a compatible database", current, latest)
 	}
 	return nil
 }
@@ -128,7 +129,11 @@ func prepareSnapshot(ctx context.Context, path string, restore bool) error {
 			return err
 		}
 		// A lease belongs to a process using the source, never the new copy.
+		// Pending reviews remain available for a new lease holder to resume.
 		if _, err := db.ExecContext(ctx, "DELETE FROM refill_leases"); err != nil {
+			return err
+		}
+		if _, err := db.ExecContext(ctx, "INSERT OR REPLACE INTO generation_recovery(singleton,resume_after) VALUES(1,NULL)"); err != nil {
 			return err
 		}
 	}

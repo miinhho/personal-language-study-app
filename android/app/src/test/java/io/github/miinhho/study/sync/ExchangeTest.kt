@@ -1,7 +1,16 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.sync
 
 import android.app.Application
 import androidx.room.Room
+import io.github.miinhho.study.data.EventRow
+import io.github.miinhho.study.data.OutboxRow
+import io.github.miinhho.study.data.StudyDatabase
+import io.github.miinhho.study.data.StudyRepository
+import io.github.miinhho.study.model.Event
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.validate
+import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.Usage
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.flow.first
@@ -27,6 +36,98 @@ class ExchangeTest {
     private val sample = Envelope("en-train", 1, File("../../contracts/practice.json").readText(), false)
 
     @After fun close() = db.close()
+
+    @Test fun changingFixtureIdRekeysEveryChunk() {
+        val original = Json.decodeFromString<Practice>(requireNotNull(sample.payload))
+        val changed = original.withTestId("fresh")
+        changed.validate()
+        val chunks = changed.lines.flatMap { it.chunks }
+        assertTrue(chunks.isNotEmpty())
+        assertTrue(chunks.all { it.sense.startsWith("chunk:fresh:") })
+        original.validate()
+    }
+
+    @Test fun nonKoreanChunkIsNotStoredOrAcknowledged() = runBlocking {
+        val practice = Json.decodeFromString<Practice>(requireNotNull(sample.payload)).withTestId("bad-chunk")
+        val lines = practice.lines.map { line ->
+            line.copy(chunks = line.chunks.map { it.copy(meaning = "translation") })
+        }
+        val message = sample.copy(id = practice.id, payload = Json.encodeToString(practice.copy(lines = lines)))
+        val relay = FakeRelay(listOf(message, sample))
+        assertFalse(exchange(local, relay))
+        assertEquals(setOf(sample.id), relay.acks)
+        assertEquals(listOf(sample.id), local.observe("en").first().practices.map { it.id })
+    }
+
+    @Test fun duplicateNamesAndQuotedScalarsAreRejectedBeforeStorage() = runBlocking {
+        fun invalid(id: String, key: String, replacement: String): Envelope {
+            val payload = requireNotNull(sample.payload).replace(sample.id, id)
+            require(key in payload)
+            return sample.copy(id = id, payload = payload.replace(key, replacement))
+        }
+        val relay = FakeRelay(listOf(
+            invalid("bad-title", "\"title\":", "\"title\":\"other\",\"title\":"),
+            invalid("bad-start", "\"start\":", "\"st\\u0061rt\":0,\"start\":"),
+            invalid("quoted-speaker", "false", "\"false\""),
+            invalid("nonstandard-speaker", "false", "FALSE"),
+            invalid("quoted-time", "1780000000000", "\"1780000000000\""),
+            invalid("quoted-start", "\"start\": 10", "\"start\": \"10\""),
+            invalid("quoted-end", "\"end\": 17", "\"end\": \"17\""),
+            invalid("reserved-sense", "en:arrive", "manual:other:0:10:17"),
+            sample.copy(id = "bad-json", payload = "{\"lines\":["),
+            sample,
+        ))
+        assertFalse(exchange(local, relay))
+        assertEquals(setOf(sample.id), relay.acks)
+        assertEquals(listOf(sample.id), local.observe("en").first().practices.map { it.id })
+    }
+
+    private suspend fun enqueue(event: Event) {
+        db.study().insert(EventRow(event.id, event.lang, event.kind, event.at, Json.encodeToString(event)))
+        db.study().insert(OutboxRow(event.id))
+    }
+
+    private fun lookup(length: Int): Event {
+        val form = "駅".repeat(length)
+        val usage = Usage(0, form.length, form, form, "manual:station:0:0:${form.length}", "역")
+        return Event(
+            "lookup", "ja", "lookup", 1, "1970-01-01", practiceId = "station",
+            source = Source("station", 0, usage),
+        )
+    }
+
+    @Test fun oversizedEventStaysPendingWithoutBlockingLaterEvents() = runBlocking {
+        enqueue(lookup(180_000))
+        enqueue(lookup(1).copy(id = "next"))
+        val relay = FakeRelay(emptyList())
+        assertTrue(runCatching { exchange(local, relay) }.exceptionOrNull() is OversizedEvent)
+        assertEquals(setOf("next"), relay.events.keys)
+        relay.events.replaceAll { _, value -> value.copy(acked = true) }
+        assertTrue(runCatching { exchange(local, relay) }.exceptionOrNull() is OversizedEvent)
+        assertEquals("lookup", local.pending().single().id)
+    }
+
+    @Test fun largeUtf8EventsSplitWithinAPageAndResumeAfterPartialPublication() = runBlocking {
+        val lookup = lookup(130_000)
+        repeat(PAGE_SIZE) { enqueue(lookup.copy(id = "lookup-$it")) }
+        enqueue(Json.decodeFromString<Event>(File("../../contracts/event.json").readText()).copy(id = "z"))
+
+        val relay = FakeRelay(emptyList())
+        relay.failAfterPublish = true
+        assertTrue(runCatching { exchange(local, relay) }.exceptionOrNull() is IOException)
+        assertTrue(relay.events.size in 1 until PAGE_SIZE)
+        assertEquals(PAGE_SIZE + 1, local.pending().size)
+        relay.events.replaceAll { _, value -> value.copy(acked = true) }
+        val confirmed = relay.events.size
+        relay.failAfterPublish = false
+        assertTrue(exchange(local, relay))
+        assertEquals(PAGE_SIZE + 1, relay.events.size)
+        assertTrue("z" in relay.events)
+        assertEquals(PAGE_SIZE + 1 - confirmed, local.pending().size)
+        relay.events.replaceAll { _, value -> value.copy(acked = true) }
+        assertTrue(exchange(local, relay))
+        assertTrue(local.pending().isEmpty())
+    }
 
     @Test fun disconnectAfterCommitReplaysPracticeAndPreservesUnconfirmedEvents() = runBlocking {
         val relay = FakeRelay(listOf(sample))
@@ -55,10 +156,15 @@ class ExchangeTest {
     }
 
     @Test fun unsupportedDocumentsAndOutstandingAcksDoNotStarveLaterPages() = runBlocking {
-        val invalid = List(PAGE_SIZE) { sample.copy(id = "bad-$it", version = 2) }
+        // Every payload must otherwise be valid. An ID mismatch also prevents an ACK.
+        val invalid = List(PAGE_SIZE) {
+            val id = "bad-$it"
+            sample.copy(id = id, version = 2, payload = requireNotNull(sample.payload).replace(sample.id, id))
+        }
         val relay = FakeRelay(invalid + sample.copy(id = "different") + sample)
         assertFalse(exchange(local, relay))
         assertEquals(setOf(sample.id), relay.acks)
+        assertEquals(listOf(sample.id), local.observe("en").first().practices.map { it.id })
         repeat(PAGE_SIZE + 1) { local.open(sample.id) }
         exchange(local, relay)
         assertEquals(PAGE_SIZE + 1, relay.events.size)
@@ -67,6 +173,57 @@ class ExchangeTest {
         exchange(local, relay)
         assertTrue(local.pending().isEmpty())
         assertEquals(PAGE_SIZE + 1, local.observe("en").first().events.size)
+    }
+
+    @Test fun uploadingActivityCannotClearAnUnresolvedIncomingDocument() = runBlocking {
+        val messages = mutableListOf(sample.copy(version = 2))
+        val relay = FakeRelay(messages)
+        val status = SyncStatus()
+        val warning = "일부 자료의 형식이나 버전을 확인하세요"
+
+        status.transfer(local, relay, onlyNew = false)
+        assertEquals(warning, status.text.value)
+        assertTrue(relay.acks.isEmpty())
+
+        local.changeGeneration("ja") { copy(daily = 1) }
+        status.show("동기화 대기 중")
+        assertTrue(status.text.value.contains(warning))
+        status.transfer(local, relay, onlyNew = true)
+        assertEquals(1, relay.events.size)
+        assertTrue(relay.acks.isEmpty())
+        assertEquals("$warning\nPC 확인 대기 중", status.text.value)
+
+        messages[0] = sample
+        relay.events.replaceAll { _, event -> event.copy(acked = true) }
+        status.transfer(local, relay, onlyNew = false)
+        assertEquals(setOf(sample.id), relay.acks)
+        assertTrue(local.pending().isEmpty())
+        assertEquals("동기화 완료", status.text.value)
+    }
+
+    @Test fun newActivitySkipsPublishedEventsButFullSyncRestoresMissingDocumentsAndAcceptsAcks() = runBlocking {
+        val relay = FakeRelay(listOf(sample))
+        assertTrue(exchange(local, relay))
+        repeat(PAGE_SIZE + 1) { local.open(sample.id) }
+        relay.failAfterPublish = true
+        assertTrue(runCatching { publishPending(local, relay, onlyNew = true) }.exceptionOrNull() is IOException)
+        assertEquals(PAGE_SIZE + 1, local.pending(onlyNew = true).size)
+        relay.failAfterPublish = false
+        assertTrue(publishPending(local, relay, onlyNew = true))
+        assertTrue(local.pending(onlyNew = true).isEmpty())
+        val original = relay.events.toMap()
+        assertEquals(PAGE_SIZE + 1, original.size)
+        relay.events.clear()
+        local.bookmark(sample.id)
+        val fresh = local.pending(onlyNew = true).single()
+        assertTrue(publishPending(local, relay, onlyNew = true))
+        assertEquals(setOf(fresh.id), relay.events.keys)
+        assertEquals(PAGE_SIZE + 2, local.pending().size)
+        assertTrue(exchange(local, relay))
+        assertEquals(original, relay.events - fresh.id)
+        relay.events.replaceAll { _, value -> value.copy(acked = true) }
+        assertTrue(exchange(local, relay))
+        assertTrue(local.pending().isEmpty())
     }
 
     @Test fun changedPracticeWithExistingIdDoesNotReplaceOrAcknowledgeTheOriginal() = runBlocking {
@@ -95,6 +252,7 @@ class ExchangeTest {
         }
 
         override suspend fun publish(events: List<Envelope>): List<Envelope> {
+            assertTrue(events.sumOf { requireNotNull(it.payload).encodeToByteArray().size } <= 8_000_000)
             val previous = events.mapNotNull { this.events.putIfAbsent(it.id, it) }
             if (failAfterPublish) throw IOException()
             return previous

@@ -1,17 +1,14 @@
-name: Firebase relay
+name: Firestore rules
 
 on:
   pull_request:
     paths:
       - 'firebase/**'
-      - 'contracts/**'
-      - 'backend/**'
       - '.github/workflows/firebase.yml'
   push:
+    branches: [main]
     paths:
       - 'firebase/**'
-      - 'contracts/**'
-      - 'backend/**'
       - '.github/workflows/firebase.yml'
 
 permissions:
@@ -26,10 +23,6 @@ jobs:
         working-directory: firebase
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: backend/go.mod
-          cache-dependency-path: backend/go.sum
       - uses: actions/setup-java@v5
         with:
           distribution: temurin

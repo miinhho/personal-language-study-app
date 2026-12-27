@@ -1,52 +1,231 @@
-# DESIGN.md · Android 제품 디자인
+---
+version: alpha
+name: 언어 공부
+description: 영어와 일본어 대화에서 표현을 골라 담고 원문으로 복습하는 Android 앱
+colors:
+  white: "#FFFFFF"
+  en:
+    background: "#FCFCFB"
+    ink: "#1E2630"
+    muted: "#606C78"
+    primary: "#245894"
+    mine: "#E4EDF8"
+    on-mine: "#17385E"
+    partner: "#EEF0F3"
+    selection: "#C7D9EC"
+    panel: "#F0F5FA"
+    divider: "#E5E8E9"
+    heat-1: "#DAE7F6"
+    heat-2: "#A7C7E9"
+    heat-3: "#6297CC"
+  ja:
+    background: "#FDFBF8"
+    ink: "#302723"
+    muted: "#736963"
+    primary: "#A3422C"
+    mine: "#F8E4DC"
+    on-mine: "#6A3025"
+    partner: "#F0EEEB"
+    selection: "#EDCDBD"
+    panel: "#FAF0E9"
+    divider: "#EEE6E1"
+    heat-1: "#F6DFD0"
+    heat-2: "#EDB89D"
+    heat-3: "#D9825E"
+typography:
+  page:
+    fontFamily: sans-serif
+    fontSize: 29px
+    fontWeight: 700
+    lineHeight: 38px
+    letterSpacing: -0.55px
+  cover:
+    fontFamily: sans-serif
+    fontSize: 23px
+    fontWeight: 700
+    lineHeight: 31px
+    letterSpacing: -0.45px
+  body:
+    fontFamily: sans-serif
+    fontSize: 16px
+    lineHeight: 25px
+    letterSpacing: 0px
+  supporting:
+    fontFamily: sans-serif
+    fontSize: 14px
+    lineHeight: 22px
+    letterSpacing: 0px
+  dialogue-en:
+    fontFamily: sans-serif
+    fontSize: 18px
+    fontWeight: 500
+    lineHeight: 28px
+  dialogue-ja:
+    fontFamily: sans-serif
+    fontSize: 18px
+    fontWeight: 500
+    lineHeight: 31px
+  translation:
+    fontFamily: sans-serif
+    fontSize: 13px
+    lineHeight: 21px
+  review:
+    fontFamily: sans-serif
+    fontSize: 34px
+    fontWeight: 700
+    lineHeight: 51px
+spacing:
+  heat-gap: 4px
+  translation-gap: 5px
+  category-gap: 10px
+  item-gap: 12px
+  bubble-inline: 15px
+  bubble-block: 13px
+  chat-gutter: 17px
+  gutter: 21px
+  sheet-gutter: 22px
+rounded:
+  speaker: 5px
+  action: 15px
+  category: 17px
+  bubble: 19px
+  cover: 23px
+  sheet: 26px
+motion:
+  navigate:
+    duration: 160ms
+  complete:
+    duration: 1000ms
+    timingFunction: linear
+  reduced:
+    duration: 0ms
+components:
+  selection-en:
+    backgroundColor: "{colors.en.selection}"
+    typography: "{typography.dialogue-en}"
+  example-translation-en:
+    backgroundColor: "{colors.en.panel}"
+    textColor: "{colors.en.muted}"
+  day-en-0:
+    backgroundColor: "{colors.en.divider}"
+    textColor: "{colors.en.ink}"
+  day-en-1:
+    backgroundColor: "{colors.en.heat-1}"
+    textColor: "{colors.en.ink}"
+  day-en-2:
+    backgroundColor: "{colors.en.heat-2}"
+    textColor: "{colors.en.ink}"
+  day-en-3:
+    backgroundColor: "{colors.en.heat-3}"
+    textColor: "{colors.en.ink}"
+  day-en-4:
+    backgroundColor: "{colors.en.primary}"
+    textColor: "{colors.white}"
+  selection-ja:
+    backgroundColor: "{colors.ja.selection}"
+    typography: "{typography.dialogue-ja}"
+  example-translation-ja:
+    backgroundColor: "{colors.ja.panel}"
+    textColor: "{colors.ja.muted}"
+  day-ja-0:
+    backgroundColor: "{colors.ja.divider}"
+    textColor: "{colors.ja.ink}"
+  day-ja-1:
+    backgroundColor: "{colors.ja.heat-1}"
+    textColor: "{colors.ja.ink}"
+  day-ja-2:
+    backgroundColor: "{colors.ja.heat-2}"
+    textColor: "{colors.ja.ink}"
+  day-ja-3:
+    backgroundColor: "{colors.ja.heat-3}"
+    textColor: "{colors.ja.ink}"
+  day-ja-4:
+    backgroundColor: "{colors.ja.primary}"
+    textColor: "{colors.white}"
+  save-en:
+    backgroundColor: "{colors.en.primary}"
+    textColor: "{colors.white}"
+    rounded: "{rounded.action}"
+  save-ja:
+    backgroundColor: "{colors.ja.primary}"
+    textColor: "{colors.white}"
+    rounded: "{rounded.action}"
+  bubble-mine-en:
+    backgroundColor: "{colors.en.mine}"
+    textColor: "{colors.en.on-mine}"
+    typography: "{typography.dialogue-en}"
+  bubble-mine-ja:
+    backgroundColor: "{colors.ja.mine}"
+    textColor: "{colors.ja.on-mine}"
+    typography: "{typography.dialogue-ja}"
+  bubble-partner-en:
+    backgroundColor: "{colors.en.partner}"
+    textColor: "{colors.en.ink}"
+    typography: "{typography.dialogue-en}"
+  bubble-partner-ja:
+    backgroundColor: "{colors.ja.partner}"
+    textColor: "{colors.ja.ink}"
+    typography: "{typography.dialogue-ja}"
+  review-en:
+    backgroundColor: "{colors.en.background}"
+    textColor: "{colors.en.ink}"
+    typography: "{typography.review}"
+  review-ja:
+    backgroundColor: "{colors.ja.background}"
+    textColor: "{colors.ja.ink}"
+    typography: "{typography.review}"
+---
 
-**기준 시안 03.5** · 실습에서 표현을 발견하고 저장한 뒤, 듣던 문장으로 돌아가는 흐름을 우선한다. 상태의 의미와 집계 기준은 [DOMAIN.md](DOMAIN.md)를 따른다.
+## Overview
 
-## 탐색 구조
+실습에서는 한 장면을 고르고, 대화에서는 한 발화를 읽고, 복습에서는 표현 하나를 떠올린다. 각 화면에서 이 대상이 먼저 보이게 한다. 작은 화면에서 공간이 부족해도 원문과 주된 행동은 남긴다.
 
-| 위치 | 가장 먼저 보이는 것 | 그다음 행동 |
-|---|---|---|
-| 실습 | 다음 카드의 일부가 보이는 추천 캐러셀 | 상황별 탐색, 학습 기록, 저장한 실습 |
-| 대화 | 좌우로 구분한 화자와 원문 | 문장 재생, 표현 선택 |
-| 단어장 | 전체 복습 진입점과 전체 표현 | 최근 수집, 내 단어장 |
-| 복습 | 떠올릴 표현 하나 | 정답 공개, 자기 평가 |
+[시안 03.5](wireframes/preview.html)는 화면 위계와 분위기의 기준이다. 상태별 동작과 설정 범위는 [화면 명세](screens.md), 실제 구현값은 [Material 3 기반 Compose 테마](../android/app/src/main/java/io/github/miinhho/study/ui/Theme.kt)와 아래 구성 요소에서 확인한다. [DESIGN.md 규격](https://github.com/google-labs-code/design.md/blob/main/docs/spec.md)의 `px` 숫자를 Compose에서 레이아웃은 `dp`, 글자 크기·행간·자간은 `sp`로 읽는다. 기기의 화면 밀도와 글자 확대 설정을 적용한다.
 
-하단 탭은 **실습 · 단어장** 두 개다. 첫 진입은 실습이다. 대화와 복습에서는 하단 탭을 감춘다. 두 탭의 상단에는 같은 위치에 EN / JA 전환, 검색, 설정을 둔다. 언어를 바꿔도 현재 탭은 유지하고 해당 언어의 탐색 위치와 필터를 복원한다. 대화에서는 언어와 분류를 반복 표기하지 않는다.
+## Colors
 
-## 실습 탐색
+밝은 바탕에 영어는 파란색, 일본어는 적갈색을 쓴다. 언어 선택에는 항상 EN 또는 JA를 함께 표시한다. `primary`는 선택한 언어, 재생, 수집, 복습처럼 현재 할 수 있는 행동을 알린다. 본문은 `ink`, 보조 설명은 `muted`, 반복 행의 경계는 `divider`다.
 
-- 추천 후보가 여럿이면 카드 3~5개를 목표로 구성한다. 다음 카드가 살짝 보이게 하고 한 장 단위로 정렬한다. 한 장뿐이면 남는 공간을 채운다. 스와이프 안내 문구는 넣지 않는다.
-- 상황별 카드에는 아이콘, 이름, **새 실습** 수만 둔다. 0이면 점과 숫자를 생략한다. 아래에 학습 기록과 저장한 실습으로 바로 가는 행을 둔다.
-- 상세 화면은 **새 실습 · 본 실습 · 저장함**으로 나눈다. 추천순에서는 첫 후보에만 추천 이유와 대화 예시를 보여준다. 후속 행은 제목과 원문 한 줄로 탐색한다. 본 실습은 최근 열람순으로 날짜별 구획을 둔다. 저장함은 최근 저장순이다.
-- 전체 탐색에서 제목·원문·번역·표현을 검색한다. 새 실습이 소진되면 학습 기록을 제안한다. 자료를 아직 받지 못한 경우에는 첫 동기화 상태를 안내한다.
+내 발화에는 `mine`과 `on-mine`을 짝지어 쓰고 상대 발화에는 `partner`와 `ink`를 쓴다. 일본어 내 발화의 작은 독음도 `on-mine`을 쓴다. 선택한 구간에만 `selection` 배경을 넣어 원문에서 읽던 위치가 보이게 한다.
 
-## 대화와 수집
+## Typography
 
-1. 상대방은 왼쪽, 내 역할은 오른쪽이다. 원문이 가장 크고 번역은 같은 말풍선의 보조 행이다. 번역, 일본어 후리가나, 내 대사 가리기, 기본 속도는 설정에서 조절한다.
-2. 하단에 **속도 · 이전 · 재생/정지 · 다음 · 실습 저장**을 고정한다. 문장 옆에서 개별 재생과 반복을 제공한다. 현재 발화는 작은 파형과 은은한 윤곽으로 알린다. ‘재생 중’ 문구를 반복하지 않는다.
-3. 원문 탭 시 재생을 멈추고 해당 표현 한 구간만 옅게 강조한다. 평소에 점선이나 토큰 경계를 그리지 않는다. 다른 표현을 탭하면 선택이 바뀐다. 길게 누르면 Android 기본 텍스트 선택으로 임의 범위를 지정할 수 있다.
-4. 바텀 시트에는 기본형, 필요할 때만 원문 활용형, 문맥상 의미, **단어장에 담기**를 둔다. 범위 변경 버튼과 저장 위치 선택은 두지 않는다. 이미 담은 표현은 기존 항목으로 연결한다.
-5. 저장 즉시 시트를 닫고 같은 발화와 재생 위치로 돌아간다. 소리는 자동으로 다시 시작하지 않는다. 저장 확인 바에서 선택적으로 **단어장에 추가**를 제안한다. 지나쳐도 표현 상세에서 같은 작업을 할 수 있다.
+Android 시스템 글꼴을 쓰고 학습 원문과 기본형에 해당 언어를 지정한다. 한국어 기본형 안내와 일본어 표제어가 한 줄에 있으면 표제어에만 일본어를 적용한다. 일본어는 행간을 넓히고 독음은 원문 위에 별도 행으로 둔다. 번역은 원문보다 작게 같은 말풍선에 놓는다.
 
-## 단어장과 복습
+표지의 한국어 제목은 단어 단위로 줄바꿈하고 세 줄을 넘으면 줄인다. 접근성 이름에는 전체 제목을 남긴다. 대화 본문과 복습 예문은 잘라내지 않는다.
 
-- 제목 옆 시계와 숫자가 통합 복습의 유일한 진입점이다. **전체 표현** 행에는 수집 총수만 표시한다. 내 단어장은 폴더 목록과 추가 버튼으로 구성한다. 폴더 안에서 표현을 골라 넣거나 해당 범위만 복습할 수 있다.
-- **최근 수집**은 단어장 안의 작은 활동 히트맵이다. 주 단위 열과 요일별 7행, 성긴 월 표시만 둔다. 범례, 일별 목록, 연속 기록이나 목표 달성 문구를 붙이지 않는다.
-- 제목 옆 캘린더 아이콘 또는 히트맵을 누르면 월별 상세로 이동한다. 날짜를 선택하면 그날의 수집·실습·복습 수와 실제 항목을 보여준다. 미래 날짜는 비활성화하고 수집 없이 공부한 날과 아무 기록도 없는 날을 구분한다.
-- 복습 앞면에는 표현과 정답 공개 동작만 둔다. 공개 후 의미, 실제로 등장한 원문과 번역, 원래 대화로 가는 링크를 보여준다. 원문에서는 해당 활용형을 강조한다. ‘다시 · 어려움 · 좋음 · 쉬움’ 옆에는 계산된 다음 간격을 표시한다.
-- 완료 시 카드가 모이고 체크가 그려진다. 평가한 표현 수와 단어장 복귀 동작만 남긴다. 애니메이션이 끝나기 전에도 이동할 수 있다.
+## Layout
 
-## 시각 언어와 접근성
+시스템 영역 안에서 한 열로 읽는다. 목록 양옆은 21dp, 대화는 17dp, 수집 시트와 복습은 22dp를 비운다. 표지끼리와 발화끼리는 각각 12dp를 띄우고, 한 발화 안에서 번역은 원문 바로 아래 5dp 간격으로 둔다.
 
-Material 3를 바탕으로 한다. 상황별 일러스트는 추천 카드에 집중하고, 반복 목록은 여백과 구분선으로 정리한다. [라이트 테마](../android/app/src/main/java/io/github/miinhho/study/Theme.kt)는 영어에 파란색, 일본어에 적갈색을 사용한다.
+추천은 다음 카드의 가장자리가 보이게 한다. 하나면 양쪽 여백을 같게 맞춘다. 상황별 실습은 두 열, 실습 목록과 단어장 목록은 한 열이다. 큰 글씨에서 평가 버튼 네 개가 좁아지면 두 열로 나눈다.
 
-| 역할 | 적용 |
-|---|---|
-| 바탕과 원문 | 본문과 탐색 배경, 가장 먼저 읽을 내용 |
-| 주요 행동 | 선택한 언어, 재생, 저장, 복습 |
-| 내 발화 | 다른 화자의 발화와 구별 |
-| 선택한 표현 | 선택 중인 원문 범위만 강조 |
+## Elevation & Depth
 
-언어는 색과 EN / JA 표기를 함께 사용한다. 원문은 언어별 글리프를 사용하며 후리가나와 글자 확대에 맞춰 행 높이가 늘어나야 한다. 히트맵은 날짜와 건수를 접근성 정보로 제공한다. 작은 칸을 정확히 누르지 않아도 상세 달력에 진입할 수 있어야 한다.
+첫 추천과 전체 표현 행은 옅은 면으로 구분한다. 반복 목록은 같은 바탕에 여백과 구분선을 쓴다. 수집 시트만 대화 위로 올라온 경계를 12dp 그림자로 드러낸다. 시트 안에서 뜻과 예문은 스크롤되고 저장 동작은 하단에 남는다.
 
-현재 발화가 가려질 때만 목록을 부드럽게 이동한다. 사용자가 직접 스크롤하는 동안에는 위치를 빼앗지 않는다. 동작 줄이기에서는 위치 전환과 완료 효과를 생략하고 최종 상태를 즉시 보여준다.
+## Shapes
+
+표지는 23dp, 분류 카드는 17dp 모서리다. 말풍선은 화자가 있는 쪽의 위 모서리만 5dp로 줄이고 나머지는 19dp로 둔다. 시트 위 모서리는 26dp, 담기 버튼은 15dp다. 중앙 재생 버튼은 원형이다.
+
+## Motion
+
+화면 전환은 160ms 동안 밝기가 바뀐다. 재생 중인 문장이 가려졌을 때만 부드럽게 이동한다. 복습 완료 시 1초 동안 카드가 모이고 체크가 그려진다. 동작 줄이기를 켜면 전환과 완료 효과 없이 결과를 보여 주고 필요한 스크롤은 즉시 수행한다.
+
+## Voice & Content Strategy
+
+한국어 안내는 지금 할 수 있는 행동을 짧게 말한다. ‘이 예문도 담기’와 ‘저장한 표현 보기’를 구분한다. 선택한 범위의 뜻을 모를 때 번역에 ‘문장 뜻’을 붙인다. 요청을 저장한 상태와 PC에 반영된 상태를 구분한다.
+
+## Components
+
+- [실습 표지](../android/app/src/main/java/io/github/miinhho/study/practice/PracticeScreen.kt)는 왼쪽에 분류·제목·시작 화살표, 오른쪽 아래에 [활동별 고정 그림](../contracts/category-covers.json)을 둔다. 언어별 색을 적용하고 모르는 분류는 말풍선으로 나타낸다.
+- [대화](../android/app/src/main/java/io/github/miinhho/study/chat/ChatContent.kt)는 왼쪽 상대방과 오른쪽 내 역할을 정렬과 색으로 구별한다. 현재 재생 중인 발화에만 파형과 가는 윤곽을 쓴다.
+- [최근 수집과 달력](../android/app/src/main/java/io/github/miinhho/study/books/Calendar.kt)은 수집 0건에 `divider`, 1~3건에 해당 단계의 `heat` 색, 4건 이상에 `primary`를 쓴다. 가장 진한 칸의 숫자는 흰색이다. 선택은 테두리, 오늘은 밑줄, 수집 없이 공부한 날은 점으로 구분한다.
+- [복습](../android/app/src/main/java/io/github/miinhho/study/review/ReviewScreen.kt)은 표현을 가운데 크게 놓는다. 정답을 펼치면 문맥 뜻과 실제 발화가 이어지고, 예문 안의 해당 구간을 굵은 언어색으로 강조한다.
+
+## Do's and Don'ts
+
+- 색이 없어도 탭 이름, 발화 위치, 날짜와 건수로 상태를 알 수 있게 한다.
+- 평소 원문에 단어 경계나 점선을 그리지 않는다. 강조를 위해 원문 문자열을 변경하지 않는다.
+- 연속 일수나 목표 달성 배너를 추가하지 않는다. 실습 한 문장만 듣고 나가도 된다.
+- 글자 확대 시 시트의 닫기와 담기, 평가 버튼, 상세 달력 진입을 확인한다. 동작 완료를 기다려야 누를 수 있는 버튼은 두지 않는다.

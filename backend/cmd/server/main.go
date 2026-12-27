@@ -13,11 +13,15 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/acp"
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
-	"github.com/miinhho/personal-language-study-app/backend/internal/generator"
+	"github.com/miinhho/personal-language-study-app/backend/internal/importer"
+	"github.com/miinhho/personal-language-study-app/backend/internal/learner"
+	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 	"github.com/miinhho/personal-language-study-app/backend/internal/relay"
+	"github.com/miinhho/personal-language-study-app/backend/internal/studytools"
 )
 
 func main() {
@@ -28,6 +32,10 @@ func main() {
 		slog.Error("study service", "error", err)
 		os.Exit(1)
 	}
+}
+
+func lessonAdapter(command []string, lexicon string) acp.Adapter {
+	return acp.Adapter{Command: command, Lexicon: lexicon, Model: "gpt-6-luna"}
 }
 
 func run(ctx context.Context, args []string) error {
@@ -42,12 +50,18 @@ func run(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("server", flag.ContinueOnError)
 	path := flags.String("db", filepath.Join(dir, "language-study", "study.sqlite"), "local SQLite file")
 	lexicon := flags.String("lexicon", "../pipeline/data/lexicon.sqlite", "read-only dictionary")
-	check := flags.Bool("check", false, "verify database initialization and report unread stock")
+	check := flags.Bool("check", false, "report recovery status, generation settings, plans and unread stock")
+	resume := flags.Bool("resume-generation", false, "confirm both device settings after restore for future plans; requires -db, -confirm-en and -confirm-ja")
+	var en, ja confirmedSettings
+	flags.Var(&en, "confirm-en", "English daily/unread limit shown on the device, e.g. 3/21")
+	flags.Var(&ja, "confirm-ja", "Japanese daily/unread limit shown on the device, e.g. 0/15")
+	qualityStats := flags.Bool("quality-stats", false, "report generation quality statistics for -lang from the local database")
 	backup := flags.String("backup", "", "write a consistent SQLite snapshot to a new file")
 	restore := flags.String("restore", "", "restore a snapshot into a new, explicitly named -db file")
 	project := flags.String("project", "demo-study", "Firestore project")
 	owner := flags.String("owner", "", "owner UID (defaults to study-owner only for demo projects)")
 	sync := flags.Bool("sync", false, "reconcile Firestore once")
+	redeliver := flags.Bool("redeliver-unread", false, "requeue acknowledged unread practices once; stop the PC service first and specify -db, -project and -owner")
 	serve := flags.Bool("serve", false, "listen for events and retry outgoing deliveries")
 	lang := flags.String("lang", "en", "en or ja for lookup or generation")
 	lemma := flags.String("lookup", "", "search the dictionary for a lemma")
@@ -55,25 +69,57 @@ func run(ctx context.Context, args []string) error {
 	cue := flags.String("cue", "", "rank -lookup results by a same-language context word or sense ID")
 	offset := flags.Int("offset", 0, "skip results for -lookup or -related (50 per page)")
 	file := flags.String("import", "", "validate and store a practice JSON file")
-	target := flags.Int("target", 0, "refill unread stock up to 1-50 items. Follow with -- and an ACP command")
+	daily := flags.Bool("daily", false, "publish today's planned lessons or fail if incomplete. Follow with -- and an ACP command")
+	maintain := flags.Bool("maintain", false, "check today's lesson plan periodically. Follow with -- and an ACP command")
+	dailyCalls := flags.Int("daily-calls", 0, "override the per-language daily ACP ceiling for this invocation only (2-200, default two calls per planned lesson plus one spare per lesson, minimum two spares). Calls already spent today still count. Raising the daily limit does not reset retry counts")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	actions := 0
-	for _, selected := range []bool{tools, *check, *backup != "", *restore != "", *serve, *sync, *lemma != "", *related != "", *file != "", *target != 0} {
+	for _, selected := range []bool{tools, *check, *resume, *qualityStats, *backup != "", *restore != "", *serve, *sync, *redeliver, *lemma != "", *related != "", *file != "", *daily, *maintain} {
 		if selected {
 			actions++
 		}
 	}
-	if actions != 1 || *path == "" || (*lang != "en" && *lang != "ja") || *target < 0 || *target > 50 || (*target > 0) != (flags.NArg() > 0) {
+	if actions != 1 || *path == "" || (*lang != "en" && *lang != "ja") ||
+		((*daily || *maintain) && flags.NArg() == 0) || (flags.NArg() > 0 && !*daily && !*maintain && *file == "") {
 		flags.Usage()
-		return errors.New("select exactly one operation, with an adapter command only for -target")
+		return errors.New("select exactly one operation, with an adapter command only for -daily, -maintain or -import")
 	}
 	if *cue != "" && *lemma == "" {
 		return errors.New("-cue requires -lookup")
 	}
+	explicit := map[string]bool{}
+	flags.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
+	if *file != "" && explicit["lang"] {
+		return errors.New("-import reads lang from the practice JSON. Omit -lang")
+	}
+	if explicit["daily-calls"] && ((!*daily && !*maintain) || *dailyCalls < 2 || *dailyCalls > 200) {
+		return errors.New("-daily-calls requires -daily or -maintain and a value from 2 to 200")
+	}
 	if *offset < 0 || (*offset > 0 && *lemma == "" && *related == "") {
 		return errors.New("-offset must be nonnegative and used with -lookup or -related")
+	}
+	if *resume && (!explicit["db"] || !explicit["confirm-en"] || !explicit["confirm-ja"]) {
+		return errors.New("-resume-generation requires explicit -db, -confirm-en and -confirm-ja")
+	}
+	if !*resume && (explicit["confirm-en"] || explicit["confirm-ja"]) {
+		return errors.New("setting confirmations require -resume-generation")
+	}
+	if *redeliver && (!explicit["db"] || !explicit["project"] || !explicit["owner"] || strings.TrimSpace(*owner) == "") {
+		return errors.New("-redeliver-unread requires explicit -db, -project and -owner; stop the PC service first")
+	}
+	if *redeliver || *resume {
+		info, err := os.Stat(*path)
+		if err != nil {
+			return fmt.Errorf("existing -db required for recovery: %w", err)
+		}
+		if !info.Mode().IsRegular() {
+			return errors.New("-db must be an existing SQLite file")
+		}
+	}
+	if (*sync || *serve) && strings.HasPrefix(*project, "demo-") && !explicit["db"] {
+		return errors.New("demo sync requires an explicit -db")
 	}
 	if (*sync || *serve) && strings.TrimSpace(*owner) == "" {
 		if !strings.HasPrefix(*project, "demo-") {
@@ -85,25 +131,27 @@ func run(ctx context.Context, args []string) error {
 		return database.Backup(ctx, *path, *backup)
 	}
 	if *restore != "" {
-		var explicit bool
-		flags.Visit(func(f *flag.Flag) { explicit = explicit || f.Name == "db" })
-		if !explicit {
+		if !explicit["db"] {
 			return errors.New("specify a new -db file for restore")
 		}
-		return database.Restore(ctx, *restore, *path)
+		if err := database.Restore(ctx, *restore, *path); err != nil {
+			return err
+		}
+		fmt.Println(publication.ErrRestored)
+		return nil
 	}
 	var lex *sql.DB
-	if tools || *lemma != "" || *related != "" || *file != "" || *target != 0 {
+	if tools || *lemma != "" || *related != "" || *file != "" {
 		lex, err = database.OpenLexicon(ctx, *lexicon)
 		if err != nil {
 			return err
 		}
 		defer lex.Close()
 		if tools {
-			return generator.ServeTools(ctx, lex)
+			return studytools.ServeTools(ctx, lex)
 		}
 		if *lemma != "" || *related != "" {
-			senses, err := generator.Search(ctx, lex, generator.Lookup{
+			senses, err := studytools.Search(ctx, lex, studytools.Lookup{
 				Lang: *lang, Lemma: *lemma, RelatedTo: *related, Cue: *cue, Offset: *offset,
 			})
 			if err != nil {
@@ -118,36 +166,88 @@ func run(ctx context.Context, args []string) error {
 	}
 	defer db.Close()
 	switch {
+	case *resume:
+		after, err := publication.ResumeGeneration(ctx, db, time.Now().Format(time.DateOnly), en.Generation, ja.Generation)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Generation confirmed. Fresh plans may start after %s.\n", after)
+		return nil
+	case *daily || *maintain:
+		generate := lessonAdapter(flags.Args(), *lexicon).Generate
+		if *maintain {
+			return maintainStock(ctx, db, *lexicon, *lang, *dailyCalls, generate)
+		}
+		source := maintenanceSource(*dailyCalls, generate, nil)
+		day, err := runDaily(ctx, db, *lexicon, *lang, source)
+		if err != nil {
+			if errors.Is(err, context.Canceled) {
+				return errors.New("daily publication interrupted")
+			}
+			return err
+		}
+		status, err := dailyStatus(ctx, db, *lang, day, *dailyCalls)
+		if err != nil {
+			return err
+		}
+		fmt.Println(status)
+		return nil
 	case *serve:
 		return relay.Run(ctx, db, *project, *owner)
 	case *sync:
 		return relay.Sync(ctx, db, *project, *owner)
+	case *redeliver:
+		result, err := relay.RedeliverUnread(ctx, db, *project, *owner)
+		fmt.Printf("requeued=%d restored=%d released=%d already_pending=%d\n", result.Requeued, result.Restored, result.Released, result.AlreadyPending)
+		return err
 	case *file != "":
 		src, err := os.Open(*file)
 		if err != nil {
 			return err
 		}
 		defer src.Close()
-		p, err := generator.Parse(ctx, lex, src, "")
+		var request func(context.Context, string) (string, error)
+		if flags.NArg() > 0 {
+			request = lessonAdapter(flags.Args(), *lexicon).Generate
+		}
+		return importer.Import(ctx, db, lex, src, request)
+	case *qualityStats:
+		stats, err := publication.StageStats(ctx, db, *lang)
 		if err != nil {
 			return err
 		}
-		if err := database.Save(ctx, db, p); err != nil {
+		return json.NewEncoder(os.Stdout).Encode(stats)
+	case *check:
+		day := time.Now().Format(time.DateOnly)
+		if err := printSettings(ctx, db, day, os.Stdout); err != nil {
 			return err
 		}
-		slog.Info("practice queued", "id", p.ID)
-	case *target > 0:
-		return generator.Refill(ctx, db, lex, *lang, *target, func(ctx context.Context, prompt string) (string, error) {
-			return acp.Generate(ctx, flags.Args(), prompt, *lexicon)
-		})
-	case *check:
 		for _, language := range []string{"en", "ja"} {
-			n, err := database.Unread(ctx, db, language)
+			status, err := dailyStatus(ctx, db, language, day, 0)
 			if err != nil {
 				return err
 			}
-			fmt.Printf("%s unread: %d\n", language, n)
+			fmt.Println(status)
 		}
 	}
 	return nil
+}
+
+func dailyStatus(ctx context.Context, db *sql.DB, lang, day string, limit int) (string, error) {
+	n, err := learner.Unread(ctx, db, lang)
+	if err != nil {
+		return "", err
+	}
+	plan, err := publication.DailyPlan(ctx, db, lang, day)
+	if err != nil {
+		return "", err
+	}
+	if plan == nil {
+		return fmt.Sprintf("%s unread: %d\n%s daily for %s: not started", lang, n, day, lang), nil
+	}
+	progress, err := dailyProgress(ctx, db, lang, plan, limit)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%s unread: %d\n%s", lang, n, progress), nil
 }

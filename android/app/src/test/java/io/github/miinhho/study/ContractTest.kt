@@ -1,5 +1,10 @@
 package io.github.miinhho.study
 
+import io.github.miinhho.study.model.Event
+import io.github.miinhho.study.model.Memory
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.validate
+import io.github.miinhho.study.sync.withTestId
 import java.io.File
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
@@ -13,9 +18,9 @@ class ContractTest {
     fun practiceIdsExcludeReservedFirestoreNames() {
         val practice = fixture<Practice>("practice")
         for (id in listOf("____", "__demo__")) {
-            assertThrows(IllegalArgumentException::class.java) { practice.copy(id = id).validate() }
+            assertThrows(IllegalArgumentException::class.java) { practice.withTestId(id).validate() }
         }
-        for (id in listOf("___", "__demo", "demo__", "__a__b")) practice.copy(id = id).validate()
+        for (id in listOf("___", "__demo", "demo__", "__a__b")) practice.withTestId(id).validate()
     }
 
     @Test

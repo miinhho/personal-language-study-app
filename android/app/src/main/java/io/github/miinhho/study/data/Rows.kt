@@ -1,4 +1,4 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.data
 
 import androidx.room.Embedded
 import androidx.room.Entity
@@ -6,6 +6,10 @@ import androidx.room.ForeignKey
 import androidx.room.ForeignKey.Companion.CASCADE
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import io.github.miinhho.study.model.Memory
+import io.github.miinhho.study.model.Progress
+import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.Usage
 
 // A practice and its ordered lines/usages are an immutable, versioned unit.
 // Its primary key doubles as the durable receipt for duplicate deliveries.
@@ -89,5 +93,28 @@ internal data class EventRow(
 @Entity(
     tableName = "outbox",
     foreignKeys = [ForeignKey(EventRow::class, ["id"], ["id"], onDelete = CASCADE)],
+    indices = [Index("published", "id")],
 )
-internal data class OutboxRow(@PrimaryKey val id: String)
+internal data class OutboxRow(@PrimaryKey val id: String, val published: Boolean = false)
+
+// The latest generation preference for each language is independent of study history.
+@Entity(tableName = "generation_settings")
+internal data class GenerationRow(
+    @PrimaryKey val lang: String,
+    val daily: Int,
+    val unreadLimit: Int,
+    val at: Long,
+    val id: String,
+) {
+    fun model() = io.github.miinhho.study.model.GenerationSettings(daily, unreadLimit)
+}
+
+// One destination for the entire database, including its pending outbox.
+@Entity(tableName = "sync_target")
+internal data class SyncTargetRow(
+    @PrimaryKey val singleton: Int = 1,
+    val project: String,
+    val owner: String,
+)
+
+internal data class UnreadCount(val lang: String, val count: Int)

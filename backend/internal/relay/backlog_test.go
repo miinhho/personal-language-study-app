@@ -1,3 +1,5 @@
+//go:build e2e
+
 package relay
 
 import (
@@ -10,20 +12,37 @@ import (
 	"time"
 
 	"cloud.google.com/go/firestore"
-	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
 
-func TestBacklog(t *testing.T) {
-	if os.Getenv("STUDY_TEST_TOKEN") == "" {
-		t.Skip("run npm test in firebase/ to launch isolated emulators")
-	}
+const project = "demo-study"
+
+func TestEmulator(t *testing.T) {
 	if os.Getenv("FIRESTORE_EMULATOR_HOST") != "127.0.0.1:8080" {
-		t.Fatal("local emulator required")
+		t.Fatal("local Firestore emulator required at 127.0.0.1:8080")
 	}
-	const project = "demo-study"
+	t.Setenv("STUDY_FCM", "1")
+	t.Run("backlog", testBacklog)
+	t.Run("redelivery", testRedelivery)
+}
+
+func practiceWithID(p wire.Practice, id string) wire.Practice {
+	p.ID = id
+	p.Lines = append([]wire.Line(nil), p.Lines...)
+	for i := range p.Lines {
+		p.Lines[i].Chunks = append([]wire.Usage(nil), p.Lines[i].Chunks...)
+		for j := range p.Lines[i].Chunks {
+			c := &p.Lines[i].Chunks[j]
+			c.Sense = wire.ChunkSense(id, i, c.Start, c.End)
+		}
+	}
+	return p
+}
+
+func testBacklog(t *testing.T) {
 	uid := fmt.Sprintf("backlog-%d", time.Now().UnixNano())
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
@@ -31,13 +50,16 @@ func TestBacklog(t *testing.T) {
 	r, closeClient, err := connect(ctx, db, project, uid)
 	check(t, err)
 	defer closeClient()
+	if r.notifyProject != "" {
+		t.Fatal("emulator would send live FCM notifications")
+	}
 
 	var p wire.Practice
 	fixture(t, "contracts/practice.json", &p)
 	for i := range batchSize + 2 {
-		p.ID = fmt.Sprintf("item-%03d", i)
+		p = practiceWithID(p, fmt.Sprintf("item-%03d", i))
 		p.Lines[1].Text = fmt.Sprintf("Let's catch train %d.", i)
-		check(t, database.Save(ctx, db, p))
+		check(t, publication.Save(ctx, db, p))
 	}
 	// Even a due retry must yield to work with an earlier next_attempt.
 	_, err = db.Exec("UPDATE outbox SET next_attempt=1 WHERE id='item-000'")
@@ -72,6 +94,12 @@ func TestBacklog(t *testing.T) {
 	for i := range 2 * batchSize {
 		post(i)
 	}
+	// A mismatched document ID must neither be acknowledged nor block valid events.
+	body, err := json.Marshal(e)
+	check(t, err)
+	invalid := events.Doc("invalid")
+	_, err = invalid.Create(ctx, envelope{Version: wire.Version, Payload: string(body)})
+	check(t, err)
 	// RAISE(FAIL) keeps the marker inserted by the trigger but prevents the
 	// event insert. Wait for that marker so recovery cannot race the failure.
 	_, err = db.Exec(`CREATE TABLE interruption (id TEXT);
@@ -123,14 +151,10 @@ func TestBacklog(t *testing.T) {
 	_, err = tail.Update(ctx, []firestore.Update{{Path: "acked", Value: false}})
 	check(t, err)
 	waitACK(tail)
-	stop()
-	select {
-	case err := <-done:
-		if !errors.Is(err, context.Canceled) {
-			t.Fatal(err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("listener did not shut down after cancellation")
+	rejected, err := invalid.Get(ctx)
+	check(t, err)
+	if rejected.Data()["acked"] != false {
+		t.Fatal("ACK for mismatched event ID")
 	}
 	var count int
 	check(t, db.QueryRow("SELECT count(*) FROM events").Scan(&count))
@@ -156,5 +180,16 @@ func TestBacklog(t *testing.T) {
 	}
 	if _, err := events.Doc("open-000").Get(ctx); err != nil || !cursors["events"].due.After(now) {
 		t.Fatal("retained document or next scheduled pass missing", err)
+	}
+	// The emulator can cancel concurrent writes as a listener disconnects.
+	// Finish cleanup with the pending-only subscription still active.
+	stop()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("listener did not shut down after cancellation")
 	}
 }

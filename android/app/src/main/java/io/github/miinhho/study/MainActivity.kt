@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.animation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -12,7 +13,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.animation.*
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -22,6 +23,21 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import dagger.hilt.android.AndroidEntryPoint
+import io.github.miinhho.study.books.BooksScreen
+import io.github.miinhho.study.books.CalendarScreen
+import io.github.miinhho.study.books.FolderScreen
+import io.github.miinhho.study.books.WordSheet
+import io.github.miinhho.study.chat.ChatScreen
+import io.github.miinhho.study.model.Settings
+import io.github.miinhho.study.model.StudyState
+import io.github.miinhho.study.practice.BrowseScreen
+import io.github.miinhho.study.practice.PracticeScreen
+import io.github.miinhho.study.review.ReviewScreen
+import io.github.miinhho.study.sync.Sync
+import io.github.miinhho.study.ui.HomeFrame
+import io.github.miinhho.study.ui.SearchScreen
+import io.github.miinhho.study.ui.SettingsScreen
+import io.github.miinhho.study.ui.StudyTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -42,17 +58,24 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        setContent {
-            val data by model.state.collectAsStateWithLifecycle()
-            val state = data
-            StudyTheme(state?.lang ?: "en") {
-                Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-                    if (state == null) {
-                        CircularProgressIndicator(Modifier.align(Alignment.Center))
-                    } else {
-                        StudyApp(state, model) { lifecycleScope.launch { Sync.connect(this@MainActivity) } }
-                    }
-                }
+        setContent { StudyRoot(model) { lifecycleScope.launch { Sync.connect(this@MainActivity) } } }
+    }
+}
+
+@Composable
+internal fun StudyRoot(model: StudyViewModel, connect: () -> Unit) {
+    val data by model.state.collectAsStateWithLifecycle()
+    val storageUnavailable by model.storageUnavailable.collectAsStateWithLifecycle()
+    val state = data
+    StudyTheme(state?.lang ?: "en") {
+        Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+            when {
+                storageUnavailable -> Text(
+                    "저장된 학습 기록을 열지 못했어요. 앱이나 데이터를 삭제하지 말고 설치된 버전과 기기 저장 공간을 확인한 뒤 앱을 다시 열어 주세요.",
+                    Modifier.align(Alignment.Center).padding(24.dp),
+                )
+                state == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                else -> StudyApp(state, model, connect)
             }
         }
     }
@@ -66,14 +89,16 @@ private data class Route(
     val page: Page,
     val id: String? = null,
     val index: Int? = null,
+    val visit: Int = 0,
 ) : NavKey
 
 @Composable
 internal fun StudyApp(state: StudyState, model: StudyViewModel, connect: () -> Unit) {
     var books by rememberSaveable { mutableStateOf(false) }
-    var word by rememberSaveable { mutableStateOf<String?>(null) }
-    var picker by rememberSaveable { mutableStateOf(false) }
-    val stack = rememberNavBackStack(Route(Page.Home))
+    var word by rememberSaveable(state.lang) { mutableStateOf<String?>(null) }
+    var picker by rememberSaveable(state.lang) { mutableStateOf(false) }
+    // A recovered preference can switch languages while a detail screen is open.
+    val stack = key(state.lang) { rememberNavBackStack(Route(Page.Home)) }
     val browseState = rememberSaveableStateHolder()
     val messages = remember { SnackbarHostState() }
     LaunchedEffect(model) { model.messages.collect { messages.showSnackbar(it) } }
@@ -87,9 +112,17 @@ internal fun StudyApp(state: StudyState, model: StudyViewModel, connect: () -> U
     fun search() = go(Route(Page.Search))
     fun settings() = go(Route(Page.Settings))
     fun openChat(id: String, line: Int? = null) {
-        if (stack.last() == Route(Page.Chat, id, line)) return
-        go(Route(Page.Chat, id, line))
-        model.update { open(id, line) }
+        val previous = stack.lastOrNull { it is Route && it.page == Page.Chat && it.id == id } as? Route
+        val sameScreen = previous == stack.last()
+        if (sameScreen && line == null) return
+        if (previous == null) {
+            go(Route(Page.Chat, id, line))
+        } else {
+            go(previous)
+            // A source link is an explicit seek, even when it repeats the original link.
+            if (line != null) stack[stack.lastIndex] = previous.copy(index = line, visit = previous.visit + 1)
+        }
+        if (sameScreen && line != null) model.position(id, line, 0) else model.open(id, line)
     }
     fun showWord(id: String) {
         picker = false
@@ -97,9 +130,7 @@ internal fun StudyApp(state: StudyState, model: StudyViewModel, connect: () -> U
     }
     fun review(id: String?) = go(Route(Page.Review, id))
     fun folder(id: String?) = go(Route(Page.Folder, id))
-    fun create(name: String, id: String?) = model.update { createFolder(state.lang, name, id) }
-    fun membership(id: String, item: String) = model.update { toggle(id, item) }
-    fun mark(id: String) = model.update { bookmark(id) }
+    fun create(name: String, id: String?) = model.createFolder(state.lang, name, id)
     fun configure(transform: Settings.() -> Settings) = model.change(state.lang, transform)
 
     val duration = if (state.settings.reduceMotion) 0 else 160
@@ -128,7 +159,7 @@ internal fun StudyApp(state: StudyState, model: StudyViewModel, connect: () -> U
                     Page.Browse -> {
                         val filter = route.index ?: 0
                         val content = @Composable {
-                            BrowseScreen(state, route.id, filter, ::back, { openChat(it) }, ::mark, ::search)
+                            BrowseScreen(state, route.id, filter, ::back, { openChat(it) }, model::bookmark, ::search)
                         }
                         // Shortcuts start on the requested tab. NavDisplay retains it during a chat.
                         if (filter == 0) browseState.SaveableStateProvider("${state.lang}:${route.id}", content)
@@ -137,16 +168,16 @@ internal fun StudyApp(state: StudyState, model: StudyViewModel, connect: () -> U
                     Page.Chat -> {
                         val id = requireNotNull(route.id)
                         ChatScreen(
-                            state, id, route.index, ::back, { mark(id) },
-                            { line, offset -> model.update { position(id, line, offset) } },
-                            { kind, line, source -> model.update { log(id, kind, line, source) } },
+                            state, id, route.index, ::back, { model.bookmark(id) },
+                            { line, offset -> model.position(id, line, offset) },
+                            { kind, line, source -> model.log(id, kind, line, source) },
                             model::collect, ::showWord, { picker = true; word = it },
                             { updated -> configure { copy(speed = updated.speed) } }, ::settings,
                         )
                     }
                     Page.Folder -> FolderScreen(
-                        state, route.id, ::back, ::showWord, ::review, ::membership,
-                        { model.update { deleteFolder(it) } }, ::search,
+                        state, route.id, ::back, ::showWord, ::review, model::toggleMembership,
+                        model::deleteFolder, ::search,
                     )
                     Page.Calendar -> CalendarScreen(state, ::back, ::showWord, ::openChat)
                     Page.Review -> ReviewScreen(
@@ -156,22 +187,25 @@ internal fun StudyApp(state: StudyState, model: StudyViewModel, connect: () -> U
                             while (stack.size > 1) back()
                         },
                         ::openChat,
-                        { id, rating -> model.update { grade(id, rating) } },
+                        model::grade,
                     )
                     Page.Search -> SearchScreen(
-                        state, books, ::back, { openChat(it) }, ::mark, ::folder, ::showWord,
+                        state, books, ::back, ::openChat, model::bookmark, ::folder, ::showWord,
                     )
                     Page.Settings -> {
                         val status by Sync.status.collectAsStateWithLifecycle()
                         val setupUid by Sync.setupUid.collectAsStateWithLifecycle()
-                        SettingsScreen(state.lang, state.settings, status, ::back, ::configure, connect, setupUid)
+                        SettingsScreen(
+                            state, status, ::back, ::configure, model::submitGeneration, connect, setupUid,
+                            canConnect = Sync.canConnect,
+                        )
                     }
                 }
             }
         },
     )
     word?.let { id ->
-        WordSheet(state, id, picker, { word = null }, ::openChat, ::membership, ::create)
+        WordSheet(state, id, picker, { word = null }, ::openChat, model::toggleMembership, ::create)
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { SnackbarHost(messages) }
 }

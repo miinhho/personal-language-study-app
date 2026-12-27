@@ -1,9 +1,16 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.chat
 
+import io.github.miinhho.study.model.Line
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.Usage
+import io.github.miinhho.study.model.validate
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class DialogueTest {
@@ -16,6 +23,91 @@ class DialogueTest {
             Line(true, "🚆急いでね", "서둘러.", listOf(hurry), "いそいでね"),
         ),
     )
+
+    @Test
+    fun selectionKeepsTheOriginalCardAcrossSentenceEndingsOnly() {
+        assertEquals(arrive, practice.rangeSource(0, 4, 12)?.usage)
+        val text = "🚆この電車で合っていますか？！"
+        fun card(end: Int): Usage {
+            val quote = text.substring(2, end)
+            return Usage(2, end, quote, quote, "chunk:p:0:2:$end", "이 전철이 맞나요?")
+        }
+        fun select(end: Int, vararg cards: Usage): Usage {
+            val line = Line(true, text, "이 전철이 맞나요?", emptyList(), chunks = cards.toList())
+            return practice.copy(lang = "ja", lines = listOf(line)).rangeSource(0, 2, end)!!.usage
+        }
+        val short = card(text.length - 2)
+        val full = card(text.length)
+        assertEquals(short, select(full.end, short))
+        assertEquals(full, select(short.end, full))
+        assertEquals(full, select(full.end, short, full))
+        assertTrue(select(full.end - 1, short, full).sense.startsWith("manual:"))
+        assertTrue(select(short.end - 1, short).sense.startsWith("manual:"))
+    }
+
+    @Test
+    fun nestedChunksUseCanonicalOrderAndRemainSelectableFromEveryRange() {
+        val text = "We make it in time."
+        fun chunk(start: Int, end: Int): Usage {
+            val surface = text.substring(start, end)
+            return Usage(start, end, surface, surface, "chunk:p:0:$start:$end", "뜻")
+        }
+        val word = Usage(14, 18, "time", "time", "time", "시간")
+        val chunks = listOf(chunk(3, 18), chunk(3, 10), chunk(8, 18), chunk(11, 18))
+        val sample = Practice("p", "en", "약속", "일상", "약속에 관해 말한다", 1,
+            listOf(Line(true, text, "제시간에 해내자.", listOf(word), chunks = chunks),
+                Line(false, "Yes.", "응.", emptyList())))
+        sample.validate()
+        assertEquals(chunks.first(), sample.tapSource(0, 15)?.usage)
+        assertEquals(chunks.first(), sample.alternatives(Source("p", 0, word)).first().usage)
+        assertEquals(setOf(word, chunks[1], chunks[2], chunks[3]),
+            sample.alternatives(Source("p", 0, chunks[0])).map { it.usage }.toSet())
+        assertEquals(chunks[1], sample.rangeSource(0, 3, 10)?.usage)
+        val manual = requireNotNull(sample.rangeSource(0, 3, 13))
+        assertEquals("manual:p:0:3:13", manual.usage.sense)
+        assertTrue(sample.alternatives(manual).any { it.usage == chunks[0] })
+        fun invalid(changed: List<Usage>) = assertThrows(IllegalArgumentException::class.java) {
+            sample.copy(lines = listOf(sample.lines[0].copy(chunks = changed), sample.lines[1])).validate()
+        }
+        invalid(listOf(chunks[1], chunks[0]))
+        invalid(listOf(chunks[0], chunks[0]))
+        invalid(listOf(chunk(14, 18)))
+        val nine = (1..9).reversed().map { chunk(3, it + 8) }
+        sample.copy(lines = listOf(sample.lines[0].copy(chunks = nine.take(8)), sample.lines[1])).validate()
+        invalid(nine)
+    }
+
+    @Test
+    fun chunksOverlapWordsAndRoundTripWithoutBreakingLegacyLines() {
+        val word = Usage(4, 8, "make", "make", "make", "만들다")
+        val chunk = Usage(4, 11, "make it", "make it", "chunk:p:0:4:11", "해내다")
+        val sample = Practice(
+            "p", "en", "약속", "일상", "약속에 관해 말한다", 1,
+            listOf(Line(true, "Can make it!", "할 수 있어!", listOf(word), chunks = listOf(chunk)),
+                Line(false, "Yes.", "응.", emptyList())),
+        )
+        sample.validate()
+        assertEquals(sample, Json.decodeFromString<Practice>(Json.encodeToString(Practice.serializer(), sample)))
+        assertEquals(chunk, sample.tapSource(0, 5)?.usage)
+        assertEquals(word, sample.rangeSource(0, 4, 8)?.usage)
+        assertEquals(chunk, sample.alternatives(Source("p", 0, word)).single().usage)
+        assertEquals(chunk, sample.rangeSource(0, 4, 11)?.usage)
+        assertEquals(word, sample.alternatives(Source("p", 0, chunk)).single().usage)
+        assertThrows(IllegalArgumentException::class.java) {
+            sample.copy(lines = listOf(sample.lines[0].copy(chunks = listOf(chunk.copy(sense = "wrong"))), sample.lines[1])).validate()
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            sample.copy(lines = listOf(sample.lines[0].copy(chunks = listOf(chunk, chunk)), sample.lines[1])).validate()
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            sample.copy(lines = listOf(
+                sample.lines[0].copy(uses = listOf(word.copy(sense = "chunk:p:0:4:8"))), sample.lines[1],
+            )).validate()
+        }
+        val legacy = Json.encodeToString(Practice.serializer(), sample.copy(lines = sample.lines.map { it.copy(chunks = emptyList()) }))
+        assertFalse(legacy.contains("chunks"))
+        assertTrue(Json.decodeFromString<Practice>(legacy).lines.all { it.chunks.isEmpty() })
+    }
 
     @Test
     fun tapUsesWholeExpressionAndRangeUsesOriginalUtf16() {

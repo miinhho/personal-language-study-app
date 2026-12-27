@@ -1,5 +1,17 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.practice
 
+import io.github.miinhho.study.model.Event
+import io.github.miinhho.study.model.Line
+import io.github.miinhho.study.model.Memory
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Progress
+import io.github.miinhho.study.model.StudyState
+import io.github.miinhho.study.model.Usage
+import io.github.miinhho.study.model.Word
+import java.io.File
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -20,6 +32,46 @@ class PracticeCatalogTest {
     private val state = StudyState(practices = listOf(morning, train), now = 100)
 
     @Test
+    fun generatorCategoriesHaveDistinctCoversAndIcons() {
+        val covers = Json.decodeFromString<Map<String, String>>(File("../../contracts/category-covers.json").readText())
+        assertEquals(11, covers.size)
+        assertEquals(covers.size, covers.values.toSet().size)
+        assertEquals(covers.size, covers.keys.map(::categoryIcon).toSet().size)
+        for ((category, name) in covers) {
+            val motif = CoverMotif.valueOf(name)
+            assertTrue(category, motif != CoverMotif.DIALOGUE)
+            val practice = train.copy(category = category)
+            assertEquals(category, CoverScene(motif, false), practice.coverScene())
+            assertEquals(category, CoverScene(motif, true), practice.copy(lang = "ja").coverScene())
+        }
+    }
+
+    @Test
+    fun categoryFixesTheIllustrationAndLanguageSelectsThePalette() {
+        val bus = train.copy(
+            id = "airport", title = "공항 가는 버스", situation = "정류장에서 길 묻기",
+            tags = listOf("버스"), createdAt = 1234,
+        )
+        assertEquals(CoverScene(CoverMotif.RAIL, false), train.coverScene())
+        assertEquals(train.coverScene(), bus.coverScene())
+        assertEquals(CoverScene(CoverMotif.RAIL, true), bus.copy(lang = "ja").coverScene())
+    }
+
+    @Test
+    fun categoryArtworkUsesWholeLabelsAndFallsBackToDialogue() {
+        val cases = mapOf(
+            "여행·이동" to CoverMotif.RAIL,
+            "공항버스" to CoverMotif.BUS, "숙박" to CoverMotif.TRAVEL,
+            "식당" to CoverMotif.MEAL, "평생 교육" to CoverMotif.STUDY,
+            "건강 관리" to CoverMotif.HEALTH, "처음 만난 이웃" to CoverMotif.DIALOGUE,
+            "Business" to CoverMotif.WORK, "bus" to CoverMotif.BUS, "busy" to CoverMotif.DIALOGUE,
+        )
+        for ((category, expected) in cases) {
+            assertEquals(category, expected, train.copy(category = category).coverScene().motif)
+        }
+    }
+
+    @Test
     fun coldStartAndOpenedExclusion() {
         val gated = state.copy(
             practices = state.practices + train.copy(id = "ja", lang = "ja") + train.copy(id = "empty", lines = emptyList()),
@@ -37,29 +89,41 @@ class PracticeCatalogTest {
     }
 
     @Test
-    fun dueOrDifficultUsageBeatsRecencyAndShowsMatchingLine() {
-        fun catalog(memory: Memory) = PracticeCatalog(state.copy(words = listOf(word.copy(memory = memory))))
-        val due = catalog(Memory("w", due = 100, rating = 3))
-        assertEquals(morning, due.list(0).first())
-        assertEquals(reply, due.suggestions.getValue("morning").example)
-        assertEquals("get up", due.suggestions.getValue("morning").keyword)
-        assertEquals(train, due.list(0, PracticeOrder.NEWEST).first())
-        assertEquals(morning, catalog(Memory("w", due = 150, rating = 2)).list(0).first())
-        assertEquals(train, catalog(Memory("w", due = 150, rating = 3)).list(0).first())
+    fun recommendationsAndExamplesAreIndependentOfReviewHistory() {
+        val both = morning.copy(lines = listOf(reply.copy(mine = false), reply))
+        val pool = state.copy(practices = listOf(train, both))
+        for (memory in listOf(null, Memory("w", due = 100, rating = 1), Memory("w", due = 150, rating = 2))) {
+            val catalog = PracticeCatalog(pool.copy(words = listOf(word.copy(memory = memory))))
+            assertEquals(listOf(train, both), catalog.list(0))
+            assertEquals(listOf(train, both), catalog.highlights)
+            assertEquals(reply, catalog.suggestions.getValue(both.id).example)
+            assertEquals(usage.lemma, catalog.suggestions.getValue(both.id).exampleKeyword)
+            assertEquals(train.lines.first(), catalog.suggestions.getValue(train.id).example)
+        }
     }
 
     @Test
-    fun coldStartExampleContainsItsDisplayedExpression() {
-        val suggestion = PracticeCatalog(state).suggestions.getValue(morning.id)
-        assertEquals(reply, suggestion.example)
-        assertEquals(usage.lemma, suggestion.exampleKeyword)
-        assertEquals(0, suggestion.score)
+    fun highlightsUseLocalMidnightAndFallBackToEarlierUnread() {
+        val midnight = LocalDate.of(2026, 12, 25).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val yesterday = train.copy(createdAt = midnight - 1)
+        val today = morning.copy(createdAt = midnight)
+        val current = state.copy(practices = listOf(yesterday, today), now = midnight + 10)
+        val catalog = PracticeCatalog(current)
+        assertEquals(listOf(today), catalog.highlights)
+        assertEquals(listOf(today, yesterday), catalog.list(0))
+        val opened = PracticeCatalog(current.copy(progress = mapOf(today.id to Progress(today.id, firstAt = midnight))))
+        assertTrue(opened.today.isEmpty())
+        assertEquals(listOf(yesterday), opened.highlights)
+        assertEquals(listOf(yesterday), opened.list(0))
+        assertEquals(listOf(yesterday), PracticeCatalog(current.copy(practices = listOf(yesterday))).highlights)
     }
 
     @Test
-    fun otherSensesAndLanguagesDoNotBoostMatches() {
-        val words = listOf(word.copy(sense = "organize"), word.copy(lang = "ja"))
-        assertEquals(train, PracticeCatalog(state.copy(words = words)).list(0).first())
+    fun recommendationsRotateCategoriesWhileNewestKeepsCreationOrder() {
+        val airport = train.copy(id = "airport", createdAt = 60)
+        val catalog = PracticeCatalog(state.copy(practices = state.practices + airport))
+        assertEquals(listOf(airport, morning, train), catalog.highlights)
+        assertEquals(listOf(airport, train, morning), catalog.list(0, PracticeOrder.NEWEST))
     }
 
     @Test
@@ -95,9 +159,10 @@ class PracticeCatalogTest {
     fun searchIncludesTranslationLemmaAndContextMeaning() {
         val catalog = PracticeCatalog(state)
         for (query in listOf(" just GOT ", "방금", "GET UP", "일어나다")) {
-            assertEquals(query, listOf(PracticeMatch(morning, reply)), catalog.search(query))
+            assertEquals(query, listOf(PracticeMatch(morning, reply, 1)), catalog.search(query))
         }
         assertEquals(PracticeMatch(morning, morning.lines.first()), catalog.search("늦잠").single())
+        assertTrue(catalog.search(" ").first().lineIndex == null)
         assertEquals(listOf(train, morning), catalog.search(" ").map { it.practice })
         assertTrue(catalog.search("知らない").isEmpty())
     }

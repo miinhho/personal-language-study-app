@@ -1,7 +1,12 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.chat
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
+import io.github.miinhho.study.model.Line
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Settings
+import io.github.miinhho.study.model.Usage
+import io.github.miinhho.study.ui.StudyTheme
 
 private val train = Practice(
     "train", "en", "막차를 탈 수 있을까?", "여행·이동", "친구와 역으로 가는 길", 1,
@@ -44,6 +49,22 @@ fun ChatSelectionPreview() {
     }
 }
 
+@Preview(widthDp = 380, heightDp = 724)
+@Composable
+fun ChatChunkSelectionPreview() {
+    val sample = train.copy(
+        lines = train.lines.toMutableList().apply {
+            this[0] = this[0].copy(
+                uses = listOf(Usage(18, 22, "time", "time", "time", "시간")),
+                chunks = listOf(Usage(15, 22, "in time", "in time", "chunk:train:0:15:22", "제시간에")),
+            )
+        },
+    )
+    StudyTheme("en") {
+        ChatContent(sample, Settings(), false, Playback(), sample.rangeSource(0, 15, 22)) {}
+    }
+}
+
 @Preview(widthDp = 320, heightDp = 620, fontScale = 1.3f)
 @Composable
 fun ChatMaskedPreview() {
@@ -56,6 +77,37 @@ fun ChatMaskedPreview() {
 @Composable
 fun ChatCollectedPreview() {
     StudyTheme("en") {
-        ChatContent(train, Settings(), false, Playback(), train.tapSource(0, 9), collected = true) {}
+        ChatContent(train, Settings(), false, Playback(), train.tapSource(0, 9), CollectionAction.Open) {}
+    }
+}
+
+@Preview(widthDp = 320, heightDp = 640, fontScale = 1.3f)
+@Composable
+fun WholeLinePreview() {
+    val request = Line(
+        false,
+        "If you're still near the entrance, could you wait by the ticket machines? " +
+            "I left my umbrella on the train and the station staff are checking whether anyone turned it in.",
+        "아직 입구 근처라면 발매기 옆에서 기다려 줄래? 기차에 우산을 두고 내려서 역무원이 확인 중이야.",
+        emptyList(),
+    )
+    val practice = train.copy(lines = listOf(request, train.lines[1].copy(text = "Sure.", translation = "그래.")))
+    StudyTheme("en") {
+        ChatContent(practice, Settings(), false, Playback(), practice.wholeLine(0)) {}
+    }
+}
+
+@Preview(widthDp = 320, heightDp = 640, fontScale = 1.3f)
+@Composable
+fun JapaneseReadingPreview() {
+    val reply = Line(
+        true,
+        "今から走っても間に合わないと思う。次の電車に乗って、駅に着いたら連絡しようか。",
+        "지금부터 뛰어도 늦을 것 같아. 다음 전철을 타고 역에 도착하면 연락할까?",
+        emptyList(),
+        "いまからはしってもまにあわないとおもう。つぎのでんしゃにのって、えきについたられんらくしようか。",
+    )
+    StudyTheme("ja") {
+        ChatContent(station.copy(lines = listOf(station.lines.first(), reply)), Settings(), false, Playback(line = 1)) {}
     }
 }

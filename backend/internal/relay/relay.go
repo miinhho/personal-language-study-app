@@ -13,13 +13,14 @@ import (
 	"time"
 
 	"cloud.google.com/go/firestore"
-	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/delivery"
 	"google.golang.org/api/fcm/v1"
 	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
 )
 
 const batchSize = 64
+const ackRetention = 7 * 24 * time.Hour
 
 type relay struct {
 	db            *sql.DB
@@ -28,7 +29,8 @@ type relay struct {
 }
 
 func connect(ctx context.Context, db *sql.DB, project, uid string) (relay, func() error, error) {
-	if project == "" || uid == "" || strings.ContainsAny(uid, "/") {
+	if project == "" || uid == "" || strings.TrimSpace(project) != project || strings.TrimSpace(uid) != uid ||
+		strings.ContainsAny(project, "/*") || strings.Contains(uid, "/") {
 		return relay{}, nil, errors.New("project and owner UID required")
 	}
 	address := os.Getenv("FIRESTORE_EMULATOR_HOST")
@@ -37,6 +39,9 @@ func connect(ctx context.Context, db *sql.DB, project, uid string) (relay, func(
 		if err != nil || port == "" || !strings.HasPrefix(project, "demo-") || !(host == "localhost" || net.ParseIP(host).IsLoopback()) {
 			return relay{}, nil, errors.New("local sync requires both a demo- project and a loopback FIRESTORE_EMULATOR_HOST")
 		}
+	}
+	if err := bindTarget(ctx, db, project, uid); err != nil {
+		return relay{}, nil, err
 	}
 	client, err := firestore.NewClient(ctx, project)
 	if err != nil {
@@ -88,7 +93,7 @@ func (r relay) pull(ctx context.Context) error {
 			return err
 		}
 		if err := r.receive(ctx, doc); err != nil {
-			if !errors.Is(err, database.ErrInvalidEvent) {
+			if !errors.Is(err, delivery.ErrInvalidEvent) {
 				return fmt.Errorf("receive %s: %w", doc.Ref.ID, err)
 			}
 			if rejected == nil {
@@ -110,7 +115,7 @@ func Sync(ctx context.Context, db *sql.DB, project, uid string) error {
 	incoming := make(chan error, 1)
 	go func() { incoming <- r.pull(ctx) }()
 	outgoing := r.send(ctx, true)
-	return errors.Join(<-incoming, outgoing, r.prune(ctx, time.Now().Add(-7*24*time.Hour)))
+	return errors.Join(<-incoming, outgoing, r.prune(ctx, time.Now().Add(-ackRetention)))
 }
 
 func (r relay) prune(ctx context.Context, before time.Time) error {
@@ -139,9 +144,9 @@ func (r relay) prunePage(ctx context.Context, name string, before time.Time, aft
 	}
 	docs := q.Documents(ctx)
 	defer docs.Stop()
-	query := "SELECT EXISTS(SELECT 1 FROM events WHERE id=? AND payload=?)"
+	knownLocally := delivery.HasEvent
 	if name == "practices" {
-		query = "SELECT EXISTS(SELECT 1 FROM outbox WHERE id=? AND payload=? AND acked_at IS NOT NULL)"
+		knownLocally = delivery.HasAcknowledgedPractice
 	}
 	for range batchSize {
 		doc, err := docs.Next()
@@ -154,8 +159,8 @@ func (r relay) prunePage(ctx context.Context, name string, before time.Time, aft
 		msg, ok := readEnvelope(doc.Data())
 		if doc.UpdateTime.Before(before) && ok && msg.Acked {
 			// Never remove the sole ACK while this PC was offline.
-			var known bool
-			if err := r.db.QueryRowContext(ctx, query, doc.Ref.ID, msg.Payload).Scan(&known); err != nil {
+			known, err := knownLocally(ctx, r.db, doc.Ref.ID, msg.Payload)
+			if err != nil {
 				return after, err
 			}
 			if known {
@@ -180,7 +185,7 @@ func (r relay) maintain(ctx context.Context, cursors map[string]cleanup, now tim
 		if now.Before(c.due) {
 			continue
 		}
-		next, err := r.prunePage(ctx, name, now.Add(-7*24*time.Hour), c.after)
+		next, err := r.prunePage(ctx, name, now.Add(-ackRetention), c.after)
 		c.after = next
 		if err != nil {
 			if ctx.Err() == nil {
@@ -196,7 +201,7 @@ func (r relay) maintain(ctx context.Context, cursors map[string]cleanup, now tim
 func (r relay) listen(ctx context.Context) error {
 	// A snapshot materializes the entire initial result. Stream any offline
 	// backlog first. The snapshot then covers writes racing with that drain.
-	if err := r.pull(ctx); err != nil && !errors.Is(err, database.ErrInvalidEvent) {
+	if err := r.pull(ctx); err != nil && !errors.Is(err, delivery.ErrInvalidEvent) {
 		return err
 	}
 	snapshots := r.pending().Snapshots(ctx)
@@ -213,7 +218,7 @@ func (r relay) listen(ctx context.Context) error {
 			if err := r.receive(ctx, change.Doc); err != nil {
 				// Reopening for the same immutable, invalid document would
 				// repeatedly read it and delay all subsequent events.
-				if errors.Is(err, database.ErrInvalidEvent) {
+				if errors.Is(err, delivery.ErrInvalidEvent) {
 					slog.Warn("leaving event unacknowledged", "id", change.Doc.Ref.ID, "error", err)
 					continue
 				}

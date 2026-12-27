@@ -1,0 +1,471 @@
+import sqlite3
+from contextlib import closing
+from hashlib import sha256
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from study_pipeline import build
+from study_pipeline.encoder import cache_key, encode
+from study_pipeline.lexicon import SCHEMA
+from study_pipeline.sources import DICTIONARIES, EMBEDDER
+from study_pipeline.validation import check_sample, validate
+
+
+class FakeEncoder:
+    def __init__(self):
+        self.calls = []
+
+    def embed(self, texts):
+        self.calls.extend(texts)
+        return np.eye(384, dtype=np.float32)[[int(t.split(":")[0][-1]) for t in texts]]
+
+
+def test_japanese_homographs_keep_reading_and_register_in_encoder_input():
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.executescript(SCHEMA)
+        db.executescript("""
+            INSERT INTO senses VALUES
+                ('a','ja','私','I','わたし'),('b','ja','私','I','わたくし'),
+                ('c','ja','私','private','わたくし');
+            INSERT INTO usage_hints VALUES ('a','pronoun','',''),('b','pronoun','formal','');
+        """)
+        assert build.sense_inputs(db, "ja") == [
+            ("a", "私", "わたし: I"),
+            ("b", "私", "わたくし formal: I"),
+            ("c", "私", "private"),
+        ]
+
+
+@pytest.fixture
+def dictionary(tmp_path, monkeypatch):
+    def load(db, lang):
+        db.executemany(
+            "INSERT INTO senses VALUES(?,?,?,'definition','')",
+            [(f"{lang}{i}", lang, f"term{i}") for i in range(3)],
+        )
+        db.execute("INSERT INTO usage_hints SELECT id,'','','' FROM senses WHERE lang=?", (lang,))
+
+        return 3
+
+    fake = FakeEncoder()
+    monkeypatch.setattr(build, "require_files", lambda files, reuse_only: None)
+    monkeypatch.setattr(build, "Encoder", lambda **_: fake)
+    monkeypatch.setattr(build, "import_sources", load)
+    return tmp_path / "lexicon.sqlite", fake
+
+
+def test_current_dictionary_needs_no_sources_cache_or_search(dictionary, monkeypatch):
+    path, model = dictionary
+    build.rebuild(path)
+    # A complete publication is sufficient, even without the inference cache.
+    path.with_name("encoder-cache-v2.sqlite").rename(path.with_name("unavailable.sqlite"))
+    original = path.stat()
+    monkeypatch.setattr(build, "import_sources", lambda *_: pytest.fail("reimport"))
+    monkeypatch.setattr(build, "edges", lambda *_: pytest.fail("graph rebuilt"))
+    build.rebuild(path)
+    assert path.stat().st_ino == original.st_ino and path.stat().st_mtime_ns == original.st_mtime_ns
+    assert not path.with_name("encoder-cache-v2.sqlite").exists()
+    assert model.calls == [f"term{i}: definition" for i in range(3)]
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT count(*) FROM embeddings").fetchone() == (6,)
+        assert db.execute("SELECT count(*) FROM relations").fetchone() == (12,)
+        assert dict(db.execute("SELECT name,sha256 FROM provenance")) == {
+            name: digest for name, (_, digest) in (DICTIONARIES | EMBEDDER).items()
+        }
+        # A dictionary-only sense must fail even if no edges refer to it.
+        db.execute("INSERT INTO senses VALUES('extra','en','term9','new','')")
+        with pytest.raises(ValueError, match="Incomplete embeddings"):
+            validate(db, 20)
+
+
+def test_external_edit_cannot_be_mistaken_for_a_current_dictionary(dictionary):
+    path, _ = dictionary
+    build.rebuild(path)
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE senses SET gloss='different' WHERE id='ja0'")
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match="Dictionary content changed"):
+        build.rebuild(path)
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("kind", ["foreign", "mixed", "cache"])
+def test_rebuild_never_modifies_another_database(dictionary, kind):
+    path, model = dictionary
+    target = path.with_name("encoder-cache-v2.sqlite") if kind == "cache" else path
+    with closing(sqlite3.connect(target)) as db, db:
+        if kind == "mixed":
+            db.executescript(SCHEMA)
+            db.execute("INSERT INTO senses VALUES('en0','en','term0','definition','')")
+        db.execute("CREATE TABLE events(payload)")
+        db.execute("INSERT INTO events VALUES('personal history')")
+    before = target.read_bytes()
+    with pytest.raises(ValueError, match="Not a standalone"):
+        build.rebuild(path)
+    assert target.read_bytes() == before
+    assert not model.calls
+    assert not list(path.parent.glob("*/next.sqlite"))
+
+
+@pytest.mark.parametrize("foreign", [True, False])
+def test_rebuild_rechecks_destination_after_encoding(dictionary, monkeypatch, foreign):
+    path, _ = dictionary
+    original = build.build_staged
+
+    def concurrent_change(*args):
+        original(*args)
+        with closing(sqlite3.connect(path)) as db, db:
+            if foreign:
+                db.execute("CREATE TABLE notes(text)")
+                db.execute("INSERT INTO notes VALUES('keep')")
+            else:
+                db.executescript(SCHEMA)
+                db.execute("INSERT INTO senses VALUES('new','en','term','definition','')")
+
+    monkeypatch.setattr(build, "build_staged", concurrent_change)
+    error = "Not a standalone" if foreign else "Dictionary changed"
+    with pytest.raises(ValueError, match=error):
+        build.rebuild(path)
+    with closing(sqlite3.connect(path)) as db:
+        if foreign:
+            assert db.execute("SELECT text FROM notes").fetchall() == [("keep",)]
+        else:
+            assert db.execute("SELECT id FROM senses").fetchall() == [("new",)]
+
+
+@pytest.mark.parametrize("kind", ["empty", "original", "partial"])
+def test_rebuild_supports_early_dictionaries_and_empty_targets(dictionary, kind):
+    path, _ = dictionary
+    path.touch()
+    if kind != "empty":
+        with closing(sqlite3.connect(path)) as db, db:
+            db.executescript(SCHEMA)
+            db.executemany(
+                "INSERT INTO provenance VALUES (?, ?, ?)",
+                [(k, *v) for k, v in DICTIONARIES.items()],
+            )
+            db.execute("DROP TABLE build_manifest")
+            db.execute("DROP TABLE usage_hints")
+            db.execute("INSERT INTO senses VALUES('en0','en','term0','definition','')")
+            if kind == "original":
+                db.execute("DROP TABLE embeddings")
+    build.rebuild(path)
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT count(*) FROM embeddings").fetchone() == (6,)
+
+
+@pytest.mark.parametrize(
+    ("damage", "error"),
+    [
+        ("UPDATE embeddings SET vector=x'00' WHERE sense='ja2'", "384"),
+        ("DELETE FROM usage_hints WHERE sense='en1'", "Missing usage hints for en1"),
+    ],
+)
+def test_failed_publish_leaves_previous_file_and_valid_checkpoint(
+    dictionary, monkeypatch, damage, error
+):
+    path, model = dictionary
+    build.rebuild(path)
+    before = path.read_bytes()
+
+    def fail(db, k):
+        db.execute(damage)
+        validate(db, k)
+
+    with monkeypatch.context() as m:
+        m.setattr(build, "validate", fail)
+        with pytest.raises(ValueError, match=error):
+            build.rebuild(path, language="ja")
+    assert path.read_bytes() == before
+    assert not list(path.parent.glob("*/next.sqlite"))
+    build.rebuild(path)
+    assert len(model.calls) == 3
+
+
+def test_locked_destination_keeps_each_validated_stage(dictionary, monkeypatch):
+    path, _ = dictionary
+    build.rebuild(path)
+    before = path.read_bytes()
+
+    def locked(self, destination):
+        assert destination == path
+        raise PermissionError("file in use")
+
+    replace = Path.replace
+    monkeypatch.setattr(Path, "replace", locked)
+    for count in (1, 2):
+        with pytest.raises(PermissionError, match="Stop the service") as error:
+            build.rebuild(path, language="en")
+        saved = list(path.parent.glob(f"{path.stem}-pending-*/next.sqlite"))
+        assert len(saved) == count
+        assert any(str(item) in str(error.value) for item in saved)
+        for item in saved:
+            with closing(sqlite3.connect(item)) as db:
+                validate(db, 20)
+    assert path.read_bytes() == before
+    monkeypatch.setattr(Path, "replace", replace)
+    build.rebuild(path, publish=saved[0])
+    assert not saved[0].exists()
+    installed = path.read_bytes()
+    with pytest.raises(ValueError, match="Dictionary changed"):
+        build.rebuild(path, publish=saved[1])
+    assert path.read_bytes() == installed and saved[1].is_file()
+
+
+def test_cache_is_input_and_model_specific_and_repairs_only_damaged_rows(dictionary):
+    path, model = dictionary
+    build.rebuild(path)
+    key = sha256(
+        (
+            "query-v1:"
+            + EMBEDDER["model.onnx"][1]
+            + EMBEDDER["tokenizer.json"][1]
+            + "term1: definition"
+        ).encode()
+    ).hexdigest()
+    with closing(sqlite3.connect(path.parent / "encoder-cache-v2.sqlite")) as cache, cache:
+        assert (
+            cache.execute(
+                "UPDATE vectors SET vector=(SELECT vector FROM vectors WHERE key=?) WHERE key=?",
+                (cache_key("term2: definition"), key),
+            ).rowcount
+            == 1
+        )
+    model.calls.clear()
+    # A second destination shares the resumable input cache, not the published DB.
+    build.rebuild(path.with_name("second.sqlite"))
+    build.rebuild(path.with_name("third.sqlite"))
+    assert model.calls == ["term1: definition"]
+
+
+def test_interrupted_batch_is_resumed_from_committed_checkpoint(tmp_path):
+    class Interrupted(FakeEncoder):
+        def embed(self, texts):
+            if len(self.calls) >= 512:
+                raise RuntimeError("cancel")
+            return super().embed(texts)
+
+    rows = [(str(i), f"term{i:03}", "sample") for i in range(513)]
+    path = tmp_path / "cache.sqlite"
+    with closing(sqlite3.connect(path)) as db, pytest.raises(RuntimeError, match="cancel"):
+        encode(db, Interrupted(), rows)
+    model = FakeEncoder()
+    with closing(sqlite3.connect(path)) as db:
+        result = encode(db, model, rows)
+        assert model.calls == ["term512: sample"]
+        assert result[512, 2] == 1
+        assert db.execute("SELECT count(*) FROM vectors").fetchone() == (513,)
+        encode(db, model, [("new", "term512", "changed")])
+        assert model.calls[-1] == "term512: changed"
+        assert cache_key("term512: sample") != cache_key("term512: changed")
+
+
+def test_stored_score_and_better_distinct_spelling_are_checked():
+    rows = [("a", "one", ""), ("b", "two", ""), ("c", "three", "")]
+    vectors = np.array([[1.0, 0.0], [0.8, 0.6], [0.0, 1.0]], dtype=np.float32)
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute("CREATE TABLE relations(source,target,kind,score)")
+        db.execute("INSERT INTO relations VALUES('a','c','embedding',0.9)")
+        with pytest.raises(ValueError, match="Stale"):
+            check_sample(db, rows, vectors)
+        db.execute("UPDATE relations SET score=0")
+        with pytest.raises(ValueError, match="Missing better"):
+            check_sample(db, rows, vectors)
+
+
+def test_inflection_provenance_identifies_packaged_resources():
+    rows = {name: (url, digest) for name, url, digest in build.inflection_resources()}
+    assert "lemminflect/infl_lu.csv.gz" in rows
+    assert "lemminflect/lemma_overrides.csv" in rows
+    assert all("/lemminflect/0.2.4/" in url and len(digest) == 64 for url, digest in rows.values())
+
+
+def test_forms_only_change_reuses_both_graphs_and_preserves_other_language(dictionary, monkeypatch):
+    path, model = dictionary
+    build.rebuild(path)
+    model.calls.clear()
+    original = build.import_sources
+
+    def refresh(db, lang):
+        assert lang == "en"
+        n = original(db, lang)
+        db.execute("INSERT INTO forms VALUES ('renewed','','en0',0)")
+        return n
+
+    monkeypatch.setattr(build, "import_sources", refresh)
+    monkeypatch.setattr(build, "edges", lambda *_: pytest.fail("unnecessary graph search"))
+    build.rebuild(path, language="en", reuse_only=True)
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT sense FROM forms WHERE lemma='renewed'").fetchall() == [("en0",)]
+        assert db.execute("SELECT count(*) FROM relations WHERE source='ja0'").fetchone() == (2,)
+    assert not model.calls
+
+
+def test_changed_source_refreshes_whole_affected_neighborhood_only(dictionary, monkeypatch):
+    path, model = dictionary
+    build.rebuild(path)
+    before = path.read_bytes()
+    model.calls.clear()
+    original = build.import_sources
+    search = build.edges
+    searched = []
+
+    def refresh(db, lang):
+        assert lang == "en"
+        n = original(db, lang)
+        db.execute("INSERT INTO senses VALUES ('extra','en','term3','new','')")
+        db.execute("INSERT INTO usage_hints VALUES ('extra','','','')")
+        return n + 1
+
+    def track(rows, vectors, k):
+        searched.append({row[0] for row in rows})
+        return search(rows, vectors, k)
+
+    monkeypatch.setattr(build, "edges", track)
+    monkeypatch.setattr(build, "import_sources", refresh)
+    monkeypatch.setitem(DICTIONARIES, "scowl-pre.txt", ("release", "new"))
+    with pytest.raises(ValueError, match="Refresh both"):
+        build.rebuild(path, language="ja")
+    with pytest.raises(ValueError, match="inference required"):
+        build.rebuild(path, reuse_only=True)
+    assert not model.calls and not searched and path.read_bytes() == before
+    build.rebuild(path)
+    assert model.calls == ["term3: new"]
+    assert searched == [{"en0", "en1", "en2", "extra"}]
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT count(*) FROM relations WHERE target='extra'").fetchone() == (3,)
+
+
+def test_search_policy_change_does_not_reimport_or_encode(dictionary, monkeypatch):
+    path, model = dictionary
+    build.rebuild(path)
+    before = path.read_bytes()
+    model.calls.clear()
+    monkeypatch.setattr(build, "DEFAULT_K", 1)
+    monkeypatch.setattr(build, "import_sources", lambda *_: pytest.fail("reimport"))
+    with pytest.raises(ValueError, match="neighbor search"):
+        build.rebuild(path, reuse_only=True)
+    assert path.read_bytes() == before
+    build.rebuild(path)
+    assert not model.calls
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT count(*) FROM relations").fetchone() == (6,)
+
+
+@pytest.mark.parametrize("damage", ["none", "vector", "edge", "missing", "identity"])
+def test_legacy_graph_requires_verified_inputs_and_scores(dictionary, monkeypatch, damage):
+    path, model = dictionary
+    build.rebuild(path)
+    model.calls.clear()
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("DROP TABLE build_manifest")
+        if damage == "edge":
+            db.execute("UPDATE relations SET score=0.9 WHERE source='ja1'")
+        elif damage == "missing":
+            db.execute("DELETE FROM relations WHERE source='ja1' AND target='ja2'")
+        elif damage == "identity":
+            db.execute("UPDATE senses SET lemma='changed' WHERE id='en1'")
+    with closing(sqlite3.connect(path.with_name("encoder-cache.sqlite"))) as db, db:
+        db.execute("CREATE TABLE vectors(key TEXT PRIMARY KEY, vector BLOB NOT NULL)")
+        db.execute("ATTACH DATABASE ? AS recent", (str(path.with_name("encoder-cache-v2.sqlite")),))
+        db.execute("INSERT INTO vectors SELECT key,vector FROM recent.vectors")
+        if damage == "vector":
+            db.execute(
+                "UPDATE vectors SET vector=(SELECT vector FROM vectors WHERE key=?) WHERE key=?",
+                (cache_key("term2: definition"), cache_key("term1: definition")),
+            )
+    path.with_name("encoder-cache-v2.sqlite").rename(path.with_name("unavailable.sqlite"))
+    before = path.read_bytes()
+    search = build.edges
+    searched = []
+
+    def track(rows, vectors, k):
+        searched.append({row[0] for row in rows})
+        return search(rows, vectors, k)
+
+    monkeypatch.setattr(build, "edges", track)
+    if damage == "none":
+        build.rebuild(path, reuse_only=True)
+        with closing(sqlite3.connect(path)) as db:
+            assert db.execute("SELECT count(*) FROM relations").fetchone() == (12,)
+            assert db.execute("SELECT 1 FROM build_manifest WHERE name='en.graph'").fetchone()
+    else:
+        error = {
+            "vector": "inference required",
+            "edge": "Stale neighbor score",
+            "missing": "neighbor count",
+            "identity": "changed existing sense",
+        }
+        with pytest.raises(ValueError, match=error[damage]):
+            build.rebuild(path, reuse_only=True)
+        assert path.read_bytes() == before
+    assert not model.calls and not searched
+    if damage in {"edge", "missing"}:
+        build.rebuild(path)
+        assert searched == [{"ja0", "ja1", "ja2"}] and not model.calls
+        with closing(sqlite3.connect(path)) as db:
+            assert db.execute(
+                "SELECT target,score FROM relations WHERE source='ja1' ORDER BY target"
+            ).fetchall() == [("ja0", 0.0), ("ja2", 0.0)]
+            assert db.execute("SELECT count(*) FROM relations").fetchone() == (12,)
+
+
+def test_encoder_change_invalidates_cached_vectors_and_refuses_partial_refresh(
+    dictionary, monkeypatch
+):
+    path, model = dictionary
+    build.rebuild(path)
+    model.calls.clear()
+    monkeypatch.setitem(EMBEDDER, "tokenizer.json", ("new", "0" * 64))
+    with pytest.raises(ValueError, match="Refresh both"):
+        build.rebuild(path, language="en")
+    build.rebuild(path)
+    assert model.calls == [f"term{i}: definition" for i in range(3)]
+
+
+@pytest.mark.parametrize("empty", [True, False])
+def test_unmarked_database_is_not_a_cache(dictionary, empty):
+    path, _ = dictionary
+    cache = path.with_name("encoder-cache-v2.sqlite")
+    with closing(sqlite3.connect(cache)) as other:
+        if not empty:
+            other.execute("CREATE TABLE vectors(key TEXT PRIMARY KEY, vector BLOB, checksum BLOB)")
+    before = cache.read_bytes()
+    with pytest.raises(ValueError, match="Not a standalone encoder cache"):
+        build.rebuild(path)
+    assert not path.exists() and cache.read_bytes() == before
+
+
+def test_inputs_changed_while_importing_cannot_publish(dictionary, monkeypatch):
+    path, _ = dictionary
+    build.rebuild(path)
+    original = path.read_bytes()
+    load = build.import_sources
+
+    def change_inputs(db, lang):
+        count = load(db, lang)
+        monkeypatch.setitem(DICTIONARIES, "scowl-pre.txt", ("updated", "new"))
+        return count
+
+    monkeypatch.setattr(build, "import_sources", change_inputs)
+    with pytest.raises(ValueError, match="Build inputs changed"):
+        build.rebuild(path, language="en", reuse_only=True)
+    assert path.read_bytes() == original
+
+
+def test_interrupted_cache_initialization_does_not_block_recovery(dictionary):
+    path, model = dictionary
+    build.rebuild(path)
+    model.calls.clear()
+    cache = path.with_name("encoder-cache-v2.sqlite")
+    with closing(sqlite3.connect(cache)) as db:
+        # The process exited after recording ownership, before creating vectors.
+        db.execute("DROP TABLE vectors")
+    before = cache.read_bytes()
+    build.rebuild(path, language="ja", reuse_only=True)
+    assert cache.read_bytes() == before and not model.calls
+    build.rebuild(path.with_name("next.sqlite"))
+    with closing(sqlite3.connect(cache)) as db:
+        assert db.execute("SELECT count(*) FROM vectors").fetchone() == (3,)

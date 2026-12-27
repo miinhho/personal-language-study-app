@@ -11,8 +11,108 @@ import (
 	"testing"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/importer"
+	"github.com/miinhho/personal-language-study-app/backend/internal/lesson"
+	"github.com/miinhho/personal-language-study-app/backend/internal/lessontest"
+	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
+
+func TestImportReviewBeforeSave(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	lexPath := filepath.Join(dir, "lex.sqlite")
+	lex := lessontest.NewLexicon(t, lexPath)
+	if _, err := lex.Exec(`INSERT INTO senses VALUES('en:arrive','en','make it','arrive in time','');`); err != nil {
+		t.Fatal(err)
+	}
+	if err := lex.Close(); err != nil {
+		t.Fatal(err)
+	}
+	lex, err := database.OpenLexicon(ctx, lexPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lex.Close()
+	data, err := os.ReadFile("../../../contracts/practice.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var original wire.Practice
+	if err := json.Unmarshal(data, &original); err != nil {
+		t.Fatal(err)
+	}
+	draft := lesson.FromPractice(original)
+	draft.Title = "막차를 타러 가는 길"
+	corrected, err := json.Marshal(map[string]any{"decision": "correct", "reason": "상황에 맞게 제목을 구체화했습니다.", "draft": draft})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, report              string
+		failure, manual, wantSave bool
+	}{
+		{"manual", "", false, true, true},
+		{"approved", approved, false, false, true},
+		{"do not silently edit an import", string(corrected), false, false, false},
+		{"rejected", rejected, false, false, false},
+		{"malformed", `{"decision":""}`, false, false, false},
+		{"adapter failed", "", true, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			calls := 0
+			var review func(context.Context, string) (string, error)
+			if !tc.manual {
+				review = func(_ context.Context, prompt string) (string, error) {
+					calls++
+					transcript, details, ok := strings.Cut(prompt, "Review data: ")
+					if !ok || !strings.Contains(transcript, "1. B: 🚆 Can we make it?\n2. A: If we hurry.") || !strings.Contains(details, "arrive in time") {
+						t.Fatal("review missing raw dialogue before dictionary evidence")
+					}
+					if tc.failure {
+						return "", errors.New("adapter failed")
+					}
+					return tc.report, nil
+				}
+			}
+			err = importer.Import(ctx, db, lex, strings.NewReader(string(data)), review)
+			if (err == nil) != tc.wantSave {
+				t.Fatalf("unexpected result: %v", err)
+			}
+			wantCalls := 1
+			if tc.manual {
+				wantCalls = 0
+			}
+			if calls != wantCalls {
+				t.Fatalf("review calls=%d want=%d", calls, wantCalls)
+			}
+			for _, table := range []string{"practices", "outbox"} {
+				var n int
+				if err := db.QueryRow("SELECT count(*) FROM " + table).Scan(&n); err != nil {
+					t.Fatal(err)
+				}
+				want := 0
+				if tc.wantSave {
+					want = 1
+				}
+				if n != want {
+					t.Fatalf("%s got %d want %d", table, n, want)
+				}
+			}
+		})
+	}
+	if err := run(ctx, []string{"-db", filepath.Join(dir, "cli.sqlite"), "-lexicon", lexPath, "-import", "../../../contracts/practice.json"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(ctx, []string{"-check", "--", "adapter"}); err == nil {
+		t.Fatal("accepted adapter for unrelated operation")
+	}
+}
 
 func TestMissingBackupSource(t *testing.T) {
 	dir := t.TempDir()
@@ -25,6 +125,52 @@ func TestMissingBackupSource(t *testing.T) {
 		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("unexpected backup artifact %q: %v", path, err)
 		}
+	}
+}
+
+func TestQualityStatsReportsOnlySelectedLanguageCounts(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "study.sqlite")
+	db, err := database.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []struct{ lang, payload string }{
+		{"en", `{"decision":"approve","feedback":"private learner content"}`},
+		{"ja", `{"decision":"reject"}`},
+	} {
+		if err := publication.RecordStage(ctx, db, row.lang, "run", "reviewer", row.payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	output, err := os.Create(filepath.Join(dir, "stats.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout := os.Stdout
+	os.Stdout = output
+	err = run(ctx, []string{"-db", path, "-quality-stats", "-lang", "en"})
+	os.Stdout = stdout
+	if closeErr := output.Close(); err != nil || closeErr != nil {
+		t.Fatalf("quality stats: %v, close: %v", err, closeErr)
+	}
+	data, err := os.ReadFile(output.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "private") {
+		t.Fatal("quality stats exposed learner content")
+	}
+	var stats []publication.StageStat
+	if err := json.Unmarshal(data, &stats); err != nil || len(stats) != 1 || stats[0] != (publication.StageStat{Stage: "reviewer", Outputs: 1, ValidJSON: 1, Accepted: 1}) {
+		t.Fatalf("unexpected stats %s: %v", data, err)
+	}
+	if err := run(ctx, []string{"-db", path, "-quality-stats", "-check"}); err == nil {
+		t.Fatal("accepted multiple operations")
 	}
 }
 
@@ -57,7 +203,7 @@ func TestSnapshot(t *testing.T) {
 	if err := json.Unmarshal(data, &practice); err != nil {
 		t.Fatal(err)
 	}
-	if err := database.Save(ctx, db, practice); err != nil {
+	if err := publication.Save(ctx, db, practice); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec("INSERT INTO refill_leases VALUES ('ja','old-worker',9999999999999)"); err != nil {
@@ -110,7 +256,7 @@ func TestSnapshot(t *testing.T) {
 }
 
 func TestSnapshotRejectsInvalidSource(t *testing.T) {
-	for _, kind := range []string{"garbage", "foreign", "future", "orphan", "incomplete", "attempts", "leases", "previous"} {
+	for _, kind := range []string{"garbage", "foreign", "future", "orphan", "incomplete", "attempts", "leases", "history", "chunks", "binding", "recovery"} {
 		t.Run(kind, func(t *testing.T) {
 			dir := t.TempDir()
 			src := filepath.Join(t.TempDir(), "source.sqlite")
@@ -132,12 +278,15 @@ func TestSnapshotRejectsInvalidSource(t *testing.T) {
 				}
 				query := map[string]string{
 					"foreign":    "CREATE TABLE senses(id TEXT PRIMARY KEY)",
-					"future":     "UPDATE goose_db_version SET version_id=999 WHERE version_id=2",
+					"future":     "UPDATE goose_db_version SET version_id=999 WHERE version_id=(SELECT max(version_id) FROM goose_db_version)",
 					"orphan":     "PRAGMA foreign_keys=OFF; INSERT INTO tags VALUES ('missing','travel')",
 					"incomplete": "DROP TABLE outbox",
 					"attempts":   "ALTER TABLE outbox DROP COLUMN attempts",
 					"leases":     "DROP TABLE refill_leases",
-					"previous":   "DROP TABLE refill_leases; DELETE FROM goose_db_version WHERE version_id=2",
+					"history":    "DROP TABLE generation_history",
+					"chunks":     "DROP TABLE chunks",
+					"binding":    "DROP TABLE relay_binding",
+					"recovery":   "DROP TABLE generation_recovery",
 				}
 				if _, err := db.Exec(query[kind]); err != nil {
 					t.Fatal(err)
@@ -145,12 +294,6 @@ func TestSnapshotRejectsInvalidSource(t *testing.T) {
 				if err := db.Close(); err != nil {
 					t.Fatal(err)
 				}
-			}
-			if kind == "previous" {
-				if err := run(t.Context(), []string{"-restore", src, "-db", dst}); err != nil {
-					t.Fatal(err)
-				}
-				return
 			}
 			for _, args := range [][]string{{"-restore", src, "-db", dst}, {"-db", src, "-backup", dst}} {
 				if err := run(t.Context(), args); err == nil {

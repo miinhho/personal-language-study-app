@@ -1,5 +1,13 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.books
 
+import io.github.miinhho.study.model.Event
+import io.github.miinhho.study.model.Folder
+import io.github.miinhho.study.model.Line
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.StudyState
+import io.github.miinhho.study.model.Usage
+import io.github.miinhho.study.model.Word
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
@@ -50,8 +58,8 @@ class BookRecordsTest {
     @Test
     fun searchIncludesLaterExamplesAndTheirTranslations() {
         val byId = state.practices.associateBy { it.id }
-        assertEquals(listOf(word), state.words.searchWords("IF WE RUN", byId))
-        assertEquals(listOf(word), state.words.searchWords("뛰면", byId))
+        assertEquals(listOf(WordMatch(word, original)), state.words.searchWords("IF WE RUN", byId))
+        assertEquals(listOf(WordMatch(word, original)), state.words.searchWords("뛰면", byId))
         assertTrue(state.words.searchWords("train", byId).isEmpty())
     }
 

@@ -1,4 +1,4 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.practice
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,7 +27,6 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,6 +55,10 @@ import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Progress
+import io.github.miinhho.study.model.StudyState
+import io.github.miinhho.study.ui.TopBar
 import java.time.Instant
 import java.time.ZoneId
 
@@ -163,7 +166,7 @@ fun BrowseScreen(
 }
 
 @Composable
-fun PracticeSearch(state: StudyState, query: String, open: (String) -> Unit, bookmark: (String) -> Unit) {
+fun PracticeSearch(state: StudyState, query: String, open: (String, Int?) -> Unit, bookmark: (String) -> Unit) {
     val catalog = remember(state) { PracticeCatalog(state) }
     val results = remember(catalog, query) { catalog.search(query) }
     key(query) {
@@ -175,7 +178,10 @@ fun PracticeSearch(state: StudyState, query: String, open: (String) -> Unit, boo
                 }
             }
             items(results, key = { it.practice.id }, contentType = { "practice" }) { match ->
-                PracticeItem(match.practice, state.progress[match.practice.id], open, bookmark, match.line.text)
+                PracticeItem(
+                    match.practice, state.progress[match.practice.id],
+                    { open(it, match.lineIndex) }, bookmark, match.line.text,
+                )
             }
         }
     }
@@ -245,11 +251,12 @@ private fun Spotlight(practice: Practice, suggestion: Suggestion, saved: Boolean
         Column(Modifier.padding(start = 18.dp, end = 6.dp, bottom = 18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    if (suggestion.score >= 4) Icons.Outlined.Schedule else Icons.Outlined.AutoAwesome,
+                    Icons.Outlined.AutoAwesome,
                     null, Modifier.size(16.dp), palette.primary,
                 )
                 Text(
-                    suggestion.reason, Modifier.weight(1f).padding(start = 6.dp), color = palette.primary,
+                    if (suggestion.related) "관심 있는 주제의 대화" else "가장 최근에 만든 새 실습",
+                    Modifier.weight(1f).padding(start = 6.dp), color = palette.primary,
                     fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
                 )
                 BookmarkAction(saved, bookmark)

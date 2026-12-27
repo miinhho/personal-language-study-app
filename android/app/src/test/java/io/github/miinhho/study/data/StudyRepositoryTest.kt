@@ -1,8 +1,17 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.data
 
 import android.app.Application
 import android.database.sqlite.SQLiteException
 import androidx.room.Room
+import io.github.miinhho.study.chat.wholeLine
+import io.github.miinhho.study.model.Fsrs
+import io.github.miinhho.study.model.Event
+import io.github.miinhho.study.model.Line
+import io.github.miinhho.study.model.Memory
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.StudyState
+import io.github.miinhho.study.model.Usage
 import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.produceIn
@@ -51,6 +60,43 @@ class StudyRepositoryTest {
     private suspend fun state() = repository.observe("ja").first()
 
     @Test
+    fun collectionOrderSurvivesReloadWhenPracticeIdsSortInReverse() = runBlocking {
+        suspend fun collect(id: String, surface: String, meaning: String): Source {
+            val use = Usage(2, 2 + surface.length, surface, "乗る", "ride", meaning)
+            val line = Line(true, "車に${surface}。", "차에 $meaning.", listOf(use))
+            repository.receive(practice.copy(id = id, lines = listOf(line, practice.lines.last())))
+            return Source(id, 0, use).also { repository.collect(it) }
+        }
+        val first = collect("z", "乗りたい", "타고 싶다")
+        val later = collect("a", "乗った", "탔다")
+        val word = StudyRepository(db).observe("ja").first().words.single()
+        assertEquals("乗る", word.lemma)
+        assertEquals(first.usage.meaning, word.meaning)
+        assertEquals(listOf(first, later), word.sources)
+        assertEquals(word.id, word.memory?.wordId)
+    }
+
+    @Test
+    fun committedEventsWakeSyncWithoutAcknowledgementChurn() = runBlocking {
+        val changes = repository.eventChanges().produceIn(this)
+        try {
+            suspend fun next() = withTimeout(10_000L) { changes.receive() }
+            assertEquals(0L, next())
+            repository.receive(practice)
+            repository.open(practice.id)
+            assertEquals(1L, next())
+            val first = repository.pending().single()
+            repository.acknowledge(first.id)
+            repository.open(practice.id)
+            // ACKs do not append events. The next signal is the new commit.
+            assertEquals(2L, next())
+            assertEquals(1, repository.pending().size)
+        } finally {
+            changes.cancel()
+        }
+    }
+
+    @Test
     fun liveSnapshotsIncludeLateAndTiedArrivalsWithoutDecodingPastRows() = runBlocking {
         val snapshots = repository.observe("ja").produceIn(this)
         suspend fun await(matches: (StudyState) -> Boolean) = withTimeout(10_000L) {
@@ -90,23 +136,9 @@ class StudyRepositoryTest {
     }
 
     @Test
-    fun verifyPcPayloadsAndGenerateMobileHistory() = runBlocking {
-        val json = Json {
-            encodeDefaults = true
-            explicitNulls = false
-        }
-        val data = File("../../data")
-        val generated = data.resolve("generated-practice.json")
-        val fixtures = listOf(File("../../contracts/practice.json"), File("../../contracts/practice-ja.json"))
-        val local = if (System.getenv("STUDY_PC_TEST") == "1") {
-            listOf(generated, data.resolve("generated-ja.json"))
-        } else emptyList()
-        for (file in fixtures + local) {
-            if (file in local) {
-                db.close()
-                setup()
-            }
-            val input = json.decodeFromString<Practice>(file.readText())
+    fun contractPracticesRoundTripThroughRoomAndQueueStudyEvents() = runBlocking {
+        for (name in listOf("practice.json", "practice-ja.json")) {
+            val input = Json.decodeFromString<Practice>(File("../../contracts/$name").readText())
             repository.receive(input)
             val stored = repository.observe(input.lang).first().practices.single { it.id == input.id }
             assertEquals(input, stored)
@@ -125,13 +157,12 @@ class StudyRepositoryTest {
             repository.grade(word, 3)
             val events = repository.pending()
             assertEquals(
-                setOf("open", "bookmark", "play", "repeat", "position", "lookup", "collect", "folder", "grade"),
-                events.map { it.kind }.toSet(),
+                listOf("open", "bookmark", "play", "repeat", "position", "lookup", "collect", "folder", "grade").sorted(),
+                events.map { it.kind }.sorted(),
             )
-            if (file == generated) {
-                data.resolve("generated-events.json").writeText(json.encodeToString(events.sortedBy { it.at }))
-            }
+            assertTrue(events.all { it.lang == input.lang })
             events.forEach { repository.acknowledge(it.id) }
+            assertTrue(repository.pending().isEmpty())
         }
     }
 
@@ -182,27 +213,52 @@ class StudyRepositoryTest {
     }
 
     @Test
-    fun folderOutboxIncludesEveryMemberAfterEachChange() = runBlocking {
+    fun wholeSentenceRetainsBothSpeakersAndDoesNotCollapseIntoAnOverlappingChunk() = runBlocking {
+        val lines = practice.lines.mapIndexed { index, line ->
+            val end = line.text.length
+            val chunk = Usage(0, end, line.text, line.text, "chunk:station:$index:0:$end", "별도의 구절 뜻")
+            line.copy(chunks = listOf(chunk))
+        }
+        val conversation = practice.copy(lines = lines)
+        repository.receive(conversation)
+        for (index in lines.indices) {
+            val source = conversation.wholeLine(index)
+            assertEquals(repository.collect(source), repository.collect(source))
+        }
+        val pending = repository.pending()
+        assertEquals(lines.size, pending.size)
+        val saved = state().words
+        for ((index, line) in lines.withIndex()) {
+            val expected = Usage(0, line.text.length, line.text, line.text, "manual:station:$index:0:${line.text.length}", line.translation)
+            val source = Source(practice.id, index, expected)
+            assertEquals(source, pending.single { it.source?.line == index }.source)
+            assertEquals(source, saved.single { it.sense == expected.sense }.original)
+        }
+    }
+
+    @Test
+    fun folderEventsDescribeOnlyTheChangedMembership() = runBlocking {
         repository.receive(practice)
         val first = repository.collect(Source(practice.id, 0, usage))
         val second = repository.collect(Source(practice.id, 0, manual))
         repository.createFolder("ja", "여행", first)
         val folder = state().folders.single()
-        suspend fun checkSnapshot(kind: String, vararg ids: String) {
-            val expected = folder.copy(wordIds = ids.toSet())
-            val event = repository.pending().single { it.kind == kind }
-            assertEquals(expected, event.folder)
-            repository.acknowledge(event.id)
-            if (kind == "folder") assertEquals(expected, state().folders.single())
-            else assertTrue(state().folders.isEmpty())
-        }
-        checkSnapshot("folder", first)
+        assertEquals(setOf(first), folder.wordIds)
         repository.toggle(folder.id, second)
-        checkSnapshot("folder", first, second)
+        assertEquals(setOf(first, second), state().folders.single().wordIds)
         repository.toggle(folder.id, first)
-        checkSnapshot("folder", second)
+        assertEquals(setOf(second), state().folders.single().wordIds)
         repository.deleteFolder(folder.id)
-        checkSnapshot("deleteFolder", second)
+        assertTrue(state().folders.isEmpty())
+        val events = repository.pending().filter { it.kind != "collect" }
+        assertEquals(4, events.size)
+        assertEquals(folder, events.single { it.kind == "folder" }.folder)
+        for ((kind, wordId) in listOf("addMember" to second, "removeMember" to first, "deleteFolder" to null)) {
+            val change = events.single { it.kind == kind }
+            assertEquals(folder.id, change.folderId)
+            assertEquals(wordId, change.wordId)
+            assertNull(change.folder)
+        }
     }
 
     @Test
@@ -233,6 +289,7 @@ class StudyRepositoryTest {
         assertEquals(2, grade.rating)
         assertEquals(Fsrs.grade(Memory(id), 2, grade.at), word.memory)
         assertEquals(word.memory, grade.memory)
+        assertEquals("recognition", repository.pending().single { it.kind == "grade" }.direction)
         assertEquals(Fsrs.ALGORITHM, grade.algorithm)
         assertEquals(Fsrs.PARAMETERS, grade.parameters)
         assertEquals(2, repository.pending().count { it.kind == "collect" })
@@ -261,6 +318,30 @@ class StudyRepositoryTest {
     }
 
     @Test
+    fun overlappingChunkAndWordPersistAndReceiveSeparateGrades() = runBlocking {
+        val word = Usage(0, 3, "急いで", "急ぐ", "hurry", "서두르다")
+        val chunk = Usage(0, 5, "急いで来て", "急いで来て", "chunk:chunked:0:0:5", "서둘러 오다")
+        val sample = practice.copy(
+            id = "chunked",
+            lines = listOf(Line(true, "急いで来て。", "서둘러 와.", listOf(word), chunks = listOf(chunk)), practice.lines.last()),
+        )
+        repository.receive(sample)
+        val first = repository.collect(Source(sample.id, 0, word))
+        val second = repository.collect(Source(sample.id, 0, chunk))
+        assertTrue(first != second)
+        repository.grade(first, 3)
+        repository.grade(second, 2)
+        val restored = StudyRepository(db).observe("ja").first()
+        assertEquals(sample, restored.practices.single())
+        assertEquals(3, restored.words.single { it.id == first }.memory?.rating)
+        assertEquals(2, restored.words.single { it.id == second }.memory?.rating)
+        val events = repository.pending()
+        assertEquals(setOf(word, chunk), events.filter { it.kind == "collect" }.map { it.source!!.usage }.toSet())
+        assertEquals(setOf(first, second), events.filter { it.kind == "grade" }.map { it.wordId }.toSet())
+        assertEquals(events, Json.decodeFromString<List<Event>>(Json.encodeToString(events)))
+    }
+
+    @Test
     fun failedEnqueueRollsBackBothHistoryAndLocalState() = runBlocking {
         repository.receive(practice)
         db.openHelper.writableDatabase.execSQL(
@@ -273,30 +354,4 @@ class StudyRepositoryTest {
         assertTrue(repository.pending().isEmpty())
     }
 
-    @Test
-    fun migrationPreservesHistoryAndEnqueuesPreSyncEventsExactlyOnce() = runBlocking {
-        val context = RuntimeEnvironment.getApplication()
-        db.close()
-        db = DatabaseModule.database(context)
-        repository = StudyRepository(db)
-        repository.receive(practice)
-        repeat(3) { repository.open(practice.id) }
-        val history = repository.pending()
-        // Recreate the last local-only schema before opening with the production builder.
-        val sqlite = db.openHelper.writableDatabase
-        sqlite.execSQL("DROP TABLE outbox")
-        sqlite.version = 1
-        db.close()
-        db = DatabaseModule.database(context)
-        repository = StudyRepository(db)
-        val page = repository.pending(2)
-        assertEquals(2, page.size)
-        assertEquals(history, page + repository.pending(2, page.last().id))
-        repeat(2) { repository.acknowledge(page.first().id) }
-        db.close()
-        db = DatabaseModule.database(context)
-        repository = StudyRepository(db)
-        assertEquals(history.drop(1), repository.pending())
-        assertEquals(history.toSet(), state().events.toSet())
-    }
 }

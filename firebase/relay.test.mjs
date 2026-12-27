@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { randomUUID } from "node:crypto";
-import { execFileSync } from "node:child_process";
 
 // Never use SDK credentials or send test data outside the local suite.
 assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST, "127.0.0.1:9099");
@@ -44,14 +43,6 @@ const pending = {
 };
 const ack = { ...pending, acked: { booleanValue: true } };
 
-test("PC SQLite ↔ Firestore ↔ signed-in mobile client", async () => {
-    const token = await signIn("study-owner");
-    execFileSync("go", ["-C", "../backend", "test", "-count=1", "-v", "./internal/relay"], {
-        env: { ...process.env, STUDY_TEST_TOKEN: token },
-        stdio: "inherit",
-    });
-});
-
 test("only the owner may read deliveries or create pending events", async () => {
     const owner = await signIn("study-owner");
     const other = await signIn("stranger");
@@ -78,6 +69,26 @@ test("only the owner may read deliveries or create pending events", async () => 
     await check(403, other, event);
     await check(403, owner, event, ack);
     await check(403, owner, event, undefined, "DELETE");
+});
+
+test("generation settings use the same immutable owner-only event envelope", async () => {
+    const owner = await signIn("study-owner");
+    const other = await signIn("stranger");
+    const id = randomUUID();
+    const path = "study-owner/events/" + id;
+    const payload = JSON.stringify({
+        id, kind: "generation", lang: "en", at: 1798156800000, day: "2026-12-25",
+        generation: { daily: 0, unreadLimit: 20 },
+    });
+    const fields = { ...pending, payload: { stringValue: payload } };
+    await check(403, other, path, fields);
+    await check(200, owner, path, fields);
+    await check(403, other, path);
+    await check(403, owner, path, {
+        ...fields, payload: { stringValue: payload.replace('"daily":0', '"daily":10') },
+    });
+    await check(403, owner, path, { ...fields, acked: ack.acked });
+    await check(403, owner, path, undefined, "DELETE");
 });
 
 test("practice updates are limited to one forward ACK", async () => {

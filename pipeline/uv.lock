@@ -202,6 +202,18 @@ wheels = [
 ]
 
 [[package]]
+name = "lemminflect"
+version = "0.2.4"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/50/a3/a3153c1e0a6c0021b670899abe214048cd3de4335dae89237d1107f65a5e/lemminflect-0.2.4.tar.gz", hash = "sha256:401fe79a5b0f41d935b8029b8125fbe56d6b2515813a06a0e6bea9531a24c33e", size = 766429, upload-time = "2026-12-13T15:12:56.885Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/20/17/964b84ed61601bc9b3e8fdf76d0d3ff81af850e5ab3f2cf6d520f754c555/lemminflect-0.2.4-py3-none-any.whl", hash = "sha256:d307475e294b235331aa22067f7de4fd3af2764ccc2db6abd81d5e5b0f39f31a", size = 770384, upload-time = "2026-12-13T15:12:54.807Z" },
+]
+
+[[package]]
 name = "numpy"
 version = "2.5.5"
 source = { registry = "https://pypi.org/simple" }
@@ -342,10 +354,11 @@ wheels = [
 [[package]]
 name = "study-lexicon"
 version = "0.1.0"
-source = { virtual = "." }
+source = { editable = "." }
 dependencies = [
     { name = "faiss-cpu" },
     { name = "ijson" },
+    { name = "lemminflect" },
     { name = "numpy" },
     { name = "onnxruntime" },
     { name = "tokenizers" },
@@ -361,6 +374,7 @@ dev = [
 requires-dist = [
     { name = "faiss-cpu", specifier = ">=1.12" },
     { name = "ijson", specifier = ">=3.4" },
+    { name = "lemminflect", specifier = "==0.2.4" },
     { name = "numpy", specifier = ">=2.2" },
     { name = "onnxruntime", specifier = ">=1.22" },
     { name = "tokenizers", specifier = ">=0.21,<1" },

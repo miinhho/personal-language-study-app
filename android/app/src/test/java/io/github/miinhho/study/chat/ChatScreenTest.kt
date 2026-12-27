@@ -1,14 +1,34 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.chat
 
 import android.app.Application
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
+import io.github.miinhho.study.model.Line
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Settings
+import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.StudyState
+import io.github.miinhho.study.model.Usage
+import io.github.miinhho.study.model.Word
+import io.github.miinhho.study.ui.StudyTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -36,24 +56,116 @@ class ChatScreenTest {
     private val folders = mutableListOf<String>()
     private val opened = mutableListOf<String>()
 
-    private fun show(words: List<Word> = emptyList()) {
+    private fun show(words: List<Word> = emptyList(), sample: Practice = practice, fontScale: Float? = null) {
         val state = StudyState(
-            lang = "ja", practices = listOf(practice), words = words,
+            lang = "ja", practices = listOf(sample), words = words,
             settings = Settings(mask = true, reduceMotion = true),
         )
         ui.setContent {
-            StudyTheme("ja") {
-                ChatScreen(
-                    state, practice.id, null, {}, {}, { _, _ -> },
-                    log = { kind, _, source -> if (kind == "lookup") lookups.add(requireNotNull(source)) },
-                    collect = { saved.add(it); "item" },
-                    word = { opened.add(it) },
-                    picker = { folders.add(it) },
-                    settings = {},
-                    openSettings = {},
-                )
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale ?: density.fontScale)) {
+                StudyTheme("ja") {
+                    ChatScreen(
+                        state, sample.id, null, {}, {}, { _, _ -> },
+                        log = { kind, _, source -> if (kind == "lookup") lookups.add(requireNotNull(source)) },
+                        collect = { saved.add(it); "item" },
+                        word = { opened.add(it) },
+                        picker = { folders.add(it) },
+                        settings = {},
+                        openSettings = {},
+                    )
+                }
             }
         }
+    }
+
+    @Test
+    fun wholeLineSavesEachSpeakersExactTextAndTranslationOnlyAfterReveal() {
+        show()
+        val buttons = ui.onAllNodesWithContentDescription("문장 전체 담기")
+        buttons.assertCountEquals(1)
+        buttons[0].performScrollTo().assertIsDisplayed().performClick()
+        ui.onNodeWithText("문장 뜻 · 서둘러!").assertIsDisplayed()
+        ui.onNodeWithText("단어장에 담기").performClick()
+
+        ui.onNode(hasScrollToIndexAction()).performScrollToKey("train:1")
+        ui.onNodeWithText("대사 보기", substring = true).performScrollTo().assertIsDisplayed().performClick()
+        ui.onNodeWithText("はい。").assertIsDisplayed()
+        // LazyColumn can dispose the first bubble once the second expands.
+        buttons.onLast().performScrollTo().assertIsDisplayed().performClick()
+        ui.onNodeWithText("문장 뜻 · 네.").assertIsDisplayed()
+        ui.onNodeWithText("단어장에 담기").performClick()
+        ui.runOnIdle {
+            assertEquals(
+                listOf(
+                    Source("train", 0, Usage(0, 4, "急いで！", "急いで！", "manual:train:0:0:4", "서둘러!")),
+                    Source("train", 1, Usage(0, 3, "はい。", "はい。", "manual:train:1:0:3", "네.")),
+                ),
+                saved,
+            )
+            assertEquals(saved, lookups)
+        }
+    }
+
+    @Test
+    fun overlappingWordOffersChunkInExpressionSheet() {
+        val chunk = Usage(0, 5, "急いで来て", "急いで来て", "chunk:train:0:0:5", "서둘러 오다")
+        val sample = practice.copy(lines = listOf(
+            Line(false, "急いで来て！", "서둘러 와!", listOf(hurry), chunks = listOf(chunk)),
+            practice.lines.last(),
+        ))
+        show(sample = sample)
+        ui.onNodeWithText("急いで来て！").performSemanticsAction(SemanticsActions.SetSelection) {
+            it(0, 3, true)
+        }
+        ui.onNodeWithText("急いで来て").performScrollTo().performClick()
+        ui.onNodeWithText("急いで来て").assertExists()
+        ui.onNodeWithText("단어장에 담기").performClick()
+        ui.runOnIdle { assertEquals(listOf(Source("train", 0, chunk)), saved) }
+    }
+
+    @Test
+    fun nestedChunksCanBeChosenAndReturnedToTheWord() {
+        val text = "We make it in time."
+        fun chunk(start: Int, end: Int): Usage {
+            val form = text.substring(start, end)
+            return Usage(start, end, form, form, "chunk:train:0:$start:$end", "뜻 $start-$end")
+        }
+        val word = Usage(14, 18, "time", "time", "time", "시간")
+        val chunks = listOf(chunk(3, 18), chunk(3, 10), chunk(8, 18), chunk(11, 18))
+        val sample = practice.copy(lines = listOf(
+            Line(false, text, "제시간에 해냈어.", listOf(word), chunks = chunks), practice.lines.last(),
+        ))
+        show(sample = sample)
+        ui.onNodeWithText(text).performSemanticsAction(SemanticsActions.SetSelection) { it(14, 18, true) }
+        ui.onNodeWithText("make it in time").performScrollTo().performClick()
+        ui.onNodeWithText("단어장에 담기").assertIsDisplayed()
+        ui.onNodeWithText("time").performScrollTo().performClick()
+        ui.onNodeWithText("단어장에 담기").assertIsDisplayed().performClick()
+        ui.runOnIdle { assertEquals(listOf(Source("train", 0, word)), saved) }
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h620dp-mdpi")
+    fun longJapaneseNestedOptionsRemainReachableAtLargeFontScale() {
+        val text = "声が震えたって、そんなに気にしなくていいよ。"
+        fun chunk(start: Int, end: Int, meaning: String): Usage {
+            val surface = text.substring(start, end)
+            return Usage(start, end, surface, surface, "chunk:train:0:$start:$end", meaning)
+        }
+        val chunks = listOf(chunk(0, 21, "목소리가 떨려도 그렇게 신경 쓰지 않아도 돼"),
+            chunk(0, 7, "목소리가 떨려도"), chunk(8, 21, "그렇게 신경 쓰지 않아도 돼"))
+        val word = Usage(12, 18, "気にしなくて", "気にしない", "worry", "신경 쓰지 않고")
+        val sample = practice.copy(lines = listOf(
+            Line(false, text, "목소리가 떨려도 그렇게 신경 쓰지 않아도 돼.", listOf(word), chunks = chunks),
+            practice.lines.last(),
+        ))
+        show(sample = sample, fontScale = 1.8f)
+        ui.onNodeWithText(text).performSemanticsAction(SemanticsActions.SetSelection) { it(12, 18, true) }
+        ui.onNodeWithText(chunks[0].surface).performScrollTo().performClick()
+        ui.onNodeWithText(chunks[1].surface).performScrollTo().performClick()
+        ui.onNodeWithText("단어장에 담기").assertIsDisplayed().performClick()
+        ui.runOnIdle { assertEquals(listOf(Source("train", 0, chunks[1])), saved) }
     }
 
     @Test
@@ -67,7 +179,8 @@ class ChatScreenTest {
         original.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val glyph = layouts.single().getBoundingBox(1)
         original.performTouchInput { click(glyph.center) }
-        ui.onNodeWithText("急ぐ").assertExists()
+        ui.onNodeWithText("急いで").assertExists()
+        ui.onNodeWithText("기본형 · 急ぐ").assertExists()
         ui.onNodeWithText("서두르다").assertExists()
         ui.onNodeWithText("단어장에 담기").performClick()
         ui.onNodeWithText("단어장에 담기").assertDoesNotExist()
@@ -87,12 +200,45 @@ class ChatScreenTest {
         ui.onNodeWithText("急いで！").performSemanticsAction(SemanticsActions.SetSelection) {
             it(0, 3, true)
         }
-        ui.onNodeWithText("저장한 표현 보기").performClick()
+        ui.onNodeWithText("이 예문도 담기").performClick()
         ui.runOnIdle {
             assertEquals(listOf(Source("train", 0, hurry)), saved)
             assertEquals(listOf("item"), opened)
             assertEquals(emptyList<String>(), folders)
         }
+    }
+
+    @Test
+    fun draggingAcrossPunctuationKeepsHandlesAndSavesTheCanonicalWord() {
+        show()
+        val text = ui.onNodeWithText("急いで！")
+        for (range in listOf(TextRange(0, 3), TextRange(0, 4), TextRange(4, 0))) {
+            text.performSemanticsAction(SemanticsActions.SetSelection) {
+                it(range.start, range.end, true)
+            }
+            assertEquals(range, text.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange])
+        }
+        ui.onNodeWithText("단어장에 담기").performClick()
+        ui.runOnIdle { assertEquals(listOf(Source("train", 0, hurry)), saved) }
+    }
+
+    @Test
+    fun selectingBeforeQuestionMarkPreservesUtf16RangeWhileSavingFullCard() {
+        val text = "🚆 Can we make it?"
+        val surface = text.substring(3)
+        val chunk = Usage(3, text.length, surface, surface, "chunk:train:0:3:${text.length}", "시간에 맞춰 갈 수 있을까?")
+        val word = Usage(10, 17, "make it", "make it", "arrive", "시간에 맞춰 오다")
+        val sample = practice.copy(lang = "en", lines = listOf(
+            Line(false, text, "시간에 맞춰 갈 수 있을까?", listOf(word), chunks = listOf(chunk)),
+            Line(true, "Sure.", "물론이지.", emptyList()),
+        ))
+        show(sample = sample)
+        val field = ui.onNodeWithText(text)
+        val range = TextRange(3, text.length - 1)
+        field.performSemanticsAction(SemanticsActions.SetSelection) { it(range.start, range.end, true) }
+        assertEquals(range, field.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange])
+        ui.onNodeWithText("단어장에 담기").performClick()
+        ui.runOnIdle { assertEquals(listOf(Source("train", 0, chunk)), saved) }
     }
 
     @Test
@@ -104,7 +250,7 @@ class ChatScreenTest {
         ui.onNodeWithText("急い").assertExists()
         ui.onNodeWithText("단어장에 담기").performClick()
         ui.runOnIdle {
-            assertEquals(listOf(practice.rangeSource(0, 0, 2)), saved)
+            assertEquals(listOf(Source("train", 0, Usage(0, 2, "急い", "急い", "manual:train:0:0:2", "서둘러!"))), saved)
             assertEquals(saved, lookups)
         }
     }

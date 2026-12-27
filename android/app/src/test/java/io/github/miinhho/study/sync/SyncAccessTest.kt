@@ -1,4 +1,4 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.sync
 
 import org.junit.Assert.assertEquals
 import org.junit.Test

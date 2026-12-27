@@ -1,13 +1,14 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.review
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -45,6 +46,18 @@ import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.miinhho.study.books.WordExample
+import io.github.miinhho.study.model.Fsrs
+import io.github.miinhho.study.model.Memory
+import io.github.miinhho.study.model.StudyState
+import io.github.miinhho.study.model.Word
+import io.github.miinhho.study.model.dueWords
+import io.github.miinhho.study.model.inFolder
+import io.github.miinhho.study.model.isManual
+import io.github.miinhho.study.model.learnerExample
+import io.github.miinhho.study.model.reviewAt
+import io.github.miinhho.study.ui.BaseForm
+import io.github.miinhho.study.ui.TopBar
 
 @Composable
 fun ReviewScreen(
@@ -112,8 +125,9 @@ internal fun ReviewCard(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
+                val source = word.original
                 Text(
-                    word.lemma,
+                    source?.usage?.surface ?: word.lemma,
                     style = TextStyle(
                         localeList = LocaleList(word.lang),
                         fontSize = 34.sp,
@@ -123,18 +137,33 @@ internal fun ReviewCard(
                     ),
                 )
                 if (revealed) {
-                    Text(
-                        word.meaning, Modifier.padding(top = 16.dp, bottom = 32.dp),
-                        color = colors.primary, fontSize = 20.sp, lineHeight = 30.sp,
-                        textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold,
-                    )
-                    val source = word.sources.firstOrNull()
-                    if (source != null) {
-                        val practice = state.practices.find { it.id == source.practiceId }
-                        practice?.lines?.getOrNull(source.line)?.let { line ->
-                            WordExample(word.lang, line, source.usage)
+                    if (!word.isManual) {
+                        val showBase = source != null && source.usage.surface != word.lemma
+                        Text(
+                            source?.usage?.meaning ?: word.meaning, Modifier.padding(top = if (showBase) 8.dp else 16.dp),
+                            color = colors.primary, fontSize = 20.sp, lineHeight = 30.sp,
+                            textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold,
+                        )
+                        BaseForm(word.lang, source?.usage)
+                        Spacer(Modifier.height(if (showBase) 16.dp else 32.dp))
+                    }
+                    val line = source?.let { ref ->
+                        state.practices.find { it.id == ref.practiceId }?.lines?.getOrNull(ref.line)
+                    }
+                    if (source != null && line != null) {
+                        WordExample(word.lang, line, source.usage)
+                    }
+                    val learnerExample = state.learnerExample(word, listOfNotNull(source))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+                        if (source != null && line != null) {
                             TextButton(onClick = { open(source.practiceId, source.line) }) {
                                 Text("원문 보기", fontSize = 13.sp)
+                                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(18.dp))
+                            }
+                        }
+                        if (learnerExample != null) {
+                            TextButton(onClick = { open(learnerExample.practiceId, learnerExample.line) }) {
+                                Text("내 대사 보기", fontSize = 13.sp)
                                 Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(18.dp))
                             }
                         }

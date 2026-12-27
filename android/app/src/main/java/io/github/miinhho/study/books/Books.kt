@@ -1,4 +1,4 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.books
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -34,6 +34,13 @@ import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.miinhho.study.model.Folder
+import io.github.miinhho.study.model.StudyState
+import io.github.miinhho.study.model.Usage
+import io.github.miinhho.study.model.Word
+import io.github.miinhho.study.model.dueWords
+import io.github.miinhho.study.model.isManual
+import io.github.miinhho.study.ui.BaseForm
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -202,20 +209,23 @@ internal fun FolderRow(
 }
 
 @Composable
-internal fun WordRow(word: Word, checked: Boolean? = null, click: () -> Unit) {
+internal fun WordRow(word: Word, checked: Boolean? = null, usage: Usage? = word.original?.usage, click: () -> Unit) {
     BookRow(checked, click) {
         Column(Modifier.weight(1f)) {
             Text(
-                word.lemma, fontSize = if (checked == null) 18.sp else 15.sp,
+                usage?.surface ?: word.lemma, fontSize = if (checked == null) 18.sp else 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 style = LocalTextStyle.current.copy(localeList = LocaleList(Locale(word.lang))),
             )
-            if (word.meaning.isNotBlank()) {
+            val meaning = usage?.meaning ?: word.meaning
+            if (meaning.isNotBlank()) {
                 Text(
-                    word.meaning, Modifier.padding(top = 4.dp), fontSize = 13.sp,
+                    if (word.isManual) "문장 뜻 · $meaning" else meaning,
+                    Modifier.padding(top = 4.dp), fontSize = 13.sp,
                     lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            BaseForm(word.lang, usage)
         }
     }
 }
@@ -262,7 +272,9 @@ fun BookSearch(state: StudyState, query: String, folder: (String?) -> Unit, word
         items(folders, key = { "folder:${it.value.id}" }, contentType = { "folder" }) { (index, item) ->
             FolderRow(state.lang, item, index) { folder(item.id) }
         }
-        items(words, key = { "word:${it.id}" }, contentType = { "word" }) { item -> WordRow(item) { word(item.id) } }
+        items(words, key = { "word:${it.word.id}" }, contentType = { "word" }) { match ->
+            WordRow(match.word, usage = match.usage) { word(match.word.id) }
+        }
         if (folders.isEmpty() && words.isEmpty()) item(key = "empty", contentType = "empty") {
             EmptyBook(if (query.isBlank()) "대화에서 담은 표현이 여기에 표시돼요." else "검색 결과가 없어요.")
         }

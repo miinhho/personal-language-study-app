@@ -1,4 +1,4 @@
-package io.github.miinhho.study
+package io.github.miinhho.study.chat
 
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -28,6 +28,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.sp
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.Usage
+import io.github.miinhho.study.model.expressions
+
+// Keep the handles where the reader placed them, even if a card's stored
+// excerpt includes or omits the final punctuation.
+private data class NativeSelection(val range: TextRange, val usage: Usage)
 
 @Composable
 internal fun OriginalText(
@@ -40,11 +48,11 @@ internal fun OriginalText(
     val colors = MaterialTheme.colorScheme
     val select by rememberUpdatedState(onSelect)
     var layout by remember(line) { mutableStateOf<TextLayoutResult?>(null) }
-    var nativeRange by remember(line) { mutableStateOf(TextRange.Zero) }
-    val native = selected != null && selected.start == nativeRange.min && selected.end == nativeRange.max
+    var drag by remember(practice.id, index, line) { mutableStateOf<NativeSelection?>(null) }
+    val native = drag?.takeIf { it.usage == selected }
     val annotated = buildAnnotatedString {
         append(line.text)
-        if (selected != null && !native) {
+        if (selected != null && native == null) {
             addStyle(SpanStyle(background = colors.secondaryContainer), selected.start, selected.end)
         }
     }
@@ -52,7 +60,7 @@ internal fun OriginalText(
         LocalTextSelectionColors provides TextSelectionColors(colors.primary, colors.secondaryContainer),
     ) {
         BasicTextField(
-            value = TextFieldValue(annotated, if (native) nativeRange else TextRange.Zero),
+            value = TextFieldValue(annotated, native?.range ?: TextRange.Zero),
             readOnly = true,
             textStyle = TextStyle(
                 fontSize = 18.sp,
@@ -63,14 +71,16 @@ internal fun OriginalText(
             ),
             onValueChange = { value ->
                 val range = value.selection
-                nativeRange = range
-                if (!range.collapsed) select(practice.rangeSource(index, range.min, range.max))
+                val source = practice.rangeSource(index, range.min, range.max)
+                drag = source?.let { NativeSelection(range, it.usage) }
+                if (!range.collapsed) select(source)
             },
             onTextLayout = { layout = it },
             modifier = Modifier
                 .semantics {
-                    customActions = line.uses.map {
+                    customActions = line.expressions.map {
                         CustomAccessibilityAction("${it.surface} 뜻 보기") {
+                            drag = null
                             select(Source(practice.id, index, it))
                             true
                         }
@@ -95,7 +105,7 @@ internal fun OriginalText(
                                 val offset = (previous..cursor).firstOrNull {
                                     it in line.text.indices && result.getBoundingBox(it).contains(point)
                                 } ?: break
-                                nativeRange = TextRange.Zero
+                                drag = null
                                 select(practice.tapSource(index, offset))
                                 break
                             }
