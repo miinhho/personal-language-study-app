@@ -12,7 +12,26 @@ if ($LASTEXITCODE) { throw '빌드 실패' }
 .\bin\study.exe -db data/demo.sqlite -check
 ```
 
-기본 DB는 `%APPDATA%\language-study\study.sqlite`다. 이 문서의 실험용 DB 경로는 `-db data/demo.sqlite`다. 생성과 전달 모두 같은 DB를 지정한다. 첫 실행은 디렉터리를 만들고 내장 Goose 마이그레이션을 적용한다. `-check`에서 언어별 미열람 수와 오늘 계획 진행 상황을 확인한다.
+기본 DB는 `%APPDATA%\language-study\study.sqlite`다. 이 문서의 실험용 DB 경로는 `-db data/demo.sqlite`다. 생성과 전달 모두 같은 DB를 지정한다. 데모 프로젝트에서 `-sync`와 `-serve`를 실행할 때는 `-db`를 명시한다. 첫 실행은 디렉터리를 만들고 내장 Goose 마이그레이션을 적용한다. `-check`에서 복원 상태, 두 언어의 생성 설정, 미열람 수와 오늘 계획 진행 상황을 확인한다.
+
+## 복원 후 생성 재개
+
+[`-restore`로 복원한 DB](RECOVERY.md)는 생성을 멈춘 상태로 시작한다. 확인 전에는 `-daily`와 `-maintain`이 오류로 종료하며 Codex 호출은 발생하지 않는다. 복원 연습이라면 재개하지 않아도 된다.
+
+1. 기존 PC 서비스를 종료하고 복원한 DB에 동기화를 연결한다. Android의 **학습 설정 → 새 실습**에서 영어와 일본어를 차례로 열어 **다시 보내기**를 누른다. 값을 바꿨다면 **저장**한다.
+2. 동기화 후 복원한 경로로 `.\bin\study.exe -db $recovered -check`를 실행한다. `today`는 오늘 계획에 적용된 값이며, 계획을 세우기 전이라면 오늘 적용 가능한 값이다. `latest`는 PC가 받은 최신 하루 생성량과 미열람 상한이다. `default`는 아직 설정을 받지 못했다는 뜻이다.
+3. 두 언어의 `latest`와 기기 값을 대조한다. 예를 들어 `today=3/21 latest=0/9`라면 오늘 계획은 3편으로 잡혀 있어도 기기에서 생성 중지를 요청했다. 기기 값과 다르면 동기화를 먼저 확인한다.
+4. 아래 명령에 **기기에서 확인한 값**을 직접 입력한다. 영어 하루 3편·미열람 최대 21편이면 `3/21`, 일본어 생성 중지·미열람 최대 9편이면 `0/9`로 입력한다. 어느 한쪽이라도 PC의 최신 값과 다르면 생성 중단을 유지한다.
+
+```powershell
+$en = Read-Host '영어 하루 생성량/미열람 상한'
+$ja = Read-Host '일본어 하루 생성량/미열람 상한'
+.\bin\study.exe -db $recovered -resume-generation -confirm-en $en -confirm-ja $ja
+if ($LASTEXITCODE) { throw '설정 대조 실패' }
+.\bin\study.exe -db $recovered -check
+```
+
+재개 확인 명령은 설정을 변경하거나 실습을 만들지 않는다. 확인한 PC 날짜가 지난 뒤부터 [자동 실행](#매일-자동-실행하기)을 다시 사용할 수 있다. 기기의 변경 날짜나 복원된 계획에 더 늦은 날짜가 있다면 그 날짜까지 기다린다. 백업에 남은 당일 계획과 미완료 원고는 재실행하지 않는다.
 
 ## 사전에서 뜻 찾기
 

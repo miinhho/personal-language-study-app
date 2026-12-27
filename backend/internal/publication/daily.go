@@ -64,21 +64,28 @@ func readPlan(ctx context.Context, q dayReader, lang, day string) (*DayPlan, err
 // The local date determines eligibility only. Travel can move it backward,
 // so choose the latest eligible setting by instant, regardless of upload order.
 func effectivePolicy(ctx context.Context, q dayReader, lang, day string) (int, int, error) {
-	var daily, limit int
+	g, _, err := readSettings(ctx, q, lang, day)
+	return g.Daily, g.UnreadLimit, err
+}
+
+// An empty cutoff includes settings waiting to take effect on a future day.
+func readSettings(ctx context.Context, q dayReader, lang, before string) (wire.Generation, string, error) {
+	var g wire.Generation
+	var changed string
 	err := q.QueryRowContext(ctx, `SELECT json_extract(payload,'$.generation.daily'),
-        json_extract(payload,'$.generation.unreadLimit') FROM events
-        WHERE lang=? AND kind='generation' AND json_extract(payload,'$.day') < ?
-        ORDER BY occurred_at DESC, id DESC LIMIT 1`, lang, day).Scan(&daily, &limit)
+        json_extract(payload,'$.generation.unreadLimit'), json_extract(payload,'$.day') FROM events
+        WHERE lang=?1 AND kind='generation' AND (?2='' OR json_extract(payload,'$.day') < ?2)
+        ORDER BY occurred_at DESC, id DESC LIMIT 1`, lang, before).Scan(&g.Daily, &g.UnreadLimit, &changed)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 3, 21, nil
+		return wire.Generation{Daily: 3, UnreadLimit: 21}, "", nil
 	}
 	if err != nil {
-		return 0, 0, err
+		return g, "", err
 	}
-	if daily < 0 || daily > 10 || limit < 1 || limit > 100 {
-		return 0, 0, errors.New("invalid daily generation policy")
+	if _, err := time.Parse(time.DateOnly, changed); err != nil || g.Daily < 0 || g.Daily > 10 || g.UnreadLimit < 1 || g.UnreadLimit > 100 {
+		return g, "", errors.New("invalid daily generation policy")
 	}
-	return daily, limit, nil
+	return g, changed, nil
 }
 
 func availableSlots(ctx context.Context, q dayReader, lang string, remaining, limit int) (int, error) {

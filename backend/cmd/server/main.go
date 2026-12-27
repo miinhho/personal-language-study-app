@@ -46,7 +46,11 @@ func run(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("server", flag.ContinueOnError)
 	path := flags.String("db", filepath.Join(dir, "language-study", "study.sqlite"), "local SQLite file")
 	lexicon := flags.String("lexicon", "../pipeline/data/lexicon.sqlite", "read-only dictionary")
-	check := flags.Bool("check", false, "verify database initialization and report unread stock")
+	check := flags.Bool("check", false, "report recovery status, generation settings, plans and unread stock")
+	resume := flags.Bool("resume-generation", false, "confirm both device settings after restore for future plans; requires -db, -confirm-en and -confirm-ja")
+	var en, ja confirmedSettings
+	flags.Var(&en, "confirm-en", "English daily/unread limit shown on the device, e.g. 3/21")
+	flags.Var(&ja, "confirm-ja", "Japanese daily/unread limit shown on the device, e.g. 0/15")
 	qualityStats := flags.Bool("quality-stats", false, "report generation quality statistics for -lang from the local database")
 	backup := flags.String("backup", "", "write a consistent SQLite snapshot to a new file")
 	restore := flags.String("restore", "", "restore a snapshot into a new, explicitly named -db file")
@@ -68,7 +72,7 @@ func run(ctx context.Context, args []string) error {
 		return err
 	}
 	actions := 0
-	for _, selected := range []bool{tools, *check, *qualityStats, *backup != "", *restore != "", *serve, *sync, *redeliver, *lemma != "", *related != "", *file != "", *daily, *maintain} {
+	for _, selected := range []bool{tools, *check, *resume, *qualityStats, *backup != "", *restore != "", *serve, *sync, *redeliver, *lemma != "", *related != "", *file != "", *daily, *maintain} {
 		if selected {
 			actions++
 		}
@@ -81,27 +85,34 @@ func run(ctx context.Context, args []string) error {
 	if *cue != "" && *lemma == "" {
 		return errors.New("-cue requires -lookup")
 	}
-	var explicitBudget bool
-	flags.Visit(func(f *flag.Flag) { explicitBudget = explicitBudget || f.Name == "daily-calls" })
-	if explicitBudget && ((!*daily && !*maintain) || *dailyCalls < 2 || *dailyCalls > 200) {
+	explicit := map[string]bool{}
+	flags.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
+	if explicit["daily-calls"] && ((!*daily && !*maintain) || *dailyCalls < 2 || *dailyCalls > 200) {
 		return errors.New("-daily-calls requires -daily or -maintain and a value from 2 to 200")
 	}
 	if *offset < 0 || (*offset > 0 && *lemma == "" && *related == "") {
 		return errors.New("-offset must be nonnegative and used with -lookup or -related")
 	}
-	if *redeliver {
-		explicit := map[string]bool{}
-		flags.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
-		if !explicit["db"] || !explicit["project"] || !explicit["owner"] || strings.TrimSpace(*owner) == "" {
-			return errors.New("-redeliver-unread requires explicit -db, -project and -owner; stop the PC service first")
-		}
+	if *resume && (!explicit["db"] || !explicit["confirm-en"] || !explicit["confirm-ja"]) {
+		return errors.New("-resume-generation requires explicit -db, -confirm-en and -confirm-ja")
+	}
+	if !*resume && (explicit["confirm-en"] || explicit["confirm-ja"]) {
+		return errors.New("setting confirmations require -resume-generation")
+	}
+	if *redeliver && (!explicit["db"] || !explicit["project"] || !explicit["owner"] || strings.TrimSpace(*owner) == "") {
+		return errors.New("-redeliver-unread requires explicit -db, -project and -owner; stop the PC service first")
+	}
+	if *redeliver || *resume {
 		info, err := os.Stat(*path)
 		if err != nil {
-			return fmt.Errorf("existing -db required for redelivery: %w", err)
+			return fmt.Errorf("existing -db required for recovery: %w", err)
 		}
 		if !info.Mode().IsRegular() {
 			return errors.New("-db must be an existing SQLite file")
 		}
+	}
+	if (*sync || *serve) && strings.HasPrefix(*project, "demo-") && !explicit["db"] {
+		return errors.New("demo sync requires an explicit -db")
 	}
 	if (*sync || *serve) && strings.TrimSpace(*owner) == "" {
 		if !strings.HasPrefix(*project, "demo-") {
@@ -113,12 +124,14 @@ func run(ctx context.Context, args []string) error {
 		return database.Backup(ctx, *path, *backup)
 	}
 	if *restore != "" {
-		var explicit bool
-		flags.Visit(func(f *flag.Flag) { explicit = explicit || f.Name == "db" })
-		if !explicit {
+		if !explicit["db"] {
 			return errors.New("specify a new -db file for restore")
 		}
-		return database.Restore(ctx, *restore, *path)
+		if err := database.Restore(ctx, *restore, *path); err != nil {
+			return err
+		}
+		fmt.Println(publication.ErrRestored)
+		return nil
 	}
 	var lex *sql.DB
 	if tools || *lemma != "" || *related != "" || *file != "" {
@@ -146,6 +159,13 @@ func run(ctx context.Context, args []string) error {
 	}
 	defer db.Close()
 	switch {
+	case *resume:
+		after, err := publication.ResumeGeneration(ctx, db, time.Now().Format(time.DateOnly), en.Generation, ja.Generation)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Generation confirmed. Fresh plans may start after %s.\n", after)
+		return nil
 	case *daily || *maintain:
 		generate := acp.Adapter{Command: flags.Args(), Lexicon: *lexicon}.Generate
 		if *maintain {
@@ -192,6 +212,9 @@ func run(ctx context.Context, args []string) error {
 		return json.NewEncoder(os.Stdout).Encode(stats)
 	case *check:
 		day := time.Now().Format(time.DateOnly)
+		if err := printSettings(ctx, db, day, os.Stdout); err != nil {
+			return err
+		}
 		for _, language := range []string{"en", "ja"} {
 			status, err := dailyStatus(ctx, db, language, day)
 			if err != nil {

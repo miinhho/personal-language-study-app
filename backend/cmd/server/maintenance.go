@@ -83,6 +83,9 @@ func runDaily(ctx context.Context, db *sql.DB, lexicon, lang string, source gene
 		now = source.Now
 	}
 	day := now().Format(time.DateOnly)
+	if err := publication.GenerationReady(ctx, db, day); err != nil {
+		return day, err
+	}
 	err := publishDay(ctx, db, lexicon, lang, source, day)
 	if ctx.Err() != nil {
 		return day, ctx.Err()
@@ -149,8 +152,11 @@ func maintainStock(ctx context.Context, db *sql.DB, lexicon, lang string, dailyC
 				if ctx.Err() != nil {
 					return ctx.Err()
 				}
+				if errors.Is(err, publication.ErrRestored) {
+					return err
+				}
 				slog.Warn("daily generation incomplete", "language", lang, "error", err)
-				if errors.Is(err, errDailyCalls) {
+				if errors.Is(err, errDailyCalls) || errors.Is(err, publication.ErrDeferred) {
 					exhaustedDay = day
 				} else if time.Now().Format(time.DateOnly) == day {
 					delay = maintenanceBackoff

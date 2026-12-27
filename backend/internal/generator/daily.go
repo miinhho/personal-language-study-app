@@ -72,6 +72,9 @@ func (s Publisher) DailyForDay(ctx context.Context, db, lex *sql.DB, lang, day s
 	if s.now().Format(time.DateOnly) != day {
 		return errDayEnded
 	}
+	if err := publication.GenerationReady(ctx, db, day); err != nil {
+		return err
+	}
 	owner := rand.Text()
 	failed := 0
 	defer func() { err = errors.Join(err, publication.ReleaseGeneration(ctx, db, lang, owner)) }()
