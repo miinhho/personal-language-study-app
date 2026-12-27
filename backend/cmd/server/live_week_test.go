@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/miinhho/personal-language-study-app/backend/internal/acp"
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
 	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 )
@@ -126,7 +125,7 @@ func runLiveDay(t *testing.T, path, lex, adapter, lang string, date time.Time) {
 			t.Fatal(err)
 		}
 		clock := func() time.Time { return base.Add(time.Since(started)) }
-		generate := acp.Adapter{Command: []string{"node", adapter}, Lexicon: lex}.Generate
+		generate := lessonAdapter([]string{"node", adapter}, lex).Generate
 		source := maintenanceSource(db, lang, 0, generate, clock)
 		if err := dailyPass(ctx, db, lex, lang, source); err != nil {
 			t.Fatal(err)

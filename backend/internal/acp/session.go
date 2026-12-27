@@ -13,8 +13,6 @@ import (
 // generation run must never grant a privilege requested by the model.
 type client struct{}
 
-const model = "gpt-6-luna"
-
 func option(id acp1.SessionConfigID, value acp1.SessionConfigValueID) acp1.InitialSessionConfigOption {
 	return acp1.NewInitialSessionConfigOption(acp1.InitialSessionConfigOptionUntagged{ConfigID: id, Value: value})
 }
@@ -27,7 +25,7 @@ func (client) SessionUpdate(context.Context, *acp1.SessionNotification) error {
 	return nil // Generate consumes the active turn's ordered updates.
 }
 
-func newSession(ctx context.Context, agent *acp1.RemoteAgent, dir, executable, path string) (*acp1.ClientSession, error) {
+func (a Adapter) newSession(ctx context.Context, agent *acp1.RemoteAgent, dir, executable, path string) (*acp1.ClientSession, error) {
 	init, err := agent.Initialize(ctx, &acp1.InitializeRequest{})
 	if err != nil {
 		return nil, fmt.Errorf("initialize ACP: %w", err)
@@ -35,6 +33,7 @@ func newSession(ctx context.Context, agent *acp1.RemoteAgent, dir, executable, p
 	if init.ProtocolVersion != acp1.ProtocolVersion {
 		return nil, fmt.Errorf("unsupported ACP version %d", init.ProtocolVersion)
 	}
+	model := acp1.SessionConfigValueID(a.Model)
 	session, err := agent.NewSession(ctx, &acp1.NewSessionRequest{
 		Cwd: dir,
 		ConfigOptions: []acp1.InitialSessionConfigOption{
@@ -61,7 +60,7 @@ func newSession(ctx context.Context, agent *acp1.RemoteAgent, dir, executable, p
 		}
 	}
 	if len(required) > 0 {
-		return nil, errors.New("ACP adapter did not confirm Luna in read-only mode")
+		return nil, errors.New("ACP adapter did not confirm the requested model and read-only mode")
 	}
 	slog.Info("ACP session verified", "model", model, "mode", "read-only")
 	return agent.Session(session.SessionID), nil

@@ -34,6 +34,10 @@ func main() {
 	}
 }
 
+func lessonAdapter(command []string, lexicon string) acp.Adapter {
+	return acp.Adapter{Command: command, Lexicon: lexicon, Model: "gpt-6-luna"}
+}
+
 func run(ctx context.Context, args []string) error {
 	dir, err := os.UserConfigDir()
 	if err != nil {
@@ -170,7 +174,7 @@ func run(ctx context.Context, args []string) error {
 		fmt.Printf("Generation confirmed. Fresh plans may start after %s.\n", after)
 		return nil
 	case *daily || *maintain:
-		generate := acp.Adapter{Command: flags.Args(), Lexicon: *lexicon}.Generate
+		generate := lessonAdapter(flags.Args(), *lexicon).Generate
 		if *maintain {
 			return maintainStock(ctx, db, *lexicon, *lang, *dailyCalls, generate)
 		}
@@ -204,7 +208,7 @@ func run(ctx context.Context, args []string) error {
 		defer src.Close()
 		var request func(context.Context, string) (string, error)
 		if flags.NArg() > 0 {
-			request = acp.Adapter{Command: flags.Args(), Lexicon: *lexicon}.Generate
+			request = lessonAdapter(flags.Args(), *lexicon).Generate
 		}
 		return importer.Import(ctx, db, lex, src, request)
 	case *qualityStats:

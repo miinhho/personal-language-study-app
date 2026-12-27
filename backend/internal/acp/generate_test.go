@@ -81,15 +81,15 @@ func TestAgentProcess(t *testing.T) {
 			for _, o := range p.ConfigOptions {
 				requested[o.ConfigID] = o.Value
 			}
-			if requested["model"] != "gpt-6-luna" || requested["mode"] != "read-only" {
+			if requested["model"] != "test-model" || requested["mode"] != "read-only" {
 				t.Fatal("missing model or sandbox selection")
 			}
-			result = `{"sessionId":"test","configOptions":[{"type":"select","id":"model","name":"Model","currentValue":"gpt-6-luna","options":[]},{"type":"select","id":"mode","name":"Mode","currentValue":"read-only","options":[]}]}`
+			result = `{"sessionId":"test","configOptions":[{"type":"select","id":"model","name":"Model","currentValue":"test-model","options":[]},{"type":"select","id":"mode","name":"Mode","currentValue":"read-only","options":[]}]}`
 			switch mode {
 			case "denied":
 				result = strings.Replace(result, "read-only", "agent", 1)
 			case "fallback":
-				result = strings.Replace(result, "gpt-6-luna", "unrequested", 1)
+				result = strings.Replace(result, "test-model", "unrequested", 1)
 			case "missing":
 				result = `{"sessionId":"test"}`
 			}
@@ -119,6 +119,13 @@ func TestAgentProcess(t *testing.T) {
 	shutdown()
 }
 
+func TestGenerateRequiresModelBeforeLaunch(t *testing.T) {
+	a := Adapter{Command: []string{filepath.Join(t.TempDir(), "missing")}, Lexicon: "lexicon.sqlite"}
+	if _, err := a.Generate(t.Context(), "일상"); err == nil || !strings.Contains(err.Error(), "explicit model") {
+		t.Fatalf("expected model configuration error before process launch, got %v", err)
+	}
+}
+
 func TestGenerate(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "개인 사전.sqlite")
 	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "private-test-value")
@@ -134,7 +141,7 @@ func TestGenerate(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), timeout)
 			defer cancel()
-			got, err := (Adapter{Command: cmd, Lexicon: path}).Generate(ctx, "일상")
+			got, err := (Adapter{Command: cmd, Lexicon: path, Model: "test-model"}).Generate(ctx, "일상")
 			if mode == "messages" {
 				if err != nil || got != "[{}]" {
 					t.Fatalf("message boundaries lost: %q: %v", got, err)

@@ -19,6 +19,7 @@ import (
 type Adapter struct {
 	Command []string
 	Lexicon string
+	Model   string
 }
 
 // adapterEnv keeps the runtime and login locations needed by the adapter.
@@ -53,6 +54,9 @@ func (a Adapter) Generate(ctx context.Context, prompt string) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
+	if strings.TrimSpace(a.Model) == "" {
+		return "", errors.New("ACP requires an explicit model")
+	}
 	if len(command) == 0 || command[0] == "" || strings.TrimSpace(prompt) == "" || lexicon == "" {
 		return "", errors.New("ACP requires an adapter command, prompt and lexicon")
 	}
@@ -81,7 +85,7 @@ func (a Adapter) Generate(ctx context.Context, prompt string) (string, error) {
 	}
 	defer agent.Close()
 
-	session, err := newSession(ctx, agent, dir, executable, path)
+	session, err := a.newSession(ctx, agent, dir, executable, path)
 	if err != nil {
 		return "", err
 	}
