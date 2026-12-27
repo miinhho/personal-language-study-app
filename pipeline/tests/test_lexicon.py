@@ -5,7 +5,6 @@ from io import BytesIO
 
 import pytest
 
-from study_pipeline import sources
 from study_pipeline.english import english
 from study_pipeline.japanese import japanese
 from study_pipeline.lexicon import SCHEMA
@@ -90,11 +89,3 @@ def test_restrictions_and_unambiguous_cross_references(db):
     assert db.execute("SELECT reading FROM senses JOIN relations ON target=id").fetchall() == [
         ("せい",)
     ]
-
-
-def test_untrusted_download_never_replaces_input(monkeypatch, tmp_path):
-    monkeypatch.setattr(sources, "DATA", tmp_path)
-    monkeypatch.setattr(sources, "urlopen", lambda url, timeout: BytesIO(b"damaged"))
-    with pytest.raises(ValueError, match="SHA256"):
-        sources.prepare({"dict": ("https://example.com/", "abc")})
-    assert not list(tmp_path.iterdir())

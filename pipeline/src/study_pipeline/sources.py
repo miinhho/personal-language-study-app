@@ -1,11 +1,16 @@
 """Public inputs. Do not publish these archives or the derived lexicon."""
 
 from hashlib import file_digest
+from http.client import IncompleteRead
 from importlib.metadata import version
 from importlib.resources import files
 from pathlib import Path
+from random import uniform
 from shutil import copyfileobj
+from socket import EAI_AGAIN, gaierror
 from tempfile import TemporaryDirectory
+from time import sleep
+from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
 DATA = Path(__file__).resolve().parents[2] / "data"
@@ -62,6 +67,33 @@ def verify(path: Path, expected: str):
             )
 
 
+def _transient(error: Exception) -> bool:
+    if isinstance(error, HTTPError):
+        return error.code in {408, 429, 500, 502, 503, 504}
+    if isinstance(error, URLError):
+        error = error.reason
+    if isinstance(error, gaierror):
+        return error.errno == EAI_AGAIN
+    return isinstance(error, (TimeoutError, ConnectionError, IncompleteRead))
+
+
+def _download(url: str, temp: Path):
+    attempts = 5
+    for attempt in range(attempts):
+        try:
+            with urlopen(url, timeout=120) as response, temp.open("wb") as output:
+                copyfileobj(response, output)
+            return
+        except (URLError, TimeoutError, ConnectionError, IncompleteRead, gaierror) as error:
+            if isinstance(error, HTTPError):
+                error.close()
+            if not _transient(error) or attempt + 1 == attempts:
+                raise
+            delay = 2**attempt * uniform(1, 2)
+            print(f"{temp.name}: {error}. Retrying in {delay:.1f}s", flush=True)
+            sleep(delay)
+
+
 def prepare(files: dict[str, tuple[str, str]]):
     DATA.mkdir(exist_ok=True)
     for name, (url, digest) in files.items():
@@ -72,8 +104,7 @@ def prepare(files: dict[str, tuple[str, str]]):
         print("Fetching", name, flush=True)
         with TemporaryDirectory(dir=DATA) as folder:
             temp = Path(folder) / name
-            with urlopen(url, timeout=120) as response, temp.open("wb") as output:
-                copyfileobj(response, output)
+            _download(url, temp)
             verify(temp, digest)
             temp.replace(destination)
 
