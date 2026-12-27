@@ -45,6 +45,11 @@ type Usage struct {
 	Meaning string `json:"meaning"`
 }
 
+// ChunkSense identifies a contextual selection within an immutable practice.
+func ChunkSense(practiceID string, line, start, end int) string {
+	return fmt.Sprintf("chunk:%s:%d:%d:%d", practiceID, line, start, end)
+}
+
 type Source struct {
 	PracticeID string `json:"practiceId"`
 	Line       int    `json:"line"`
@@ -96,6 +101,7 @@ type Event struct {
 	Source     *Source     `json:"source,omitempty"`
 	Progress   *Progress   `json:"progress,omitempty"`
 	Folder     *Folder     `json:"folder,omitempty"`
+	FolderID   string      `json:"folderId,omitempty"`
 	Memory     *Memory     `json:"memory,omitempty"`
 	Generation *Generation `json:"generation,omitempty"`
 	Rating     int         `json:"rating,omitempty"`
@@ -160,7 +166,8 @@ func (p Practice) Validate() error {
 		units := utf16.Encode([]rune(l.Text))
 		cursor := 0
 		for _, u := range l.Uses {
-			if !u.valid() || strings.HasPrefix(u.Sense, "chunk:") || u.Start < cursor || !u.Matches(units) {
+			if !u.valid() || strings.HasPrefix(u.Sense, "chunk:") || strings.HasPrefix(u.Sense, "manual:") ||
+				u.Start < cursor || !u.Matches(units) {
 				return fmt.Errorf("line %d: incorrect or overlapping UTF-16 range [%d,%d)", i, u.Start, u.End)
 			}
 			cursor = u.End
@@ -171,7 +178,7 @@ func (p Practice) Validate() error {
 		}
 		for j, c := range l.Chunks {
 			if !c.valid() || !c.Matches(units) || c.Lemma != c.Surface ||
-				c.Sense != fmt.Sprintf("chunk:%s:%d:%d:%d", p.ID, i, c.Start, c.End) ||
+				c.Sense != ChunkSense(p.ID, i, c.Start, c.End) ||
 				!strings.ContainsFunc(c.Meaning, func(r rune) bool { return unicode.Is(unicode.Hangul, r) }) {
 				return fmt.Errorf("line %d: invalid chunk [%d,%d)", i, c.Start, c.End)
 			}
@@ -263,8 +270,13 @@ func (e Event) Validate() error {
 	if e.Kind != "grade" && (e.Rating != 0 || e.Direction != "" || e.Algorithm != "" || e.Parameters != "") {
 		return errors.New("unexpected grading fields")
 	}
-	if e.Kind != "collect" && e.Kind != "grade" && (e.WordID != "" || e.Memory != nil) {
-		return errors.New("unexpected memory")
+	member := e.Kind == "addMember" || e.Kind == "removeMember"
+	if e.Kind != "collect" && e.Kind != "grade" && e.Memory != nil ||
+		e.Kind != "collect" && e.Kind != "grade" && !member && e.WordID != "" {
+		return errors.New("unexpected word or memory")
+	}
+	if e.Kind != "deleteFolder" && !member && e.FolderID != "" {
+		return errors.New("unexpected folder ID")
 	}
 	if e.Kind != "generation" && e.Generation != nil {
 		return errors.New("unexpected generation settings")
@@ -289,10 +301,20 @@ func (e Event) Validate() error {
 			s.Line >= 0 && s.Usage.valid() && (e.Kind == "lookup" || e.Memory.valid(e.WordID)) {
 			return nil
 		}
-	case "folder", "deleteFolder":
+	case "folder":
 		f := e.Folder
-		if e.PracticeID == "" && e.Progress == nil && e.Source == nil && f != nil && filled(f.ID, f.Name) &&
-			f.WordIDs != nil && filled(f.WordIDs...) && unique(f.WordIDs) {
+		if e.PracticeID == "" && e.Progress == nil && e.Source == nil && f != nil && validDocumentID(f.ID) &&
+			filled(f.Name) && f.WordIDs != nil && len(f.WordIDs) <= 1 &&
+			(len(f.WordIDs) == 0 || validDocumentID(f.WordIDs[0])) {
+			return nil
+		}
+	case "deleteFolder":
+		if e.PracticeID == "" && e.Progress == nil && e.Source == nil && e.Folder == nil && validDocumentID(e.FolderID) {
+			return nil
+		}
+	case "addMember", "removeMember":
+		if e.PracticeID == "" && e.Progress == nil && e.Source == nil && e.Folder == nil &&
+			validDocumentID(e.FolderID) && validDocumentID(e.WordID) {
 			return nil
 		}
 	case "grade":

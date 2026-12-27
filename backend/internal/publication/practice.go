@@ -52,6 +52,9 @@ func preparePractice(p wire.Practice) (preparedPractice, error) {
 	if len(payload) > maxPracticeBytes {
 		return preparedPractice{}, fmt.Errorf("practice payload is %d bytes, maximum %d", len(payload), maxPracticeBytes)
 	}
+	if err := checkCollectTransferSize(p); err != nil {
+		return preparedPractice{}, err
+	}
 	digest := sha256.New()
 	fmt.Fprintln(digest, p.Lang)
 	for _, l := range p.Lines {

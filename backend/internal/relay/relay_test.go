@@ -87,6 +87,7 @@ func TestReadEnvelope(t *testing.T) {
 		{"version": int64(2), "acked": true, "payload": "{}"},
 		{"version": int64(1), "payload": "{}"},
 		{"version": int64(1), "acked": false, "payload": 42},
+		{"version": int64(1), "acked": false, "payload": "{}", "extra": true},
 	} {
 		if _, ok := readEnvelope(fields); ok {
 			t.Errorf("accepted malformed envelope: %v", fields)
@@ -120,6 +121,19 @@ func fixture(t *testing.T, path string, value any) {
 	raw, err := os.ReadFile(filepath.Join("../../..", path))
 	check(t, err)
 	check(t, json.Unmarshal(raw, value))
+}
+
+func practiceWithID(p wire.Practice, id string) wire.Practice {
+	p.ID = id
+	p.Lines = append([]wire.Line(nil), p.Lines...)
+	for i := range p.Lines {
+		p.Lines[i].Chunks = append([]wire.Usage(nil), p.Lines[i].Chunks...)
+		for j := range p.Lines[i].Chunks {
+			c := &p.Lines[i].Chunks[j]
+			c.Sense = wire.ChunkSense(id, i, c.Start, c.End)
+		}
+	}
+	return p
 }
 
 // Use a real emulator-issued token for the client side of the exchange.

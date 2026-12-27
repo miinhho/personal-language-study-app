@@ -25,7 +25,7 @@ type envelope struct {
 func readEnvelope(fields map[string]any) (envelope, bool) {
 	payload, _ := fields["payload"].(string)
 	acked, ok := fields["acked"].(bool)
-	if fields["version"] != int64(wire.Version) || payload == "" || !ok {
+	if len(fields) != 3 || fields["version"] != int64(wire.Version) || payload == "" || !ok {
 		return envelope{}, false
 	}
 	return envelope{Version: wire.Version, Payload: payload, Acked: acked}, true

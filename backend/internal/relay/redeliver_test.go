@@ -33,9 +33,7 @@ func TestRedeliverUnreadEmulator(t *testing.T) {
 	fixture(t, "contracts/practice.json", &base)
 	ids := []string{"released", "restored", "pending", "mismatch", "opened", "retry", "unsent"}
 	for i, id := range ids {
-		p := base
-		p.ID = id
-		p.Lines = append([]wire.Line(nil), base.Lines...)
+		p := practiceWithID(base, id)
 		p.Lines[0].Text += fmt.Sprintf(" %d", i)
 		check(t, publication.Save(ctx, db, p))
 	}

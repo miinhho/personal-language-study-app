@@ -61,7 +61,7 @@ func TestV1(t *testing.T) {
 
 func TestContextualChunks(t *testing.T) {
 	var p Practice
-	fixture(t, "practice-chunks", &p)
+	fixture(t, "practice", &p)
 	if err := p.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -104,10 +104,47 @@ func TestContextualChunks(t *testing.T) {
 	}
 }
 
+func TestFolderChangesAreIndividualOperations(t *testing.T) {
+	base := Event{ID: "event", Lang: "en", At: 1, Day: "2026-12-27"}
+	for _, tc := range []struct {
+		event Event
+		valid bool
+	}{
+		{Event{Kind: "folder", Folder: &Folder{ID: "f", Name: "여행", WordIDs: []string{}}}, true},
+		{Event{Kind: "folder", Folder: &Folder{ID: "f", Name: "여행", WordIDs: []string{"w"}}}, true},
+		{Event{Kind: "folder", Folder: &Folder{ID: "f", Name: "여행", WordIDs: []string{"w", "x"}}}, false},
+		{Event{Kind: "folder", Folder: &Folder{ID: "f", Name: "여행"}}, false},
+		{Event{Kind: "deleteFolder", FolderID: "f"}, true},
+		{Event{Kind: "deleteFolder", Folder: &Folder{ID: "f", Name: "여행", WordIDs: []string{}}}, false},
+		{Event{Kind: "addMember", FolderID: "f", WordID: "w"}, true},
+		{Event{Kind: "removeMember", FolderID: "f", WordID: "w"}, true},
+		{Event{Kind: "addMember", FolderID: "f"}, false},
+		{Event{Kind: "removeMember", WordID: "w"}, false},
+		{Event{Kind: "addMember", FolderID: "f", WordID: "w", Folder: &Folder{ID: "f"}}, false},
+	} {
+		e := tc.event
+		e.ID, e.Lang, e.At, e.Day = base.ID, base.Lang, base.At, base.Day
+		if err := e.Validate(); (err == nil) != tc.valid {
+			t.Errorf("%+v valid=%v: %v", e, tc.valid, err)
+		}
+	}
+}
+
+func TestDictionaryUsesCannotImpersonateManualSelections(t *testing.T) {
+	var p Practice
+	fixture(t, "practice", &p)
+	for _, sense := range []string{"manual:en-train:0:10:17", "chunk:en-train:0:10:17"} {
+		p.Lines[0].Uses[0].Sense = sense
+		if p.Validate() == nil {
+			t.Fatalf("accepted reserved sense %q", sense)
+		}
+	}
+}
+
 func TestFirestoreDocumentIDs(t *testing.T) {
 	var p Practice
 	var e Event
-	fixture(t, "practice", &p)
+	fixture(t, "practice-ja", &p)
 	fixture(t, "event", &e)
 	for _, id := range []string{"___", "__train_", "train__", strings.Repeat("x", 128)} {
 		p.ID, e.ID, e.PracticeID, e.Progress.PracticeID = id, id, id, id

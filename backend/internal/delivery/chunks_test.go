@@ -23,7 +23,7 @@ func TestChunkCollectionUsesPublishedSelectionWithoutDictionaryPersonalization(t
 		t.Fatal(err)
 	}
 	defer db.Close()
-	raw, err := os.ReadFile("../../../contracts/practice-chunks.json")
+	raw, err := os.ReadFile("../../../contracts/practice.json")
 	if err != nil {
 		t.Fatal(err)
 	}

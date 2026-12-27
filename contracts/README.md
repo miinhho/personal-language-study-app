@@ -2,7 +2,7 @@
 
 | Firestore 경로 | 발행자 | 수신자 | 예시 |
 |---|---|---|---|
-| `users/{uid}/practices/{id}` | PC | Android | [영어](practice.json) · [일본어](practice-ja.json) · [구절](practice-chunks.json) |
+| `users/{uid}/practices/{id}` | PC | Android | [영어와 구절](practice.json) · [일본어](practice-ja.json) |
 | `users/{uid}/events/{id}` | Android | PC | [열람](event.json) · [수집](collect-ja.json) · [생성 설정](generation.json) |
 
 ## 수신 확인과 재전송
@@ -43,10 +43,14 @@ PC는 실습의 `category`에 분류 이름을 보낸다. Android는 [새 실습
 | lookup | practiceId, source |
 | collect | practiceId, source, wordId, memory |
 | grade | wordId, memory, rating(1~4), direction, algorithm, parameters |
-| folder, deleteFolder | folder와 소속 wordIds |
+| folder | folder의 id, name, 최초 소속 wordIds(0~1개) |
+| deleteFolder | folderId |
+| addMember, removeMember | folderId, wordId |
 | generation | generation의 daily(0~10), unreadLimit(1~100) |
 
 첫 수집 시 기억 상태의 `rating`, `stability`, `difficulty`, `due`는 모두 0이고 `lastReview`는 없다. 다른 용례를 추가할 때는 기존 기억 상태를 보낸다.
+
+단어장 소속 변경은 한 항목씩 보낸다. 생성 이후 전체 소속 목록을 보내지 않는다. 삭제는 단어장 ID만 전송하며 수집 항목을 삭제하지 않는다.
 
 ### 생성 설정
 

@@ -35,7 +35,7 @@ func TestBacklog(t *testing.T) {
 	var p wire.Practice
 	fixture(t, "contracts/practice.json", &p)
 	for i := range batchSize + 2 {
-		p.ID = fmt.Sprintf("item-%03d", i)
+		p = practiceWithID(p, fmt.Sprintf("item-%03d", i))
 		p.Lines[1].Text = fmt.Sprintf("Let's catch train %d.", i)
 		check(t, publication.Save(ctx, db, p))
 	}

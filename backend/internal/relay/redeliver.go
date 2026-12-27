@@ -92,7 +92,7 @@ func (r relay) releaseForRedelivery(ctx context.Context, id, payload string) (de
 	}
 	fields := doc.Data()
 	msg, ok := readEnvelope(fields)
-	if !ok || len(fields) != 3 || msg.Payload != payload {
+	if !ok || msg.Payload != payload {
 		return waiting, errors.New("remote practice envelope or payload differs")
 	}
 	if !msg.Acked {
