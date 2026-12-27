@@ -119,21 +119,16 @@ class GenerationSettingsTest {
         assertEquals(future + 1, repository.pending().single().at)
     }
 
-    @Test fun versionTwoMigratesWithoutLosingPendingEventsAndSettingsSurviveReopen() = runBlocking {
+    @Test fun settingsAndPendingEventsSurviveReopen() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val name = "g.db"
-        fun open() = Room.databaseBuilder(context, StudyDatabase::class.java, name)
-            .addMigrations(StudyDatabase.enableSync, StudyDatabase.generationSettings).build()
+        fun open() = Room.databaseBuilder(context, StudyDatabase::class.java, name).build()
         var disk = open()
         try {
             var repo = StudyRepository(disk)
             repo.receive(practice)
             repo.open(practice.id)
             val pending = repo.pending()
-            disk.openHelper.writableDatabase.apply {
-                execSQL("DROP TABLE generation_settings")
-                version = 2
-            }
             disk.close()
             disk = open()
             repo = StudyRepository(disk)

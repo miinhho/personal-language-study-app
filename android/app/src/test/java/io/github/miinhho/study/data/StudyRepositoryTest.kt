@@ -281,6 +281,7 @@ class StudyRepositoryTest {
         assertEquals(2, grade.rating)
         assertEquals(Fsrs.grade(Memory(id), 2, grade.at), word.memory)
         assertEquals(word.memory, grade.memory)
+        assertEquals("recognition", repository.pending().single { it.kind == "grade" }.direction)
         assertEquals(Fsrs.ALGORITHM, grade.algorithm)
         assertEquals(Fsrs.PARAMETERS, grade.parameters)
         assertEquals(2, repository.pending().count { it.kind == "collect" })
@@ -345,30 +346,4 @@ class StudyRepositoryTest {
         assertTrue(repository.pending().isEmpty())
     }
 
-    @Test
-    fun migrationPreservesHistoryAndEnqueuesPreSyncEventsExactlyOnce() = runBlocking {
-        val context = RuntimeEnvironment.getApplication()
-        db.close()
-        db = DatabaseModule.database(context)
-        repository = StudyRepository(db)
-        repository.receive(practice)
-        repeat(3) { repository.open(practice.id) }
-        val history = repository.pending()
-        // Recreate the last local-only schema before opening with the production builder.
-        val sqlite = db.openHelper.writableDatabase
-        sqlite.execSQL("DROP TABLE outbox")
-        sqlite.version = 1
-        db.close()
-        db = DatabaseModule.database(context)
-        repository = StudyRepository(db)
-        val page = repository.pending(2)
-        assertEquals(2, page.size)
-        assertEquals(history, page + repository.pending(2, page.last().id))
-        repeat(2) { repository.acknowledge(page.first().id) }
-        db.close()
-        db = DatabaseModule.database(context)
-        repository = StudyRepository(db)
-        assertEquals(history.drop(1), repository.pending())
-        assertEquals(history.toSet(), state().events.toSet())
-    }
 }

@@ -1,8 +1,8 @@
 {
   "formatVersion": 1,
   "database": {
-    "version": 3,
-    "identityHash": "40f483e15d494e3a00f8020a6b45d411",
+    "version": 1,
+    "identityHash": "c38011b1cba531a58aa646e52e47aafd",
     "entities": [
       {
         "tableName": "practices",
@@ -590,11 +590,41 @@
             "lang"
           ]
         }
+      },
+      {
+        "tableName": "sync_target",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`singleton` INTEGER NOT NULL, `project` TEXT NOT NULL, `owner` TEXT NOT NULL, PRIMARY KEY(`singleton`))",
+        "fields": [
+          {
+            "fieldPath": "singleton",
+            "columnName": "singleton",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "project",
+            "columnName": "project",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "owner",
+            "columnName": "owner",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "singleton"
+          ]
+        }
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '40f483e15d494e3a00f8020a6b45d411')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'c38011b1cba531a58aa646e52e47aafd')"
     ]
   }
 }

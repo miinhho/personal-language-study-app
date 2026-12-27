@@ -57,6 +57,12 @@ internal data class FolderWithWords(
 
 @Dao
 internal interface StudyDao {
+    @Query("SELECT * FROM sync_target WHERE singleton = 1")
+    suspend fun syncTarget(): SyncTargetRow?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertSyncTarget(row: SyncTargetRow): Long
+
     @Query("SELECT IFNULL(MAX(rowid), 0) FROM practices")
     fun latestPracticeRow(): Flow<Long>
 

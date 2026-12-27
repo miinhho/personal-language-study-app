@@ -35,6 +35,17 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
     private val json = Json { encodeDefaults = true }
     private val generationChanges = Mutex()
 
+    // The first authenticated destination owns all existing and future data.
+    // The transaction also serializes concurrent workers attempting to bind.
+    internal suspend fun bindSyncTarget(project: String, owner: String): Boolean {
+        require(project.isNotBlank() && owner.isNotBlank())
+        return db.withTransaction {
+            dao.insertSyncTarget(SyncTargetRow(project = project, owner = owner))
+            val target = checkNotNull(dao.syncTarget())
+            target.project == project && target.owner == owner
+        }
+    }
+
     // Both tables are append-only. A rowid cursor lives only for this subscription,
     // never in persistent storage. Late arrivals can have older or equal timestamps.
     private fun <T> snapshots(

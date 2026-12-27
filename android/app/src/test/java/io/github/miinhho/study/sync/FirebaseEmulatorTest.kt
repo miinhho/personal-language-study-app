@@ -47,6 +47,31 @@ class FirebaseEmulatorTest {
     private val live = System.getenv("STUDY_LIVE_FIXTURE") == "1"
     private var liveDatabase: File? = null
 
+    @Test fun mismatchedDestinationCannotExchange() = runBlocking {
+        assumeTrue(BuildConfig.DEBUG && System.getenv("STUDY_SDK_TEST") == "1")
+        val context = RuntimeEnvironment.getApplication()
+        val session = requireNotNull(FirebaseSession.create(context))
+        try {
+            for ((project, owner) in listOf("other-project" to "study-owner", "demo-study" to "other-owner")) {
+                val db = Room.inMemoryDatabaseBuilder(context, StudyDatabase::class.java).build()
+                try {
+                    val local = StudyRepository(db)
+                    local.changeGeneration("en") { copy(daily = 0) }
+                    val pending = local.pending()
+                    assertTrue(local.bindSyncTarget(project, owner))
+                    val error = runCatching { session.relay(local) }.exceptionOrNull()
+                    assertTrue("Expected target mismatch, got $error", error is SyncTargetMismatch)
+                    assertEquals(pending, local.pending())
+                    assertEquals(0, local.observe("en").first().generation("en").daily)
+                } finally {
+                    db.close()
+                }
+            }
+        } finally {
+            FirebaseApp.getInstance().delete()
+        }
+    }
+
     // Run the same CLI a user runs, always against a disposable database on loopback.
     private fun pc(vararg args: String): String = pcAt(liveDatabase ?: temp.root.resolve("pc.sqlite"), *args)
 
@@ -172,7 +197,7 @@ class FirebaseEmulatorTest {
                 pc("-sync")
                 assertStock(counts)
                 val local = StudyRepository(db)
-                val relay = session.relay()
+                val relay = session.relay(local)
                 assertTrue(exchange(local, relay))
                 val stored = counts.keys.flatMap { local.observe(it).first().practices }.associateBy { it.id }
                 for (practice in practices) {
@@ -252,7 +277,7 @@ class FirebaseEmulatorTest {
                 }
 
                 val local = StudyRepository(db)
-                val relay = session.relay()
+                val relay = session.relay(local)
                 val first = relay.practices("").first { envelope -> practices.any { it.id == envelope.id } }
                 assertFalse(relay.acknowledge(first.copy(payload = "{}")))
                 assertFalse(read("practices/${first.id}").getJSONObject("acked").getBoolean("booleanValue"))

@@ -16,6 +16,7 @@ import com.google.firebase.firestore.MemoryCacheSettings
 import com.google.firebase.messaging.FirebaseMessaging
 import io.github.miinhho.study.BuildConfig
 import io.github.miinhho.study.R
+import io.github.miinhho.study.data.StudyRepository
 import java.util.Base64
 import kotlinx.coroutines.tasks.await
 
@@ -31,10 +32,13 @@ internal enum class SyncAccess {
     }
 }
 
+internal class SyncTargetMismatch : IllegalStateException("Sync destination differs from the stored database target")
+
 internal class FirebaseSession private constructor(
     app: FirebaseApp,
     private val owner: String,
 ) {
+    private val project = app.options.projectId
     private val auth = FirebaseAuth.getInstance(app)
     private val db by lazy {
         // Room owns the durable queue and the offline copy of downloaded practices.
@@ -52,6 +56,7 @@ internal class FirebaseSession private constructor(
 
     val access get() = SyncAccess.resolve(owner, auth.currentUser?.uid)
     @Volatile private var messagingStarted = false
+    @Volatile private var targetVerified = false
 
     suspend fun signIn(activity: Activity): String? {
         val option = GetGoogleIdOption.Builder()
@@ -73,18 +78,23 @@ internal class FirebaseSession private constructor(
         return null
     }
 
-    suspend fun relay(): FirestoreRelay {
+    suspend fun relay(repository: StudyRepository): FirestoreRelay {
+        targetVerified = false
         if (BuildConfig.DEBUG) {
             // The local Auth emulator may have restarted since the last request.
             auth.signInWithCustomToken(emulatorToken()).await()
         }
         check(access == SyncAccess.OWNER)
+        val destination = requireNotNull(project?.takeIf { it.isNotBlank() })
+        check(owner.isNotBlank())
+        if (!repository.bindSyncTarget(destination, owner)) throw SyncTargetMismatch()
+        targetVerified = true
         if (!messagingStarted) refreshTopic()
         return FirestoreRelay(db, owner)
     }
 
     fun refreshTopic() {
-        if (BuildConfig.DEBUG || access != SyncAccess.OWNER) return
+        if (BuildConfig.DEBUG || access != SyncAccess.OWNER || !targetVerified) return
         // A public topic carries a wake-up hint only. The worker always authenticates.
         messagingStarted = true
         FirebaseMessaging.getInstance().subscribeToTopic("sync")

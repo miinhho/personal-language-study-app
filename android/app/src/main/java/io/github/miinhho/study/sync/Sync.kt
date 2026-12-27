@@ -18,6 +18,7 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import io.github.miinhho.study.BuildConfig
 import io.github.miinhho.study.StudyApplication
 import io.github.miinhho.study.SyncWorker
+import io.github.miinhho.study.data.StudyRepository
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -43,6 +44,14 @@ internal class SyncWakeups {
             if (!waiting()) enqueue()
             Unit
         }
+    }
+}
+
+// Observe committed events and request a successor if work remains pending.
+internal suspend fun observeSyncChanges(repository: StudyRepository, schedule: suspend () -> Unit) {
+    repository.eventChanges().collectLatest {
+        delay(500)
+        if (repository.pending(limit = 1).isNotEmpty()) schedule()
     }
 }
 
@@ -74,12 +83,7 @@ object Sync {
         // already running. A successor keeps that race from losing a wake-up.
         scope.launch {
             val repository = context.repository.get()
-            repository.eventChanges().collectLatest {
-                delay(500)
-                if (repository.pending(limit = 1).isNotEmpty()) {
-                    scheduleChanges(context)
-                }
-            }
+            observeSyncChanges(repository) { scheduleChanges(context) }
         }
         if (readySession() != null) schedulePeriodic(context)
     }
@@ -182,7 +186,7 @@ object Sync {
         try {
             val repository = app.repository.get()
             val valid = withTimeoutOrNull(8 * 60_000L) {
-                exchange(repository, current.relay())
+                exchange(repository, current.relay(repository))
             }
             state.value = when (valid) {
                 true -> if (repository.pending(limit = 1).isEmpty()) "동기화 완료" else "PC 확인 대기 중"
@@ -193,6 +197,9 @@ object Sync {
         } catch (error: CancellationException) {
             state.value = "동기화 대기 중"
             throw error
+        } catch (_: SyncTargetMismatch) {
+            state.value = "동기화 대상 불일치 · 기존 프로젝트와 소유자 설정을 확인하세요"
+            true
         } catch (error: Exception) {
             val denied = error is FirebaseFirestoreException &&
                 error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED

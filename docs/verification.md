@@ -18,7 +18,7 @@ go vet ./...
 go test ./...
 ```
 
-`gofmt -l`은 고칠 파일이 없으면 아무것도 출력하지 않는다. Android는 Android Studio의 Kotlin 기본 포맷을 사용한다. Robolectric 검증은 API 35에서 실행한다. 기존 출시 DB가 없어 v1 마이그레이션은 Outbox가 없는 스키마로 재현한다. [시안 03.5](wireframes/preview.html)와 두 언어의 실습, 탐색, 대화, 수집, 단어장, 달력, 복습, 검색, 설정 Preview를 비교한다.
+`gofmt -l`은 고칠 파일이 없으면 아무것도 출력하지 않는다. Android는 Android Studio의 Kotlin 기본 포맷을 사용한다. Robolectric 검증은 API 35에서 실행한다. Android Room은 미배포 개발 스키마를 기준 버전 1로 정리했다. `SyncTargetTest`는 재시작 후 대상 고정, 동시 최초 연결, 이전 개발 DB의 비파괴 차단을 확인한다. [SDK 테스트](../android/SYNC.md#firebase-sdk-실행)는 프로젝트 또는 UID가 다를 때 동기화가 차단되는지 확인한다. 기존 앱이 설치된 기기는 [설치 전 확인 절차](../android/SYNC.md#동기화-대상과-기존-데이터)를 따른다. [시안 03.5](wireframes/preview.html)와 두 언어의 실습, 탐색, 대화, 수집, 단어장, 달력, 복습, 검색, 설정 Preview를 비교한다.
 
 ## PC 재고와 생성 품질
 

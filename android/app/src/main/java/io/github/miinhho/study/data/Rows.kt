@@ -108,4 +108,12 @@ internal data class GenerationRow(
     fun model() = io.github.miinhho.study.model.GenerationSettings(daily, unreadLimit)
 }
 
+// One destination for the entire database, including its pending outbox.
+@Entity(tableName = "sync_target")
+internal data class SyncTargetRow(
+    @PrimaryKey val singleton: Int = 1,
+    val project: String,
+    val owner: String,
+)
+
 internal data class UnreadCount(val lang: String, val count: Int)
