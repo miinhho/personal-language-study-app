@@ -20,11 +20,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.miinhho.study.model.Event
 import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.StudyState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -164,7 +164,7 @@ fun ChatScreen(
             ChatAction.Save -> if (!saving) selected?.let { source ->
                 lookup(source)
                 saving = true
-                scope.launch {
+                scope.launch(start = CoroutineStart.UNDISPATCHED) {
                     val id = try {
                         if (existing != null && source in existing.sources) existing.id else collect(source)
                     } catch (e: CancellationException) {

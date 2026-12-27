@@ -14,10 +14,10 @@ import io.github.miinhho.study.data.StudyRepository
 import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.GenerationSettings
 import io.github.miinhho.study.model.Source
-import io.github.miinhho.study.sync.Sync
 import java.io.IOException
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -44,7 +44,6 @@ class StudyViewModel @Inject constructor(
     @ApplicationContext context: Context,
     private val repository: StudyRepository,
 ) : ViewModel() {
-    private val appContext = context
     private val store = context.preferences
     private val language = stringPreferencesKey("language")
     private val json = Json { ignoreUnknownKeys = true }
@@ -73,10 +72,10 @@ class StudyViewModel @Inject constructor(
 
     fun tick() { clock.value = System.currentTimeMillis() }
 
-    fun update(action: suspend StudyRepository.() -> Unit) {
+    private fun update(action: suspend () -> Unit) {
         viewModelScope.launch {
             try {
-                repository.action()
+                action()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -93,9 +92,23 @@ class StudyViewModel @Inject constructor(
     }
 
     fun changeGeneration(lang: String, transform: GenerationSettings.() -> GenerationSettings) = update {
-        this.changeGeneration(lang, transform)
-        Sync.schedule(appContext)
+        repository.changeGeneration(lang, transform)
     }
 
-    suspend fun collect(source: Source) = repository.collect(source)
+    fun open(id: String, line: Int?) = update { repository.open(id, line) }
+    fun bookmark(id: String) = update { repository.bookmark(id) }
+    fun position(id: String, line: Int, offset: Int) = update { repository.position(id, line, offset) }
+    fun log(id: String, kind: String, line: Int, source: Source?) = update {
+        repository.log(id, kind, line, source)
+    }
+
+    fun createFolder(lang: String, name: String, wordId: String?) = update {
+        repository.createFolder(lang, name, wordId)
+    }
+    fun deleteFolder(id: String) = update { repository.deleteFolder(id) }
+    fun toggleMembership(folderId: String, wordId: String) = update { repository.toggle(folderId, wordId) }
+    fun grade(wordId: String, rating: Int) = update { repository.grade(wordId, rating) }
+
+    // Leaving chat cancels the wait for the word ID, not the submitted Room transaction.
+    suspend fun collect(source: Source): String = viewModelScope.async { repository.collect(source) }.await()
 }

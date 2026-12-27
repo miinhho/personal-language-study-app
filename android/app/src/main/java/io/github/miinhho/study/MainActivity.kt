@@ -27,7 +27,6 @@ import io.github.miinhho.study.books.CalendarScreen
 import io.github.miinhho.study.books.FolderScreen
 import io.github.miinhho.study.books.WordSheet
 import io.github.miinhho.study.chat.ChatScreen
-import io.github.miinhho.study.model.Folder
 import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.StudyState
 import io.github.miinhho.study.practice.BrowseScreen
@@ -115,7 +114,7 @@ internal fun StudyApp(state: StudyState, model: StudyViewModel, connect: () -> U
             // A source link is an explicit seek, even when it repeats the original link.
             if (line != null) stack[stack.lastIndex] = previous.copy(index = line, visit = previous.visit + 1)
         }
-        model.update { if (sameScreen && line != null) position(id, line, 0) else open(id, line) }
+        if (sameScreen && line != null) model.position(id, line, 0) else model.open(id, line)
     }
     fun showWord(id: String) {
         picker = false
@@ -123,9 +122,7 @@ internal fun StudyApp(state: StudyState, model: StudyViewModel, connect: () -> U
     }
     fun review(id: String?) = go(Route(Page.Review, id))
     fun folder(id: String?) = go(Route(Page.Folder, id))
-    fun create(name: String, id: String?) = model.update { createFolder(state.lang, name, id) }
-    fun membership(id: String, item: String) = model.update { toggle(id, item) }
-    fun mark(id: String) = model.update { bookmark(id) }
+    fun create(name: String, id: String?) = model.createFolder(state.lang, name, id)
     fun configure(transform: Settings.() -> Settings) = model.change(state.lang, transform)
 
     val duration = if (state.settings.reduceMotion) 0 else 160
@@ -154,7 +151,7 @@ internal fun StudyApp(state: StudyState, model: StudyViewModel, connect: () -> U
                     Page.Browse -> {
                         val filter = route.index ?: 0
                         val content = @Composable {
-                            BrowseScreen(state, route.id, filter, ::back, { openChat(it) }, ::mark, ::search)
+                            BrowseScreen(state, route.id, filter, ::back, { openChat(it) }, model::bookmark, ::search)
                         }
                         // Shortcuts start on the requested tab. NavDisplay retains it during a chat.
                         if (filter == 0) browseState.SaveableStateProvider("${state.lang}:${route.id}", content)
@@ -163,16 +160,16 @@ internal fun StudyApp(state: StudyState, model: StudyViewModel, connect: () -> U
                     Page.Chat -> {
                         val id = requireNotNull(route.id)
                         ChatScreen(
-                            state, id, route.index, ::back, { mark(id) },
-                            { line, offset -> model.update { position(id, line, offset) } },
-                            { kind, line, source -> model.update { log(id, kind, line, source) } },
+                            state, id, route.index, ::back, { model.bookmark(id) },
+                            { line, offset -> model.position(id, line, offset) },
+                            { kind, line, source -> model.log(id, kind, line, source) },
                             model::collect, ::showWord, { picker = true; word = it },
                             { updated -> configure { copy(speed = updated.speed) } }, ::settings,
                         )
                     }
                     Page.Folder -> FolderScreen(
-                        state, route.id, ::back, ::showWord, ::review, ::membership,
-                        { model.update { deleteFolder(it) } }, ::search,
+                        state, route.id, ::back, ::showWord, ::review, model::toggleMembership,
+                        model::deleteFolder, ::search,
                     )
                     Page.Calendar -> CalendarScreen(state, ::back, ::showWord, ::openChat)
                     Page.Review -> ReviewScreen(
@@ -182,10 +179,10 @@ internal fun StudyApp(state: StudyState, model: StudyViewModel, connect: () -> U
                             while (stack.size > 1) back()
                         },
                         ::openChat,
-                        { id, rating -> model.update { grade(id, rating) } },
+                        model::grade,
                     )
                     Page.Search -> SearchScreen(
-                        state, books, ::back, ::openChat, ::mark, ::folder, ::showWord,
+                        state, books, ::back, ::openChat, model::bookmark, ::folder, ::showWord,
                     )
                     Page.Settings -> {
                         val status by Sync.status.collectAsStateWithLifecycle()
@@ -197,7 +194,7 @@ internal fun StudyApp(state: StudyState, model: StudyViewModel, connect: () -> U
         },
     )
     word?.let { id ->
-        WordSheet(state, id, picker, { word = null }, ::openChat, ::membership, ::create)
+        WordSheet(state, id, picker, { word = null }, ::openChat, model::toggleMembership, ::create)
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { SnackbarHost(messages) }
 }
