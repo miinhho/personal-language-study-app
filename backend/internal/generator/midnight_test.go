@@ -18,7 +18,7 @@ func TestNoModelRequestWhenBudgetReservationCrossesMidnight(t *testing.T) {
 	calls := 0
 	source := Publisher{
 		Now: func() time.Time { return now },
-		BeforeCall: func(ctx context.Context, day string) error {
+		BeforeCall: func(ctx context.Context, day string, _ int) error {
 			ok, err := publication.ClaimDailyCallForDay(ctx, db, "en", day, 3)
 			if !ok || err != nil {
 				t.Fatal(ok, err)

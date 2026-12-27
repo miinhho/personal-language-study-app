@@ -126,7 +126,7 @@ func TestNoReviewOrChargeForYesterdayAfterMidnight(t *testing.T) {
 	db, lex := dailyTestDB(t)
 	now := time.Date(2026, 2, 28, 23, 59, 0, 0, time.FixedZone("KST", 9*3600))
 	charged := 0
-	s := Publisher{Now: func() time.Time { return now }, BeforeCall: func(_ context.Context, day string) error {
+	s := Publisher{Now: func() time.Time { return now }, BeforeCall: func(_ context.Context, day string, _ int) error {
 		charged++
 		if day != "2026-02-28" {
 			t.Fatalf("charged %s", day)

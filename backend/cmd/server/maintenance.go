@@ -28,7 +28,7 @@ type callBudget struct {
 	limit int
 }
 
-func (b *callBudget) take(ctx context.Context, day string) error {
+func (b *callBudget) take(ctx context.Context, day string, reserve int) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -45,12 +45,12 @@ func (b *callBudget) take(ctx context.Context, day string) error {
 		// pair for the entire day. Publishing a staged result costs no calls.
 		limit = 2*len(plan.Assignments) + 2
 	}
-	ok, err := publication.ClaimDailyCallForDay(ctx, b.db, b.lang, day, limit)
+	ok, err := publication.ClaimDailyCallForDay(ctx, b.db, b.lang, day, limit-reserve)
 	if err != nil {
 		return err
 	}
 	if !ok {
-		return fmt.Errorf("%w (%d)", errDailyCalls, limit)
+		return fmt.Errorf("%w (%d, need %d available)", errDailyCalls, limit, reserve+1)
 	}
 	return nil
 }

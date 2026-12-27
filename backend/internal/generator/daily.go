@@ -23,7 +23,7 @@ type Generate func(context.Context, string) (string, error)
 // Publisher runs one publication plan against a durable store and a fresh agent per call.
 type Publisher struct {
 	// BeforeCall atomically charges this plan day just before an ACP request.
-	BeforeCall func(context.Context, string) error
+	BeforeCall func(ctx context.Context, day string, remainingAfterCall int) error
 	Request    Generate
 	Now        func() time.Time
 }
@@ -43,7 +43,12 @@ func (s Publisher) call(ctx context.Context, day, role, prompt string) (string, 
 		return "", publication.ErrDayEnded
 	}
 	if s.BeforeCall != nil {
-		if err := s.BeforeCall(ctx, day); err != nil {
+		// Leave room for a review before starting a new manuscript.
+		reserve := 0
+		if role == "producer" {
+			reserve = 1
+		}
+		if err := s.BeforeCall(ctx, day, reserve); err != nil {
 			return "", err
 		}
 		// A reservation can wait for the SQLite writer through midnight.

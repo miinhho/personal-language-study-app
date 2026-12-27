@@ -41,8 +41,9 @@ func TestClockRollbackReportsClosedDayWithoutRepublishing(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Skip day 1 and leave day 2 with its own pending review.
-	next := maintenanceSource(db, "en", 1, a.generate, dayClock(2))
-	if err := dailyPass(ctx, db, lex, "en", next); !errors.Is(err, errDailyCalls) {
+	a.failReview = true
+	next := maintenanceSource(db, "en", 2, a.generate, dayClock(2))
+	if err := dailyPass(ctx, db, lex, "en", next); !errors.Is(err, errReviewFailure) {
 		t.Fatal(err)
 	}
 	pending, err := publication.PendingReview(ctx, db, "en")
@@ -69,7 +70,7 @@ func TestClockRollbackReportsClosedDayWithoutRepublishing(t *testing.T) {
 	if got, err := publication.PendingReview(ctx, db, "en"); err != nil || got != pending {
 		t.Fatal("rollback disturbed later work", got, err)
 	}
-	if a.productions != 3 || a.reviews != 2 {
+	if a.productions != 3 || a.reviews != 3 {
 		t.Fatalf("rollback invoked the adapter: %+v", a)
 	}
 }
@@ -262,7 +263,7 @@ func TestRejectedDraftsDoNotCountAndDailyCommandFailsUntilPublished(t *testing.T
 		t.Fatalf("expected exhausted budget: %v", err)
 	}
 	args := []string{"-db", path, "-lexicon", lex, "-lang", "en", "-daily", "-daily-calls", "7", "--", "unused-adapter"}
-	if err := run(ctx, args); !errors.Is(err, errDailyCalls) || !strings.Contains(err.Error(), "1/3 published, 2 remaining, ACP calls=7") {
+	if err := run(ctx, args); !errors.Is(err, errDailyCalls) || !strings.Contains(err.Error(), "1/3 published, 2 remaining, ACP calls=6") {
 		t.Fatalf("partial plan reported success or lost progress: %v", err)
 	}
 	if err := dailyPass(ctx, db, lex, "en", maintenanceSource(db, "en", 10, generate, nil)); err != nil {

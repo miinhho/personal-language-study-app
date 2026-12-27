@@ -16,6 +16,7 @@ import (
 	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 )
 
+var errReviewFailure = errors.New("simulated review failure")
 var errAdapterOutage = errors.New("simulated adapter outage")
 
 const approved = `{"decision":"approve"}`
@@ -98,7 +99,7 @@ func (a *serverAdapter) generate(ctx context.Context, prompt string) (string, er
 		a.reviews++
 		if a.failReview {
 			a.failReview = false
-			return "", errors.New("simulated review failure")
+			return "", errReviewFailure
 		}
 		if a.rejectSometimes && a.reviews%17 == 0 {
 			a.rejections++
@@ -118,7 +119,7 @@ func soakReading(lemma string) string {
 	return lemma
 }
 
-func TestDailyBudgetResumesDraftAfterRestart(t *testing.T) {
+func TestLastCallCannotStartAnUnreviewableDraft(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "study.sqlite")
 	db, err := database.Open(ctx, path)
@@ -127,15 +128,15 @@ func TestDailyBudgetResumesDraftAfterRestart(t *testing.T) {
 	}
 	lex := soakLexicon(t)
 	a := &serverAdapter{lang: "en"}
-	source := maintenanceSource(db, "en", 1, a.generate, dayClock(0))
+	source := maintenanceSource(db, "en", 3, a.generate, dayClock(0))
 	if err := dailyPass(ctx, db, lex, "en", source); !errors.Is(err, errDailyCalls) {
 		t.Fatalf("first day: %v", err)
 	}
 	status, err := dailyStatus(ctx, db, "en", testDay(0).Format(time.DateOnly))
-	if err != nil || !strings.Contains(status, "0/3 published, 3 remaining, ACP calls=1") {
+	if err != nil || !strings.Contains(status, "1/3 published, 2 remaining, ACP calls=2") {
 		t.Fatalf("status=%s %v", status, err)
 	}
-	if n, err := publication.DailyCallsForDay(ctx, db, "en", testDay(0).Format("2006-01-02")); err != nil || n != 1 {
+	if n, err := publication.DailyCallsForDay(ctx, db, "en", testDay(0).Format("2006-01-02")); err != nil || n != 2 || a.productions != 1 || a.reviews != 1 {
 		t.Fatalf("calls=%d %v", n, err)
 	}
 	if err := db.Close(); err != nil {
@@ -146,7 +147,7 @@ func TestDailyBudgetResumesDraftAfterRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	source = maintenanceSource(db, "en", 1, a.generate, dayClock(0))
+	source = maintenanceSource(db, "en", 3, a.generate, dayClock(0))
 	if err := dailyPass(ctx, db, lex, "en", source); !errors.Is(err, errDailyCalls) {
 		t.Fatalf("same budget: %v", err)
 	}
@@ -206,6 +207,10 @@ func TestRestartAfterReviewFailureRetriesOnlyTheReview(t *testing.T) {
 	source = maintenanceSource(reopened, "ja", 2, resume, dayClock(0))
 	if err := dailyPass(ctx, reopened, lex, "ja", source); !errors.Is(err, errDailyCalls) {
 		t.Fatal(err)
+	}
+	source = maintenanceSource(reopened, "ja", 3, resume, dayClock(0))
+	if err := dailyPass(ctx, reopened, lex, "ja", source); !errors.Is(err, errDailyCalls) || a.productions != 1 || a.reviews != 1 {
+		t.Fatal("last call should review the pending draft", err, a)
 	}
 	source = maintenanceSource(reopened, "ja", 7, resume, dayClock(0))
 	if err := dailyPass(ctx, reopened, lex, "ja", source); err != nil {

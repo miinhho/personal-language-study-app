@@ -29,8 +29,8 @@ func TestRestoreRequiresConfirmationAndNeverRunsStaleDraft(t *testing.T) {
 	clock := func() time.Time { return today }
 	day := today.Format(time.DateOnly)
 	lex := soakLexicon(t)
-	a := &serverAdapter{lang: "en"}
-	if err := dailyPass(ctx, live, lex, "en", maintenanceSource(live, "en", 1, a.generate, clock)); !errors.Is(err, errDailyCalls) {
+	a := &serverAdapter{lang: "en", failReview: true}
+	if err := dailyPass(ctx, live, lex, "en", maintenanceSource(live, "en", 2, a.generate, clock)); !errors.Is(err, errReviewFailure) {
 		t.Fatalf("failed to stage an incomplete plan: %v", err)
 	}
 	if err := database.Backup(ctx, src, backup); err != nil {
@@ -97,7 +97,7 @@ func TestRestoreRequiresConfirmationAndNeverRunsStaleDraft(t *testing.T) {
 	if err := dailyPass(ctx, recovered, lex, "en", source); !errors.Is(err, publication.ErrDeferred) {
 		t.Fatal(err)
 	}
-	if calls, err := publication.DailyCallsForDay(ctx, recovered, "en", day); err != nil || calls != 1 {
+	if calls, err := publication.DailyCallsForDay(ctx, recovered, "en", day); err != nil || calls != 2 {
 		t.Fatal(calls, err)
 	}
 	tomorrow := func() time.Time { return today.AddDate(0, 0, 1) }
@@ -105,7 +105,7 @@ func TestRestoreRequiresConfirmationAndNeverRunsStaleDraft(t *testing.T) {
 	if err := dailyPass(ctx, recovered, "missing.sqlite", "en", source); err != nil {
 		t.Fatal(err)
 	}
-	if a.productions != 1 || a.reviews != 0 {
+	if a.productions != 1 || a.reviews != 1 {
 		t.Fatal("paused language ran a stale draft")
 	}
 	if p, err := publication.PendingReview(ctx, recovered, "en"); err != nil || p != "" {
