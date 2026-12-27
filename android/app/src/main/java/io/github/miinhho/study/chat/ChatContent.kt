@@ -82,6 +82,7 @@ import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Usage
+import io.github.miinhho.study.ui.BaseForm
 import io.github.miinhho.study.ui.TopBar
 
 @Composable
@@ -386,14 +387,13 @@ private fun ExpressionSheet(
                         .size(36.dp, 4.dp).background(MaterialTheme.colorScheme.outlineVariant, CircleShape),
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(use.lemma, Modifier.weight(1f), style = original, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 36.sp)
+                    Text(use.surface, Modifier.weight(1f), style = original, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 36.sp)
                     IconButton({ action(ChatAction.Select(null)) }) { Icon(Icons.Default.Close, "닫기") }
                 }
-                if (use.lemma != use.surface) {
-                    Text(use.surface, style = original, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
                 val context = if (use.sense.startsWith("manual:")) "문장 뜻 · " else ""
-                Text(context + use.meaning, Modifier.padding(top = 8.dp, bottom = 16.dp), fontSize = 16.sp)
+                Text(context + use.meaning, Modifier.padding(vertical = 4.dp), fontSize = 16.sp)
+                BaseForm(use)
+                Spacer(Modifier.height(12.dp))
                 if (alternatives.isNotEmpty()) {
                     Text("겹치는 표현", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                     alternatives.forEach { source ->

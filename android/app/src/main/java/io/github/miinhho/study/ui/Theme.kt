@@ -22,6 +22,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.miinhho.study.model.Settings
+import io.github.miinhho.study.model.Usage
 
 private fun palette(ja: Boolean): ColorScheme {
     fun tone(en: Long, jp: Long) = Color(if (ja) jp else en)
@@ -56,6 +57,16 @@ private val studyType = Typography(
 fun StudyTheme(lang: String, content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = if (lang == "ja") japanese else english, typography = studyType) {
         Surface(color = MaterialTheme.colorScheme.background, content = content)
+    }
+}
+
+@Composable
+internal fun BaseForm(usage: Usage?) {
+    if (usage != null && usage.surface != usage.lemma) {
+        Text(
+            "기본형 · ${usage.lemma}", color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 13.sp, lineHeight = 20.sp,
+        )
     }
 }
 

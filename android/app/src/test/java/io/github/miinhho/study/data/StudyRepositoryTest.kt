@@ -60,6 +60,23 @@ class StudyRepositoryTest {
     private suspend fun state() = repository.observe("ja").first()
 
     @Test
+    fun collectionOrderSurvivesReloadWhenPracticeIdsSortInReverse() = runBlocking {
+        suspend fun collect(id: String, surface: String, meaning: String): Source {
+            val use = Usage(2, 2 + surface.length, surface, "乗る", "ride", meaning)
+            val line = Line(true, "車に${surface}。", "차에 $meaning.", listOf(use))
+            repository.receive(practice.copy(id = id, lines = listOf(line, practice.lines.last())))
+            return Source(id, 0, use).also { repository.collect(it) }
+        }
+        val first = collect("z", "乗りたい", "타고 싶다")
+        val later = collect("a", "乗った", "탔다")
+        val word = StudyRepository(db).observe("ja").first().words.single()
+        assertEquals("乗る", word.lemma)
+        assertEquals(first.usage.meaning, word.meaning)
+        assertEquals(listOf(first, later), word.sources)
+        assertEquals(word.id, word.memory?.wordId)
+    }
+
+    @Test
     fun committedEventsWakeSyncWithoutAcknowledgementChurn() = runBlocking {
         val changes = repository.eventChanges().produceIn(this)
         try {

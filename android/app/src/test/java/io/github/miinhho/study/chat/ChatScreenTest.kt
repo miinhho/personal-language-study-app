@@ -146,7 +146,8 @@ class ChatScreenTest {
         original.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val glyph = layouts.single().getBoundingBox(1)
         original.performTouchInput { click(glyph.center) }
-        ui.onNodeWithText("急ぐ").assertExists()
+        ui.onNodeWithText("急いで").assertExists()
+        ui.onNodeWithText("기본형 · 急ぐ").assertExists()
         ui.onNodeWithText("서두르다").assertExists()
         ui.onNodeWithText("단어장에 담기").performClick()
         ui.onNodeWithText("단어장에 담기").assertDoesNotExist()

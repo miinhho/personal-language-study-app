@@ -22,7 +22,11 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import io.github.miinhho.study.model.Event
 import io.github.miinhho.study.model.Folder
+import io.github.miinhho.study.model.Line
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.StudyState
+import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
 import io.github.miinhho.study.ui.StudyTheme
 import java.time.LocalDate
@@ -41,6 +45,47 @@ class BooksUiTest {
     val ui = createComposeRule()
 
     private val word = Word("w", "ja", "向かう", "towards", "향하다", 1, "2026-12-20", emptyList())
+
+    @Test
+    fun searchingALaterFormShowsItsOwnGlossAndOpensTheSharedCollection() {
+        val first = Usage(2, 6, "乗りたい", "乗る", "ride", "타고 싶다")
+        val later = Usage(2, 5, "乗った", "乗る", "ride", "탔다")
+        val practice = Practice(
+            "trip", "ja", "드라이브", "교통", "차를 타다", 1,
+            listOf(
+                Line(true, "車に乗りたい。", "차를 타고 싶어.", listOf(first)),
+                Line(false, "車に乗った。", "차에 탔어.", listOf(later)),
+            ),
+        )
+        val entry = word.copy(
+            lemma = first.lemma, sense = first.sense, meaning = first.meaning,
+            sources = listOf(Source("trip", 0, first), Source("trip", 1, later)),
+        )
+        val state = StudyState("ja", practices = listOf(practice), words = listOf(entry))
+        var query by mutableStateOf("乗る")
+        var selected by mutableStateOf<String?>(null)
+        ui.setContent {
+            StudyTheme("ja") {
+                if (selected == null) BookSearch(state, query, {}, { selected = it })
+                else WordContent(state, entry, false, {}, { _, _ -> }, { _, _ -> }, { _, _ -> })
+            }
+        }
+        ui.onNodeWithText("乗りたい").assertIsDisplayed()
+        ui.onNodeWithText("타고 싶다").assertIsDisplayed()
+        ui.onNodeWithText("기본형 · 乗る").assertIsDisplayed()
+        for (term in listOf("乗った", "탔다", "탔어")) {
+            ui.runOnIdle { query = term }
+            ui.onNodeWithText("乗った").assertIsDisplayed()
+            ui.onNodeWithText("탔다").assertIsDisplayed()
+            ui.onNodeWithText("타고 싶다").assertDoesNotExist()
+        }
+        ui.onNodeWithText("乗った").performClick()
+        ui.runOnIdle { assertEquals(entry.id, selected) }
+        ui.onNodeWithText("乗りたい").assertIsDisplayed()
+        ui.onNodeWithText("타고 싶다").assertIsDisplayed()
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("乗った · 탔다"))
+        ui.onNodeWithText("乗った · 탔다").assertIsDisplayed()
+    }
 
     @Test
     fun pickerKeepsFoldersAndDoneReachableForLongManualSelections() {

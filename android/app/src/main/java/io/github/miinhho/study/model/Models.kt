@@ -59,7 +59,10 @@ data class Word(
     val day: String,
     val sources: List<Source>,
     val memory: Memory? = null,
-)
+) {
+    // Later encounters add examples, not a new review prompt or a new memory.
+    val original: Source? get() = sources.firstOrNull()
+}
 
 @Serializable
 data class Folder(val id: String, val name: String, val wordIds: Set<String> = emptySet())

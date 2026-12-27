@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -55,6 +56,7 @@ import io.github.miinhho.study.model.inFolder
 import io.github.miinhho.study.model.isManual
 import io.github.miinhho.study.model.learnerExample
 import io.github.miinhho.study.model.reviewAt
+import io.github.miinhho.study.ui.BaseForm
 import io.github.miinhho.study.ui.TopBar
 
 @Composable
@@ -123,8 +125,9 @@ internal fun ReviewCard(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
+                val source = word.original
                 Text(
-                    word.lemma,
+                    source?.usage?.surface ?: word.lemma,
                     style = TextStyle(
                         localeList = LocaleList(word.lang),
                         fontSize = 34.sp,
@@ -135,13 +138,15 @@ internal fun ReviewCard(
                 )
                 if (revealed) {
                     if (!word.isManual) {
+                        val showBase = source != null && source.usage.surface != word.lemma
                         Text(
-                            word.meaning, Modifier.padding(top = 16.dp, bottom = 32.dp),
+                            source?.usage?.meaning ?: word.meaning, Modifier.padding(top = if (showBase) 8.dp else 16.dp),
                             color = colors.primary, fontSize = 20.sp, lineHeight = 30.sp,
                             textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold,
                         )
+                        BaseForm(source?.usage)
+                        Spacer(Modifier.height(if (showBase) 16.dp else 32.dp))
                     }
-                    val source = word.sources.firstOrNull()
                     val line = source?.let { ref ->
                         state.practices.find { it.id == ref.practiceId }?.lines?.getOrNull(ref.line)
                     }

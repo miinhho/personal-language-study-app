@@ -58,8 +58,8 @@ class BookRecordsTest {
     @Test
     fun searchIncludesLaterExamplesAndTheirTranslations() {
         val byId = state.practices.associateBy { it.id }
-        assertEquals(listOf(word), state.words.searchWords("IF WE RUN", byId))
-        assertEquals(listOf(word), state.words.searchWords("뛰면", byId))
+        assertEquals(listOf(WordMatch(word, original)), state.words.searchWords("IF WE RUN", byId))
+        assertEquals(listOf(WordMatch(word, original)), state.words.searchWords("뛰면", byId))
         assertTrue(state.words.searchWords("train", byId).isEmpty())
     }
 

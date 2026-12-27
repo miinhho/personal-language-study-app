@@ -126,11 +126,13 @@ class ReviewScreenTest {
             }
         }
 
-        ui.onNodeWithText(word.lemma).assertExists()
+        ui.onNodeWithText(usage.surface).assertExists()
+        ui.onNodeWithText("기본형 · 急ぐ").assertDoesNotExist()
         ui.onNodeWithText(word.meaning).assertDoesNotExist()
         ui.onNodeWithText("좋음").assertDoesNotExist()
         ui.onNodeWithText("정답 보기").performClick()
         ui.onNodeWithText(word.meaning).assertExists()
+        ui.onNodeWithText("기본형 · 急ぐ").assertExists()
         ui.onNodeWithText(line.text).assertExists()
         ui.onNodeWithText(line.translation).assertExists()
         ui.onNodeWithText("원문 보기").performClick()

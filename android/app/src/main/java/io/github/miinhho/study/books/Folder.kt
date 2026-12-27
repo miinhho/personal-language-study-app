@@ -33,6 +33,7 @@ import io.github.miinhho.study.model.Word
 import io.github.miinhho.study.model.learnerExample
 import io.github.miinhho.study.model.dueWords
 import io.github.miinhho.study.model.isManual
+import io.github.miinhho.study.ui.BaseForm
 import io.github.miinhho.study.ui.TopBar
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -206,14 +207,17 @@ internal fun WordContent(
     var creating by rememberSaveable(word.id) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp)) {
         val original = LocalTextStyle.current.copy(localeList = LocaleList(Locale(word.lang)))
+        val use = word.original?.usage
+        val surface = use?.surface ?: word.lemma
         if (picking) {
             Text("단어장에 추가", fontSize = 20.sp, fontWeight = FontWeight.Bold)
             LazyColumn(Modifier.weight(1f, fill = false)) {
                 item(key = "lemma", contentType = "lemma") {
                     Text(
-                        word.lemma, Modifier.padding(top = 8.dp), style = original,
+                        surface, Modifier.padding(top = 8.dp), style = original,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    BaseForm(use)
                 }
                 itemsIndexed(
                     state.folders, key = { _, item -> item.id }, contentType = { _, _ -> "folder" },
@@ -231,19 +235,27 @@ internal fun WordContent(
                 item(key = "detail", contentType = "detail") {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            word.lemma, Modifier.weight(1f), style = original,
+                            surface, Modifier.weight(1f), style = original,
                             fontSize = 22.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold,
                         )
                         IconButton(onClick = close) { Icon(Icons.Default.Close, "닫기") }
                     }
-                    if (!word.isManual && word.meaning.isNotBlank()) Text(word.meaning, fontSize = 17.sp)
+                    val meaning = use?.meaning ?: word.meaning
+                    if (!word.isManual && meaning.isNotBlank()) Text(meaning, fontSize = 17.sp)
+                    BaseForm(use)
                     Spacer(Modifier.height(16.dp))
                 }
-                items(
+                itemsIndexed(
                     word.sources,
-                    key = { "${it.practiceId}:${it.line}:${it.usage.start}:${it.usage.end}" },
-                    contentType = { "example" },
-                ) { source ->
+                    key = { _, it -> "${it.practiceId}:${it.line}:${it.usage.start}:${it.usage.end}" },
+                    contentType = { _, _ -> "example" },
+                ) { index, source ->
+                    if (index > 0 && !word.isManual) {
+                        Text(
+                            "${source.usage.surface} · ${source.usage.meaning}", Modifier.padding(bottom = 8.dp),
+                            style = original, fontWeight = FontWeight.Medium,
+                        )
+                    }
                     val line = practices[source.practiceId]?.lines?.getOrNull(source.line)
                     if (line != null) {
                         WordExample(word.lang, line, source.usage)

@@ -4,6 +4,7 @@ import io.github.miinhho.study.model.Event
 import io.github.miinhho.study.model.Folder
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.StudyState
+import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
 import java.text.Collator
 import java.time.LocalDate
@@ -73,15 +74,20 @@ internal fun StudyState.folderWords(folder: Folder?, byName: Boolean): List<Word
     return items.sortedWith { a, b -> collator.compare(a.lemma, b.lemma) }
 }
 
-internal fun List<Word>.searchWords(query: String, practices: Map<String, Practice>): List<Word> {
-    if (query.isEmpty()) return this
-    return filter { word ->
-        word.lemma.contains(query, ignoreCase = true) ||
-            word.meaning.contains(query, ignoreCase = true) ||
-            word.sources.any { source ->
-                val line = practices[source.practiceId]?.lines?.getOrNull(source.line)
-                line != null && (line.text.contains(query, ignoreCase = true) ||
-                    line.translation.contains(query, ignoreCase = true))
-            }
+internal data class WordMatch(val word: Word, val usage: Usage?)
+
+internal fun List<Word>.searchWords(query: String, practices: Map<String, Practice>): List<WordMatch> {
+    fun String.matchesQuery() = contains(query, ignoreCase = true)
+    return mapNotNull { word ->
+        if (query.isEmpty() || word.lemma.matchesQuery() || word.meaning.matchesQuery()) {
+            return@mapNotNull WordMatch(word, word.original?.usage)
+        }
+        val match = word.sources.firstOrNull {
+            it.usage.surface.matchesQuery() || it.usage.meaning.matchesQuery()
+        } ?: word.sources.firstOrNull { source ->
+            val line = practices[source.practiceId]?.lines?.getOrNull(source.line)
+            line != null && (line.text.matchesQuery() || line.translation.matchesQuery())
+        }
+        match?.let { WordMatch(word, it.usage) }
     }
 }

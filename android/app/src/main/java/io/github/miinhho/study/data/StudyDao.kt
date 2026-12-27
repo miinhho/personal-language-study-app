@@ -16,15 +16,27 @@ import kotlinx.coroutines.flow.Flow
 
 internal data class CollectedWord(
     @Embedded val word: WordRow,
+    val firstPractice: String?,
+    val firstLine: Int?,
+    val firstStart: Int?,
+    val firstEnd: Int?,
     @Relation(parentColumn = "id", entityColumn = "wordId")
     val sources: List<SourceRow>,
     @Relation(parentColumn = "id", entityColumn = "wordId")
     val memories: List<MemoryRow>,
 ) {
     fun model() = with(word) {
+        val ordered = sources.mapTo(ArrayList(sources.size)) { it.source() }
+        if (ordered.size > 1) {
+            val index = ordered.indexOfFirst {
+                it.practiceId == firstPractice && it.line == firstLine &&
+                    it.usage.start == firstStart && it.usage.end == firstEnd
+            }
+            if (index > 0) ordered.add(0, ordered.removeAt(index))
+        }
         Word(
             id, lang, lemma, sense, meaning, collectedAt, day,
-            sources.map { it.source() },
+            ordered,
             memories.firstOrNull { it.memory.direction == "recognition" }?.memory,
         )
     }
@@ -71,8 +83,16 @@ internal interface StudyDao {
     @Upsert
     suspend fun save(row: ProgressRow)
 
+    // Room's relation has no order. The first append to sources belongs to the
+    // original collection, even when a later practice sorts earlier by ID.
     @Transaction
-    @Query("SELECT * FROM words WHERE lang = :lang ORDER BY collectedAt DESC")
+    @Query(
+        """
+        SELECT w.*, s.practiceId AS firstPractice, s.line AS firstLine, s.start AS firstStart, s.end AS firstEnd
+        FROM words w LEFT JOIN sources s ON s.rowid = (SELECT MIN(rowid) FROM sources WHERE wordId = w.id)
+        WHERE w.lang = :lang ORDER BY w.collectedAt DESC
+        """,
+    )
     fun words(lang: String): Flow<List<CollectedWord>>
 
     @Query("SELECT * FROM words WHERE lang = :lang AND lemma = :lemma AND sense = :sense")
