@@ -87,6 +87,9 @@ func run(ctx context.Context, args []string) error {
 	}
 	explicit := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
+	if *file != "" && explicit["lang"] {
+		return errors.New("-import reads lang from the practice JSON. Omit -lang")
+	}
 	if explicit["daily-calls"] && ((!*daily && !*maintain) || *dailyCalls < 2 || *dailyCalls > 200) {
 		return errors.New("-daily-calls requires -daily or -maintain and a value from 2 to 200")
 	}

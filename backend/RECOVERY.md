@@ -1,15 +1,15 @@
 # PC 학습 DB 백업과 복원
 
-PC DB에는 실습 원문, 아직 전달하지 않은 실습, 전송 확인 상태와 PC가 수신한 학습 기록이 있다. 백업 시점 이후의 학습이나 기기에만 남은 기록은 복구할 수 없다. [사전](../pipeline/README.md)과 서명 키, 인증 설정은 별도로 보관한다.
+PC DB에는 실습 원문, 아직 전달하지 않은 실습, 전송 확인 상태와 PC가 수신한 학습 기록이 있다. 백업 파일만으로는 백업 시점 이후의 학습이나 기기에만 남은 기록을 복구할 수 없다. 프로젝트·소유자 연결 정보, 생성 설정, 일일 계획과 당시의 미완료 원고는 함께 복사된다. [사전](../pipeline/README.md)과 서명 키, 인증 설정은 별도로 보관한다.
 
 ## 실행 중인 DB 백업
 
-PowerShell에서 `backend` 폴더로 이동한다. 예시의 `$live`는 [PC 서비스](README.md#빌드와-db-확인)의 기본 DB다. 서비스를 시작할 때 `-db`를 지정했다면 같은 경로로 바꾼다. 결과 파일에는 개인 학습 정보가 포함되므로 본인만 읽을 수 있는 로컬 NTFS 폴더를 사용한다.
+PowerShell에서 `backend` 폴더로 이동한다. 예시는 [PC 서비스 안내](README.md#빌드와-db-확인)에서 만든 데모 DB를 사용한다. 개인 자료를 백업할 때는 첫 줄을 실제 서비스의 `-db` 경로로 바꾼다. `-db`를 생략했다면 `$env:APPDATA\language-study\study.sqlite`가 원본이다. 결과 파일에는 개인 학습 정보가 포함되므로 본인만 읽을 수 있는 로컬 NTFS 폴더를 사용한다.
 
 ```powershell
-$live = Join-Path $env:APPDATA 'language-study\study.sqlite'
+$live = (Resolve-Path -LiteralPath 'data\demo.sqlite' -ErrorAction Stop).Path
 $folder = Join-Path $env:LOCALAPPDATA 'language-study\backups'
-New-Item -ItemType Directory -Path $folder -Force | Out-Null
+New-Item -ItemType Directory -Path $folder -Force -ErrorAction Stop | Out-Null
 $backup = Join-Path $folder "study-$(Get-Date -Format yyyyMMdd-HHmmss).sqlite"
 .\bin\study.exe -db $live -backup $backup
 if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $backup)) { throw '백업 실패' }
@@ -19,10 +19,13 @@ SQLite가 WAL에 커밋된 변경까지 포함해 일관된 사본을 만든다.
 
 ## 새 경로에서 복구 확인
 
-직접 만든 백업을 사용한다. 새 터미널에서는 `$backup`에 복원할 파일의 절대 경로를 지정한다. 아래 명령은 기본 DB를 건드리지 않는다.
+직접 만든 백업을 사용한다. **백업 파일을 그대로 서비스에 연결하면 복원 후 생성 차단이 적용되지 않는다.** 반드시 `-restore`로 별도의 작업용 DB를 만든다. 새 터미널에서는 `$backup`에 복원할 파일의 절대 경로를 지정한다. 아래 명령은 기본 DB를 건드리지 않는다.
 
 ```powershell
-$recovered = Join-Path $env:APPDATA "language-study\recovered-$(Get-Date -Format yyyyMMdd-HHmmss).sqlite"
+$backup = (Resolve-Path -LiteralPath $backup -ErrorAction Stop).Path
+$destination = Join-Path $env:LOCALAPPDATA 'language-study\recovered'
+New-Item -ItemType Directory -Path $destination -Force -ErrorAction Stop | Out-Null
+$recovered = Join-Path $destination "recovered-$(Get-Date -Format yyyyMMdd-HHmmss).sqlite"
 .\bin\study.exe -restore $backup -db $recovered
 if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $recovered)) { throw '복원 실패' }
 .\bin\study.exe -db $recovered -check
@@ -34,16 +37,15 @@ if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $recovered)) { throw '복�
 
 ## 서비스 전환
 
-1. 백업 시점과 언어별 미열람 수를 확인한다. 복원 연습만 할 때는 여기서 끝낸다.
+1. `-check`에서 `generation paused after restore`를 확인한다. 백업 시점과 언어별 생성 설정·미열람 수를 대조한다. 복원 연습만 할 때는 여기서 끝내고 동기화와 생성은 실행하지 않는다.
 2. 실제 전환 전에 기존 서비스를 중지하고 일일 생성 작업을 일시 중단한다. 기존 DB와 백업은 그대로 보관한다.
 3. [서비스와 예약 작업](README.md#매일-자동-실행하기)의 모든 `-db` 인자를 같은 복원 경로로 변경한다. 동일 소유자에 두 DB를 동시에 연결하지 않는다.
-4. 원래 프로젝트와 소유자 설정으로 서비스를 재개한다. 복원 시점의 미확인 실습은 다시 전송될 수 있다. 기기에서 실습과 학습 기록을 대조한다.
-
-복원한 DB는 생성이 일시 중지된다. [복원 후 생성 재개](README.md#복원-후-생성-재개)에서 정책을 비교하고 명시적으로 재개한다. 생성은 PC 날짜 기준으로 빨라도 다음 날 시작한다.
+4. 원래 프로젝트와 소유자 설정으로 [동기화](../firebase/README.md#기기와-연결하기)만 재개한다. 예시의 `-db`에는 `$recovered`를 지정한다. 백업 전에 이미 프로젝트와 소유자가 연결돼 있으면 다른 대상과의 연결은 거부된다. 복원 시점의 미확인 실습은 다시 전송될 수 있다. 기기에서 실습과 학습 기록을 대조한다.
+5. [복원 후 생성 재개](README.md#복원-후-생성-재개)에 따라 두 언어 설정을 기기에서 다시 보낸 뒤 PC에서 명시적으로 확인한다. 생성은 PC 날짜 기준으로 빨라도 다음 날 시작한다.
 
 ## 새 기기에 미열람 실습 다시 보내기
 
-PC가 수신한 학습 기록상 아직 열지 않은 실습 중, PC가 이전 기기의 수신 확인(ACK)을 저장한 실습을 다시 보낼 수 있다. 기기에만 남은 학습 기록은 PC가 알 수 없다. 가능하면 먼저 `-sync`로 이벤트를 수신하고 기기 기록과 대조한다. 백업 후 새 기기는 복구가 끝날 때까지 연결하지 않는다.
+PC가 수신한 학습 기록상 아직 열지 않은 실습 중, PC가 이전 기기의 수신 확인(ACK)을 저장한 실습을 다시 보낼 수 있다. 기기에만 남은 학습 기록은 PC가 알 수 없다. 가능하면 먼저 `-sync`로 이벤트를 수신하고 기기 기록과 대조한다. 동기화한 뒤 백업을 만든다. 재전송 준비가 끝날 때까지 새 기기는 연결하지 않는다.
 
 1. PC의 `-serve`, `-sync`와 같은 DB를 사용하는 생성 작업 및 예약 작업을 모두 중지한다. 복구 명령은 이 DB와 원격 전달함을 단독으로 사용해야 한다.
 2. `backend`에서 기존 DB의 절대 경로, 기존 서비스와 동일한 프로젝트와 소유자를 명시한다. 아래 값은 실제 사용 중인 설정으로 바꾼다. 테스트는 [Firebase 데모](../firebase/README.md)를 사용한다.
@@ -56,7 +58,7 @@ $owner = '기존 소유자 UID'
 if ($LASTEXITCODE -ne 0) { throw '재전송 준비 중 일부 항목이 실패했습니다' }
 ```
 
-원격 본문이 로컬과 일치할 때만 ACK를 조건부로 해제한다. 원격 문서가 없으면 같은 ID와 본문으로 복원한다. 이미 대기 중인 동일 문서도 재시도할 수 있다. 다른 본문이나 잘못된 문서는 덮어쓰지 않는다. 항목별 실패가 있어도 완료된 항목은 유지된다. 오류 원인을 확인한 뒤 서비스를 중지한 상태에서 다시 실행할 수 있다.
+`requeued`는 PC에서 다시 전송 대기로 바뀐 건수다. 원격 문서가 없으면 같은 ID와 본문으로 복원하고(`restored`), 본문이 로컬과 일치하면 ACK를 해제하거나(`released`) 이미 대기 중인 문서를 확인한다(`already_pending`). 다른 본문이나 잘못된 문서는 덮어쓰지 않는다. 항목별 실패가 있어도 완료된 항목은 유지된다. 오류 원인을 확인한 뒤 서비스를 중지한 상태에서 다시 실행할 수 있다.
 
 3. 기존 설정으로 `-serve`를 재개하고 새 기기를 연결한다. 로컬 전송 대기는 새 기기의 ACK를 PC가 확인할 때까지 유지된다. 이미 새 기기가 수신한 항목에 명령을 다시 실행하면 또 해제될 수 있으므로 필요한 경우에만 실행한다.
 4. 기기 수신과 학습 기록을 확인한 뒤 생성 작업을 재개한다. 새 기기에 자동 복원되지 않는 과거 열람 자료와 기기에만 남은 기록은 별도로 확인한다.
