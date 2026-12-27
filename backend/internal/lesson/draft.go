@@ -2,20 +2,19 @@
 package lesson
 
 import (
-	_ "embed"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
-//go:embed categories.txt
-var catalog string
-
+// Categories returns a fresh copy in the planner's initial tie-break order.
 func Categories() []string {
-	return strings.Split(strings.ReplaceAll(strings.TrimSpace(catalog), "\r", ""), "\n")
+	return []string{
+		"일상", "교통", "여행·숙박", "카페·식당", "친구·관계", "업무",
+		"쇼핑", "학교·학습", "건강·진료", "취미·여가", "생활 서비스",
+	}
 }
 
 // Draft is the complete learner-facing material authored by the agent.

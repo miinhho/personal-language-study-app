@@ -11,6 +11,7 @@ import io.github.miinhho.study.model.Word
 import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -32,14 +33,17 @@ class PracticeCatalogTest {
 
     @Test
     fun generatorCategoriesHaveDistinctCoversAndIcons() {
-        val categories = File("../../backend/internal/lesson/categories.txt")
-            .readLines(Charsets.UTF_8).map(String::trim).filter(String::isNotEmpty)
-        assertEquals(11, categories.size)
-        assertEquals(categories.size, categories.toSet().size)
-        val motifs = categories.map { CoverMotif.match(it) }
-        assertTrue(motifs.none { it == CoverMotif.DIALOGUE })
-        assertEquals(categories.size, motifs.toSet().size)
-        assertEquals(categories.size, categories.map(::categoryIcon).toSet().size)
+        val covers = Json.decodeFromString<Map<String, String>>(File("../../contracts/category-covers.json").readText())
+        assertEquals(11, covers.size)
+        assertEquals(covers.size, covers.values.toSet().size)
+        assertEquals(covers.size, covers.keys.map(::categoryIcon).toSet().size)
+        for ((category, name) in covers) {
+            val motif = CoverMotif.valueOf(name)
+            assertTrue(category, motif != CoverMotif.DIALOGUE)
+            val practice = train.copy(category = category)
+            assertEquals(category, CoverScene(motif, false), practice.coverScene())
+            assertEquals(category, CoverScene(motif, true), practice.copy(lang = "ja").coverScene())
+        }
     }
 
     @Test
@@ -56,9 +60,7 @@ class PracticeCatalogTest {
     @Test
     fun categoryArtworkUsesWholeLabelsAndFallsBackToDialogue() {
         val cases = mapOf(
-            "일상" to CoverMotif.HOME, "여행·이동" to CoverMotif.RAIL,
-            "카페·식당" to CoverMotif.COFFEE, "친구·관계" to CoverMotif.FRIENDS,
-            "업무" to CoverMotif.WORK, "쇼핑" to CoverMotif.SHOP,
+            "여행·이동" to CoverMotif.RAIL,
             "공항버스" to CoverMotif.BUS, "숙박" to CoverMotif.TRAVEL,
             "식당" to CoverMotif.MEAL, "평생 교육" to CoverMotif.STUDY,
             "건강 관리" to CoverMotif.HEALTH, "처음 만난 이웃" to CoverMotif.DIALOGUE,

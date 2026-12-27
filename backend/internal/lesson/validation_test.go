@@ -3,12 +3,38 @@ package lesson_test
 import (
 	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/lesson"
 	"github.com/miinhho/personal-language-study-app/backend/internal/lessontest"
 )
+
+func TestGeneratedCategoriesHaveAndroidCovers(t *testing.T) {
+	raw, err := os.ReadFile("../../../contracts/category-covers.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var covers map[string]string
+	if err := json.Unmarshal(raw, &covers); err != nil {
+		t.Fatal(err)
+	}
+	lex := lessontest.Lexicon(t)
+	for _, label := range lesson.Categories() {
+		p, err := lessontest.Draft(label).Practice(t.Context(), lex, "en", "p", 1, label)
+		if err != nil {
+			t.Fatalf("%q: %v", label, err)
+		}
+		if covers[p.Category] == "" {
+			t.Fatalf("missing cover or duplicate category %q", p.Category)
+		}
+		delete(covers, p.Category)
+	}
+	if len(covers) != 0 {
+		t.Fatalf("covers outside the generation catalog: %v", covers)
+	}
+}
 
 func TestContentRangesUTF16(t *testing.T) {
 	for _, tc := range []struct {

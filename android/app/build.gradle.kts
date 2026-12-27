@@ -39,7 +39,6 @@ tasks.withType<Test>().configureEach {
         systemProperty("robolectric.dependency.dir", sdkDir)
     }
     inputs.dir(rootProject.file("../contracts"))
-    inputs.file(rootProject.file("../backend/internal/lesson/categories.txt"))
     val audit = providers.environmentVariable("STUDY_COLLECTION_AUDIT").orNull
     if (audit == null) exclude("**/SelectionAuditTest*.class")
     else inputs.files(file("$audit/raw.jsonl"), file("$audit/picks.jsonl"))

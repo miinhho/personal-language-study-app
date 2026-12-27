@@ -1,0 +1,13 @@
+{
+  "일상": "HOME",
+  "교통": "RAIL",
+  "여행·숙박": "TRAVEL",
+  "카페·식당": "COFFEE",
+  "친구·관계": "FRIENDS",
+  "업무": "WORK",
+  "쇼핑": "SHOP",
+  "학교·학습": "STUDY",
+  "건강·진료": "HEALTH",
+  "취미·여가": "LEISURE",
+  "생활 서비스": "SERVICES"
+}
