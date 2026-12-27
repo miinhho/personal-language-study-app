@@ -295,6 +295,43 @@ func TestPublicationMigrationPreservesDraftAndRecoversSkippedWork(t *testing.T) 
 	}
 }
 
+func TestPublicationMigrationMatchesEachPublishedPracticeOnlyOnce(t *testing.T) {
+	ctx, db := t.Context(), openDailyStore(t)
+	provider, err := goose.NewProvider(goose.DialectSQLite3, db, migrations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.DownTo(ctx, 13); err != nil {
+		t.Fatal(err)
+	}
+	day := time.Date(2027, 1, 3, 12, 0, 0, 0, time.Local)
+	for i, category := range []string{"A", "B", "A", "A"} {
+		p := reviewPractice(fmt.Sprintf("p%d", i), fmt.Sprintf("See you at %d.", i+1))
+		p.Category = category
+		p.CreatedAt = day.UnixMilli()
+		if i == 3 {
+			p.CreatedAt = day.AddDate(0, 0, -1).UnixMilli()
+		}
+		if err := Save(ctx, db, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// p2 was imported, and p3 was published yesterday. Only p0 and p1 count.
+	if _, err := db.Exec(`INSERT INTO practice_tasks(practice,payload) VALUES('p0','{}'),('p1','{}'),('p3','{}');
+        INSERT INTO daily_plans(lang,day,daily,unread_limit,assignments,slot,published)
+        VALUES('en','2027-01-03',4,10,json_array('{"category":"A","n":1}','{"category":"A","n":2}','{"category":"B"}','{"category":"C"}'),4,2)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := DailyPlan(ctx, db, "en", "2027-01-03")
+	want := []string{`{"category":"A","n":1}`, `{"category":"B"}`, `{"category":"A","n":2}`, `{"category":"C"}`}
+	if err != nil || plan.Published != 2 || !slices.Equal(plan.Assignments, want) {
+		t.Fatal(plan, err)
+	}
+}
+
 func TestCheckpointRenewsOnlyCurrentLiveOwner(t *testing.T) {
 	ctx, db := t.Context(), openDailyStore(t)
 	if err := AcquireGeneration(ctx, db, "ja", "worker"); err != nil {
