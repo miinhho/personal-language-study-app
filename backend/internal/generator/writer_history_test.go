@@ -73,9 +73,7 @@ func testWriterHistory(t *testing.T, lang string) {
 	publisher := Publisher{Now: func() time.Time { return now }, Request: func(_ context.Context, prompt string) (string, error) {
 		switch {
 		case strings.HasPrefix(prompt, "Review one"):
-			return strings.Replace(approveLesson, `[["B"],["A"]]`, `[["B"],["A"],["B"]]`, 1), nil
-		case strings.HasPrefix(prompt, "You are a critical native dialogue editor"):
-			return `{"turns":["언제 만날 수 있나?","시간을 제안했다.","시간을 합의했다."],"gap":""}`, nil
+			return approveLesson, nil
 		}
 		_, raw, ok := strings.Cut(prompt, "Production data: ")
 		var in struct {

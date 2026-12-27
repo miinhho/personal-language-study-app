@@ -13,7 +13,10 @@ import (
 func TestLookupTools(t *testing.T) {
 	ctx := t.Context()
 	lex := lessontest.Lexicon(t)
-	if _, err := lex.Exec(`INSERT INTO senses VALUES('rail','en','railway','railroad','');
+	if _, err := lex.Exec(`INSERT INTO senses VALUES('rail','en','railway','railroad',''),
+		('train-v','en','train','instruct','');
+		INSERT INTO forms VALUES('trains','','train-v',0);
+		INSERT INTO usage_hints VALUES('train-v','verb','',''), ('rail','noun','','');
 		INSERT INTO relations VALUES('train','rail','related',1)`); err != nil {
 		t.Fatal(err)
 	}
@@ -48,14 +51,16 @@ func TestLookupTools(t *testing.T) {
 		}
 		if test.name == "lookup" {
 			var hits []lexicon.Sense
-			if err := json.Unmarshal([]byte(content.Text), &hits); err != nil || len(hits) != 1 ||
-				hits[0].ID != "train" || hits[0].Lemma != "train" || hits[0].Gloss != "rail vehicle" {
+			if err := json.Unmarshal([]byte(content.Text), &hits); err != nil || len(hits) != 2 ||
+				hits[0].ID != "train" || hits[0].Lemma != "train" || hits[0].Gloss != "rail vehicle" || hits[0].PartOfSpeech != "noun" ||
+				hits[1].ID != "train-v" || hits[1].PartOfSpeech != "verb" {
 				t.Fatal(content.Text, err)
 			}
 		} else {
 			var item lexicon.UsageContext
-			if err := json.Unmarshal([]byte(content.Text), &item); err != nil || item.Target.ID != "train" ||
-				len(item.Neighbors) != 1 || item.Neighbors[0].ID != "rail" || item.Neighbors[0].Relation != "related" {
+			if err := json.Unmarshal([]byte(content.Text), &item); err != nil || item.Target.ID != "train" || item.Target.PartOfSpeech != "noun" ||
+				len(item.Neighbors) != 1 || item.Neighbors[0].ID != "rail" || item.Neighbors[0].Relation != "related" ||
+				item.Neighbors[0].PartOfSpeech != "noun" {
 				t.Fatal(content.Text, err)
 			}
 		}

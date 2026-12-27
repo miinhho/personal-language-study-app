@@ -23,7 +23,8 @@ func TestStemCuesUseSameSensesAsLookup(t *testing.T) {
 		t.Fatal(err)
 	}
 	hits, err := lexicon.Candidates(ctx, db, "ja", "預け")
-	if err != nil || len(hits) != 2 || hits[0].Sense.ID != "noun" || hits[1].Sense.ID != "verb" {
+	if err != nil || len(hits) != 2 || hits[0].Sense.ID != "noun" || hits[1].Sense.ID != "verb" ||
+		hits[0].Sense.PartOfSpeech != "" || hits[1].Sense.PartOfSpeech != "Ichidan verb" {
 		t.Fatalf("candidates=%+v err=%v", hits, err)
 	}
 	cues, err := lexicon.CueVectors(ctx, db, "ja", "預け")

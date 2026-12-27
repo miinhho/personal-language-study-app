@@ -32,7 +32,6 @@ type request struct {
 	Catalog         []string        `json:"catalog"`
 	Lang            string          `json:"lang"`
 	Assignment      plan.Assignment `json:"assignment"`
-	Prior           *lesson.Draft   `json:"prior,omitempty"`
 	Feedback        string          `json:"feedback,omitempty"`
 }
 

@@ -77,8 +77,6 @@ func TestMidnightDuringPublicationRollsBackOutboxAndProgress(t *testing.T) {
 			switch {
 			case strings.HasPrefix(prompt, "Produce one short"):
 				return writeLesson(t, prompt, 1), nil
-			case strings.HasPrefix(prompt, "You are a critical native dialogue editor"):
-				return `{"turns":["도움 요청","Sure, meet me at 1."],"gap":""}`, nil
 			default:
 				return approveLesson, nil
 			}

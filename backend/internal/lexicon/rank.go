@@ -11,13 +11,14 @@ import (
 
 // Concepts come from the pipeline's read-only artifact, never from model output.
 type Sense struct {
-	ID       string   `json:"id"`
-	Lemma    string   `json:"lemma"`
-	Gloss    string   `json:"gloss"`
-	Reading  string   `json:"reading,omitempty"`
-	Relation string   `json:"relation,omitempty"`
-	Score    float64  `json:"score,omitempty"`
-	CueScore *float64 `json:"cueScore,omitempty"`
+	ID           string   `json:"id"`
+	Lemma        string   `json:"lemma"`
+	Gloss        string   `json:"gloss"`
+	Reading      string   `json:"reading,omitempty"`
+	PartOfSpeech string   `json:"partOfSpeech,omitempty"`
+	Relation     string   `json:"relation,omitempty"`
+	Score        float64  `json:"score,omitempty"`
+	CueScore     *float64 `json:"cueScore,omitempty"`
 }
 
 type Candidate struct {

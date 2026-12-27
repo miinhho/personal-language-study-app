@@ -20,10 +20,11 @@ const surfaceMatches = `
 const matches = `WITH matches(id,priority) AS (SELECT ?2,0 UNION ALL ` + surfaceMatches + `)`
 
 const matchSelect = `
-SELECT s.id,s.lemma,s.gloss,s.reading,`
+SELECT s.id,s.lemma,s.gloss,s.reading,coalesce(h.part_of_speech,''),`
 
 const lemmaOrder = `
 FROM matches m CROSS JOIN senses s ON s.id=m.id
+LEFT JOIN usage_hints h ON h.sense=s.id
 WHERE s.lang=?1 GROUP BY s.id
 ORDER BY min(m.priority),s.lemma=?2 DESC,s.id`
 
@@ -73,8 +74,9 @@ func ValidSurface(ctx context.Context, db *sql.DB, lang, sense, lemma, surface s
 }
 
 func RelatedSenses(ctx context.Context, db *sql.DB, lang, id string, offset int) ([]Sense, error) {
-	return scanSenses(db.QueryContext(ctx, `SELECT s.id,s.lemma,s.gloss,s.reading,r.kind,r.score
+	return scanSenses(db.QueryContext(ctx, matchSelect+`r.kind,r.score
  FROM relations r JOIN senses s ON s.id=r.target JOIN senses src ON src.id=r.source
+ LEFT JOIN usage_hints h ON h.sense=s.id
  WHERE s.lang=?1 AND src.lang=?1 AND r.source=?2 ORDER BY r.score DESC,s.id,r.kind LIMIT 50 OFFSET ?3`, lang, id, offset))
 }
 
@@ -84,38 +86,13 @@ func LemmaSenses(ctx context.Context, db *sql.DB, lang, lemma string, offset int
 		lang, lemma, folded(lang, lemma), offset))
 }
 
-const senseQuery = `SELECT id,lemma,gloss,reading,coalesce(part_of_speech,''),coalesce(register_note,''),coalesce(synset_example,'')
-        FROM senses LEFT JOIN usage_hints ON sense=id WHERE lang=?`
-
-func scanContext(row interface{ Scan(...any) error }) (UsageContext, error) {
+func SenseContext(ctx context.Context, db *sql.DB, lang, id string) (UsageContext, error) {
 	var c UsageContext
 	s := &c.Target
-	err := row.Scan(&s.ID, &s.Lemma, &s.Gloss, &s.Reading, &c.PartOfSpeech, &c.RegisterNote, &c.SynsetExample)
+	err := db.QueryRowContext(ctx, matchSelect+`coalesce(h.register_note,''),coalesce(h.synset_example,'')
+        FROM senses s LEFT JOIN usage_hints h ON h.sense=s.id WHERE s.lang=? AND s.id=?`, lang, id).
+		Scan(&s.ID, &s.Lemma, &s.Gloss, &s.Reading, &s.PartOfSpeech, &c.RegisterNote, &c.SynsetExample)
 	return c, err
-}
-
-// ReviewSenses returns competing meanings independent of the author's choice.
-func ReviewSenses(ctx context.Context, db *sql.DB, lang, lemma string) ([]UsageContext, error) {
-	rows, err := db.QueryContext(ctx, senseQuery+" AND lemma=? ORDER BY id", lang, lemma)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var result []UsageContext
-	for rows.Next() {
-		c, err := scanContext(rows)
-		if err != nil {
-			return nil, err
-		}
-		if strings.TrimSpace(c.Target.Gloss) != "" {
-			result = append(result, c)
-		}
-	}
-	return result, rows.Err()
-}
-
-func SenseContext(ctx context.Context, db *sql.DB, lang, id string) (UsageContext, error) {
-	return scanContext(db.QueryRowContext(ctx, senseQuery+" AND id=?", lang, id))
 }
 
 func scanSenses(rows *sql.Rows, err error) ([]Sense, error) {
@@ -126,7 +103,7 @@ func scanSenses(rows *sql.Rows, err error) ([]Sense, error) {
 	result := []Sense{}
 	for rows.Next() {
 		var s Sense
-		if err := rows.Scan(&s.ID, &s.Lemma, &s.Gloss, &s.Reading, &s.Relation, &s.Score); err != nil {
+		if err := rows.Scan(&s.ID, &s.Lemma, &s.Gloss, &s.Reading, &s.PartOfSpeech, &s.Relation, &s.Score); err != nil {
 			return nil, err
 		}
 		result = append(result, s)
@@ -168,7 +145,7 @@ func Candidates(ctx context.Context, db *sql.DB, lang, lemma string) ([]Candidat
 	for rows.Next() {
 		var s Sense
 		var blob []byte
-		if err := rows.Scan(&s.ID, &s.Lemma, &s.Gloss, &s.Reading, &blob); err != nil {
+		if err := rows.Scan(&s.ID, &s.Lemma, &s.Gloss, &s.Reading, &s.PartOfSpeech, &blob); err != nil {
 			return nil, err
 		}
 

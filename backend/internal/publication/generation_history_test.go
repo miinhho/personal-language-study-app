@@ -20,7 +20,7 @@ func TestStageHistoryStatsAndRetention(t *testing.T) {
 	for _, payload := range []string{
 		`{"decision":"approve"}`,
 		`{"invalidResponse":"broken"}`, `broken`,
-		`{"decision":"correct","reason":"번역","draft":{"title":"` + strings.Repeat("한", maxStageBytes) + `"}}`,
+		`{"decision":"correct","reason":"번역","draft":{"title":"` + strings.Repeat("한", MaxStageBytes) + `"}}`,
 	} {
 		if err := RecordStage(ctx, db, "en", "run", "reviewer", payload); err != nil {
 			t.Fatal(err)

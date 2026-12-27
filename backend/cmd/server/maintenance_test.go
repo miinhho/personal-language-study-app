@@ -418,3 +418,31 @@ func TestDailyOptions(t *testing.T) {
 		}
 	}
 }
+
+func TestMalformedReviewsPreserveDraftWithinDefaultDailyBudget(t *testing.T) {
+	ctx := t.Context()
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	lex := soakLexicon(t)
+	a := &serverAdapter{lang: "en"}
+	generate := func(ctx context.Context, prompt string) (string, error) {
+		raw, err := a.generate(ctx, prompt)
+		if strings.HasPrefix(prompt, "Review one") && (a.reviews == 1 || a.reviews == 3) {
+			return `{"decision":"approve","unresolved":true}`, nil
+		}
+		return raw, err
+	}
+	for i := 1; i <= 3; i++ {
+		err := dailyPass(ctx, db, lex, "en", maintenanceSource(db, "en", 0, generate, dayClock(0)))
+		if i < 3 && (err == nil || !strings.Contains(err.Error(), "invalid editorial response")) || i == 3 && err != nil {
+			t.Fatal(i, err)
+		}
+	}
+	var sent int
+	if err := db.QueryRow("SELECT count(DISTINCT id) FROM outbox").Scan(&sent); err != nil || sent != 3 || a.productions != 3 || a.reviews != 5 {
+		t.Fatal(sent, a.productions, a.reviews, err)
+	}
+}

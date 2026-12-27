@@ -9,6 +9,7 @@ import (
 	"log/slog"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/generator/review"
+	"github.com/miinhho/personal-language-study-app/backend/internal/lesson"
 	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
@@ -21,7 +22,7 @@ func Import(ctx context.Context, db, lex *sql.DB, src io.Reader, request func(co
 		return err
 	}
 	if request != nil {
-		if err := checkReview(ctx, db, lex, p, request); err != nil {
+		if err := checkReview(ctx, lex, p, request); err != nil {
 			return err
 		}
 	}
@@ -32,8 +33,8 @@ func Import(ctx context.Context, db, lex *sql.DB, src io.Reader, request func(co
 	return nil
 }
 
-func checkReview(ctx context.Context, db, lex *sql.DB, p wire.Practice, generate func(context.Context, string) (string, error)) error {
-	prompt, err := review.Prompt(ctx, db, lex, p)
+func checkReview(ctx context.Context, lex *sql.DB, p wire.Practice, generate func(context.Context, string) (string, error)) error {
+	prompt, err := review.ImportPrompt(ctx, lex, p.Lang, lesson.FromPractice(p))
 	if err != nil {
 		return err
 	}
@@ -41,23 +42,12 @@ func checkReview(ctx context.Context, db, lex *sql.DB, p wire.Practice, generate
 	if err != nil {
 		return fmt.Errorf("review import: %w", err)
 	}
-	v, err := review.Parse(ctx, lex, p, raw)
+	v, err := review.Parse(raw)
 	if err != nil {
 		return err
 	}
 	if v.Decision != review.Approve {
-		return fmt.Errorf("review rejected import: %s", v.Feedback)
-	}
-	raw, err = generate(ctx, review.Transcript(p.Lines))
-	if err != nil {
-		return fmt.Errorf("review transcript: %w", err)
-	}
-	report, err := review.CheckTranscript(raw, len(p.Lines))
-	if err != nil {
-		return err
-	}
-	if *report.Gap != "" {
-		return fmt.Errorf("transcript rejected import: %s", *report.Gap)
+		return fmt.Errorf("review rejected import: %s", v.Reason)
 	}
 	return nil
 }

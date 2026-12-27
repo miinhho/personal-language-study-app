@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	maxStageBytes  = 256 * 1024
+	MaxStageBytes  = 256 * 1024
 	stageRetention = 500
 	sceneRetention = 100
 )
@@ -44,12 +44,12 @@ func recordStage(ctx context.Context, tx *sql.Tx, lang, runID, stage, payload st
 		}
 	}
 	payload = strings.ToValidUTF8(payload, "\uFFFD")
-	truncated := len(payload) > maxStageBytes
+	truncated := len(payload) > MaxStageBytes
 	if stage == "published_scene" && (truncated || !json.Valid([]byte(payload))) {
 		return errors.New("published scene must be bounded JSON")
 	}
 	if truncated {
-		payload = payload[:maxStageBytes]
+		payload = payload[:MaxStageBytes]
 		for !utf8.ValidString(payload) {
 			payload = payload[:len(payload)-1]
 		}

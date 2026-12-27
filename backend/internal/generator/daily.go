@@ -175,17 +175,8 @@ func (s Publisher) nextJob(ctx context.Context, db *sql.DB, lang string, plan *p
 		if err = json.Unmarshal([]byte(payload), &j, json.RejectUnknownMembers(true)); err != nil {
 			return j, "", err
 		}
-		switch j.Stage {
-		case editorial:
-		case transcript, approved:
-			if j.Draft == nil || j.Feedback != "" || (j.Stage == approved && j.InvalidReview) {
-				return j, "", errors.New("pending review requires an unchanged draft")
-			}
-		default:
-			return j, "", errors.New("unknown pending review stage")
-		}
-		if j.Edits < 0 || j.Edits > 2 {
-			return j, "", errors.New("invalid editorial revision count")
+		if (j.Approved && j.Draft == nil) || (j.Draft != nil && j.Feedback != "") {
+			return j, "", errors.New("invalid pending draft")
 		}
 		if j.ID == "" || j.CreatedAt <= 0 || j.Day != day || j.Slot != plan.Published {
 			return j, "", errors.New("pending lesson does not match daily plan")

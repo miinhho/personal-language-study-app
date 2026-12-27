@@ -73,8 +73,8 @@ func (c Draft) Practice(ctx context.Context, lex *sql.DB, lang, id string, creat
 	if len(c.Lines) < 2 || len(c.Lines) > 8 {
 		return p, Invalid("lines", "expected 2–8 lines")
 	}
-	// The editor gets one contract repair. Report independent defects together,
-	// but never spend that repair on a database failure.
+	// Report independent defects to the editor together,
+	// but propagate database failures to the caller.
 	var issues []error
 	if !Korean(c.Title) {
 		issues = append(issues, Invalid("title", "write the title in Korean"))
