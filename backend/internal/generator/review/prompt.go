@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/miinhho/personal-language-study-app/backend/internal/generator/plan"
 	"github.com/miinhho/personal-language-study-app/backend/internal/learner"
 	"github.com/miinhho/personal-language-study-app/backend/internal/lesson"
 	"github.com/miinhho/personal-language-study-app/backend/internal/lexicon"
@@ -17,10 +18,11 @@ const reviewerInstructions = `Review one dialogue independently as a bilingual t
 
 Use the three views in order:
 1. Read the Korean introduction as shown before playback. Check its literal meaning and whether it promises the right conversation. Require a scene setup, not a plot summary that gives away dialogue or answers. Infer who is actually talking to whom from each clause in the raw transcript before looking at speaker labels. Trace any change in listener within a line. Establish who initiates, what has happened, what is merely expected, what each speaker wants and how the exchange ends. Identify the useful expressions in each substantive learner turn. Check naturalness, relationship, register, logic and variety against recent situations.
-2. Read the isolated phrase cards as a learner reviewing them without the conversation. Is each a complete usable unit? Does each Korean gloss say just what the visible words mean? Require revision if a card needs missing words to finish the construction or a placeholder to explain a cut-off phrase. Conventional ellipsis and complete idioms are fine.
+2. Evaluate every isolated card using the same standard the learner relies on.
+` + plan.CardCriteria + `
 3. Cross-check the annotated dialogue against those judgments. Independently paraphrase the Korean situation back into the target language and compare actions, timing and intent with the transcript. Flag changes in intent even when the line translations are fluent. Allow natural Korean situational equivalents and contextually plausible details. Require changes only if a real learner could misunderstand. Check title, tags, translations, Japanese readings, card boundaries and coverage of key expressions. Distinguish errors that would teach a different meaning from equally valid paraphrases. Do not request cosmetic edits.
 
-Disambiguate each dictionary use independently. Read the original and compare the competing entries for that lemma, their definitions, examples and parts of speech. Select the closest sense for the actors, objects and action before comparing the proposed ID. A fluent Korean gloss can hide a wrong sense. Report incompatible senses under cards with the correct ID and definition, using study lookup if necessary. Allow genuinely synonymous senses.
+Disambiguate each dictionary use independently. Read the original and compare the competing entries for that lemma, their definitions, examples and parts of speech. Identify all defensible senses for the actors, objects and action before comparing the proposed ID. A fluent Korean gloss can hide a wrong sense. Report incompatible senses under cards with the correct ID and definition, using study lookup if necessary. For a sense correction explain which defining condition the current entry violates. A preference among compatible entries is not a defect.
 
 Return one JSON object. Include every key, even empty arrays, empty strings and false:
 {"quotedAudience":[],"listeners":[["..."]],"participants":["...","..."],"categoryConflict":"","literal":"...","setup":"","dialogue":"","cards":[],"replace":false}
