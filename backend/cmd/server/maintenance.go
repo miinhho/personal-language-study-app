@@ -18,6 +18,7 @@ const (
 )
 
 var errDailyCalls = errors.New("daily ACP call limit reached")
+var errIncomplete = errors.New("daily publication incomplete")
 
 // Calls are charged before invoking the adapter, including failed calls.
 type callBudget struct {
@@ -30,12 +31,24 @@ func (b *callBudget) take(ctx context.Context, day string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	ok, err := database.ClaimDailyCallForDay(ctx, b.db, b.lang, day, b.limit)
+	limit := b.limit
+	if limit == 0 {
+		plan, err := database.DailyPlan(ctx, b.db, b.lang, day)
+		if err != nil {
+			return err
+		}
+		if plan == nil {
+			return errors.New("missing publication plan")
+		}
+		// Scale with the initial target, never the shrinking remainder.
+		limit = max(40, 12*len(plan.Assignments))
+	}
+	ok, err := database.ClaimDailyCallForDay(ctx, b.db, b.lang, day, limit)
 	if err != nil {
 		return err
 	}
 	if !ok {
-		return errDailyCalls
+		return fmt.Errorf("%w (%d)", errDailyCalls, limit)
 	}
 	return nil
 }
@@ -45,14 +58,55 @@ func maintenanceSource(db *sql.DB, lang string, dailyCalls int, generate generat
 	return generator.StockSource{Request: generate, Now: now, BeforeCall: budget.take}
 }
 
-// Check the local-day quota before opening the dictionary. Completed days,
-// paused settings and full unread stock need no dictionary or adapter access.
-func dailyPass(ctx context.Context, db *sql.DB, lexicon, lang string, source generator.StockSource) (err error) {
+func dailyProgress(ctx context.Context, db *sql.DB, lang string, plan *database.DayPlan) (string, error) {
+	calls, err := database.DailyCallsForDay(ctx, db, lang, plan.Day)
+	if err != nil {
+		return "", err
+	}
+	planned := len(plan.Assignments)
+	return fmt.Sprintf("%s daily for %s: %d/%d published, %d remaining, ACP calls=%d",
+		plan.Day, lang, plan.Published, planned, planned-plan.Published, calls), nil
+}
+
+// Running out of capacity, crossing midnight or exhausting a call budget
+// cannot turn an incomplete publication target into a successful command.
+func dailyPass(ctx context.Context, db *sql.DB, lexicon, lang string, source generator.StockSource) error {
 	now := time.Now
 	if source.Now != nil {
 		now = source.Now
 	}
 	instant := now()
+	day := instant.Format(time.DateOnly)
+	err := publishDay(ctx, db, lexicon, lang, source, instant)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	plan, readErr := database.DailyPlan(ctx, db, lang, day)
+	if readErr != nil {
+		return errors.Join(err, readErr)
+	}
+	if plan == nil {
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("%s %s: %w: no plan", day, lang, errIncomplete)
+	}
+	if plan.Published == len(plan.Assignments) {
+		return err
+	}
+	if err == nil {
+		err = errIncomplete
+	}
+	progress, readErr := dailyProgress(ctx, db, lang, plan)
+	if readErr != nil {
+		return errors.Join(err, readErr)
+	}
+	return fmt.Errorf("%s: %w", progress, err)
+}
+
+// Completed days, paused settings and full unread stock need no dictionary
+// or adapter access.
+func publishDay(ctx context.Context, db *sql.DB, lexicon, lang string, source generator.StockSource, instant time.Time) (err error) {
 	day := instant.Format(time.DateOnly)
 	quota, err := database.DailyQuota(ctx, db, lang, day)
 	if err != nil {
@@ -78,29 +132,25 @@ func dailyPass(ctx context.Context, db *sql.DB, lexicon, lang string, source gen
 
 func maintainStock(ctx context.Context, db *sql.DB, lexicon, lang string, dailyCalls int, generate generator.Generate) error {
 	source := maintenanceSource(db, lang, dailyCalls, generate, nil)
-	var reportedDay string
+	var exhaustedDay string
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		day := time.Now().Format(time.DateOnly)
-		err := dailyPass(ctx, db, lexicon, lang, source)
-		if err == nil {
-			var plan *database.DayPlan
-			plan, err = takePartialPlan(ctx, db, lang, day, &reportedDay)
-			if plan != nil {
-				planned := len(plan.Assignments)
-				slog.Warn("daily generation completed with shortfall", "language", lang, "day", day,
-					"published", plan.Published, "planned", planned, "shortfall", planned-plan.Published)
-			}
-		}
 		delay := maintenanceInterval
-		if err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
+		if day != exhaustedDay {
+			if err := dailyPass(ctx, db, lexicon, lang, source); err != nil {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				slog.Warn("daily generation incomplete", "language", lang, "error", err)
+				if errors.Is(err, errDailyCalls) {
+					exhaustedDay = day
+				} else if time.Now().Format(time.DateOnly) == day {
+					delay = maintenanceBackoff
+				}
 			}
-			slog.Warn("daily generation failed", "language", lang, "error", err)
-			delay = maintenanceBackoff
 		}
 		timer := time.NewTimer(delay)
 		select {
@@ -110,22 +160,4 @@ func maintainStock(ctx context.Context, db *sql.DB, lexicon, lang string, dailyC
 		case <-timer.C:
 		}
 	}
-}
-
-// Report a completed partial plan once per worker and local day. A paused or
-// full shelf has no assignments and needs no warning.
-func takePartialPlan(ctx context.Context, db *sql.DB, lang, day string, reportedDay *string) (*database.DayPlan, error) {
-	if *reportedDay == day {
-		return nil, nil
-	}
-	plan, err := database.DailyPlan(ctx, db, lang, day)
-	if err != nil || plan == nil {
-		return nil, err
-	}
-	planned := len(plan.Assignments)
-	if planned == 0 || plan.Slot < planned || plan.Published >= planned {
-		return nil, nil
-	}
-	*reportedDay = day
-	return plan, nil
 }

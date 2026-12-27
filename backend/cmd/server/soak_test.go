@@ -181,7 +181,7 @@ func TestStockMaintenanceSoak(t *testing.T) {
 					a.outage = !provisioned && ((day >= 13 && day <= 21) || (day >= 48 && day <= 56) || (day >= 84 && day <= 89) || (day >= 102 && day <= 105))
 					source := maintenanceSource(db, lang, 40, a.generate, dayClock(actual))
 					err := dailyPass(ctx, db, lex, lang, source)
-					if err != nil && !errors.Is(err, errDailyCalls) && !strings.Contains(err.Error(), "simulated adapter outage") {
+					if err != nil && !(a.outage && strings.Contains(err.Error(), "simulated adapter outage")) {
 						t.Fatalf("day %d %s: %v", day, lang, err)
 					}
 					used, err := database.DailyCallsForDay(ctx, db, lang, testDay(actual).Format(time.DateOnly))
@@ -191,6 +191,9 @@ func TestStockMaintenanceSoak(t *testing.T) {
 					plan, err := database.DailyPlan(ctx, db, lang, testDay(actual).Format(time.DateOnly))
 					if err != nil || plan == nil || plan.Published > 3 || plan.Published > len(plan.Assignments) {
 						t.Fatalf("day %d %s plan=%+v %v", day, lang, plan, err)
+					}
+					if !a.outage && plan.Published != len(plan.Assignments) {
+						t.Fatalf("healthy day %d %s published %d/%d with %d calls", day, lang, plan.Published, len(plan.Assignments), used)
 					}
 					stock, err := database.Unread(ctx, db, lang)
 					if err != nil || stock > 21 {

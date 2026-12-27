@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
+
 	"path/filepath"
 	"strings"
 	"testing"
@@ -135,10 +135,6 @@ func TestDailyPauseDoesNotOpenDictionary(t *testing.T) {
 	if err != nil || plan == nil || plan.Daily != 0 || len(plan.Assignments) != 0 {
 		t.Fatalf("pause plan=%+v %v", plan, err)
 	}
-	var reported string
-	if notice, err := takePartialPlan(ctx, db, "en", testDay(1).Format(time.DateOnly), &reported); err != nil || notice != nil {
-		t.Fatalf("paused day produced warning: %+v %v", notice, err)
-	}
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
 	if err := maintainStock(canceled, db, "missing.sqlite", "en", 40, nil); !errors.Is(err, context.Canceled) {
@@ -146,7 +142,17 @@ func TestDailyPauseDoesNotOpenDictionary(t *testing.T) {
 	}
 }
 
-func TestPartialDayReportedOnceWithoutRetry(t *testing.T) {
+func firstRejected(a *serverAdapter, n int) func(context.Context, string) (string, error) {
+	return func(ctx context.Context, prompt string) (string, error) {
+		raw, err := a.generate(ctx, prompt)
+		if err == nil && strings.HasPrefix(prompt, "Review one") && a.reviews <= n {
+			return `{"listeners":[["친구"],["나"]],"quotedAudience":[],"categoryConflict":"","participants":["친구","나"],"literal":"확인을 부탁한다.","setup":"","dialogue":"대화 목적이 불분명합니다.","cards":"","replace":true}`, nil
+		}
+		return raw, err
+	}
+}
+
+func TestRejectedDraftsDoNotCountAndDailyCommandFailsUntilPublished(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "study.sqlite")
 	db, err := database.Open(ctx, path)
@@ -156,51 +162,47 @@ func TestPartialDayReportedOnceWithoutRetry(t *testing.T) {
 	defer db.Close()
 	lex := soakLexicon(t)
 	a := &serverAdapter{lang: "en"}
-	rejections := 0
-	generate := func(ctx context.Context, prompt string) (string, error) {
-		raw, err := a.generate(ctx, prompt)
-		if err == nil && strings.HasPrefix(prompt, "Review one") && rejections < 2 {
-			rejections++
-			return `{"listeners":[["친구"],["나"]],"quotedAudience":[],"categoryConflict":"","participants":["친구","나"],"literal":"확인을 부탁한다.","setup":"","dialogue":"대화 목적이 불분명합니다.","cards":"","replace":true}`, nil
-		}
-		return raw, err
+	generate := firstRejected(a, 2)
+	day := time.Now().Format(time.DateOnly)
+	if err := dailyPass(ctx, db, lex, "en", maintenanceSource(db, "en", 6, generate, nil)); !errors.Is(err, errDailyCalls) {
+		t.Fatalf("expected exhausted budget: %v", err)
 	}
-	source := maintenanceSource(db, "en", 40, generate, nil)
-	if err := dailyPass(ctx, db, lex, "en", source); err != nil {
+	args := []string{"-db", path, "-lexicon", lex, "-lang", "en", "-daily", "-daily-calls", "6", "--", "unused-adapter"}
+	if err := run(ctx, args); !errors.Is(err, errDailyCalls) || !strings.Contains(err.Error(), "1/3 published, 2 remaining, ACP calls=6") {
+		t.Fatalf("partial plan reported success or lost progress: %v", err)
+	}
+	if err := dailyPass(ctx, db, lex, "en", maintenanceSource(db, "en", 10, generate, nil)); err != nil {
 		t.Fatal(err)
 	}
-	day := time.Now().Format(time.DateOnly)
+	if a.productions != 5 || a.reviews != 5 {
+		t.Fatalf("already published work repeated: %+v", a)
+	}
+	if err := run(ctx, args); err != nil {
+		t.Fatal(err)
+	}
 	status, err := dailyStatus(ctx, db, "en", day)
-	if err != nil || !strings.Contains(status, "2/3 published, 1 shortfall") {
+	if err != nil || !strings.Contains(status, "3/3 published, 0 remaining, ACP calls=10") {
 		t.Fatalf("status=%s %v", status, err)
 	}
-	var reported string
-	plan, err := takePartialPlan(ctx, db, "en", day, &reported)
-	if err != nil || plan == nil || plan.Published != 2 {
-		t.Fatalf("first notice=%+v %v", plan, err)
-	}
-	before := a.productions + a.reviews
-	if err := dailyPass(ctx, db, "missing.sqlite", "en", source); err != nil {
-		t.Fatal(err)
-	}
-	plan, err = takePartialPlan(ctx, db, "en", day, &reported)
-	if err != nil || plan != nil || a.productions+a.reviews != before {
-		t.Fatalf("repeated completed plan: %+v %v", plan, err)
-	}
-	output, err := os.CreateTemp(t.TempDir(), "status-*.txt")
+}
+
+func TestPersistentRejectionsStopAtDefaultBudget(t *testing.T) {
+	ctx := t.Context()
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	stdout := os.Stdout
-	os.Stdout = output
-	runErr := run(ctx, []string{"-db", path, "-lexicon", "missing.sqlite", "-lang", "en", "-daily", "--", "unused-adapter"})
-	os.Stdout = stdout
-	if err := output.Close(); err != nil || runErr != nil {
-		t.Fatalf("daily=%v close=%v", runErr, err)
+	defer db.Close()
+	a := &serverAdapter{lang: "ja"}
+	source := maintenanceSource(db, "ja", 0, firstRejected(a, 100), dayClock(0))
+	lex := soakLexicon(t)
+	for range 2 {
+		if err := dailyPass(ctx, db, lex, "ja", source); !errors.Is(err, errDailyCalls) || !strings.Contains(err.Error(), "0/3 published") {
+			t.Fatalf("expected no publication and bounded retries: %v", err)
+		}
 	}
-	data, err := os.ReadFile(output.Name())
-	if err != nil || !strings.Contains(string(data), "2/3 published, 1 shortfall") {
-		t.Fatalf("daily output=%s %v", data, err)
+	if a.productions != 20 || a.reviews != 20 {
+		t.Fatalf("daily budget bypassed: %+v", a)
 	}
 }
 
@@ -224,7 +226,7 @@ func TestMaximumDailySettingsHaveSeparateLanguageBudgets(t *testing.T) {
 	}
 	for _, lang := range []string{"en", "ja"} {
 		a := &serverAdapter{lang: lang}
-		if err := dailyPass(ctx, db, lex, lang, maintenanceSource(db, lang, 40, a.generate, dayClock(1))); err != nil {
+		if err := dailyPass(ctx, db, lex, lang, maintenanceSource(db, lang, 0, firstRejected(a, 12), dayClock(1))); err != nil {
 			t.Fatal(err)
 		}
 		n, err := database.Unread(ctx, db, lang)
@@ -232,7 +234,7 @@ func TestMaximumDailySettingsHaveSeparateLanguageBudgets(t *testing.T) {
 			t.Fatalf("%s stock=%d %v", lang, n, err)
 		}
 		calls, err := database.DailyCallsForDay(ctx, db, lang, testDay(1).Format(time.DateOnly))
-		if err != nil || calls != 20 {
+		if err != nil || calls != 44 {
 			t.Fatalf("%s calls=%d %v", lang, calls, err)
 		}
 	}

@@ -59,9 +59,9 @@ func run(ctx context.Context, args []string) error {
 	cue := flags.String("cue", "", "rank -lookup results by a same-language context word or sense ID")
 	offset := flags.Int("offset", 0, "skip results for -lookup or -related (50 per page)")
 	file := flags.String("import", "", "validate and store a practice JSON file")
-	daily := flags.Bool("daily", false, "generate today's planned lessons once. Follow with -- and an ACP command")
+	daily := flags.Bool("daily", false, "publish today's planned lessons or fail if incomplete. Follow with -- and an ACP command")
 	maintain := flags.Bool("maintain", false, "check today's lesson plan periodically. Follow with -- and an ACP command")
-	dailyCalls := flags.Int("daily-calls", 40, "maximum ACP calls per local day and language with -daily or -maintain (2-200)")
+	dailyCalls := flags.Int("daily-calls", 0, "maximum ACP calls per local day and language with -daily or -maintain (2-200, default 12 per planned publication, minimum 40)")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -81,7 +81,7 @@ func run(ctx context.Context, args []string) error {
 	}
 	var explicitBudget bool
 	flags.Visit(func(f *flag.Flag) { explicitBudget = explicitBudget || f.Name == "daily-calls" })
-	if (explicitBudget && !*daily && !*maintain) || *dailyCalls < 2 || *dailyCalls > 200 {
+	if explicitBudget && ((!*daily && !*maintain) || *dailyCalls < 2 || *dailyCalls > 200) {
 		return errors.New("-daily-calls requires -daily or -maintain and a value from 2 to 200")
 	}
 	if *offset < 0 || (*offset > 0 && *lemma == "" && *related == "") {
@@ -140,6 +140,9 @@ func run(ctx context.Context, args []string) error {
 		source := maintenanceSource(db, *lang, *dailyCalls, generate, nil)
 		day := time.Now().Format(time.DateOnly)
 		if err := dailyPass(ctx, db, *lexicon, *lang, source); err != nil {
+			if errors.Is(err, context.Canceled) {
+				return errors.New("daily publication interrupted")
+			}
 			return err
 		}
 		status, err := dailyStatus(ctx, db, *lang, day)
@@ -196,8 +199,11 @@ func dailyStatus(ctx context.Context, db *sql.DB, lang, day string) (string, err
 	if plan == nil {
 		return fmt.Sprintf("%s unread: %d\n%s daily for %s: not started", lang, n, day, lang), nil
 	}
-	planned := len(plan.Assignments)
-	return fmt.Sprintf("%s unread: %d\n%s daily for %s: %d/%d published, %d shortfall", lang, n, day, lang, plan.Published, planned, max(0, planned-plan.Published)), nil
+	progress, err := dailyProgress(ctx, db, lang, plan)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%s unread: %d\n%s", lang, n, progress), nil
 }
 
 // An adapter is optional for manual imports. When provided, its independent

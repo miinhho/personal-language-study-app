@@ -139,7 +139,7 @@ func TestDailyBudgetResumesDraftAfterRestart(t *testing.T) {
 		t.Fatalf("first day: %v", err)
 	}
 	status, err := dailyStatus(ctx, db, "en", testDay(0).Format(time.DateOnly))
-	if err != nil || !strings.Contains(status, "0/3 published, 3 shortfall") {
+	if err != nil || !strings.Contains(status, "0/3 published, 3 remaining, ACP calls=1") {
 		t.Fatalf("status=%s %v", status, err)
 	}
 	if n, err := database.DailyCallsForDay(ctx, db, "en", testDay(0).Format("2006-01-02")); err != nil || n != 1 {
@@ -210,7 +210,7 @@ func TestMidnightStopsBeforeChargingAnotherCall(t *testing.T) {
 		return raw, err
 	}
 	source := maintenanceSource(db, "en", 40, generate, func() time.Time { return now })
-	if err := dailyPass(ctx, db, lex, "en", source); err != nil {
+	if err := dailyPass(ctx, db, lex, "en", source); !errors.Is(err, errIncomplete) {
 		t.Fatal(err)
 	}
 	for day, want := range map[int]int{0: 1, 1: 0} {
