@@ -18,6 +18,7 @@ import (
 )
 
 var serverNumber = regexp.MustCompile(`(?:reference number is |案内番号は)([0-9]+)`)
+var errAdapterOutage = errors.New("simulated adapter outage")
 
 const coherencePrefix = "You are a critical native dialogue editor"
 const coherent = `{"question":"무엇을 확인해 달라는 요청인가?","answer":"확인 대상과 안내 번호를 제시한다.","gap":""}`
@@ -40,7 +41,7 @@ func (a *serverAdapter) generate(ctx context.Context, prompt string) (string, er
 		return "", err
 	}
 	if a.outage {
-		return "", errors.New("simulated adapter outage")
+		return "", errAdapterOutage
 	}
 	if strings.HasPrefix(prompt, "Produce one") {
 		var data struct {
@@ -59,7 +60,7 @@ func (a *serverAdapter) generate(ctx context.Context, prompt string) (string, er
 		}
 		a.productions++
 		a.serial++
-		if data.Feedback != "" {
+		if strings.HasPrefix(prompt, "Produce one corrected") && data.Feedback != "" {
 			a.revisions++
 		}
 		n := a.serial
