@@ -25,6 +25,7 @@ const (
 // every learner-facing view passed. Persist both findings and disposition.
 type Verdict struct {
 	cardsOnly      bool
+	setupOnly      bool
 	Decision       Decision     `json:"decision"`
 	Feedback       string       `json:"feedback"`
 	DiscardedCards int          `json:"discardedCards,omitempty"`
@@ -32,14 +33,15 @@ type Verdict struct {
 }
 
 type reportFields struct {
-	Listeners        [][]string `json:"listeners"`
-	QuotedAudience   []string   `json:"quotedAudience"`
-	CategoryConflict *string    `json:"categoryConflict"`
-	Participants     []string   `json:"participants"`
-	Literal          string     `json:"literal"`
-	Setup            *string    `json:"setup"`
-	Dialogue         *string    `json:"dialogue"`
-	Replace          *bool      `json:"replace"`
+	Listeners          [][]string `json:"listeners"`
+	QuotedAudience     []string   `json:"quotedAudience"`
+	CategoryConflict   *string    `json:"categoryConflict"`
+	Participants       []string   `json:"participants"`
+	Literal            string     `json:"literal"`
+	Setup              *string    `json:"setup"`
+	CorrectedSituation string     `json:"correctedSituation,omitempty"`
+	Dialogue           *string    `json:"dialogue"`
+	Replace            *bool      `json:"replace"`
 }
 
 // A malformed card must not invalidate independent findings about the scene.
@@ -82,17 +84,19 @@ func Parse(ctx context.Context, lex *sql.DB, p wire.Practice, raw string) (Verdi
 	if invalid != nil && len(findings) == 0 && len(v.Review.Cards) == 0 {
 		return Verdict{}, invalid
 	}
-	v.cardsOnly = invalid == nil && len(findings) == 0 && len(v.Review.Cards) > 0
+	v.setupOnly = invalid == nil && len(findings) == 1 && *report.Setup != "" && len(v.Review.Cards) == 0
+	v.cardsOnly = !*report.Replace && invalid == nil && len(findings) == 0 && len(v.Review.Cards) > 0
 	for _, card := range v.Review.Cards {
 		findings = append(findings, card.feedback())
 	}
 	v.Feedback = strings.Join(findings, "\n")
-	if *report.Replace && len(findings) == 0 {
+	proposal := strings.TrimSpace(report.CorrectedSituation)
+	if len(findings) == 0 && (*report.Replace || (proposal != "" && proposal != strings.TrimSpace(p.Situation))) {
 		return Verdict{}, &InvalidReport{errors.New("replacement requires a reason")}
 	}
 	if len(findings) > 0 {
 		v.Decision = Revise
-		if *report.Replace || *report.CategoryConflict != "" {
+		if (*report.Replace && *report.Dialogue != "") || *report.CategoryConflict != "" {
 			v.Decision = Reject
 		}
 	}

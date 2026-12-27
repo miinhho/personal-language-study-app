@@ -107,7 +107,7 @@ func TestMixedReviewKeepsOnlyVerifiedFindings(t *testing.T) {
 		if err != nil || v.Decision != Revise || v.DiscardedCards != 1 || len(v.Review.Cards) != 1 || !strings.Contains(v.Feedback, "imperative") || strings.Contains(v.Feedback, "wrong target") {
 			t.Fatal(v, err)
 		}
-		if _, ok := v.CorrectMeanings(p); ok {
+		if _, ok := v.LocalEdit(p); ok {
 			t.Fatal("mixed report applied without editor")
 		}
 		raw = strings.Replace(raw, ","+valid, "", 1)

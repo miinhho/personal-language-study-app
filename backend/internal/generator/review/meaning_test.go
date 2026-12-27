@@ -18,7 +18,7 @@ func TestCorrectMeaningsRequiresOnlyDistinctLocalGlossChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, ok := v.CorrectMeanings(p)
+	d, ok := v.LocalEdit(p)
 	if !ok || d.Lines[0].Uses[0].Meaning != "떠나다" || d.Lines[0].Uses[1].Meaning != "출발하다" || d.Lines[0].Chunks[0].Meaning != "이제 출발해" {
 		t.Fatal(d)
 	}
@@ -36,15 +36,41 @@ func TestCorrectMeaningsRequiresOnlyDistinctLocalGlossChanges(t *testing.T) {
 		if err != nil {
 			t.Fatal(tc, err)
 		}
-		if d, ok := v.CorrectMeanings(p); ok || len(d.Lines) > 0 {
+		if d, ok := v.LocalEdit(p); ok || len(d.Lines) > 0 {
 			t.Fatal(tc, d)
 		}
 	}
 	p.Lines[0].Translation = "지금 바로, 가다!"
-	if _, ok := v.CorrectMeanings(p); ok {
+	if _, ok := v.LocalEdit(p); ok {
 		t.Fatal("stale translation")
 	}
 	if p.Lines[0].Uses[1].Meaning != "가다" || p.Lines[0].Chunks[0].Meaning != "바로 가다" {
 		t.Fatal("mutated reviewed practice")
+	}
+}
+
+func TestSetupEditRequiresAnIsolatedFindingAndUsableCorrection(t *testing.T) {
+	p := wire.Practice{Lang: "en", Situation: "친구들이 만난다.", Lines: []wire.Line{{Mine: true, Text: "Here we go!"}, {Text: "Sure."}}}
+	for _, tc := range []struct{ setup, correction, dialogue string }{
+		{"timing", "", ""},
+		{"timing", p.Situation, ""},
+		{"timing", "Not Korean", ""},
+		{"timing", "둘이 이야기한다.", "wrong translation"},
+		{"", "둘이 이야기한다.", ""},
+	} {
+		raw := strings.NewReplacer(`"setup":""`, `"setup":"`+tc.setup+`","correctedSituation":"`+tc.correction+`"`, `"dialogue":""`, `"dialogue":"`+tc.dialogue+`"`).Replace(approveLesson)
+		v, err := Parse(t.Context(), nil, p, raw)
+		if tc.setup == "" {
+			if err == nil {
+				t.Fatal("accepted an unexplained replacement")
+			}
+			continue
+		}
+		if err != nil || v.Decision != Revise {
+			t.Fatal(tc, err, v)
+		}
+		if _, ok := v.LocalEdit(p); ok {
+			t.Fatal("bypassed editor", tc)
+		}
 	}
 }

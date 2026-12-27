@@ -309,7 +309,7 @@ func TestReplacementAvoidsRejectedPremiseAfterRestart(t *testing.T) {
 			}
 			return writeLesson(t, prompt, calls), nil
 		case 2:
-			return `{"listeners":[["B"],["A"]],"quotedAudience":[],"categoryConflict":"","participants":["B","A"],"literal":"At school","setup":"wrong category","cards":[],"dialogue":"","replace":true}`, nil
+			return `{"listeners":[["B"],["A"]],"quotedAudience":[],"categoryConflict":"wrong category","participants":["B","A"],"literal":"At school","setup":"","cards":[],"dialogue":"","replace":true}`, nil
 		case 3, 4:
 			if !strings.Contains(prompt, "wrong category") || !strings.Contains(prompt, "친구에게 도움을 부탁하는 상황") || strings.Contains(prompt, `"prior":`) {
 				t.Fatal(prompt)
@@ -493,5 +493,34 @@ func TestApprovedDraftRetriesPublicationWithoutRepeatingReview(t *testing.T) {
 	var deliveries int
 	if err := db.QueryRow("SELECT count(*) FROM outbox WHERE id=?", pending.ID).Scan(&deliveries); err != nil || deliveries != 1 || writes != 3 || reviews != 3 {
 		t.Fatal(err, deliveries, writes, reviews)
+	}
+}
+
+func TestSetupCorrectionKeepsDialogueAndRequiresFreshReview(t *testing.T) {
+	db, lex := dailyTestDB(t)
+	calls := 0
+	const newScene = "친구 두 사람이 학교에서 만났다."
+	source := Publisher{Now: func() time.Time { return time.Date(2026, 3, 1, 9, 0, 0, 0, time.Local) }, Request: withCoherenceChecks(t, func(_ context.Context, prompt string) (string, error) {
+		calls++
+		switch calls {
+		case 1, 4, 6:
+			return writeLesson(t, prompt, calls), nil
+		case 2:
+			return strings.NewReplacer(`"setup":""`, `"setup":"premature answer","correctedSituation":"`+newScene+`"`, `"replace":false`, `"replace":true`).Replace(approveLesson), nil
+		case 3:
+			if !strings.HasPrefix(prompt, "Review one") || !strings.Contains(prompt, newScene) || !strings.Contains(prompt, "meet me at 1.") || strings.Contains(prompt, "premature answer") {
+				t.Fatal("expected blind review of the same dialogue and corrected introduction")
+			}
+		case 5, 7:
+		default:
+			t.Fatal("unexpected extra request")
+		}
+		return approveLesson, nil
+	})}
+	if err := source.Daily(t.Context(), db, lex, "en"); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 7 {
+		t.Fatal(calls)
 	}
 }

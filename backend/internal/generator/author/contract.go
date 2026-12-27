@@ -9,7 +9,7 @@ import (
 
 const lessonFormat = `
 
-This is a Korean-language app. Write every title, topic tag and situation in Korean even for Japanese dialogue. Copy the assigned category exactly. Give the reader one sentence of background about the people and circumstances just before the first line. Leave proposals, discoveries, answers and outcomes to the conversation.
+This is a Korean-language app. Write every title, topic tag and situation in Korean even for Japanese dialogue. Copy the assigned category exactly. ` + plan.Introduction + `
 
 Write 2–8 natural turns in English (lang=en) or Japanese (lang=ja). The learner (mine=true) and one partner (mine=false) speak only to each other. Give both a purpose. Each reaction should fit what was actually said, their relationship and what they know. Translate each line into spoken Korean preserving intent, timing, implied subjects and register. For Japanese include the exact kana reading of each line. Omit reading for English.
 

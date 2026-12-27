@@ -9,9 +9,22 @@ import (
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
-// CorrectMeanings returns a new candidate only when every finding is a
-// distinct, local gloss correction. The reviewed practice stays untouched.
-func (v Verdict) CorrectMeanings(p wire.Practice) (lesson.Draft, bool) {
+// LocalEdit produces a new candidate for independent review. Never change
+// dialogue content to fit a faulty introduction.
+func (v Verdict) LocalEdit(p wire.Practice) (lesson.Draft, bool) {
+	if v.setupOnly && v.Decision == Revise {
+		s := strings.TrimSpace(v.Review.CorrectedSituation)
+		if !lesson.Korean(s) || s == strings.TrimSpace(p.Situation) {
+			return lesson.Draft{}, false
+		}
+		draft := lesson.FromPractice(p)
+		draft.Situation = s
+		return draft, true
+	}
+	return v.correctMeanings(p)
+}
+
+func (v Verdict) correctMeanings(p wire.Practice) (lesson.Draft, bool) {
 	if !v.cardsOnly || v.Decision != Revise {
 		return lesson.Draft{}, false
 	}
