@@ -7,6 +7,8 @@ import io.github.miinhho.study.data.OutboxRow
 import io.github.miinhho.study.data.StudyDatabase
 import io.github.miinhho.study.data.StudyRepository
 import io.github.miinhho.study.model.Event
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.validate
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Usage
 import java.io.File
@@ -34,6 +36,16 @@ class ExchangeTest {
     private val sample = Envelope("en-train", 1, File("../../contracts/practice.json").readText(), false)
 
     @After fun close() = db.close()
+
+    @Test fun changingFixtureIdRekeysEveryChunk() {
+        val original = Json.decodeFromString<Practice>(File("../../contracts/practice-chunks.json").readText())
+        val changed = original.withTestId("fresh")
+        changed.validate()
+        val chunks = changed.lines.flatMap { it.chunks }
+        assertTrue(chunks.isNotEmpty())
+        assertTrue(chunks.all { it.sense.startsWith("chunk:fresh:") })
+        original.validate()
+    }
 
     @Test fun duplicateNamesAndQuotedScalarsAreRejectedBeforeStorage() = runBlocking {
         fun invalid(id: String, key: String, replacement: String): Envelope {

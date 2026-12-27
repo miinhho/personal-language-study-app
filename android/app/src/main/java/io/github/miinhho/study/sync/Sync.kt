@@ -11,20 +11,43 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import androidx.work.WorkQuery
 import com.google.firebase.firestore.FirebaseFirestoreException
 import io.github.miinhho.study.BuildConfig
 import io.github.miinhho.study.StudyApplication
 import io.github.miinhho.study.SyncWorker
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
+// At most one successor is needed while a worker is running or waiting for
+// connectivity. Serialize the query and enqueue through the WorkManager commit.
+internal class SyncWakeups {
+    private val lock = Mutex()
+
+    suspend fun request(waiting: () -> Boolean, enqueue: () -> Unit) {
+        lock.withLock {
+            if (!waiting()) enqueue()
+            Unit
+        }
+    }
+}
+
 object Sync {
+    private const val NOW = "sync-now"
     private const val LOGIN = "개인 Google 계정으로 로그인"
     private const val IDENTIFY = "Google 로그인으로 UID 확인"
     private val state = MutableStateFlow("동기화 설정 없음")
@@ -34,8 +57,10 @@ object Sync {
     private var session: FirebaseSession? = null
     private val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
     private val lock = Mutex()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val wakeups = SyncWakeups()
 
-    internal fun start(context: Context) {
+    internal fun start(context: StudyApplication) {
         session = try {
             FirebaseSession.create(context) ?: return
         } catch (_: IllegalStateException) {
@@ -44,6 +69,17 @@ object Sync {
         } catch (_: IllegalArgumentException) {
             state.value = "Firebase 설정을 확인하세요"
             return
+        }
+        // Observe committed events, including writes made while a sync is
+        // already running. A successor keeps that race from losing a wake-up.
+        scope.launch {
+            val repository = context.repository.get()
+            repository.eventChanges().collectLatest {
+                delay(500)
+                if (repository.pending(limit = 1).isNotEmpty()) {
+                    scheduleChanges(context)
+                }
+            }
         }
         if (readySession() != null) schedulePeriodic(context)
     }
@@ -103,11 +139,41 @@ object Sync {
     internal fun schedule(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP) {
         if (readySession() == null) return
         state.value = "동기화 대기 중"
-        val request = OneTimeWorkRequestBuilder<SyncWorker>()
+        WorkManager.getInstance(context).enqueueUniqueWork(NOW, policy, request())
+    }
+
+    private fun request() = OneTimeWorkRequestBuilder<SyncWorker>()
             .setConstraints(constraints)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .build()
-        WorkManager.getInstance(context).enqueueUniqueWork("sync-now", policy, request)
+
+    private suspend fun scheduleChanges(context: Context) {
+        if (readySession() == null) return
+        while (true) {
+            try {
+                withContext(Dispatchers.IO) {
+                    val manager = WorkManager.getInstance(context)
+                    val waiting = WorkQuery.Builder.fromUniqueWorkNames(listOf(NOW))
+                        .addStates(listOf(WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED))
+                        .build()
+                    wakeups.request(
+                        waiting = {
+                            manager.getWorkInfos(waiting).get().isNotEmpty()
+                        },
+                        enqueue = {
+                            state.value = "동기화 대기 중"
+                            manager.enqueueUniqueWork(NOW, ExistingWorkPolicy.APPEND_OR_REPLACE, request())
+                                .result.get()
+                        },
+                    )
+                }
+                return
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                delay(30_000)
+            }
+        }
     }
 
     internal suspend fun run(app: StudyApplication): Boolean = lock.withLock {

@@ -53,21 +53,29 @@ class FirebaseEmulatorTest {
     private fun pcAt(database: File, vararg args: String): String {
         val backend = File("../../backend").canonicalFile
         val exe = if (File.separatorChar == '\\') "bin/study.exe" else "bin/study"
+        val lexicon = System.getenv("STUDY_TEST_LEXICON")?.takeIf { it.isNotBlank() }
+        val lexiconArgs = if (lexicon != null && "-lexicon" !in args) {
+            arrayOf("-lexicon", File(lexicon).canonicalPath)
+        } else emptyArray()
         val command = ProcessBuilder(
             backend.resolve(exe).absolutePath, "-db", database.absolutePath,
-            "-project", "demo-study", "-owner", "study-owner", *args,
+            "-project", "demo-study", "-owner", "study-owner", *lexiconArgs, *args,
         ).directory(backend).redirectErrorStream(true)
         command.environment()["FIRESTORE_EMULATOR_HOST"] = "127.0.0.1:8080"
         command.environment().remove("GOOGLE_APPLICATION_CREDENTIALS")
         command.environment().remove("STUDY_FCM")
+        // A verbose sync can fill the process pipe before waitFor returns.
+        val log = File.createTempFile("pc-", ".log", temp.root)
+        command.redirectOutput(log)
         val process = command.start()
         try {
             check(process.waitFor(if (bulk || live) 150 else 20, TimeUnit.SECONDS)) { "PC sync timed out" }
-            val output = process.inputStream.bufferedReader().use { it.readText() }
+            val output = log.readText()
             check(process.exitValue() == 0) { output }
             return output
         } finally {
-            if (process.isAlive) process.destroyForcibly()
+            if (process.isAlive) process.destroyForcibly().waitFor()
+            log.delete()
         }
     }
 
@@ -79,10 +87,11 @@ class FirebaseEmulatorTest {
             check(listOf("en", "ja").all { lang -> records.count { it.lang == lang } > PAGE_SIZE })
             return records
         }
-        return listOf("practice", "ja").map { name ->
-            val fallback = if (name == "ja") "practice-ja" else "practice"
-            val file = if (usePc) File("../../data/generated-$name.json") else File("../../contracts/$fallback.json")
-            Json.decodeFromString<Practice>(file.readText()).copy(id = UUID.randomUUID().toString())
+        val files = if (usePc) pcPracticeFiles() else {
+            listOf(File("../../contracts/practice.json"), File("../../contracts/practice-ja.json"))
+        }
+        return files.map { file ->
+            Json.decodeFromString<Practice>(file.readText()).withTestId(UUID.randomUUID().toString())
         }
     }
 
@@ -96,7 +105,9 @@ class FirebaseEmulatorTest {
     private suspend fun exchangeLiveDialogues() {
         check(usePc) { "Live fixtures require STUDY_PC_TEST=1" }
         check(BuildConfig.DEBUG) { "Live fixtures require a debug build" }
-        val fixture = File(System.getenv("STUDY_LIVE_FIXTURE_PATH") ?: "../../data/audit6/deliver.jsonl")
+        val fixture = File(requireNotNull(System.getenv("STUDY_LIVE_FIXTURE_PATH")) {
+            "Live tests require STUDY_LIVE_FIXTURE_PATH"
+        })
         val lines = fixture.readLines(Charsets.UTF_8).filter { it.isNotBlank() }
             .mapIndexed { index, line -> if (index == 0) line.removePrefix("\uFEFF") else line }
         val practices = lines.map { Json.decodeFromString<Practice>(it) }
@@ -126,7 +137,9 @@ class FirebaseEmulatorTest {
             }
             ((overlap ?: chunks.take(1)) + chosen).distinctBy { it.usage.sense }
         }
-        val directory = File(System.getenv("STUDY_LIVE_RETURN_DIR") ?: "../../data/audit6/return").canonicalFile
+        val directory = File(requireNotNull(System.getenv("STUDY_LIVE_RETURN_DIR")) {
+            "Live tests require STUDY_LIVE_RETURN_DIR"
+        }).canonicalFile
         check(directory.isDirectory || directory.mkdirs()) { "Cannot create $directory" }
         val target = directory.resolve("study.sqlite")
         check(!File("${target.path}-wal").exists() && !File("${target.path}-shm").exists()) {

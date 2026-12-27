@@ -11,6 +11,7 @@ import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.StudyState
 import io.github.miinhho.study.model.Usage
+import io.github.miinhho.study.sync.pcPracticeFiles
 import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.produceIn
@@ -57,6 +58,26 @@ class StudyRepositoryTest {
     fun close() = db.close()
 
     private suspend fun state() = repository.observe("ja").first()
+
+    @Test
+    fun committedEventsWakeSyncWithoutAcknowledgementChurn() = runBlocking {
+        val changes = repository.eventChanges().produceIn(this)
+        try {
+            suspend fun next() = withTimeout(10_000L) { changes.receive() }
+            assertEquals(0L, next())
+            repository.receive(practice)
+            repository.open(practice.id)
+            assertEquals(1L, next())
+            val first = repository.pending().single()
+            repository.acknowledge(first.id)
+            repository.open(practice.id)
+            // ACKs do not append events. The next signal is the new commit.
+            assertEquals(2L, next())
+            assertEquals(1, repository.pending().size)
+        } finally {
+            changes.cancel()
+        }
+    }
 
     @Test
     fun liveSnapshotsIncludeLateAndTiedArrivalsWithoutDecodingPastRows() = runBlocking {
@@ -106,8 +127,10 @@ class StudyRepositoryTest {
         val data = File("../../data")
         val generated = data.resolve("generated-practice.json")
         val fixtures = listOf(File("../../contracts/practice.json"), File("../../contracts/practice-ja.json"))
-        val local = if (System.getenv("STUDY_PC_TEST") == "1") {
-            listOf(generated, data.resolve("generated-ja.json"))
+        // Bulk input is exercised by FirebaseEmulatorTest using bulk45.jsonl.
+        // It must not require unrelated private generated-practice files.
+        val local = if (System.getenv("STUDY_PC_TEST") == "1" && System.getenv("STUDY_BULK_TEST") != "1") {
+            pcPracticeFiles()
         } else emptyList()
         for (file in fixtures + local) {
             if (file in local) {
@@ -136,7 +159,7 @@ class StudyRepositoryTest {
                 setOf("open", "bookmark", "play", "repeat", "position", "lookup", "collect", "folder", "grade"),
                 events.map { it.kind }.toSet(),
             )
-            if (file == generated) {
+            if (file == generated && System.getenv("STUDY_TEST_PRACTICE_EN").isNullOrBlank()) {
                 data.resolve("generated-events.json").writeText(json.encodeToString(events.sortedBy { it.at }))
             }
             events.forEach { repository.acknowledge(it.id) }

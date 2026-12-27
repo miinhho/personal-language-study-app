@@ -93,6 +93,9 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
         return dao.pending(limit, after).map { json.decodeFromString<Event>(it) }
     }
 
+    // Events are append-only, so ACKs do not trigger another sync.
+    internal fun eventChanges(): Flow<Long> = dao.latestEventRow().distinctUntilChanged()
+
     suspend fun acknowledge(id: String) = dao.acknowledge(id)
 
     private suspend fun practice(id: String) = json.decodeFromString<Practice>(requireNotNull(dao.practice(id)))
