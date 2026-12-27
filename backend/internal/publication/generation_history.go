@@ -203,7 +203,7 @@ func StageStats(ctx context.Context, db *sql.DB, lang string) ([]StageStat, erro
 		count := func(v any) {
 			if obj, ok := v.(map[string]any); ok {
 				accepted, ok := obj["accepted"].(bool)
-				if stage == "reviewer" {
+				if stage == "reviewer" || stage == "coherence" {
 					decision, valid := obj["decision"].(string)
 					if !valid || (decision != "approve" && decision != "revise" && decision != "reject") {
 						return

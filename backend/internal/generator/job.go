@@ -17,18 +17,19 @@ import (
 // A job contains the entire draft or the feedback needed to repair it.
 // Persist the next action before spending another model call.
 type job struct {
-	Day           string `json:"day"`
-	Slot          int    `json:"slot"`
-	ID            string
-	CreatedAt     int64
-	Assignment    plan.Assignment
-	Draft         *lesson.Draft
-	Feedback      string
-	Revised       bool `json:"Revised,omitempty"` // previously stored single revision
-	Edits         int  `json:"edits,omitempty"`
-	Repaired      bool // repair of the data contract or dictionary references
-	InvalidReview bool
-	Previous      []review.CardChange `json:"previous,omitempty"`
+	Day               string `json:"day"`
+	Slot              int    `json:"slot"`
+	ID                string
+	CreatedAt         int64
+	Assignment        plan.Assignment
+	Draft             *lesson.Draft
+	Feedback          string
+	Revised           bool `json:"Revised,omitempty"` // previously stored single revision
+	Edits             int  `json:"edits,omitempty"`
+	Repaired          bool // repair of the data contract or dictionary references
+	AwaitingCoherence bool `json:"awaitingCoherence,omitempty"`
+	InvalidReview     bool
+	Previous          []review.CardChange `json:"previous,omitempty"`
 }
 
 func (j job) encode() (string, error) {
@@ -71,6 +72,7 @@ func (j *job) acceptDraft(raw string) bool {
 		return true
 	}
 	// Malformed reports are counted per reviewed draft, never across edits.
+	j.AwaitingCoherence = false
 	j.InvalidReview = false
 	j.Draft = &draft
 	j.Feedback = ""

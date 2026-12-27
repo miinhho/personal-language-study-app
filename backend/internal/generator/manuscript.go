@@ -82,8 +82,17 @@ func (m *manuscript) run(ctx context.Context) (bool, error) {
 		}
 
 		if verdict.Decision == review.Approve {
-			return m.finish(ctx, &p)
+			if j.AwaitingCoherence {
+				return m.finish(ctx, &p)
+			}
+			j.AwaitingCoherence = true
+			j.InvalidReview = false
+			if err := m.checkpoint(ctx); err != nil {
+				return false, err
+			}
+			continue
 		}
+		j.AwaitingCoherence = false
 		if verdict.Decision != review.Revise || j.Edits >= 2 {
 			j.Feedback = verdict.Feedback
 			return m.finish(ctx, nil)
@@ -134,6 +143,9 @@ func (m *manuscript) write(ctx context.Context) (string, error) {
 }
 
 func (m *manuscript) assess(ctx context.Context, p wire.Practice) (review.Verdict, error) {
+	if m.job.AwaitingCoherence {
+		return m.assessTranscript(ctx, p)
+	}
 	prompt, err := review.Prompt(ctx, m.db, m.lex, p)
 	if err != nil {
 		return review.Verdict{}, err
@@ -194,4 +206,33 @@ func (m *manuscript) finish(ctx context.Context, p *wire.Practice) (bool, error)
 		return false, err
 	}
 	return publication.FinishSlot(ctx, m.db, m.lang, j.Day, m.owner, m.payload, j.Slot, p, scene, replacement)
+}
+
+func (m *manuscript) assessTranscript(ctx context.Context, p wire.Practice) (review.Verdict, error) {
+	raw, err := m.publisher.call(ctx, m.job.Day, "coherence", review.Transcript(p.Lines))
+	if err != nil {
+		return review.Verdict{}, err
+	}
+	report, parseErr := review.CheckTranscript(raw)
+	decision := review.Approve
+	var entry any
+	if parseErr != nil {
+		entry = map[string]string{"invalidResponse": raw, "reason": parseErr.Error()}
+	} else {
+		if *report.Gap != "" {
+			decision = review.Revise
+		}
+		entry = map[string]any{"decision": decision, "report": report}
+	}
+	data, err := json.Marshal(entry)
+	if err != nil {
+		return review.Verdict{}, err
+	}
+	if err := publication.RecordStage(ctx, m.db, m.lang, m.job.ID, "coherence", string(data)); err != nil {
+		return review.Verdict{}, err
+	}
+	if parseErr != nil {
+		return review.Verdict{}, parseErr
+	}
+	return review.Verdict{Decision: decision, Feedback: *report.Gap}, nil
 }

@@ -48,5 +48,16 @@ func checkReview(ctx context.Context, db, lex *sql.DB, p wire.Practice, generate
 	if v.Decision != review.Approve {
 		return fmt.Errorf("review rejected import: %s", v.Feedback)
 	}
+	raw, err = generate(ctx, review.Transcript(p.Lines))
+	if err != nil {
+		return fmt.Errorf("review transcript: %w", err)
+	}
+	report, err := review.CheckTranscript(raw)
+	if err != nil {
+		return err
+	}
+	if *report.Gap != "" {
+		return fmt.Errorf("transcript rejected import: %s", *report.Gap)
+	}
 	return nil
 }
