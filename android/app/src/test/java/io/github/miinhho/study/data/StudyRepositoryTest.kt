@@ -12,7 +12,6 @@ import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.StudyState
 import io.github.miinhho.study.model.Usage
-import io.github.miinhho.study.sync.pcPracticeFiles
 import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.produceIn
@@ -137,25 +136,9 @@ class StudyRepositoryTest {
     }
 
     @Test
-    fun verifyPcPayloadsAndGenerateMobileHistory() = runBlocking {
-        val json = Json {
-            encodeDefaults = true
-            explicitNulls = false
-        }
-        val data = File("../../data")
-        val generated = data.resolve("generated-practice.json")
-        val fixtures = listOf(File("../../contracts/practice.json"), File("../../contracts/practice-ja.json"))
-        // Bulk input is exercised by FirebaseEmulatorTest using bulk45.jsonl.
-        // It must not require unrelated private generated-practice files.
-        val local = if (System.getenv("STUDY_PC_TEST") == "1" && System.getenv("STUDY_BULK_TEST") != "1") {
-            pcPracticeFiles()
-        } else emptyList()
-        for (file in fixtures + local) {
-            if (file in local) {
-                db.close()
-                setup()
-            }
-            val input = json.decodeFromString<Practice>(file.readText())
+    fun contractPracticesRoundTripThroughRoomAndQueueStudyEvents() = runBlocking {
+        for (name in listOf("practice.json", "practice-ja.json")) {
+            val input = Json.decodeFromString<Practice>(File("../../contracts/$name").readText())
             repository.receive(input)
             val stored = repository.observe(input.lang).first().practices.single { it.id == input.id }
             assertEquals(input, stored)
@@ -174,13 +157,12 @@ class StudyRepositoryTest {
             repository.grade(word, 3)
             val events = repository.pending()
             assertEquals(
-                setOf("open", "bookmark", "play", "repeat", "position", "lookup", "collect", "folder", "grade"),
-                events.map { it.kind }.toSet(),
+                listOf("open", "bookmark", "play", "repeat", "position", "lookup", "collect", "folder", "grade").sorted(),
+                events.map { it.kind }.sorted(),
             )
-            if (file == generated && System.getenv("STUDY_TEST_PRACTICE_EN").isNullOrBlank()) {
-                data.resolve("generated-events.json").writeText(json.encodeToString(events.sortedBy { it.at }))
-            }
+            assertTrue(events.all { it.lang == input.lang })
             events.forEach { repository.acknowledge(it.id) }
+            assertTrue(repository.pending().isEmpty())
         }
     }
 
