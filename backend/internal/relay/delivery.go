@@ -56,13 +56,20 @@ const (
 	confirmed
 )
 
+func validatePractice(id, payload string) error {
+	var p wire.Practice
+	if json.Unmarshal([]byte(payload), &p, json.RejectUnknownMembers(true)) != nil || p.ID != id || p.Validate() != nil {
+		return errors.New("invalid practice in outbox")
+	}
+	return nil
+}
+
 func (r relay) publish(ctx context.Context, id, payload string) (deliveryState, error) {
 	// Keep time for the parent to persist backoff even when an RPC stalls.
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	var p wire.Practice
-	if json.Unmarshal([]byte(payload), &p, json.RejectUnknownMembers(true)) != nil || p.ID != id || p.Validate() != nil {
-		return waiting, errors.New("invalid practice in outbox")
+	if err := validatePractice(id, payload); err != nil {
+		return waiting, err
 	}
 	ref := r.user.Collection("practices").Doc(id)
 	doc, err := ref.Get(ctx)

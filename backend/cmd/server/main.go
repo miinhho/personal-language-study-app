@@ -53,6 +53,7 @@ func run(ctx context.Context, args []string) error {
 	project := flags.String("project", "demo-study", "Firestore project")
 	owner := flags.String("owner", "", "owner UID (defaults to study-owner only for demo projects)")
 	sync := flags.Bool("sync", false, "reconcile Firestore once")
+	redeliver := flags.Bool("redeliver-unread", false, "requeue acknowledged unread practices once; stop the PC service first and specify -db, -project and -owner")
 	serve := flags.Bool("serve", false, "listen for events and retry outgoing deliveries")
 	lang := flags.String("lang", "en", "en or ja for lookup or generation")
 	lemma := flags.String("lookup", "", "search the dictionary for a lemma")
@@ -67,7 +68,7 @@ func run(ctx context.Context, args []string) error {
 		return err
 	}
 	actions := 0
-	for _, selected := range []bool{tools, *check, *qualityStats, *backup != "", *restore != "", *serve, *sync, *lemma != "", *related != "", *file != "", *daily, *maintain} {
+	for _, selected := range []bool{tools, *check, *qualityStats, *backup != "", *restore != "", *serve, *sync, *redeliver, *lemma != "", *related != "", *file != "", *daily, *maintain} {
 		if selected {
 			actions++
 		}
@@ -87,6 +88,20 @@ func run(ctx context.Context, args []string) error {
 	}
 	if *offset < 0 || (*offset > 0 && *lemma == "" && *related == "") {
 		return errors.New("-offset must be nonnegative and used with -lookup or -related")
+	}
+	if *redeliver {
+		explicit := map[string]bool{}
+		flags.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
+		if !explicit["db"] || !explicit["project"] || !explicit["owner"] || strings.TrimSpace(*owner) == "" {
+			return errors.New("-redeliver-unread requires explicit -db, -project and -owner; stop the PC service first")
+		}
+		info, err := os.Stat(*path)
+		if err != nil {
+			return fmt.Errorf("existing -db required for redelivery: %w", err)
+		}
+		if !info.Mode().IsRegular() {
+			return errors.New("-db must be an existing SQLite file")
+		}
 	}
 	if (*sync || *serve) && strings.TrimSpace(*owner) == "" {
 		if !strings.HasPrefix(*project, "demo-") {
@@ -154,6 +169,10 @@ func run(ctx context.Context, args []string) error {
 		return relay.Run(ctx, db, *project, *owner)
 	case *sync:
 		return relay.Sync(ctx, db, *project, *owner)
+	case *redeliver:
+		result, err := relay.RedeliverUnread(ctx, db, *project, *owner)
+		fmt.Printf("requeued=%d restored=%d released=%d already_pending=%d\n", result.Requeued, result.Restored, result.Released, result.AlreadyPending)
+		return err
 	case *file != "":
 		src, err := os.Open(*file)
 		if err != nil {

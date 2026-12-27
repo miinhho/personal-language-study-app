@@ -16,6 +16,11 @@ const openedAt = `CASE WHEN e.kind IN ('open','position','play','repeat','bookma
  WHEN e.kind='open' THEN coalesce(e.occurred_at,0) END`
 
 const unopened = `NOT EXISTS (SELECT 1 FROM events e WHERE e.practice=p.id AND e.lang=p.lang AND (` + openedAt + `) IS NOT NULL)`
+
+// UnopenedPredicate uses the practices alias p. Consumers selecting unread
+// stock must use the same opening evidence as Unread.
+const UnopenedPredicate = unopened
+
 const unreadQuery = `SELECT count(*) FROM practices p WHERE p.lang=? AND ` + unopened
 
 // Unread includes unsent practices. Neither delivery nor bookmarks consume stock.
