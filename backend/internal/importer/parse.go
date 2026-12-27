@@ -14,9 +14,8 @@ import (
 )
 
 // Parse imports a complete wire practice. Explicit IDs, timestamps and
-// UTF-16 offsets are preserved. Missing IDs and timestamps are assigned for
-// older imports that did not include them.
-func Parse(ctx context.Context, lex *sql.DB, src io.Reader, requested string) (wire.Practice, error) {
+// UTF-16 offsets are preserved. A new document gets its own chunk IDs.
+func Parse(ctx context.Context, lex *sql.DB, src io.Reader) (wire.Practice, error) {
 	var p wire.Practice
 	const maxBytes = 500_000
 	data, err := io.ReadAll(io.LimitReader(src, maxBytes+1))
@@ -63,19 +62,13 @@ func Parse(ctx context.Context, lex *sql.DB, src io.Reader, requested string) (w
 	if p.CreatedAt == 0 {
 		p.CreatedAt = time.Now().UnixMilli()
 	}
-	if requested != "" && requested != p.Lang {
-		return p, lesson.Invalid("lang", "expected %q", requested)
-	}
 	if p.Lang != "en" && p.Lang != "ja" {
 		return p, lesson.Invalid("lang", "expected en or ja")
 	}
 	if !lesson.Korean(p.Title) {
 		return p, lesson.Invalid("title", "provide a Korean title")
 	}
-	if requested != "" && (!lesson.Korean(p.Situation) || !lesson.Korean(p.Category)) {
-		return p, lesson.Invalid("metadata", "provide a Korean category and situation")
-	}
-	if len(raw.Lines) < 2 || len(raw.Lines) > 20 || (requested != "" && (len(raw.Lines) < 4 || len(raw.Lines) > 8)) {
+	if len(raw.Lines) < 2 || len(raw.Lines) > 20 {
 		return p, lesson.Invalid("lines", "invalid number of lines")
 	}
 	for i, l := range raw.Lines {
@@ -96,7 +89,7 @@ func Parse(ctx context.Context, lex *sql.DB, src io.Reader, requested string) (w
 			if u.Start == nil || u.End == nil {
 				return wire.Usage{}, lesson.Invalid(path, "specify both UTF-16 start and end")
 			}
-			start, end, err := lesson.QuoteRange(l.Text, u.Surface, u.Start)
+			start, end, err := lesson.CardRange(p.Lang, l.Text, u.Surface, u.Start)
 			if err != nil || end != *u.End {
 				return wire.Usage{}, lesson.Invalid(path, "range must match the exact UTF-16 quote")
 			}
@@ -121,6 +114,11 @@ func Parse(ctx context.Context, lex *sql.DB, src io.Reader, requested string) (w
 			chunk, err := convert(u, fmt.Sprintf("%s.chunks[%d]", path, j), false)
 			if err != nil {
 				return p, err
+			}
+			if chunk.Sense == "" {
+				chunk.Sense = wire.ChunkSense(p.ID, i, chunk.Start, chunk.End)
+			} else if raw.ID == "" {
+				return p, lesson.Invalid(fmt.Sprintf("%s.chunks[%d].sense", path, j), "omit the chunk sense when the practice has no id")
 			}
 			line.Chunks = append(line.Chunks, chunk)
 		}

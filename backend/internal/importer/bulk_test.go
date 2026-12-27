@@ -195,7 +195,7 @@ func (s bulkScene) practice(t *testing.T, lex *sql.DB, day bulkTurn, lang string
 }
 
 // STUDY_BULK_TEST=1 regenerates the private JSONL fixture used by Android.
-// Exercise both model validation and file import without calling an ACP adapter.
+// Exercise the file import and publication path without calling an ACP adapter.
 func TestBulkPractices(t *testing.T) {
 	if os.Getenv("STUDY_BULK_TEST") != "1" {
 		t.Skip("requires the local lexicon and writes data/bulk45.jsonl")
@@ -221,17 +221,13 @@ func TestBulkPractices(t *testing.T) {
 	for _, day := range bulkDays {
 		for _, scene := range bulkScenes {
 			for _, lang := range []string{"en", "ja"} {
-				draft := scene.practice(t, lex, day, lang)
-				p, err := Parse(ctx, lex, bytes.NewReader(encode(draft)), lang)
-				if err != nil {
-					t.Fatalf("validate %s %s: %v", lang, draft.Title, err)
-				}
+				p := scene.practice(t, lex, day, lang)
 				count++
 				// Stable export order, IDs and dates allow replay across invocations.
 				p.ID = fmt.Sprintf("bulk-%03d-%s", count, lang)
 				p.CreatedAt = 1767225600000 + int64(count)
 				raw := encode(p)
-				imported, err := Parse(ctx, lex, bytes.NewReader(raw), "")
+				imported, err := Parse(ctx, lex, bytes.NewReader(raw))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -247,10 +243,10 @@ func TestBulkPractices(t *testing.T) {
 				}
 				if strings.HasPrefix(p.Lines[0].Text, "🚆") {
 					// Simulate a producer counting Unicode code points instead of UTF-16.
-					u := &draft.Lines[0].Uses[0]
+					u := &p.Lines[0].Uses[0]
 					u.Start--
 					u.End--
-					if _, err := Parse(ctx, lex, bytes.NewReader(encode(draft)), lang); err == nil {
+					if _, err := Parse(ctx, lex, bytes.NewReader(encode(p))); err == nil {
 						t.Fatalf("accepted a shifted range in %s", p.ID)
 					}
 				}

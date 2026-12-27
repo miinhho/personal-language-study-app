@@ -24,6 +24,12 @@ class SelectionAuditTest {
         check(bySample.size == practices.size)
         val picks = folder.resolve("picks.jsonl").readLines().map { Json.decodeFromString<Pick>(it) }
         check(picks.isNotEmpty() && picks.distinct().size == picks.size)
+        val selectedRoles = picks.groupBy { it.sample }.mapValues { (sample, targets) ->
+            targets.map { bySample.getValue(sample).lines[it.line].mine }.toSet()
+        }
+        for (sample in bySample.keys) {
+            check(selectedRoles[sample]?.size == 2) { "$sample needs selections from both speakers" }
+        }
         val missing = picks.filter { pick ->
             val practice = bySample.getValue(pick.sample)
             val text = practice.lines[pick.line].text

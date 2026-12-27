@@ -96,6 +96,9 @@ func TestFrozenSelections(t *testing.T) {
 		surface string
 	}
 	seen := map[target]bool{}
+	// Each dialogue contributes observations for both roles. A short
+	// or one-sided picks file must never stand in for the full evaluation.
+	roles := map[string]map[bool]bool{}
 	hits := 0
 	readAuditRows(t, filepath.Join(dir, "picks.jsonl"), func(q collectionTarget) {
 		p, ok := practices[q.Sample]
@@ -107,6 +110,10 @@ func TestFrozenSelections(t *testing.T) {
 			t.Fatalf("duplicate target %v", key)
 		}
 		seen[key] = true
+		if roles[key.sample] == nil {
+			roles[key.sample] = map[bool]bool{}
+		}
+		roles[key.sample][p.Lines[key.line].Mine] = true
 		hit, err := exactSelection(p.Lines[key.line], key.surface)
 		if err != nil {
 			t.Fatalf("%v: %v", key, err)
@@ -119,6 +126,11 @@ func TestFrozenSelections(t *testing.T) {
 	})
 	if len(seen) == 0 {
 		t.Fatal("empty target set")
+	}
+	for sample := range practices {
+		if len(roles[sample]) != 2 {
+			t.Errorf("%s: select at least one expression from each speaker", sample)
+		}
 	}
 	t.Logf("exact selections %d/%d across %d practices", hits, len(seen), len(practices))
 }

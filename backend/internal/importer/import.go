@@ -16,7 +16,7 @@ import (
 // An adapter is optional for manual imports. When provided, its independent
 // review must succeed before the practice or its outbox entry can be saved.
 func Import(ctx context.Context, db, lex *sql.DB, src io.Reader, request func(context.Context, string) (string, error)) error {
-	p, err := Parse(ctx, lex, src, "")
+	p, err := Parse(ctx, lex, src)
 	if err != nil {
 		return err
 	}
