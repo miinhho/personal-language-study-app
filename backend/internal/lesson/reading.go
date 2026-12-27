@@ -27,7 +27,9 @@ func foldKana(s string) string {
 // boundaries are unambiguous. Unresolved spans stay with the bilingual reviewer.
 func CheckReading(ctx context.Context, db *sql.DB, path, text, reading string) error {
 	written := strings.FieldsFunc(foldKana(text), unicode.IsPunct)
-	spoken := strings.FieldsFunc(foldKana(reading), unicode.IsPunct)
+	// Spaces can mark breath or word boundaries in the reading. Keep the
+	// written form intact so spaced kanji never become a new compound.
+	spoken := strings.FieldsFunc(strings.Join(strings.Fields(foldKana(reading)), ""), unicode.IsPunct)
 	if len(written) != len(spoken) {
 		return nil
 	}
