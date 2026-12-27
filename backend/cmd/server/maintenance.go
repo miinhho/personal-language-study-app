@@ -41,8 +41,9 @@ func (b *callBudget) take(ctx context.Context, day string) error {
 		if plan == nil {
 			return errors.New("missing publication plan")
 		}
-		// Scale with the initial target, never the shrinking remainder.
-		limit = max(40, 12*len(plan.Assignments))
+		// One writer and reviewer per planned publication, plus one spare
+		// pair for the entire day. Publishing a staged result costs no calls.
+		limit = 2*len(plan.Assignments) + 2
 	}
 	ok, err := publication.ClaimDailyCallForDay(ctx, b.db, b.lang, day, limit)
 	if err != nil {

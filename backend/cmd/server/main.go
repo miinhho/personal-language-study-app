@@ -71,7 +71,7 @@ func run(ctx context.Context, args []string) error {
 	file := flags.String("import", "", "validate and store a practice JSON file")
 	daily := flags.Bool("daily", false, "publish today's planned lessons or fail if incomplete. Follow with -- and an ACP command")
 	maintain := flags.Bool("maintain", false, "check today's lesson plan periodically. Follow with -- and an ACP command")
-	dailyCalls := flags.Int("daily-calls", 0, "override the per-language daily ACP ceiling for this invocation only (2-200, default 12 per planned publication, minimum 40). Calls already spent today still count. Only usage is persisted")
+	dailyCalls := flags.Int("daily-calls", 0, "override the per-language daily ACP ceiling for this invocation only (2-200, default 2 per planned publication plus 2 spare calls). Calls already spent today still count. Only usage is persisted")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
