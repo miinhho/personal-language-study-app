@@ -44,7 +44,7 @@ pytestmark = pytest.mark.skipif(
     ],
 )
 def test_japanese_class_specific_forms(lemma, tag, expected, wrong):
-    forms = conjugate(lemma, [tag])[0]
+    forms = conjugate(lemma, [tag]).direct
     assert expected in forms
     assert wrong not in forms
 
@@ -77,7 +77,7 @@ def test_japanese_class_specific_forms(lemma, tag, expected, wrong):
     ],
 )
 def test_japanese_common_constructions(lemma, tag, expected, excluded):
-    forms = conjugate(lemma, [tag])[0]
+    forms = conjugate(lemma, [tag]).direct
     assert expected <= forms
     assert not excluded & forms
 
@@ -101,7 +101,7 @@ def test_japanese_common_constructions(lemma, tag, expected, excluded):
     ],
 )
 def test_japanese_conditionals_follow_confirmed_past(lemma, tag, expected, excluded):
-    forms = conjugate(lemma, [tag])[0]
+    forms = conjugate(lemma, [tag]).direct
     assert expected <= forms
     assert not excluded & forms
 
@@ -123,7 +123,7 @@ def test_japanese_conditionals_follow_confirmed_past(lemma, tag, expected, exclu
     ],
 )
 def test_japanese_affirmative_conditionals_follow_part_of_speech(lemma, tag, expected, wrong):
-    forms = conjugate(lemma, [tag])[0]
+    forms = conjugate(lemma, [tag]).direct
     if tag == "n":
         assert not forms
     else:
@@ -145,7 +145,7 @@ def test_japanese_affirmative_conditionals_follow_part_of_speech(lemma, tag, exp
     ],
 )
 def test_regular_godan_potential_is_conjugated_as_ichidan(lemma, tag, potential, polite):
-    forms = conjugate(lemma, [tag])[1]
+    forms = conjugate(lemma, [tag]).derived
     assert {potential, polite} <= forms
     assert polite + "か" not in forms
     stem = potential[:-1]
@@ -157,12 +157,12 @@ def test_regular_godan_potential_is_conjugated_as_ichidan(lemma, tag, potential,
 
 
 def test_volition_belongs_to_lexical_verbs_even_when_potential_spelling_coincides():
-    direct, derived = conjugate("開く", ["v5k"])
+    direct, derived, _ = conjugate("開く", ["v5k"])
     assert {"開きたい", "開こう", "開きましょう"} <= direct
     assert "開ける" in derived
     independent = {"開けたい", "開けよう", "開けましょう"}
     assert not derived & independent
-    assert independent <= conjugate("開ける", ["v1", "vt"])[0]
+    assert independent <= conjugate("開ける", ["v1", "vt"]).direct
 
 
 @pytest.mark.parametrize(
@@ -170,48 +170,48 @@ def test_volition_belongs_to_lexical_verbs_even_when_potential_spelling_coincide
     [("貰う", "n"), ("ある", "v5r-i"), ("くださる", "v5aru"), ("食べる", "v1"), ("予約", "vs")],
 )
 def test_potential_projection_does_not_guess_other_classes(lemma, tag):
-    assert not conjugate(lemma, [tag])[1]
+    assert not conjugate(lemma, [tag]).derived
 
 
 def test_progressive_is_excluded_only_for_the_auxiliary_itself():
-    assert "居ている" not in lookup_forms([("居る", "いる")], ["v1"], {"v1", "aux-v"})[0]
-    assert "射ている" in lookup_forms([("射る", "いる")], ["v1"], {"v1"})[0]
-    assert "上げている" in lookup_forms([("上げる", "あげる")], ["v1"], {"v1", "aux-v"})[0]
+    assert "居ている" not in lookup_forms([("居る", "いる")], ["v1"], {"v1", "aux-v"}).direct
+    assert "射ている" in lookup_forms([("射る", "いる")], ["v1"], {"v1"}).direct
+    assert "上げている" in lookup_forms([("上げる", "あげる")], ["v1"], {"v1", "aux-v"}).direct
 
 
 @pytest.mark.parametrize("lemma", ["向いている", "間に合っている", "死んでいる", "食べている"])
 def test_progressive_has_no_second_aspect_but_still_inflects(lemma):
-    forms, _ = conjugate(lemma, ["exp", "v1"])
+    forms, _, _ = conjugate(lemma, ["exp", "v1"])
     stem = lemma[:-1]
     assert {stem + "た", stem + "ます", stem + "て"} <= forms
     assert not {stem + "ている", stem + "てる"} & forms
 
 
 def test_contracted_progressive_uses_variant_evidence_not_bare_ending():
-    forms, _ = lookup_forms(
+    forms, _, _ = lookup_forms(
         [("変わってる", "かわってる"), ("変わっている", "かわっている")], ["exp", "v1"], {"v1"}
     )
     assert "変わってた" in forms and "変わってている" not in forms
     variants = [("付いている", "ついている"), ("ツイてる", "ツイてる")]
-    forms, _ = lookup_forms(variants, ["exp", "v1"], {"exp", "v1"})
+    forms, _, _ = lookup_forms(variants, ["exp", "v1"], {"exp", "v1"})
     assert "ツイてた" in forms and "ツイてている" not in forms
     for lemma in ["悔いる", "用いる", "音を立てる", "家を出る"]:
-        assert lemma[:-1] + "ている" in conjugate(lemma, ["v1"])[0]
+        assert lemma[:-1] + "ている" in conjugate(lemma, ["v1"]).direct
 
 
 def test_existential_spelling_and_godan_homophone_are_distinct():
-    forms, _ = lookup_forms([("誰かが居る", "だれかがいる")], ["exp", "v1"], {"exp", "v1"})
+    forms, _, _ = lookup_forms([("誰かが居る", "だれかがいる")], ["exp", "v1"], {"exp", "v1"})
     assert "誰かが居た" in forms and "誰かが居ている" not in forms
     assert "だれかがいている" not in forms
-    forms, _ = lookup_forms([("気に入る", "きにいる")], ["exp", "v5r"], {"exp", "v5r"})
+    forms, _, _ = lookup_forms([("気に入る", "きにいる")], ["exp", "v5r"], {"exp", "v5r"})
     assert {"気に入っている", "きにいっている"} <= forms
 
 
 def test_adjectival_suffix_is_not_an_independent_regular_form_of_an_irregular_adjective():
     spellings = [("いい", "いい")]
     tags = {"adj-ix", "suf", "adj-i"}
-    assert "よかった" in lookup_forms(spellings, ["adj-ix"], tags)[0]
-    assert not lookup_forms(spellings, ["suf", "adj-i"], tags)[0]
+    assert "よかった" in lookup_forms(spellings, ["adj-ix"], tags).direct
+    assert not lookup_forms(spellings, ["suf", "adj-i"], tags).direct
 
 
 def test_potential_alias_keeps_its_source_sense_and_lower_priority():
@@ -254,7 +254,12 @@ def test_potential_alias_keeps_its_source_sense_and_lower_priority():
 
 def test_japanese_constructions_are_linked_to_the_original_sense():
     words = []
-    for word, tag in (("ある", "v5r-i"), ("くださる", "v5aru"), ("食べる", "v1")):
+    for word, tag in (
+        ("ある", "v5r-i"),
+        ("くださる", "v5aru"),
+        ("食べる", "v1"),
+        ("さます", "v5s"),
+    ):
         words.append(
             {
                 "id": str(len(words) + 1),
@@ -277,6 +282,12 @@ def test_japanese_constructions_are_linked_to_the_original_sense():
     with closing(sqlite3.connect(":memory:")) as db:
         db.executescript(SCHEMA)
         japanese(db, BytesIO(json.dumps({"words": words}).encode()), {})
+        assert set(
+            db.execute("""
+            SELECT f.lemma, s.lemma FROM forms f JOIN senses s ON s.id=f.sense
+            WHERE f.ordinal=-2
+        """)
+        ) == {("あり", "ある"), ("くださり", "くださる"), ("食べ", "食べる"), ("さまし", "さます")}
         assert set(
             db.execute("""
             SELECT f.lemma,s.lemma FROM forms f JOIN senses s ON s.id=f.sense

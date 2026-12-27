@@ -19,7 +19,7 @@ pytestmark = pytest.mark.skipif(
 @pytest.mark.parametrize("word", ["愛する", "要する", "あいする"])
 def test_special_suru_verbs_keep_shared_forms_without_guessing_negatives(word):
     stem = word[:-2]
-    forms = conjugate(word, ["vs-s"])[0]
+    forms = conjugate(word, ["vs-s"]).direct
     assert {
         stem + ending
         for ending in (
@@ -39,9 +39,11 @@ def test_special_suru_verbs_keep_shared_forms_without_guessing_negatives(word):
 
 
 def test_ordinary_suru_and_traditional_spelling():
-    assert {"した", "して", "しない", "します"} <= conjugate("する", ["vs-i"])[0]
-    assert {"予約した", "予約しない", "予約します"} <= conjugate("予約する", ["vs-i"])[0]
-    assert {"為ます", "為ました", "為ません", "為ませんでした"} == conjugate("為る", ["vs-i"])[0]
+    assert {"した", "して", "しない", "します"} <= conjugate("する", ["vs-i"]).direct
+    assert {"予約した", "予約しない", "予約します"} <= conjugate("予約する", ["vs-i"]).direct
+    assert {"為ます", "為ました", "為ません", "為ませんでした"} == conjugate(
+        "為る", ["vs-i"]
+    ).direct
 
 
 def test_special_suru_forms_keep_the_original_sense():

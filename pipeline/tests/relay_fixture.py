@@ -11,6 +11,7 @@ from study_pipeline.lexicon import SCHEMA
 def create(path: Path):
     path.touch(exist_ok=False)
     with closing(sqlite3.connect(path)) as db, db:
+        db.execute("PRAGMA foreign_keys=ON")
         db.executescript(SCHEMA)
         db.executemany(
             "INSERT INTO senses VALUES(?,?,?,?,?)",
@@ -20,7 +21,14 @@ def create(path: Path):
                 ("ja:hurry", "ja", "急ぐ", "hurry", "いそぐ"),
             ],
         )
-        db.execute("INSERT INTO forms VALUES('急いで','いそいで','ja:hurry',0)")
+        db.executescript("""
+            INSERT INTO forms VALUES
+                ('急ぐ','いそぐ','ja:hurry',1), ('急いで','','ja:hurry',0),
+                ('間に合う','まにあう','ja:arrive',1);
+            INSERT INTO usage_hints VALUES
+                ('en:arrive','verb','',''),
+                ('ja:hurry','Godan verb','',''), ('ja:arrive','Godan verb','','');
+        """)
 
 
 if __name__ == "__main__":

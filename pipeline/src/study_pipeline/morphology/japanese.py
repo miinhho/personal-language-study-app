@@ -4,6 +4,7 @@ from collections import defaultdict
 from csv import DictReader
 from dataclasses import dataclass
 from functools import cache
+from typing import NamedTuple
 
 from ..sources import DATA, JAPANESE_MORPHOLOGY, verify
 
@@ -125,8 +126,14 @@ def potential_forms(word: str):
             yield from inflections(rule.apply(word), rule, progressive=True)
 
 
-def conjugate(word: str, tags, *, auxiliary: bool = False) -> tuple[set[str], set[str]]:
-    direct, derived = set(), set()
+class Forms(NamedTuple):
+    direct: set[str]
+    derived: set[str]
+    stems: set[str]
+
+
+def conjugate(word: str, tags, *, auxiliary: bool = False) -> Forms:
+    direct, derived, stems = set(), set(), set()
     for tag in tags:
         if not (tag.startswith("v") or tag in {"adj-i", "adj-ix"}):
             continue
@@ -139,7 +146,9 @@ def conjugate(word: str, tags, *, auxiliary: bool = False) -> tuple[set[str], se
             # Verbal nouns first acquire the auxiliary, then inflect as vs-i.
             verb = base.apply(word)
             direct.add(verb)
-            direct.update(conjugate(verb, ("vs-i",))[0])
+            inflected = conjugate(verb, ("vs-i",))
+            direct.update(inflected.direct)
+            stems.update(inflected.stems)
             continue
         if not word.endswith(base.ending):
             continue
@@ -156,20 +165,24 @@ def conjugate(word: str, tags, *, auxiliary: bool = False) -> tuple[set[str], se
             if rule.kind == POTENTIAL:
                 derived.update(potential_forms(form))
             elif rule.kind == CONTINUATIVE:
-                direct.add(form + "たい")
+                # A reading can itself end in ます (覚ます). Only the table's
+                # continuative supplies a stem, never a suffix stripped from an alias.
+                if form:
+                    stems.add(form)
+                    direct.add(form + "たい")
             else:
                 direct.update(inflections(form, rule, progressive))
-    return direct, derived
+    return Forms(direct, derived, stems)
 
 
 def lookup_forms(forms: list[tuple[str, str]], tags, entry_tags: set[str]):
     """Only expand spellings and readings permitted for this particular sense."""
     aliases = {kana for spelling, kana in forms if kana != spelling}
-    derived = set()
+    derived, stems = set(), set()
     # A regular suffix in an irregular adjective entry is bound to a
     # preceding word, not a freestanding spelling of that adjective.
     if "adj-ix" in entry_tags and "suf" in tags and "adj-i" in tags:
-        return aliases, derived
+        return Forms(aliases, derived, stems)
     # A short -teru/-deru spelling is ambiguous. Treat it as a contraction
     # only if this sense also supplies the corresponding full reading.
     blocked_readings = set()
@@ -185,7 +198,8 @@ def lookup_forms(forms: list[tuple[str, str]], tags, entry_tags: set[str]):
     for spelling, kana in forms:
         auxiliary = bool(blocked_readings) and kana.translate(HIRAGANA) in blocked_readings
         for surface in {spelling, kana}:
-            direct, potentials = conjugate(surface, tags, auxiliary=auxiliary)
-            aliases.update(direct)
-            derived.update(potentials)
-    return aliases, derived - aliases
+            inflected = conjugate(surface, tags, auxiliary=auxiliary)
+            aliases.update(inflected.direct)
+            derived.update(inflected.derived)
+            stems.update(inflected.stems)
+    return Forms(aliases, derived - aliases, stems - aliases - derived)

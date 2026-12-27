@@ -22,16 +22,20 @@ def test_source_id_and_stem_changes_drive_lookup(monkeypatch):
         "19\t1\tf\tf\t0\tだ\t\t",
     )
     monkeypatch.setattr(japanese, "paradigms", lambda: rules)
-    assert japanese.conjugate("あある", ["v-test"])[0] == {
+    assert japanese.conjugate("あある", ["v-test"]).direct == {
         "あうた",
         "あうたら",
         "あいて",
         "あいている",
         "あいてる",
     }
-    assert japanese.conjugate("甲る", ["v-test"], auxiliary=True)[0] == {"甲た", "甲たら", "乙て"}
-    assert japanese.conjugate("甲る", ["v-other", "n"]) == (set(), set())
-    assert japanese.conjugate("甲う", ["v-test"]) == (set(), set())
+    assert japanese.conjugate("甲る", ["v-test"], auxiliary=True).direct == {
+        "甲た",
+        "甲たら",
+        "乙て",
+    }
+    assert japanese.conjugate("甲る", ["v-other", "n"]) == (set(), set(), set())
+    assert japanese.conjugate("甲う", ["v-test"]) == (set(), set(), set())
 
 
 def test_table_without_citation_form_is_rejected():

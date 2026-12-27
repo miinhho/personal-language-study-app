@@ -4,7 +4,7 @@ import sqlite3
 
 import ijson
 
-from .lexicon import ALIAS, DERIVED_ALIAS, EDGE, clean, key
+from .lexicon import ALIAS, DERIVED_ALIAS, EDGE, STEM_ALIAS, clean, key
 from .morphology.japanese import lookup_forms
 
 
@@ -61,9 +61,10 @@ def japanese(db: sqlite3.Connection, stream, labels: dict[str, str]):
                     ", ".join(labels.get(tag, tag) for tag in notes),
                 ),
             )
-            aliases, derived = lookup_forms(forms, tags, entry_tags)
-            db.executemany(ALIAS, ((form, sid) for form in sorted(aliases)))
-            db.executemany(DERIVED_ALIAS, ((form, sid) for form in sorted(derived)))
+            lookup = lookup_forms(forms, tags, entry_tags)
+            db.executemany(ALIAS, ((form, sid) for form in sorted(lookup.direct)))
+            db.executemany(DERIVED_ALIAS, ((form, sid) for form in sorted(lookup.derived)))
+            db.executemany(STEM_ALIAS, ((form, sid) for form in sorted(lookup.stems)))
             for kind in ("related", "antonym"):
                 for ref in sense[kind]:
                     ordinal = ref[-1] if isinstance(ref[-1], int) else None
