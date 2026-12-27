@@ -27,6 +27,53 @@ func dailyPass(ctx context.Context, db *sql.DB, lexicon, lang string, source gen
 	return err
 }
 
+func TestClockRollbackReportsClosedDayWithoutRepublishing(t *testing.T) {
+	ctx := t.Context()
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	a := &serverAdapter{lang: "en"}
+	lex := soakLexicon(t)
+	first := maintenanceSource(db, "en", 3, a.generate, dayClock(0))
+	if err := dailyPass(ctx, db, lex, "en", first); !errors.Is(err, errDailyCalls) {
+		t.Fatal(err)
+	}
+	// Skip day 1 and leave day 2 with its own pending review.
+	next := maintenanceSource(db, "en", 1, a.generate, dayClock(2))
+	if err := dailyPass(ctx, db, lex, "en", next); !errors.Is(err, errDailyCalls) {
+		t.Fatal(err)
+	}
+	pending, err := publication.PendingReview(ctx, db, "en")
+	if err != nil || pending == "" {
+		t.Fatal(pending, err)
+	}
+	const progress = "1/3 published, 2 remaining, ACP calls=3 (closed)"
+	status, err := dailyStatus(ctx, db, "en", testDay(0).Format(time.DateOnly))
+	if err != nil || !strings.Contains(status, progress) {
+		t.Fatal(status, err)
+	}
+	retry := maintenanceSource(db, "en", 40, a.generate, dayClock(0))
+	if err := dailyPass(ctx, db, "missing.sqlite", "en", retry); !errors.Is(err, errIncomplete) || !strings.Contains(err.Error(), progress) {
+		t.Fatalf("closed plan should still report its shortfall: %v", err)
+	}
+	// Even a caller bypassing the command's quota preflight cannot reopen it.
+	if err := retry.Daily(ctx, db, nil, "en"); err != nil {
+		t.Fatal(err)
+	}
+	status, err = dailyStatus(ctx, db, "en", testDay(1).Format(time.DateOnly))
+	if err != nil || !strings.Contains(status, "closed without a plan") {
+		t.Fatal(status, err)
+	}
+	if got, err := publication.PendingReview(ctx, db, "en"); err != nil || got != pending {
+		t.Fatal("rollback disturbed later work", got, err)
+	}
+	if a.productions != 3 || a.reviews != 1 {
+		t.Fatalf("rollback invoked the adapter: %+v", a)
+	}
+}
+
 func TestMidnightBetweenQuotaAndGenerationDoesNotStartTomorrow(t *testing.T) {
 	ctx := t.Context()
 	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))

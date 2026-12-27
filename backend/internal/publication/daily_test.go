@@ -122,8 +122,11 @@ func TestDayPolicyAndPlanAreStableAcrossLateEventsAndRestart(t *testing.T) {
 	if err := copyDB.QueryRow("SELECT count(*) FROM archived_reviews WHERE lang='en'").Scan(&archived); err != nil || archived != 1 {
 		t.Fatal(archived, err)
 	}
-	if back, err := StartDay(ctx, copyDB, "en", day, "new", rows); err != nil || back == nil || len(back.Assignments) > 0 {
+	if back, err := StartDay(ctx, copyDB, "en", day, "new", rows); err != nil || back == nil || !back.Closed || !slices.Equal(back.Assignments, []string{first}) {
 		t.Fatal(back, err)
+	}
+	if quota, err := DailyQuota(ctx, copyDB, "en", day); err != nil || quota != 0 {
+		t.Fatal("reopened a closed plan", quota, err)
 	}
 }
 

@@ -90,7 +90,7 @@ func (s Publisher) DailyForDay(ctx context.Context, db, lex *sql.DB, lang, day s
 			}
 		}
 		remaining := len(plan.Assignments) - plan.Published
-		if remaining == 0 {
+		if plan.Closed || remaining == 0 {
 			return nil
 		}
 		// An import can temporarily fill the shelf. Keep the original plan

@@ -60,13 +60,20 @@ func maintenanceSource(db *sql.DB, lang string, dailyCalls int, generate generat
 }
 
 func dailyProgress(ctx context.Context, db *sql.DB, lang string, plan *publication.DayPlan) (string, error) {
+	if plan.Closed && plan.Assignments == nil {
+		return fmt.Sprintf("%s daily for %s: closed without a plan", plan.Day, lang), nil
+	}
 	calls, err := publication.DailyCallsForDay(ctx, db, lang, plan.Day)
 	if err != nil {
 		return "", err
 	}
 	planned := len(plan.Assignments)
-	return fmt.Sprintf("%s daily for %s: %d/%d published, %d remaining, ACP calls=%d",
-		plan.Day, lang, plan.Published, planned, planned-plan.Published, calls), nil
+	status := fmt.Sprintf("%s daily for %s: %d/%d published, %d remaining, ACP calls=%d",
+		plan.Day, lang, plan.Published, planned, planned-plan.Published, calls)
+	if plan.Closed {
+		status += " (closed)"
+	}
+	return status, nil
 }
 
 // Return the date actually checked so status and retries refer to that same day.

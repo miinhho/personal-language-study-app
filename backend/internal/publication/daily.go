@@ -14,19 +14,22 @@ import (
 
 // A plan freezes the policy and set of assignments for one local day.
 // Assignments[:Published] are complete. The remaining suffix is a work queue.
+// A later plan closes this date. Closed dates with no plan have nil assignments,
+// distinct from a recorded zero target (an empty array).
 type DayPlan struct {
 	Day                 string
 	Daily, UnreadLimit  int
 	Assignments         []string
 	Published, Failures int
+	Closed              bool
 }
 
 type dayReader interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
-// DailyPlan returns nil until the first plan is committed. A clock rollback
-// cannot reopen a previous day, even if it had unfinished assignments.
+// DailyPlan returns the requested date's record, or nil if planning can start.
+// A clock rollback cannot reopen a previous day or erase its progress.
 func DailyPlan(ctx context.Context, db *sql.DB, lang, day string) (*DayPlan, error) {
 	return readPlan(ctx, db, lang, day)
 }
@@ -37,20 +40,20 @@ func readPlan(ctx context.Context, q dayReader, lang, day string) (*DayPlan, err
 	}
 	var plan DayPlan
 	var assignments string
-	err := q.QueryRowContext(ctx, `SELECT day,daily,unread_limit,assignments,published,failures
-        FROM daily_plans WHERE lang=? ORDER BY day DESC LIMIT 1`, lang).
-		Scan(&plan.Day, &plan.Daily, &plan.UnreadLimit, &assignments, &plan.Published, &plan.Failures)
+	// Read progress and eligibility in the same snapshot. If no row matches
+	// exactly, the next row (if any) proves this date was skipped.
+	err := q.QueryRowContext(ctx, `SELECT day,daily,unread_limit,assignments,published,failures,
+        EXISTS(SELECT 1 FROM daily_plans WHERE lang=?1 AND day>?2)
+        FROM daily_plans WHERE lang=?1 AND day>=?2 ORDER BY day LIMIT 1`, lang, day).
+		Scan(&plan.Day, &plan.Daily, &plan.UnreadLimit, &assignments, &plan.Published, &plan.Failures, &plan.Closed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	if plan.Day < day {
-		return nil, nil
-	}
 	if plan.Day > day {
-		return &DayPlan{Day: day, UnreadLimit: plan.UnreadLimit, Assignments: []string{}}, nil
+		return &DayPlan{Day: day, Closed: true}, nil
 	}
 	if err := json.Unmarshal([]byte(assignments), &plan.Assignments); err != nil {
 		return nil, err
@@ -96,6 +99,9 @@ func DailyQuota(ctx context.Context, db *sql.DB, lang, day string) (int, error) 
 		return 0, err
 	}
 	if plan != nil {
+		if plan.Closed {
+			return 0, nil
+		}
 		return availableSlots(ctx, db, lang, len(plan.Assignments)-plan.Published, plan.UnreadLimit)
 	}
 	daily, limit, err := effectivePolicy(ctx, db, lang, day)
@@ -186,7 +192,7 @@ func FinishSlot(ctx context.Context, db *sql.DB, lang, day, owner, payload strin
 	if err != nil {
 		return false, err
 	}
-	if plan == nil || plan.Published != slot || slot >= len(plan.Assignments) {
+	if plan == nil || plan.Closed || plan.Published != slot || slot >= len(plan.Assignments) {
 		return false, errors.New("daily slot is no longer active")
 	}
 	if err := consumeGeneration(ctx, tx, lang, owner); err != nil {
