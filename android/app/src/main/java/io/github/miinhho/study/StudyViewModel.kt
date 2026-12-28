@@ -14,6 +14,7 @@ import io.github.miinhho.study.data.StudyRepository
 import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.GenerationSettings
 import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.ThemeMode
 import java.io.IOException
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -46,6 +47,7 @@ class StudyViewModel @Inject constructor(
 ) : ViewModel() {
     private val store = context.preferences
     private val language = stringPreferencesKey("language")
+    private val themeKey = stringPreferencesKey("theme")
     private val json = Json { ignoreUnknownKeys = true }
     private val notices = MutableSharedFlow<String>(extraBufferCapacity = 1)
     val messages = notices.asSharedFlow()
@@ -66,9 +68,12 @@ class StudyViewModel @Inject constructor(
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val state = preferences.map { it[language] ?: "en" }.distinctUntilChanged().flatMapLatest { lang ->
         val key = stringPreferencesKey(lang)
-        val settings = preferences.map { settings(it[key]) }.distinctUntilChanged()
-        combine(repository.observe(lang), settings, clock) { data, config, now ->
-            data.copy(settings = config, now = maxOf(now, System.currentTimeMillis()))
+        val config = preferences.map { prefs ->
+            val theme = ThemeMode.entries.firstOrNull { it.name == prefs[themeKey] } ?: ThemeMode.SYSTEM
+            settings(prefs[key]) to theme
+        }.distinctUntilChanged()
+        combine(repository.observe(lang), config, clock) { data, (settings, theme), now ->
+            data.copy(settings = settings, theme = theme, now = maxOf(now, System.currentTimeMillis()))
         }
     }.onEach {
         readFailed.value = false
@@ -92,6 +97,8 @@ class StudyViewModel @Inject constructor(
     }
 
     fun select(lang: String) = update { store.edit { it[language] = lang } }
+
+    fun selectTheme(mode: ThemeMode) = update { store.edit { it[themeKey] = mode.name } }
 
     fun change(lang: String, transform: Settings.() -> Settings) = update {
         val key = stringPreferencesKey(lang)

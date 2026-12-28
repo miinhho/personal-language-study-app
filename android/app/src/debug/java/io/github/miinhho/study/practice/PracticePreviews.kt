@@ -60,10 +60,12 @@ private fun PracticeSample(state: StudyState) {
     }
 }
 
+@Preview(name = "일본어 다크", widthDp = 380, heightDp = 724, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
 @Preview(name = "추천 실습", widthDp = 380, heightDp = 724)
 @Composable
 private fun JapanesePractice() = PracticeSample(practiceSample("ja"))
 
+@Preview(name = "영어 다크", widthDp = 380, heightDp = 724, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
 @Preview(name = "실습 한 개", widthDp = 380, heightDp = 724)
 @Composable
 private fun EnglishPractice() {

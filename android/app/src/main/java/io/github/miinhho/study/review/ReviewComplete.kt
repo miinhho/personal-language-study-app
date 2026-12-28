@@ -22,7 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
@@ -62,6 +61,7 @@ private fun CheckedCards(reduceMotion: Boolean) {
     LaunchedEffect(still) {
         if (!still) time.animateTo(1f, tween(1000, easing = LinearEasing))
     }
+    val checkInk = MaterialTheme.colorScheme.onPrimary
     val accent = MaterialTheme.colorScheme.primary
     val pale = MaterialTheme.colorScheme.secondaryContainer
     Canvas(Modifier.size(199.dp)) {
@@ -84,15 +84,15 @@ private fun CheckedCards(reduceMotion: Boolean) {
             }
             translate(0f, 25 * spread) {
                 drawRoundRect(accent, center - Offset(46f, 56f), Size(92f, 113f), CornerRadius(16f))
-                val ink = Color.White.copy(alpha = 0.4f)
+                val ink = checkInk.copy(alpha = 0.4f)
                 drawLine(ink, center - Offset(28f, 39f), center - Offset(8f, 39f), 3.5f, StrokeCap.Round)
                 drawLine(ink, center + Offset(-14f, 40f), center + Offset(14f, 40f), 3.5f, StrokeCap.Round)
                 if (check > 0f) {
                     val start = center - Offset(26f, 1f)
                     val bend = start + Offset(18f, 18f) * (check * 3).coerceAtMost(1f)
                     val end = bend + Offset(33f, -34f) * ((check * 3 - 1) / 2).coerceAtLeast(0f)
-                    drawLine(Color.White, start, bend, 7.5f, StrokeCap.Round)
-                    drawLine(Color.White, bend, end, 7.5f, StrokeCap.Round)
+                    drawLine(checkInk, start, bend, 7.5f, StrokeCap.Round)
+                    drawLine(checkInk, bend, end, 7.5f, StrokeCap.Round)
                 }
             }
         }

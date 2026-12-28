@@ -7,7 +7,7 @@ import io.github.miinhho.study.model.expressions
 import java.text.BreakIterator
 import java.util.Locale
 
-private val longestFirst = compareByDescending<Usage> { it.end - it.start }.thenBy { it.start }
+private val shortestFirst = compareBy<Usage> { it.end - it.start }.thenBy { it.start }
 
 // An explicit sentence selection always keeps its translation, even when
 // a dictionary entry or a shorter chunk spans the same words.
@@ -23,15 +23,30 @@ private fun Practice.manualUsage(line: Int, start: Int, end: Int): Usage {
 internal fun Practice.tapSource(line: Int, offset: Int): Source? {
     val item = lines[line]
     if (offset !in item.text.indices) return null
-    item.expressions.filter { offset in it.start until it.end }.minWithOrNull(longestFirst)
+    item.uses.firstOrNull { offset in it.start until it.end }
         ?.let { return Source(id, line, it) }
-    val iterator = BreakIterator.getWordInstance(Locale.forLanguageTag(lang))
+    val locale = Locale.forLanguageTag(lang)
+    val chunk = item.chunks.filter { offset in it.start until it.end }.minWithOrNull(shortestFirst)
+    if (chunk != null && !chunk.coversSentence(item.text, offset, locale)) return Source(id, line, chunk)
+
+    val iterator = BreakIterator.getWordInstance(locale)
     iterator.setText(item.text)
     val end = iterator.following(offset)
     if (end == BreakIterator.DONE) return null
     val start = iterator.previous()
     if (start < 0 || !item.text.substring(start, end).codePoints().anyMatch(Character::isLetterOrDigit)) return null
     return rangeSource(line, start, end)
+}
+
+// Older dialogues sometimes have only one card for an entire sentence.
+// Leave that card in the alternatives while the tap selects the word.
+private fun Usage.coversSentence(text: String, offset: Int, locale: Locale): Boolean {
+    val sentences = BreakIterator.getSentenceInstance(locale)
+    sentences.setText(text)
+    val right = sentences.following(offset)
+    val left = sentences.previous()
+    return (start <= left || text.substring(left, start).isBlank()) &&
+        (end >= right || text.substring(end, right).withoutTerminator().isEmpty())
 }
 
 internal fun Practice.rangeSource(line: Int, start: Int, end: Int): Source? {
@@ -57,4 +72,4 @@ private fun String.withoutTerminator() = trimEnd { it.isWhitespace() || it in ".
 internal fun Practice.alternatives(source: Source): List<Source> =
     lines[source.line].expressions.filter {
         it != source.usage && it.start < source.usage.end && source.usage.start < it.end
-    }.sortedWith(longestFirst).map { Source(id, source.line, it) }
+    }.sortedWith(shortestFirst).map { Source(id, source.line, it) }

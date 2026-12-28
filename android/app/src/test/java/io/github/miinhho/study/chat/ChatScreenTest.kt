@@ -170,10 +170,26 @@ class ChatScreenTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun tapOnRightHalfOfFirstKanjiKeepsOriginalWordRange() {
+        val bag = Usage(0, 2, "荷物", "荷物", "bag", "짐")
+        val line = Line(false, "荷物です。", "짐입니다.", listOf(bag), "にもつです。")
+        show(sample = practice.copy(lines = listOf(line, practice.lines.last())))
+        val original = ui.onNodeWithText("です。", substring = true)
+        val layouts = mutableListOf<TextLayoutResult>()
+        original.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val glyph = layouts.single().getBoundingBox(0)
+        original.performTouchInput { click(glyph.center.copy(x = glyph.right - glyph.width / 4)) }
+        ui.onNodeWithText("짐").assertExists()
+        ui.runOnIdle { assertEquals(listOf(Source("train", 0, bag)), lookups) }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun tapSelectsTheDictionaryFormAndFolderAssignmentIsOptional() {
         show()
         ui.onNodeWithText("はい。").assertDoesNotExist()
-        ui.onNodeWithText("いそいで！").assertExists()
+        // The reading is drawn over the kanji without a separate kana row.
+        ui.onNodeWithText("いそいで！").assertDoesNotExist()
         val original = ui.onNodeWithText("急いで！")
         val layouts = mutableListOf<TextLayoutResult>()
         original.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }

@@ -31,6 +31,7 @@ import io.github.miinhho.study.books.BookSearch
 import io.github.miinhho.study.model.GenerationSettings
 import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.StudyState
+import io.github.miinhho.study.model.ThemeMode
 import io.github.miinhho.study.practice.PracticeSearch
 
 private const val generationTiming = "내일부터 PC가 동기화 후 처음 세우는 계획에 반영돼요."
@@ -45,11 +46,33 @@ fun SettingsScreen(
     connect: () -> Unit,
     setupUid: String? = null,
     canConnect: Boolean = true,
+    changeTheme: (ThemeMode) -> Unit = {},
 ) {
     val config = state.settings
     Column(Modifier.fillMaxSize()) {
         TopBar("학습 설정", back)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 21.dp)) {
+            Section("앱 테마")
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                ThemeMode.entries.forEachIndexed { index, mode ->
+                    SegmentedButton(
+                        selected = state.theme == mode,
+                        onClick = { changeTheme(mode) },
+                        shape = SegmentedButtonDefaults.itemShape(index, ThemeMode.entries.size),
+                        icon = {},
+                        colors = SegmentedButtonDefaults.colors(
+                            activeContainerColor = MaterialTheme.colorScheme.primary,
+                            activeContentColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
+                    ) {
+                        Text(when (mode) {
+                            ThemeMode.SYSTEM -> "시스템"
+                            ThemeMode.LIGHT -> "라이트"
+                            ThemeMode.DARK -> "다크"
+                        })
+                    }
+                }
+            }
             Section("새 실습")
             Text(
                 "새 실습이 한도에 가까우면 하루 목표보다 적게 만들어요. $generationTiming",

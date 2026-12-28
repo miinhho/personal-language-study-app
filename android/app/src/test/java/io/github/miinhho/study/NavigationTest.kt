@@ -31,6 +31,7 @@ import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.StudyState
+import io.github.miinhho.study.model.ThemeMode
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.ui.SearchScreen
 import io.github.miinhho.study.ui.SettingsScreen
@@ -38,6 +39,7 @@ import io.github.miinhho.study.ui.StudyTheme
 import java.io.File
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -255,6 +257,40 @@ class NavigationTest {
             ui.runOnIdle { state.value = StudyState(lang = "ja") }
             ui.onNodeWithText("JA").assertIsSelected()
             ui.onNodeWithText("전체 탐색").assertExists()
+        } finally {
+            model.viewModelScope.cancel()
+            db.close()
+        }
+    }
+
+    @Test
+    fun themeAppliesToBothLanguagesAfterRestart() {
+        val context = RuntimeEnvironment.getApplication()
+        val db = Room.inMemoryDatabaseBuilder(context, StudyDatabase::class.java).build()
+        val repo = StudyRepository(db)
+        val model = StudyViewModel(context, repo)
+        try {
+            ui.setContent { StudyRoot(model) {} }
+            ui.waitUntil(10_000) { ui.runOnIdle { model.state.value != null } }
+            ui.onNodeWithContentDescription("설정").performClick()
+            ui.onNodeWithText("시스템").assertIsSelected()
+            ui.onNodeWithText("다크").performClick()
+            ui.waitUntil(10_000) { ui.runOnIdle { model.state.value?.theme == ThemeMode.DARK } }
+            ui.onNodeWithText("다크").assertIsSelected()
+            ui.onNodeWithContentDescription("뒤로").performClick()
+            ui.onNodeWithText("JA").performClick()
+            ui.waitUntil(10_000) { ui.runOnIdle { model.state.value?.lang == "ja" } }
+            val restored = StudyViewModel(context, repo)
+            try {
+                val observation = restored.state.launchIn(restored.viewModelScope)
+                ui.waitUntil(10_000) { ui.runOnIdle { restored.state.value != null } }
+                val state = checkNotNull(restored.state.value)
+                observation.cancel()
+                org.junit.Assert.assertEquals("ja", state.lang)
+                org.junit.Assert.assertEquals(ThemeMode.DARK, state.theme)
+            } finally {
+                restored.viewModelScope.cancel()
+            }
         } finally {
             model.viewModelScope.cancel()
             db.close()

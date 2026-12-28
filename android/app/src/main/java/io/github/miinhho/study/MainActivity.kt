@@ -2,10 +2,12 @@ package io.github.miinhho.study
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.animation.*
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -14,6 +16,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -30,6 +33,7 @@ import io.github.miinhho.study.books.WordSheet
 import io.github.miinhho.study.chat.ChatScreen
 import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.StudyState
+import io.github.miinhho.study.model.ThemeMode
 import io.github.miinhho.study.practice.BrowseScreen
 import io.github.miinhho.study.practice.PracticeScreen
 import io.github.miinhho.study.review.ReviewScreen
@@ -67,7 +71,21 @@ internal fun StudyRoot(model: StudyViewModel, connect: () -> Unit) {
     val data by model.state.collectAsStateWithLifecycle()
     val storageUnavailable by model.storageUnavailable.collectAsStateWithLifecycle()
     val state = data
-    StudyTheme(state?.lang ?: "en") {
+    val dark = when (state?.theme) {
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+        else -> isSystemInDarkTheme()
+    }
+    val window = LocalActivity.current?.window
+    LaunchedEffect(window, dark) {
+        if (window != null) {
+            WindowCompat.getInsetsController(window, window.decorView).apply {
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !dark
+            }
+        }
+    }
+    StudyTheme(state?.lang ?: "en", dark) {
         Box(Modifier.fillMaxSize().safeDrawingPadding()) {
             when {
                 storageUnavailable -> Text(
@@ -197,7 +215,7 @@ internal fun StudyApp(state: StudyState, model: StudyViewModel, connect: () -> U
                         val setupUid by Sync.setupUid.collectAsStateWithLifecycle()
                         SettingsScreen(
                             state, status, ::back, ::configure, model::submitGeneration, connect, setupUid,
-                            canConnect = Sync.canConnect,
+                            canConnect = Sync.canConnect, changeTheme = model::selectTheme,
                         )
                     }
                 }

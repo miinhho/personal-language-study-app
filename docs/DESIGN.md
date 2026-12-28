@@ -32,6 +32,30 @@ colors:
     heat-1: "#F6DFD0"
     heat-2: "#EDB89D"
     heat-3: "#D9825E"
+  en-dark:
+    background: "#10151C"
+    ink: "#E4EAF2"
+    muted: "#B8C4D2"
+    primary: "#9BCBFF"
+    on-primary: "#082E52"
+    mine: "#193D61"
+    on-mine: "#D7EBFF"
+    partner: "#25313D"
+    selection: "#345D80"
+    panel: "#1C242E"
+    divider: "#3A495A"
+  ja-dark:
+    background: "#191412"
+    ink: "#F5E8E1"
+    muted: "#D2C0B9"
+    primary: "#FFB39B"
+    on-primary: "#541E10"
+    mine: "#642F21"
+    on-mine: "#FFDFD5"
+    partner: "#372D29"
+    selection: "#854732"
+    panel: "#2A211E"
+    divider: "#53413B"
 typography:
   page:
     fontFamily: sans-serif
@@ -64,7 +88,12 @@ typography:
     fontFamily: sans-serif
     fontSize: 18px
     fontWeight: 500
-    lineHeight: 31px
+    lineHeight: 28px
+  dialogue-ja-ruby:
+    fontFamily: sans-serif
+    fontSize: 18px
+    fontWeight: 500
+    lineHeight: 37px
   translation:
     fontFamily: sans-serif
     fontSize: 13px
@@ -184,13 +213,13 @@ components:
 
 ## Colors
 
-밝은 바탕에 영어는 파란색, 일본어는 적갈색을 쓴다. 언어 선택에는 항상 EN 또는 JA를 함께 표시한다. `primary`는 선택한 언어, 재생, 수집, 복습처럼 현재 할 수 있는 행동을 알린다. 본문은 `ink`, 보조 설명은 `muted`, 반복 행의 경계는 `divider`다.
+라이트 모드에서 영어는 파란색, 일본어는 적갈색을 쓴다. 다크 모드에서는 각각 짙은 남색과 갈색 바탕에 밝은 파란색과 살구색을 쓴다. 구성 요소의 기본 배색은 라이트 기준이다. 다크에서는 같은 역할의 `en-dark` 또는 `ja-dark` 색을 적용하고 강조색 위의 글자와 아이콘에는 `on-primary`를 쓴다. 언어 선택에는 항상 EN 또는 JA를 함께 표시한다. `primary`는 선택한 언어, 재생, 수집, 복습처럼 현재 할 수 있는 행동을 알린다. 본문은 `ink`, 보조 설명은 `muted`, 반복 행의 경계는 `divider`다.
 
 내 발화에는 `mine`과 `on-mine`을 짝지어 쓰고 상대 발화에는 `partner`와 `ink`를 쓴다. 일본어 내 발화의 작은 독음도 `on-mine`을 쓴다. 선택한 구간에만 `selection` 배경을 넣어 원문에서 읽던 위치가 보이게 한다.
 
 ## Typography
 
-Android 시스템 글꼴을 쓰고 학습 원문과 기본형에 해당 언어를 지정한다. 한국어 기본형 안내와 일본어 표제어가 한 줄에 있으면 표제어에만 일본어를 적용한다. 일본어는 행간을 넓히고 독음은 원문 위에 별도 행으로 둔다. 번역은 원문보다 작게 같은 말풍선에 놓는다.
+Android 시스템 글꼴을 쓰고 학습 원문과 기본형에 해당 언어를 지정한다. 한국어 기본형 안내와 일본어 표제어가 한 줄에 있으면 표제어에만 일본어를 적용한다. 일본어 대화에서 후리가나가 있는 발화는 행간을 37sp로 넓힌다. 한자나 숫자 묶음의 바로 위에 9sp로 읽기를 가운데 정렬하고, 가나만 있는 부분은 그대로 둔다. 번역은 원문보다 작게 같은 말풍선에 놓는다.
 
 표지의 한국어 제목은 단어 단위로 줄바꿈하고 세 줄을 넘으면 줄인다. 접근성 이름에는 전체 제목을 남긴다. 대화 본문과 복습 예문은 잘라내지 않는다.
 
@@ -220,7 +249,7 @@ Android 시스템 글꼴을 쓰고 학습 원문과 기본형에 해당 언어�
 
 - [실습 표지](../android/app/src/main/java/io/github/miinhho/study/practice/PracticeScreen.kt)는 왼쪽에 분류·제목·시작 화살표, 오른쪽 아래에 [활동별 고정 그림](../contracts/category-covers.json)을 둔다. 언어별 색을 적용하고 모르는 분류는 말풍선으로 나타낸다.
 - [대화](../android/app/src/main/java/io/github/miinhho/study/chat/ChatContent.kt)는 왼쪽 상대방과 오른쪽 내 역할을 정렬과 색으로 구별한다. 현재 재생 중인 발화에만 파형과 가는 윤곽을 쓴다.
-- [최근 수집과 달력](../android/app/src/main/java/io/github/miinhho/study/books/Calendar.kt)은 수집 0건에 `divider`, 1~3건에 해당 단계의 `heat` 색, 4건 이상에 `primary`를 쓴다. 가장 진한 칸의 숫자는 흰색이다. 선택은 테두리, 오늘은 밑줄, 수집 없이 공부한 날은 점으로 구분한다.
+- [최근 수집과 달력](../android/app/src/main/java/io/github/miinhho/study/books/Calendar.kt)은 수집 0~4건을 다섯 단계로 표시하고 4건 이상은 같은 색을 쓴다. 수집량이 많을수록 라이트에서는 진해지고 다크에서는 밝아진다. 어두운 칸에는 흰 숫자, 밝은 칸에는 검은 숫자를 놓는다. 선택은 테두리, 오늘은 밑줄, 수집 없이 공부한 날은 점으로 구분한다.
 - [복습](../android/app/src/main/java/io/github/miinhho/study/review/ReviewScreen.kt)은 표현을 가운데 크게 놓는다. 정답을 펼치면 문맥 뜻과 실제 발화가 이어지고, 예문 안의 해당 구간을 굵은 언어색으로 강조한다.
 
 ## Do's and Don'ts

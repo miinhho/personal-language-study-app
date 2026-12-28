@@ -213,17 +213,11 @@ private fun Bubble(
                 if (hidden) {
                     TextButton({ revealed = true }) { Text("•••　대사 보기") }
                 } else {
-                    if (practice.lang == "ja" && settings.furigana && line.reading.isNotBlank()) {
-                        Text(
-                            line.reading,
-                            style = MaterialTheme.typography.labelSmall.copy(localeList = LocaleList("ja")),
-                            color = if (mine) colors.onPrimaryContainer else colors.onSurfaceVariant,
-                        )
-                    }
-                    OriginalText(practice, index, selected) { action(ChatAction.Select(it)) }
+                    OriginalText(practice, index, selected, settings.furigana) { action(ChatAction.Select(it)) }
                     if (settings.translation) {
                         Text(
-                            line.translation, Modifier.padding(top = 5.dp), colors.onSurface.copy(alpha = .76f),
+                            line.translation, Modifier.padding(top = 5.dp),
+                            color = if (mine) colors.onPrimaryContainer else colors.onSurfaceVariant,
                             fontSize = 13.sp, lineHeight = 21.sp,
                         )
                     }

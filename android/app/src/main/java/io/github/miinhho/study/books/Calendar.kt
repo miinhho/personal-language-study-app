@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -44,10 +45,26 @@ private val jaHeat = listOf(
 )
 private val dateLabel = DateTimeFormatter.ofPattern("yyyy년 M월 d일 EEEE", Locale.KOREAN)
 
-private fun heat(lang: String, count: Int) = (if (lang == "ja") jaHeat else enHeat)[count.coerceAtMost(4)]
+private val enNightHeat = listOf(
+    Color(0xFF25303B), Color(0xFF284568), Color(0xFF34608A), Color(0xFF70A6D6), Color(0xFFABD6FF),
+)
+private val jaNightHeat = listOf(
+    Color(0xFF392F2C), Color(0xFF59382F), Color(0xFF814A37), Color(0xFFE48A68), Color(0xFFFFBF9B),
+)
+
+@Composable
+private fun heatPalette(lang: String): List<Color> {
+    val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
+    return if (lang == "ja") {
+        if (dark) jaNightHeat else jaHeat
+    } else {
+        if (dark) enNightHeat else enHeat
+    }
+}
 
 @Composable
 internal fun RecentHeatmap(lang: String, today: LocalDate, counts: Map<String, Int>, calendar: () -> Unit) {
+    val colors = heatPalette(lang)
     val weeks = remember(today) { recentWeeks(today) }
     val months = remember(weeks, today) { weeks.flatten().filter { it <= today }.map { it.monthValue }.distinct() }
     // Keep individual date descriptions separate instead of merging 126
@@ -73,7 +90,7 @@ internal fun RecentHeatmap(lang: String, today: LocalDate, counts: Map<String, I
                         } else {
                             val count = counts[date.toString()] ?: 0
                             Box(
-                                cell.background(heat(lang, count), RoundedCornerShape(3.dp))
+                                cell.background(colors[count.coerceAtMost(4)], RoundedCornerShape(3.dp))
                                     .semantics { contentDescription = "${date.format(dateLabel)} 수집 ${count}개" },
                             )
                         }
@@ -176,6 +193,7 @@ private fun MonthGrid(
     studyDays: Set<String>,
     select: (LocalDate) -> Unit,
 ) {
+    val colors = heatPalette(lang)
     val month = YearMonth.from(day)
     val rows = remember(month) { monthRows(month) }
     Row(
@@ -209,6 +227,7 @@ private fun MonthGrid(
                         Spacer(Modifier.weight(1f))
                     } else {
                         val count = counts[date.toString()] ?: 0
+                        val fill = colors[count.coerceAtMost(4)]
                         val studied = date.toString() in studyDays
                         val description = "${date.format(dateLabel)} 수집 ${count}개" +
                             if (studied) ", 학습 기록 있음" else ""
@@ -220,12 +239,12 @@ private fun MonthGrid(
                             Modifier.weight(1f).alpha(if (date > today) .28f else 1f)
                                 .selectable(day == date, enabled = date <= today, role = Role.Button) { select(date) }
                                 .semantics { contentDescription = description }
-                                .then(outline).heightIn(min = 36.dp).background(heat(lang, count), shape),
+                                .then(outline).heightIn(min = 36.dp).background(fill, shape),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 date.dayOfMonth.toString(), fontSize = 13.sp,
-                                color = if (count >= 4) Color.White else MaterialTheme.colorScheme.onSurface,
+                                color = if (fill.luminance() < .18f) Color.White else Color.Black,
                                 fontWeight = if (date == today) FontWeight.Bold else FontWeight.Medium,
                                 textDecoration = if (date == today) TextDecoration.Underline else null,
                             )

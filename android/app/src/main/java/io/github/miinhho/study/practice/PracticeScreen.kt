@@ -54,6 +54,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -162,7 +164,7 @@ fun PracticeScreen(state: StudyState, open: (String) -> Unit, settings: () -> Un
                         onClick = { browse(name, 0) },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(17.dp),
-                        color = Color.White,
+                        color = palette.surfaceContainerLowest,
                         border = BorderStroke(1.dp, palette.outlineVariant),
                     ) {
                         Column(
@@ -206,7 +208,7 @@ private val insideKoreanWord = Regex("(?<=[가-힣])(?=[가-힣])")
 @Composable
 internal fun Cover(practice: Practice, open: () -> Unit) {
     val scene = practice.coverScene()
-    val (background, ink) = when (scene.motif) {
+    val (pastel, deep) = when (scene.motif) {
         CoverMotif.HOME, CoverMotif.FRIENDS -> Color(0xFFE0EADF) to Color(0xFF234F40)
         CoverMotif.COFFEE, CoverMotif.MEAL -> Color(0xFFEEE1C8) to Color(0xFF66512B)
         CoverMotif.WORK, CoverMotif.STUDY -> Color(0xFFDFE5F3) to Color(0xFF334B72)
@@ -214,10 +216,13 @@ internal fun Cover(practice: Practice, open: () -> Unit) {
         CoverMotif.SERVICES -> Color(0xFFDCEBE8) to Color(0xFF315D58)
         else -> if (scene.japanese) Color(0xFFF6DFCE) to Color(0xFF6A3025) else Color(0xFFDCE9F7) to Color(0xFF17385E)
     }
+    val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
+    val background = if (dark) lerp(MaterialTheme.colorScheme.surface, deep, .58f) else pastel
+    val ink = if (dark) pastel else deep
     Surface(onClick = open, color = background, contentColor = ink, shape = RoundedCornerShape(23.dp)) {
         Box(Modifier.fillMaxWidth().heightIn(min = 192.dp)) {
             PracticeIllustration(
-                scene, ink,
+                scene, deep,
                 Modifier.align(Alignment.BottomEnd).fillMaxWidth(.6f).offset(x = 16.dp, y = 3.dp),
             )
             Column(Modifier.fillMaxWidth(.56f).heightIn(min = 192.dp).padding(start = 20.dp, top = 20.dp, bottom = 20.dp)) {
@@ -241,16 +246,16 @@ internal fun Cover(practice: Practice, open: () -> Unit) {
                 )
                 Spacer(Modifier.weight(1f))
                 Spacer(Modifier.height(15.dp))
-                StartArrow(ink)
+                StartArrow(ink, background)
             }
         }
     }
 }
 
 @Composable
-internal fun StartArrow(ink: Color) {
+internal fun StartArrow(ink: Color, foreground: Color = MaterialTheme.colorScheme.onPrimary) {
     Box(Modifier.size(40.dp).background(ink, CircleShape), contentAlignment = Alignment.Center) {
-        Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(19.dp), Color.White)
+        Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(19.dp), foreground)
     }
 }
 

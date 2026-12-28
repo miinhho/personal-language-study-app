@@ -1,6 +1,7 @@
 package io.github.miinhho.study.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -48,6 +49,33 @@ private fun palette(ja: Boolean): ColorScheme {
     )
 }
 
+private fun nightPalette(ja: Boolean): ColorScheme {
+    fun tone(en: Long, jp: Long) = Color(if (ja) jp else en)
+    val bg = tone(0xFF10151C, 0xFF191412)
+    val ink = tone(0xFFE4EAF2, 0xFFF5E8E1)
+    val accent = tone(0xFF9BCBFF, 0xFFFFB39B)
+    val onAccent = tone(0xFF082E52, 0xFF541E10)
+    return darkColorScheme(
+        background = bg, surface = bg, onBackground = ink, onSurface = ink,
+        primary = accent, onPrimary = onAccent, secondary = accent, onSecondary = onAccent,
+        primaryContainer = tone(0xFF193D61, 0xFF642F21),
+        onPrimaryContainer = tone(0xFFD7EBFF, 0xFFFFDFD5),
+        secondaryContainer = tone(0xFF345D80, 0xFF854732), onSecondaryContainer = ink,
+        surfaceContainerLowest = tone(0xFF0B0F15, 0xFF120E0C),
+        surfaceContainerLow = tone(0xFF161C24, 0xFF211B18),
+        surfaceContainer = tone(0xFF1C242E, 0xFF2A211E),
+        surfaceContainerHigh = tone(0xFF222C38, 0xFF342924),
+        surfaceContainerHighest = tone(0xFF293544, 0xFF40312C),
+        surfaceVariant = tone(0xFF25313D, 0xFF372D29),
+        onSurfaceVariant = tone(0xFFB8C4D2, 0xFFD2C0B9),
+        outline = tone(0xFF8A99AD, 0xFFAE9990),
+        outlineVariant = tone(0xFF3A495A, 0xFF53413B),
+        surfaceTint = accent,
+    )
+}
+
+private val darkEnglish = nightPalette(false)
+private val darkJapanese = nightPalette(true)
 private val english = palette(false)
 private val japanese = palette(true)
 private val studyType = Typography(
@@ -57,8 +85,12 @@ private val studyType = Typography(
 )
 
 @Composable
-fun StudyTheme(lang: String, content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (lang == "ja") japanese else english, typography = studyType) {
+fun StudyTheme(lang: String, dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+    val colors = when {
+        lang == "ja" -> if (dark) darkJapanese else japanese
+        else -> if (dark) darkEnglish else english
+    }
+    MaterialTheme(colorScheme = colors, typography = studyType) {
         Surface(color = MaterialTheme.colorScheme.background, content = content)
     }
 }
