@@ -12,7 +12,6 @@ type GenerationHistory struct {
 	RecentSituations []string
 	RecentByCategory map[string][]string
 	LatestRank       map[string]int // Newest publication is 1. Zero means outside the recent window.
-	StockLemmas      []string
 	UnreadByCategory map[string]int
 	RecentOpenings   []OpeningTurn
 }
@@ -109,30 +108,6 @@ func ExposureHistory(ctx context.Context, db *sql.DB, lang string) (GenerationHi
 			opening.LearnerReply = opening.LearnerTurns[0]
 		}
 		h.RecentOpenings = append(h.RecentOpenings, opening)
-	}
-	if err := rows.Err(); err != nil {
-		return h, err
-	}
-	if err := rows.Close(); err != nil {
-		return h, err
-	}
-	// Repeated expressions in unopened stock crowd out new material. Limit
-	// context to the newest 50 practices regardless of the full history size.
-	rows, err = tx.QueryContext(ctx, `WITH stock AS (
-        SELECT p.id FROM practices p WHERE p.lang=? AND `+unopened+`
-        ORDER BY p.created_at DESC,p.id LIMIT 50
-    ) SELECT DISTINCT u.lemma FROM stock JOIN usages u ON u.practice=stock.id
-      WHERE length(u.lemma) BETWEEN 1 AND 64 ORDER BY u.lemma LIMIT 20`, lang)
-	if err != nil {
-		return h, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var lemma string
-		if err := rows.Scan(&lemma); err != nil {
-			return h, err
-		}
-		h.StockLemmas = append(h.StockLemmas, lemma)
 	}
 	return h, rows.Err()
 }

@@ -9,7 +9,6 @@ import (
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
 	"github.com/miinhho/personal-language-study-app/backend/internal/lesson"
-	"github.com/miinhho/personal-language-study-app/backend/internal/lessontest"
 	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
@@ -21,8 +20,8 @@ func TestPlanLessonsVariesExperiencesAfterConsumption(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	lex := lessontest.NewLexicon(t, ":memory:")
-	initial, err := Lessons(ctx, db, lex, "ja", 3)
+
+	initial, err := Lessons(ctx, db, "ja", 3)
 	if err != nil || len(initial) != 3 {
 		t.Fatalf("initial: %+v, %v", initial, err)
 	}
@@ -39,7 +38,7 @@ func TestPlanLessonsVariesExperiencesAfterConsumption(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	next, err := Lessons(ctx, db, lex, "ja", 1)
+	next, err := Lessons(ctx, db, "ja", 1)
 	if err != nil || len(next) != 1 || next[0].Category == initial[0].Category {
 		t.Fatalf("after consumption: %+v, %v", next, err)
 	}
@@ -49,12 +48,12 @@ func TestPlanLessonsVariesExperiencesAfterConsumption(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	afterGrade, err := Lessons(ctx, db, lex, "ja", 1)
+	afterGrade, err := Lessons(ctx, db, "ja", 1)
 	if err != nil || afterGrade[0].Category != next[0].Category {
 		t.Fatalf("grade changed plan: %+v, %v", afterGrade, err)
 	}
 	for _, n := range []int{0, 11} {
-		if _, err := Lessons(ctx, db, lex, "ja", n); err == nil {
+		if _, err := Lessons(ctx, db, "ja", n); err == nil {
 			t.Fatalf("accepted count %d", n)
 		}
 	}
@@ -74,11 +73,11 @@ func TestIndependentColdStartMenus(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	lex := lessontest.NewLexicon(t, ":memory:")
+
 	seenTopics := map[string]bool{}
 	seenFunctions := map[string]bool{}
 	for _, lang := range []string{"en", "ja"} {
-		first, err := Lessons(ctx, db, lex, lang, 3)
+		first, err := Lessons(ctx, db, lang, 3)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -139,7 +138,7 @@ func TestCategoryRecencyUsesPublicationOrderWhenScenesRepeat(t *testing.T) {
 	}
 	publish(b, "기차 탑승 전")
 	publish(a, "역으로 가는 길")
-	assignments, err := Lessons(ctx, db, lessontest.NewLexicon(t, ":memory:"), "ja", 1)
+	assignments, err := Lessons(ctx, db, "ja", 1)
 	if err != nil {
 		t.Fatal(err)
 	}

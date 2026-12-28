@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
-	"github.com/miinhho/personal-language-study-app/backend/internal/learner"
 	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
@@ -37,17 +36,21 @@ func publishedJapanesePractice(t *testing.T) *sql.DB {
 	return db
 }
 
-func TestOmittedPlaybackLineExposesOnlyFirstLine(t *testing.T) {
+func TestOmittedPlaybackLineValidatesOffsetAgainstFirstLine(t *testing.T) {
 	ctx := t.Context()
 	db := publishedJapanesePractice(t)
 	const payload = `{"id":"pos","kind":"position","lang":"ja","at":1780000000000,
-		"day":"2026-05-28","practiceId":"ja-train","progress":{"practiceId":"ja-train"}}`
+		"day":"2026-05-28","practiceId":"ja-train","progress":{"practiceId":"ja-train","offset":2}}`
+	// Only the first line starts with 🚆, which occupies two UTF-16 units.
+	split := strings.Replace(payload, `"offset":2`, `"offset":1`, 1)
+	if err := StoreEvent(ctx, db, "pos", split); !errors.Is(err, ErrInvalidEvent) {
+		t.Fatalf("accepted a position inside the first character: %v", err)
+	}
 	if err := StoreEvent(ctx, db, "pos", payload); err != nil {
 		t.Fatal(err)
 	}
-	profile, err := learner.LearnerForGeneration(ctx, db, "ja")
-	if err != nil || profile.ExposedSenses != 1 || !profile.Seen["ja:arrive"] {
-		t.Fatalf("first line exposure: %+v, %v", profile, err)
+	if known, err := HasEvent(ctx, db, "pos", payload); err != nil || !known {
+		t.Fatalf("playback position not stored: %v", err)
 	}
 }
 

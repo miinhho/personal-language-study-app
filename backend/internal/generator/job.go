@@ -1,11 +1,19 @@
 package generator
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/generator/plan"
 	"github.com/miinhho/personal-language-study-app/backend/internal/lesson"
 )
+
+// Read older daily plans and checkpoints without forwarding their word lists.
+type retiredVocabulary struct {
+	Profile jsontext.Value `json:"learner"`
+	Related jsontext.Value `json:"relatedSenses"`
+	Stock   jsontext.Value `json:"stockLemmas"`
+}
 
 // The plan stores only the brief and replacement instructions. Assign a
 // new manuscript ID and refresh learner history when it reaches the front.
