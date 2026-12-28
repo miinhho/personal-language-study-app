@@ -22,7 +22,6 @@ type writerAssignment struct {
 	Category    string   `json:"category"`
 	Interaction string   `json:"interaction"`
 	Situations  []string `json:"recentSituations"`
-	Stock       []string `json:"stockLemmas"`
 	Recent      []struct {
 		Mine     bool     `json:"mine"`
 		Text     string   `json:"text"`
@@ -66,7 +65,7 @@ func testWriterHistory(t *testing.T, lang string) {
 		categories = append(categories[half:], categories[:half]...)
 	}
 	var activities []string
-	var lastTurns, stock []string
+	var lastTurns []string
 	var lastSituation string
 	interrupted := errors.New("offline")
 	var pending string
@@ -99,8 +98,10 @@ func testWriterHistory(t *testing.T, lang string) {
 		if len(a.Recent) != min(n, 12) {
 			t.Fatalf("slot %d: received %d recent openings", n, len(a.Recent))
 		}
-		if !slices.Equal(a.Stock, stock) {
-			t.Fatalf("slot %d: expected unread lemmas %q, got %q", n, stock, a.Stock)
+		for _, field := range []string{`"stockLemmas":`, `"learner":`, `"relatedSenses":`} {
+			if strings.Contains(raw, field) {
+				t.Fatalf("slot %d still sends %s", n, field)
+			}
 		}
 		if len(a.Situations) != min(n, 12) || (n > 0 && a.Situations[0] != lastSituation) {
 			t.Fatalf("slot %d: expected recent situations starting with %q, got %q", n, lastSituation, a.Situations)
@@ -123,7 +124,7 @@ func testWriterHistory(t *testing.T, lang string) {
 		activities = append(activities, a.Interaction)
 		d := historyDialogue(lang, a.Category, n)
 		lastSituation = d.Situation
-		stock = []string{d.Lines[0].Uses[0].Lemma}
+
 		lastTurns = []string{d.Lines[0].Text, d.Lines[2].Text}
 		data, err := json.Marshal(d)
 		now = now.Add(time.Second)
@@ -140,7 +141,6 @@ func testWriterHistory(t *testing.T, lang string) {
 	}
 	// Cross the 100-item scene history window with both short and multi-slot days.
 	for day := range 36 {
-		stock = nil
 		want := 3
 		if day < 2 {
 			want = 1
@@ -149,6 +149,23 @@ func testWriterHistory(t *testing.T, lang string) {
 		if day == 2 {
 			if !errors.Is(err, interrupted) {
 				t.Fatal("expected interruption", err)
+			}
+			// Simulate an upgrade with both a pending manuscript and an unstarted slot.
+			// The next request must keep its scene without restoring vocabulary hints.
+			var hint string
+			if err := db.QueryRow(`UPDATE pending_reviews SET payload=json_set(payload,
+    '$.Assignment.learner',json_object('exposedSenses',12),
+    '$.Assignment.stockLemmas',json_array('station'))
+WHERE lang=? RETURNING json_extract(payload,'$.Assignment.stockLemmas[0]')`, lang).Scan(&hint); err != nil || hint != "station" {
+				t.Fatal(hint, err)
+			}
+			// Daily plans store an array of JSON strings, not nested objects.
+			if err := db.QueryRow(`UPDATE daily_plans SET assignments=json_set(assignments,'$[2]',
+    json_set(json_extract(assignments,'$[2]'),
+        '$.learner',json_object('exposedSenses',12),
+        '$.relatedSenses',json_array(json_object('lemma','train'))) || '')
+WHERE lang=? AND day=? RETURNING json_extract(json_extract(assignments,'$[2]'),'$.relatedSenses[0].lemma')`, lang, now.Format(time.DateOnly)).Scan(&hint); err != nil || hint != "train" {
+				t.Fatal(hint, err)
 			}
 			// Reading the first publication changes the live stock. Restart
 			// must still use the checkpointed prompt for the interrupted slot.

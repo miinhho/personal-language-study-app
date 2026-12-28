@@ -10,19 +10,6 @@ import (
 	"github.com/miinhho/personal-language-study-app/backend/internal/lesson"
 )
 
-func TestProductionPromptOmitsPrivateHistory(t *testing.T) {
-	a := plan.Assignment{Category: "교통", RecentSituations: []string{"표를 사는 중"}}
-	a.Learner.Seen = map[string]bool{"private": true}
-	initial, err := Write("en", a, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, raw, ok := strings.Cut(initial, "Production data: ")
-	if !ok || strings.Contains(raw, "private") || strings.Contains(raw, `"prior"`) || strings.Contains(raw, `"feedback"`) {
-		t.Fatal(raw)
-	}
-}
-
 func TestOnlyNudgeRepeatedOpeningRoles(t *testing.T) {
 	for mine, expected := range map[bool]string{true: "partner", false: "learner"} {
 		a := plan.Assignment{RecentOpenings: []learner.OpeningTurn{{Mine: mine}, {Mine: mine}}}

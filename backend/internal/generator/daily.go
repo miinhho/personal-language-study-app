@@ -128,7 +128,7 @@ func startDay(ctx context.Context, db, lex *sql.DB, lang, day, owner string) (*p
 		if lex == nil {
 			return nil, errors.New("daily demand changed while opening dictionary")
 		}
-		assignments, err := plan.Lessons(ctx, db, lex, lang, quota)
+		assignments, err := plan.Lessons(ctx, db, lang, quota)
 		if err != nil {
 			return nil, err
 		}
@@ -144,27 +144,38 @@ func startDay(ctx context.Context, db, lex *sql.DB, lang, day, owner string) (*p
 	return publication.StartDay(ctx, db, lang, day, owner, rows)
 }
 
-func (s Publisher) nextJob(ctx context.Context, db *sql.DB, lang string, plan *publication.DayPlan) (job, string, error) {
+func (s Publisher) nextJob(ctx context.Context, db *sql.DB, lang string, dayPlan *publication.DayPlan) (job, string, error) {
 	var j job
-	day := plan.Day
+	day := dayPlan.Day
 	payload, err := publication.PendingReview(ctx, db, lang)
 	if err != nil {
 		return j, "", err
 	}
 	if payload != "" {
-		if err = json.Unmarshal([]byte(payload), &j, json.RejectUnknownMembers(true)); err != nil {
+		stored := struct {
+			*job
+			Assignment struct {
+				plan.Assignment
+				retiredVocabulary
+			}
+		}{job: &j}
+		if err = json.Unmarshal([]byte(payload), &stored, json.RejectUnknownMembers(true)); err != nil {
 			return j, "", err
 		}
+		j.Assignment = stored.Assignment.Assignment
 		if j.Calls < 1 || j.Calls > maxManuscriptCalls || (j.Approved && j.Draft == nil) || (j.Draft != nil && j.Feedback != "") {
 			return j, "", errors.New("invalid pending draft")
 		}
-		if j.ID == "" || j.CreatedAt <= 0 || j.Day != day || j.Slot != plan.Published {
+		if j.ID == "" || j.CreatedAt <= 0 || j.Day != day || j.Slot != dayPlan.Published {
 			return j, "", errors.New("pending lesson does not match daily plan")
 		}
 	} else {
-		j = job{ID: rand.Text(), CreatedAt: s.now().UnixMilli(), Day: day, Slot: plan.Published}
-		var task assignment
-		if err = json.Unmarshal([]byte(plan.Assignments[plan.Published]), &task, json.RejectUnknownMembers(true)); err != nil {
+		j = job{ID: rand.Text(), CreatedAt: s.now().UnixMilli(), Day: day, Slot: dayPlan.Published}
+		var task struct {
+			assignment
+			retiredVocabulary
+		}
+		if err = json.Unmarshal([]byte(dayPlan.Assignments[dayPlan.Published]), &task, json.RejectUnknownMembers(true)); err != nil {
 			return j, "", err
 		}
 		if task.Exhausted {
@@ -178,7 +189,6 @@ func (s Publisher) nextJob(ctx context.Context, db *sql.DB, lang string, plan *p
 		if err != nil {
 			return j, "", err
 		}
-		j.Assignment.StockLemmas = h.StockLemmas
 		j.Assignment.RecentSituations = h.RecentSituations[:min(12, len(h.RecentSituations))]
 		j.Assignment.RecentOpenings = h.RecentOpenings
 	}
