@@ -68,3 +68,15 @@ func TestImportReadsLanguageOnlyFromJSON(t *testing.T) {
 		}
 	}
 }
+
+func TestEnrichmentRequiresExplicitDestinationImportAndAdapter(t *testing.T) {
+	for _, args := range [][]string{
+		{"-enrich", "-db", "missing.sqlite", "-check"},
+		{"-enrich", "-import", "example.json", "--", "adapter"},
+		{"-enrich", "-db", "missing.sqlite", "-import", "example.json"},
+	} {
+		if err := run(t.Context(), args); err == nil || !strings.Contains(err.Error(), "-enrich requires") {
+			t.Fatalf("%v: %v", args, err)
+		}
+	}
+}

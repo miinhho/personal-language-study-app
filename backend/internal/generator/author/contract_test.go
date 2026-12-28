@@ -51,9 +51,6 @@ func TestProductionExampleMatchesLanguage(t *testing.T) {
 			t.Fatal("expected multiple selections inside the opening sentence", first)
 		}
 		for _, l := range c.Lines {
-			if len(l.Chunks) == 0 {
-				t.Fatal("missing partner or learner example", l)
-			}
 			var spans [][2]int
 			check := func(surface, meaning string, start *int) {
 				t.Helper()
@@ -71,10 +68,25 @@ func TestProductionExampleMatchesLanguage(t *testing.T) {
 			for _, chunk := range l.Chunks {
 				check(chunk.Surface, chunk.Meaning, chunk.Start)
 			}
-			// A word and its surrounding expression can both be saved.
+			// Each speaker demonstrates multiple independent word lookups,
+			// including a word that can also be saved as part of a phrase.
+			phrases := spans
 			spans = nil
+			nested := false
 			for _, u := range l.Uses {
 				check(u.Surface, u.Meaning, u.Start)
+				word := spans[len(spans)-1]
+				for _, phrase := range phrases {
+					if word == phrase {
+						t.Fatal("duplicate word and phrase", u.Surface)
+					}
+					if phrase[0] <= word[0] && word[1] <= phrase[1] {
+						nested = true
+					}
+				}
+			}
+			if len(l.Uses) < 2 || !nested {
+				t.Fatal("missing independent word lookups inside phrases", l)
 			}
 			if (lang == "ja") != (l.Reading != "") {
 				t.Fatal(lang, shape)

@@ -46,6 +46,12 @@ github.com/googleapis/enterprise-certificate-proxy v0.3.26 h1:tUkykWT2z14BrEzpDR
 github.com/googleapis/enterprise-certificate-proxy v0.3.26/go.mod h1:aS/AqV2rt5SAjRYqyz5Jl6DumcsGb8jClwvux6Glpok=
 github.com/googleapis/gax-go/v2 v2.27.1 h1:inIJN95bs7elpT5vLMPVrH15REtfKuny3Wpdc7Q+7xA=
 github.com/googleapis/gax-go/v2 v2.27.1/go.mod h1:pOEcLAqFkNzvxW2TbbXzRoOc7BFAoDWj7n0QniBN/9o=
+github.com/ikawaha/kagome-dict v1.1.8 h1:AG6BevQzDaGrALlRo/KfpeXW5cbLr6sQ03ByOv7tEks=
+github.com/ikawaha/kagome-dict v1.1.8/go.mod h1:Hu5a23IqJLVTpapZSlHQQZdBeTtdFJMjk7ef8Mjgn4U=
+github.com/ikawaha/kagome-dict/ipa v1.2.7 h1:DSUP4YrGu6Ork+6/dvbdrkhrQEWniFk5TrZ+v1JG9NI=
+github.com/ikawaha/kagome-dict/ipa v1.2.7/go.mod h1:tqsL6U0gl7DPRpIljlHnnugojzHNOBgh6GnFuNju+6g=
+github.com/ikawaha/kagome/v2 v2.11.1 h1:7NQ2QyzNcbKD3/3EVA959fcvo1PhXx8CpUChqjYmi0Y=
+github.com/ikawaha/kagome/v2 v2.11.1/go.mod h1:6mYPezBou+iNVnX9uNa00Sfu6S6t2zcM8Nv1EW9Y9so=
 github.com/ironpark/acp-go v0.10.0 h1:xFELenab2TRjdip+sYIaeh127yaaB2IK3jeate6+H1E=
 github.com/ironpark/acp-go v0.10.0/go.mod h1:2dZrZ7GT5wXb4Hd9S1qiscj5xU1VmxJAr+Y3IMQHcpE=
 github.com/mattn/go-isatty v0.0.24 h1:tGZZoVgT/KiqK1c8ocVLeDS8BSWMRd47J3Lbz7vsReI=
