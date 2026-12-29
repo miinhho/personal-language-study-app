@@ -166,6 +166,73 @@ class NavigationTest {
     }
 
     @Test
+    fun practiceRoundTrips() {
+        val reads = ConcurrentLinkedQueue<String>()
+        val tables = Regex("(?i)\\b(practices|progress|generation_settings|words|events|folders)\\b")
+        val callback = RoomDatabase.QueryCallback { query, _ ->
+            val sql = query.trim().replace(Regex("\\s+"), " ")
+            if (sql.startsWith("SELECT", true) && tables.containsMatchIn(sql)) reads.add(sql)
+        }
+        withLibrary(callback) {
+            val lines = listOf(
+                Line(false, "Wait here.", "여기서 기다려.", listOf(Usage(0, 4, "Wait", "wait", "pause", "기다리다"))),
+                Line(true, "OK.", "응.", emptyList()),
+            )
+            runBlocking {
+                repeat(12) { i ->
+                    repo.receive(Practice("trip$i", "en", "외출 $i", "일상", "역 앞", i.toLong() + 1, lines))
+                }
+            }
+            reads.clear()
+            NavigationTrace().use { trace ->
+                fun checkpoint(step: String, expected: Int) {
+                    ui.waitForIdle()
+                    val calls = trace.drain()
+                    println("$step SQL=${reads.size} compose=$calls")
+                    if (step == "typed") {
+                        assertTrue(calls.toString(), "SearchField" in calls)
+                        assertTrue(calls.toString(), "SearchScreen" !in calls && "TopBar" !in calls)
+                    }
+                    assertEquals("$step $reads", expected, reads.size)
+                    reads.clear()
+                }
+                start(model, "en")
+                awaitText("외출 11")
+                checkpoint("home", 3)
+                repeat(2) { round ->
+                    ui.onNodeWithContentDescription("설정").performClick()
+                    awaitText("영어 · 하루 목표 3편")
+                    checkpoint("settings", if (round == 0) 2 else 0)
+                    ui.onNodeWithContentDescription("뒤로").performClick()
+                    awaitText("외출 11")
+                    checkpoint("home from settings", 0)
+                    ui.onNodeWithContentDescription("검색").performClick()
+                    awaitText("Wait here.")
+                    checkpoint("search", 0)
+                    ui.onNode(hasSetTextAction()).performTextInput("외출 11")
+                    ui.waitUntil(10_000) { ui.onAllNodesWithText("Wait here.").fetchSemanticsNodes().size == 1 }
+                    checkpoint("typed", 0)
+                    ui.onNodeWithContentDescription("뒤로").performClick()
+                    awaitText("외출 11")
+                    checkpoint("home from search", 0)
+                }
+                // A hidden home should invalidate without executing its query. The
+                // settings count confirms Room has delivered the progress change.
+                ui.onNodeWithContentDescription("설정").performClick()
+                awaitText("이 기기의 새 실습 12편")
+                ui.waitForIdle()
+                runBlocking { repo.open("trip11", null) }
+                awaitText("이 기기의 새 실습 11편")
+                assertTrue(reads.toString(), reads.none { it.contains("FROM progress p JOIN") })
+                ui.onNodeWithContentDescription("뒤로").performClick()
+                ui.waitUntil(10_000) { ui.onAllNodesWithText("외출 11").fetchSemanticsNodes().isEmpty() }
+                awaitText("외출 10")
+                assertEquals(reads.toString(), 1, reads.count { it.contains("FROM progress p JOIN") })
+            }
+        }
+    }
+
+    @Test
     fun historyShortcutAlwaysStartsOnSeenTab() = withLibrary {
         start(model)
         ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("학습 기록"))

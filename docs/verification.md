@@ -14,6 +14,16 @@
 
 ### Android 화면과 전환
 
+실습 홈 왕복 비용은 `android`에서 다음 명령으로 확인한다.
+
+```powershell
+.\gradlew.bat :app:testDebugUnitTest --tests '*NavigationTest.practiceRoundTrips' --tests '*ForegroundReadsTest'
+```
+
+`app/build/test-results/testDebugUnitTest/*NavigationTest.xml`의 표준 출력에서 단계별 학습 데이터 SELECT 횟수와 Compose 함수 실행 횟수를 확인한다. 실습 12편이 있는 홈에서 설정과 검색을 두 번씩 열고 돌아온다. 첫 설정의 생성 계획과 미열람 집계를 제외하면 변경 없는 왕복에서 추가 조회가 없어야 한다. 별도 Room 검사는 각 구독이 값을 돌려줄 때까지 기다려 이전 화면의 표시값과 실제 조회 결과를 구분한다.
+
+Compose 기록에는 처음 구성할 때의 실행도 포함된다. 뒤로 가기로 홈을 다시 구성하는 경우와 검색어를 입력하는 동안 현재 화면을 재구성하는 경우를 구분한다. 이 숫자로 기기의 프레임 시간을 추정할 수는 없다.
+
 1. `android`에서 `.\gradlew.bat :app:testDebugUnitTest --tests '*NavigationTest' --tests '*MotionTest'`를 실행한다. 검색 결과에서 해당 문장이 열리고, 대화 도중 설정에 다녀와도 읽던 위치가 유지돼야 한다. 모션은 테스트 시계로 진입과 복귀 도중의 화면 위치, 종료 시 남은 화면, 동작 줄이기를 확인한다.
 2. Android Studio 또는 Prevue에서 `app/src/debug`의 변경 화면과 진입 화면을 함께 렌더링한다. [화면 동작](screens.md)과 [시안 03.5](wireframes/preview.html)를 기준으로 영어·일본어, 밝은 화면·어두운 화면에서 빈 목록과 긴 원문을 비교한다. 좁은 폭과 큰 글자에서도 제목·표현 선택·주요 버튼이 겹치거나 잘리지 않는지 본다.
 3. 상태 전달 경계를 바꿨다면 아래 명령으로 같은 빌드 변형의 변경 전후 보고서를 비교한다. `*-composables.txt`에서 변경한 화면과 자식 함수의 매개변수 및 재구성 생략 가능 여부를 찾고 `*-classes.txt`에서 관련 타입을 확인한다. 실제로 어떤 상태를 어디서 읽고 새 객체를 만드는지 코드와 대조한다.
