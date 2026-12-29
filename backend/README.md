@@ -1,6 +1,6 @@
 # PC에서 실습 준비하기
 
-실습을 직접 [가져오거나](#실습-파일-가져오기) [Codex로 생성](#codex로-매일-실습-생성)한다. PC에 저장한 실습은 [동기화 서비스](#전달과-백업)가 기기에 전달한다. 생성과 동기화는 서로 다른 명령이다.
+매일 사용하는 PC에서는 [Windows 자동 실행](#windows-자동-실행)을 설정한다. 로그인한 동안 기기의 학습 기록과 설정을 받고 실습을 전달한다. 자동 생성을 켜면 오늘 분량도 준비한다. 직접 [가져오기](#실습-파일-가져오기)와 [언어별 수동 생성](#오늘-분량-생성하기)도 가능하다.
 
 ## 빌드와 DB 확인
 
@@ -26,13 +26,40 @@ if ($LASTEXITCODE) { throw '빌드 실패' }
 | `not started` | 오늘 계획이 아직 없다. `today`는 지금 시작하면 적용할 설정이다. |
 | `2/3 published, 1 remaining, ACP calls=8, default limit=9` | 오늘 계획 3편 중 2편을 발행했다. 자동 생성에 8회를 썼고 기본 한도는 9회다. `-daily-calls`로 따로 정한 한도는 해당 실행에서만 `invocation limit`으로 표시한다. |
 
+## Windows 자동 실행
+
+먼저 위에서 실행 파일을 빌드하고 [운영 PC 인증](../firebase/README.md#운영-pc-연결)을 마친다. 자동 생성에는 [사전과 Codex ACP](#codex로-매일-실습-생성)가 필요하다. 이미 구축한 사전은 그대로 둔다. PowerShell에서 `backend` 폴더로 이동한다.
+
+```powershell
+$project = Read-Host 'Firebase 프로젝트 ID'
+$uid = Read-Host 'Firebase Authentication의 소유자 UID'
+.\windows\Study.ps1 Install -Project $project -Owner $uid -Generate
+.\windows\Study.ps1 Start
+.\windows\Study.ps1 Status
+```
+
+**`-Generate`를 지정하면 시작 직후부터 실제 Codex 사용량이 발생할 수 있다.** 생략하면 동기화와 백업만 한다. 모드를 바꾸려면 `Stop` 후 같은 대상에 `Install`을 다시 실행하고 `Start`한다. 앱의 하루 수량 변경은 다음 날부터 적용된다. 기본 하루 3편씩이면 작성과 심사에 언어별 최대 9세션을 쓴다. [편수별 한도와 재시도](#호출-한도와-중단-복구)를 참고한다.
+
+시작프로그램의 **Language Study**가 로그인할 때 감시자를 시작한다. 감시자는 `%LOCALAPPDATA%\LanguageStudy`의 실행 파일과 설정을 사용한다. 사전과 ACP는 설치 시 기록한 절대 경로에서 읽으므로 저장소를 옮기면 다시 설정한다. 기본 DB는 `%APPDATA%\language-study\study.sqlite`다. 최초 설치 시 기존 DB를 발견하거나 이후 DB가 사라지면 중단한다. [복구 절차](RECOVERY.md#서비스-전환)를 따른다.
+
+| 상황 | `backend`에서 할 일 |
+|---|---|
+| 정상 여부 확인 | `.\windows\Study.ps1 Status`로 자동 시작, 감시자, DB 잠금, 마지막 백업, 최근 로그와 언어별 실적을 본다. `Firestore event sync ready`는 수신 대기열 조회 성공을 뜻한다. DB 잠금만으로 연결 성공을 판단할 수 없다. |
+| PC가 꺼져 있었거나 네트워크가 끊김 | 로그인 후 수신을 재개하고 오늘 계획만 진행한다. 생성 직전 수신이 실패하면 1분 후 재확인한다. 프로그램이 비정상 종료되면 5초부터 최대 5분 간격으로 재시작한다. |
+| 로그인 만료 또는 Codex 업데이트 | `.\windows\Study.ps1 Stop` 후 해당 로그인을 갱신하고 `.\windows\Study.ps1 Start`로 경로와 인증을 다시 읽는다. 생성 도구가 없으면 동기화만 유지한다. |
+| 수동 가져오기, 생성, 전달, 복원 확인 | 먼저 `.\windows\Study.ps1 Stop`으로 중지하고 끝나면 `Start`한다. 상시 실행 중에도 `-check`, `-quality-stats`, `-backup`은 가능하다. |
+| 버전 교체 | 새 소스를 빌드한 뒤 `.\windows\Study.ps1 Update`를 실행한다. 실행 파일 변경 시 기존 버전으로 DB를 백업한 후 교체한다. 실행 중이었다면 다시 시작한다. |
+| 자동 실행 해제 | `.\windows\Study.ps1 Uninstall`로 중지하고 시작 바로가기와 설치한 프로그램을 제거한다. DB·백업·설정·인증은 유지된다. |
+
+서비스 로그는 DB 옆의 `<DB>.log`와 이전 파일 `.log.1`에 최대 1 MiB씩 보관한다. 감시자가 사라졌는데 잠금이 남아 있으면 실행 중인 프로세스와 DB를 먼저 확인한다. 단독 실행한 `-run`은 `.\bin\study.exe -stop -db $path`로 종료한다. 잠금 파일은 종료 후에도 남으며 삭제할 필요가 없다.
+
 ## 복원 후 생성 재개
 
 [`-restore`로 복원한 DB](RECOVERY.md)는 생성을 멈춘 상태로 시작한다. 확인 전에는 `-daily`와 `-maintain`이 오류로 종료하며 Codex 호출은 발생하지 않는다. 복원 연습이라면 재개하지 않아도 된다.
 
 1. [복구 확인과 서비스 전환](RECOVERY.md#서비스-전환)을 마치고 복원한 경로 `$recovered`에서 동기화만 실행한다. Android의 **학습 설정 → 새 실습**에서 영어와 일본어를 차례로 열어 **다시 보내기**를 누른다. 값을 바꿨다면 **저장**한다.
 2. 동기화 후 `.\bin\study.exe -db $recovered -check`를 실행한다. 두 언어 모두 `latest`와 기기 값을 대조한다. `default`가 남거나 값이 다르면 먼저 동기화를 확인한다.
-3. **기기에서 확인한 값**을 아래에 입력한다. 영어 하루 3편·미열람 상한 21편은 `3/21`, 일본어 생성 중지·상한 9편은 `0/9`다. 둘 중 하나라도 PC가 받은 값과 다르면 생성 중단을 유지한다.
+3. Windows 자동 실행 중이라면 `.\windows\Study.ps1 Stop`으로 중지한다. **기기에서 확인한 값**을 아래에 입력한다. 영어 하루 3편·미열람 상한 21편은 `3/21`, 일본어 생성 중지·상한 9편은 `0/9`다. 둘 중 하나라도 PC가 받은 값과 다르면 생성 중단을 유지한다.
 
 ```powershell
 $en = Read-Host '영어 하루 생성량/미열람 상한'
@@ -130,6 +157,8 @@ PC의 현지 날짜별로 첫 계획을 확정한다. 예를 들어 하루 3편�
 
 ### 매일 자동 실행하기
 
+Windows에서는 [한 프로세스에서 동기화와 생성을 함께 실행](#windows-자동-실행)한다. 아래 명령은 동기화를 별도로 관리하는 단일 언어 작업이다. 같은 DB에 두 방식을 함께 실행할 수 없다.
+
 ```powershell
 .\bin\study.exe -db data/demo.sqlite -lang ja -maintain -- node.exe $adapter
 ```
@@ -178,6 +207,6 @@ PC의 현지 날짜별로 첫 계획을 확정한다. 예를 들어 하루 3편�
 
 ## 전달과 백업
 
-- [에뮬레이터와 PC 연결](../firebase/README.md#기기와-연결하기)에서 같은 DB로 한 번 전달하거나 계속 수신한다. 생성 프로세스는 전달을 담당하지 않는다.
+- [에뮬레이터와 PC 연결](../firebase/README.md#기기와-연결하기)에서 데모 DB로 한 번 전달하거나 계속 수신한다. `-daily`와 `-maintain`은 생성만 담당한다.
 - 운영 연결은 [Phase 5 체크리스트](../docs/verification.md#phase-5-체크리스트)를 따른다.
 - [백업과 복원](RECOVERY.md)은 전달 상태와 PC가 이미 받은 학습 기록을 포함한다.

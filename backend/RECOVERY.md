@@ -4,6 +4,8 @@ PC DB에는 실습 원문, 아직 전달하지 않은 실습, 전송 확인 상�
 
 ## 실행 중인 DB 백업
 
+Windows 상시 서비스는 현지 날짜가 바뀐 뒤 처음 실행할 때 `<DB>.backups\study-auto-YYYY-MM-DD.sqlite`를 만든다. 서비스가 계속 실행 중이면 최대 5분 간격으로 날짜를 확인한다. 실패하면 5분 뒤 재시도하고 정상 일일 사본 7개를 보관한다. 이 폴더와 이름은 자동 백업 전용이다. 업데이트 전 사본 `<DB>.before-*.sqlite`와 직접 만든 사본은 자동으로 지우지 않는다. 같은 디스크의 사본은 디스크 고장을 복구할 수 없다.
+
 PowerShell에서 `backend` 폴더로 이동한다. 예시는 [PC 서비스 안내](README.md#빌드와-db-확인)에서 만든 데모 DB를 사용한다. 개인 자료를 백업할 때는 첫 줄을 실제 서비스의 `-db` 경로로 바꾼다. `-db`를 생략했다면 `$env:APPDATA\language-study\study.sqlite`가 원본이다. 결과 파일에는 개인 학습 정보가 포함되므로 본인만 읽을 수 있는 로컬 NTFS 폴더를 사용한다.
 
 ```powershell
@@ -39,9 +41,9 @@ if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $recovered)) { throw '복�
 
 1. `-check`에서 `generation paused after restore`를 확인한다. 백업 시점과 언어별 생성 설정·미열람 수를 대조한다. 복원 연습만 할 때는 여기서 끝내고 동기화와 생성은 실행하지 않는다.
 2. 실제 전환 전에 기존 서비스를 중지하고 일일 생성 작업을 일시 중단한다. 기존 DB와 백업은 그대로 보관한다.
-3. [서비스와 예약 작업](README.md#매일-자동-실행하기)의 모든 `-db` 인자를 같은 복원 경로로 변경한다. 동일 소유자에 두 DB를 동시에 연결하지 않는다.
+3. [Windows 자동 실행](README.md#windows-자동-실행)은 `.\windows\Study.ps1 Stop` 후 `.\windows\Study.ps1 Install -Project $project -Owner $uid -Database $recovered -Generate`로 전환하고 `.\windows\Study.ps1 Start`를 실행한다. 복원 보호가 적용돼 있어 설정을 대조할 때까지 동기화와 백업만 진행한다. 수동 작업은 모든 `-db` 인자를 같은 복원 경로로 변경한다. 동일 소유자에 두 DB를 동시에 연결하지 않는다.
 4. 원래 프로젝트와 소유자 설정으로 [동기화](../firebase/README.md#기기와-연결하기)만 재개한다. 예시의 `-db`에는 `$recovered`를 지정한다. 백업 전에 이미 프로젝트와 소유자가 연결돼 있으면 다른 대상과의 연결은 거부된다. 복원 시점의 미확인 실습은 다시 전송될 수 있다. 기기에서 실습과 학습 기록을 대조한다.
-5. [복원 후 생성 재개](README.md#복원-후-생성-재개)에 따라 두 언어 설정을 기기에서 다시 보낸 뒤 PC에서 명시적으로 확인한다. 생성은 PC 날짜 기준으로 빨라도 다음 날 시작한다.
+5. [복원 후 생성 재개](README.md#복원-후-생성-재개)에 따라 두 언어 설정을 기기에서 다시 보낸 뒤 PC에서 명시적으로 확인한다. Windows에서는 확인이 끝나면 `.\windows\Study.ps1 Start`로 재시작한다. 생성은 PC 날짜 기준으로 빨라도 다음 날 시작한다.
 
 ## 새 기기에 미열람 실습 다시 보내기
 

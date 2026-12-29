@@ -58,13 +58,22 @@ PC가 받은 이벤트와 ACK를 확인한 실습은 Firestore 문서 갱신 후
 
 [Firebase Authentication에서 확인한 UID](../android/SYNC.md#운영-연결을-준비할-때)를 사용하는 운영 전용 [규칙](firestore.rules) 사본을 준비한다. 데모 규칙의 `study-owner`는 로컬 테스트용으로 유지한다. 운영 규칙은 개인 계정만 허용하고, 규칙을 거치지 않는 서버 SDK는 전용 서비스 계정의 IAM 권한을 제한한다.
 
-새 PowerShell에서 Google Application Default Credentials를 설정하고 `backend` 폴더에서 실행한다. 테스트 DB와 운영 DB는 분리한다. 아래 명령은 PC의 기본 개인 DB를 사용한다.
+개인 Windows PC에서는 [서비스 계정 대리 인증](https://cloud.google.com/docs/authentication/use-service-account-impersonation)으로 단기 토큰을 받는다. Firebase CLI 로그인, 앱 로그인, GitHub 배포 계정은 각각 별도로 관리한다.
+
+1. 운영 프로젝트에서 Service Account Credentials API를 켜고 `study-pc-sync` 서비스 계정을 만든다. 이 계정에만 본인 Google 계정을 `roles/iam.serviceAccountTokenCreator`로 추가한다.
+2. 프로젝트에서 이 서비스 계정에 `roles/datastore.user`를 부여할 때 [DB 조건](https://cloud.google.com/firestore/docs/manage-databases)을 `resource.name=="projects/PROJECT_ID/databases/(default)"`로 한정한다. `PROJECT_ID`를 실제 값으로 바꾼다. 이 권한은 기본 DB의 모든 문서에 적용되므로 다른 사용자의 데이터를 함께 두지 않는다.
+3. [Google Cloud CLI](https://cloud.google.com/sdk/docs/downloads-versioned-archives)를 설치한다. 아래 예시는 Windows용 번들을 `%LOCALAPPDATA%\Programs\StudyCloudCLI`에 푼 경우다. 별도 PowerShell에서 실행하고 브라우저에서 본인 Google 계정을 선택한다.
 
 ```powershell
-$env:FIRESTORE_EMULATOR_HOST = $null
-.\bin\study.exe -project '운영 프로젝트 ID' -owner '확인한 UID' -serve
+$project = Read-Host 'Firebase 프로젝트 ID'
+$env:CLOUDSDK_CONFIG = "$env:LOCALAPPDATA\LanguageStudy\gcloud"
+$cli = "$env:LOCALAPPDATA\Programs\StudyCloudCLI\google-cloud-sdk\bin\gcloud.cmd"
+& $cli auth application-default login --disable-quota-project --project=$project --impersonate-service-account="study-pc-sync@$project.iam.gserviceaccount.com"
+if ($LASTEXITCODE) { throw 'Google 로그인 실패' }
 ```
 
-운영 환경에서만 실행 전 `$env:STUDY_FCM = '1'`로 [FCM 신호](https://firebase.google.com/docs/cloud-messaging/send/v1-api)를 켤 수 있다. 새 실습 전송 후 공개 `sync` 주제에 동기화 신호만 보낸다. 본문과 사용자 식별자는 포함하지 않는다. 에뮬레이터에서는 이 설정을 무시한다.
+이 폴더에 저장되는 인증 정보에는 사용자 갱신 토큰이 포함된다. 공유하거나 저장소에 복사하지 않는다. [Windows 자동 실행](../backend/README.md#windows-자동-실행)은 이 폴더의 인증 대상이 해당 프로젝트 전용 계정인지 확인하고 자식 서비스에만 인증 경로를 지정한다. 만료되면 서비스를 중지하고 위 로그인 단계를 다시 실행한 후 시작한다. 사용을 끝내면 서비스를 제거하고 같은 PowerShell 설정으로 `& $cli auth application-default revoke`를 실행한다.
+
+Windows 자동 실행에서는 FCM 발송을 끈다. 앱 실행과 주기 동기화로 새 실습을 받는다. 별도 발송 권한을 구성한 수동 운영에서만 `$env:STUDY_FCM = '1'`로 [FCM 신호](https://firebase.google.com/docs/cloud-messaging/send/v1-api)를 켤 수 있다. 새 실습 전송 후 공개 `sync` 주제에 동기화 신호만 보낸다. 본문과 사용자 식별자는 포함하지 않는다. 에뮬레이터에서는 이 설정을 무시한다.
 
 참고 자료는 [Auth 에뮬레이터](https://firebase.google.com/docs/emulator-suite/connect_auth)와 [Firestore 필드 제한](https://firebase.google.com/docs/firestore/security/rules-fields)에서 확인할 수 있다.
