@@ -1,0 +1,85 @@
+package io.github.miinhho.study.data
+
+import android.app.Application
+import androidx.room.testing.MigrationTestHelper
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.miinhho.study.model.Event
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.practice.PracticeHistory
+import java.io.File
+import java.time.Instant
+import java.time.ZoneOffset
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class, sdk = [35])
+class CompletionMigrationTest {
+    @get:Rule
+    val migration = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), StudyDatabase::class.java)
+
+    @Test
+    fun existingReadPracticeStaysUnfinishedAndPendingOpenSurvivesUpgrade() = runBlocking {
+        val payload = File("../../contracts/practice.json").readText()
+        val practice = Json.decodeFromString<Practice>(payload)
+        val opening = File("../../contracts/event.json").readText()
+        val opened = Json.decodeFromString<Event>(opening)
+        val expected = Json.decodeFromString<Event>(File("../../contracts/completion.json").readText())
+        migration.createDatabase("study.db", 1).use { old ->
+            old.execSQL(
+                "INSERT INTO practices (id, lang, createdAt, payload) VALUES (?, ?, ?, ?)",
+                arrayOf<Any>(practice.id, practice.lang, practice.createdAt, payload),
+            )
+            old.execSQL(
+                "INSERT INTO progress (practiceId, firstAt, lastAt, line, offset) VALUES (?, ?, ?, 0, 0)",
+                arrayOf<Any>(practice.id, opened.at, opened.at),
+            )
+            old.execSQL(
+                "INSERT INTO events (id, lang, kind, at, payload) VALUES (?, ?, ?, ?, ?)",
+                arrayOf<Any>(opened.id, opened.lang, opened.kind, opened.at, opening),
+            )
+            old.execSQL("INSERT INTO outbox (id, published) VALUES (?, 0)", arrayOf<Any>(opened.id))
+        }
+
+        val context = RuntimeEnvironment.getApplication()
+        val upgraded = DatabaseModule.database(context)
+        try {
+            val repository = StudyRepository(upgraded)
+            assertEquals(practice, repository.queries.practice(practice.lang, practice.id).first())
+            assertEquals(opened.progress, repository.queries.progressForPractice(practice.lang, practice.id).first())
+            assertEquals(listOf(opened), repository.pending())
+            repository.setCompleted(practice.id, true)
+        } finally {
+            upgraded.close()
+        }
+        val restarted = DatabaseModule.database(context)
+        try {
+            val repository = StudyRepository(restarted)
+            val sent = repository.pending().single { it.kind == "completion" }
+            assertEquals(
+                expected.copy(
+                    id = sent.id, at = sent.at, day = sent.day,
+                    progress = requireNotNull(expected.progress).copy(completedAt = sent.at),
+                ),
+                sent,
+            )
+            val progress = requireNotNull(repository.queries.progressForPractice(practice.lang, practice.id).first())
+            assertEquals(sent.progress, progress)
+            val history = repository.queries.events(practice.lang).first()
+            val otherZone = listOf(ZoneOffset.MIN, ZoneOffset.MAX).first {
+                Instant.ofEpochMilli(sent.at).atZone(it).toLocalDate().toString() != sent.day
+            }
+            assertEquals(sent.day, PracticeHistory(mapOf(practice.id to progress), history, otherZone).lastDay(practice))
+        } finally {
+            restarted.close()
+        }
+    }
+}

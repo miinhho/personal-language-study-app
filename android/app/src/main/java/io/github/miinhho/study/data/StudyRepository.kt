@@ -125,6 +125,17 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
         record(event.copy(practiceId = practiceId, progress = progress))
     }
 
+    suspend fun setCompleted(practiceId: String, completed: Boolean) = db.withTransaction {
+        val old = requireNotNull(dao.progress(practiceId))
+        require(old.firstAt != null)
+        if ((old.completedAt != null) == completed) return@withTransaction
+
+        val event = event(practice(practiceId).lang, "completion")
+        val progress = old.copy(completedAt = if (completed) event.at else null)
+        dao.save(ProgressRow(progress))
+        record(event.copy(practiceId = practiceId, progress = progress))
+    }
+
     suspend fun bookmark(practiceId: String) = db.withTransaction {
         val event = event(practice(practiceId).lang, "bookmark")
         val old = dao.progress(practiceId) ?: Progress(practiceId)
@@ -184,8 +195,8 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
         practice.checkSource(source)
         val event = event(practice.lang, "collect")
         val usage = source.usage
-        val existing = dao.findWord(practice.lang, usage.lemma, usage.sense)
-        val id = existing?.id ?: UUID.randomUUID().toString()
+        val existing = dao.findWordId(practice.lang, usage.lemma, usage.sense, source.contextPrefix, usage.meaning)
+        val id = existing ?: UUID.randomUUID().toString()
         if (existing == null) {
             dao.insert(WordRow(id, practice.lang, usage.lemma, usage.sense, usage.meaning, event.at, event.day))
             dao.save(MemoryRow(Memory(id)))

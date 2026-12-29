@@ -46,6 +46,7 @@ data class Progress(
     val line: Int = 0,
     val offset: Int = 0,
     val savedAt: Long? = null,
+    val completedAt: Long? = null,
 )
 
 @Serializable

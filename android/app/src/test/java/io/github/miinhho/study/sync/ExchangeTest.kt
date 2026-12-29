@@ -2,6 +2,7 @@ package io.github.miinhho.study.sync
 
 import android.app.Application
 import androidx.room.Room
+import io.github.miinhho.study.Diagnostics
 import io.github.miinhho.study.data.EventRow
 import io.github.miinhho.study.data.OutboxRow
 import io.github.miinhho.study.data.PracticeRow
@@ -238,9 +239,12 @@ class ExchangeTest {
     @Test fun uploadingActivityCannotClearAnUnresolvedIncomingDocument() = runBlocking {
         val messages = mutableListOf(sample.copy(version = 2))
         val relay = FakeRelay(messages)
-        val status = SyncStatus()
+        val reports = mutableListOf<String?>()
+        val status = SyncStatus(Diagnostics { reports.add(it.message) })
 
         status.transfer(local, relay, onlyNew = false)
+        status.transfer(local, relay, onlyNew = false)
+        assertEquals(listOf("INVALID_DELIVERY"), reports)
         assertEquals(SyncState(SyncPhase.INVALID, true), status.state.value)
         assertTrue(relay.acks.isEmpty())
 

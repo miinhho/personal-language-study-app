@@ -3,6 +3,8 @@ package io.github.miinhho.study.data
 import android.app.Application
 import android.database.sqlite.SQLiteException
 import androidx.room.Room
+import io.github.miinhho.study.chat.CollectionAction
+import io.github.miinhho.study.chat.ExpressionSelection
 import io.github.miinhho.study.chat.wholeLine
 import io.github.miinhho.study.model.Fsrs
 import io.github.miinhho.study.model.Event
@@ -10,8 +12,10 @@ import io.github.miinhho.study.model.GenerationSettings
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Memory
 import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Progress
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Usage
+import io.github.miinhho.study.model.learnerExample
 import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.produceIn
@@ -120,15 +124,15 @@ class StudyRepositoryTest {
     @Test
     fun wordLookupsAndBookSummaryTrackTheSameCollectionAndReviewSchedule() = runBlocking {
         repository.receive(practice)
-        val selection = queries.word("ja", usage.lemma, usage.sense)
-        assertNull(selection.first())
         val source = Source(practice.id, 0, usage)
+        val selection = queries.word("ja", source)
+        assertNull(selection.first())
         val id = repository.collect(source)
         val word = requireNotNull(selection.first())
         assertEquals(source, word.original)
         assertEquals(word, queries.wordById("ja", id).first())
         assertNull(queries.wordById("en", id).first())
-        assertNull(queries.word("ja", usage.lemma, "different").first())
+        assertNull(queries.word("ja", source.copy(usage = usage.copy(sense = "different"))).first())
         assertEquals(WordSummary(id, word.day, word.collectedAt), queries.wordSummaries("ja").first().single())
         repository.grade(id, 3)
         val graded = requireNotNull(selection.first()?.memory)
@@ -298,6 +302,48 @@ class StudyRepositoryTest {
     }
 
     @Test
+    fun explicitCompletionIsIdempotentAndIndependentOfReadPositionAndBookmarks() = runBlocking {
+        repository.receive(practice)
+        repository.bookmark(practice.id)
+        assertTrue(runCatching { repository.setCompleted(practice.id, true) }.isFailure)
+        repository.open(practice.id)
+        repository.position(practice.id, 1, 2)
+        val before = progress()
+        assertNull(before.completedAt)
+
+        repeat(2) { repository.setCompleted(practice.id, true) }
+        val completion = repository.pending().single { it.kind == "completion" }
+        assertEquals(before.copy(completedAt = completion.at), progress())
+        repository.open(practice.id)
+        repository.log(practice.id, "repeat", 0)
+        val reopened = progress()
+        assertEquals(completion.at, reopened.completedAt)
+        assertEquals(before.firstAt, reopened.firstAt)
+        assertEquals(before.savedAt, reopened.savedAt)
+        assertEquals(0, reopened.line)
+
+        repeat(2) { repository.setCompleted(practice.id, false) }
+        val pending = repository.pending().filter { it.kind == "completion" }
+        assertEquals(2, pending.size)
+        assertEquals(reopened.copy(completedAt = null), progress())
+        assertEquals(progress(), pending.single { it.id != completion.id }.progress)
+        assertEquals(0, queries.unreadCounts().first().getOrDefault("ja", 0))
+    }
+
+    @Test
+    fun failedCompletionEnqueuePreservesThePreviousState() = runBlocking {
+        repository.receive(practice)
+        repository.open(practice.id)
+        val before = progress()
+        db.openHelper.writableDatabase.execSQL(
+            "CREATE TRIGGER reject BEFORE INSERT ON outbox BEGIN SELECT RAISE(ABORT, 'failed'); END",
+        )
+        assertTrue(runCatching { repository.setCompleted(practice.id, true) }.exceptionOrNull() is SQLiteException)
+        assertEquals(before, progress())
+        assertEquals("open", repository.pending().single().kind)
+    }
+
+    @Test
     fun resumingKeepsTheOffsetButRepeatingRestartsTheSameLine() = runBlocking {
         repository.receive(practice)
         repository.open(practice.id)
@@ -441,6 +487,68 @@ class StudyRepositoryTest {
         assertEquals(setOf(word, chunk), events.filter { it.kind == "collect" }.map { it.source!!.usage }.toSet())
         assertEquals(setOf(first, second), events.filter { it.kind == "grade" }.map { it.wordId }.toSet())
         assertEquals(events, Json.decodeFromString<List<Event>>(Json.encodeToString(events)))
+    }
+
+    @Test
+    fun repeatedPhrasesKeepOneCardAndEachOriginalRangeAcrossLookupAndSync() = runBlocking {
+        fun turn(index: Int, mine: Boolean, meaning: String) = Line(
+            mine, "大丈夫", meaning, emptyList(),
+            chunks = listOf(Usage(0, 3, "大丈夫", "大丈夫", "chunk:station:$index:0:3", meaning)),
+        )
+        val dialogue = practice.copy(
+            lines = listOf(
+                turn(0, false, "괜찮아"), turn(1, true, "괜찮아"), turn(2, false, "사양할게"), practice.lines.first(),
+            ),
+        )
+        repository.receive(dialogue)
+        fun phrase(index: Int) = Source(dialogue.id, index, dialogue.lines[index].chunks.single())
+        suspend fun action(index: Int) = ExpressionSelection(phrase(index)).targets { queries.word("ja", it) }.first().action
+        val first = phrase(0)
+        val second = phrase(1)
+        val id = repository.collect(first)
+        repository.grade(id, 3)
+        assertEquals(CollectionAction.Open, action(0))
+        assertEquals(CollectionAction.AddExample, action(1))
+        assertEquals(CollectionAction.Save, action(2))
+        assertEquals(id, repository.collect(second))
+        assertEquals(id, repository.collect(second))
+        assertEquals(CollectionAction.Open, action(1))
+        val saved = StudyRepository(db).queries.words("ja").first().single()
+        assertEquals(listOf(first, second), saved.sources)
+        assertEquals(3, saved.memory?.rating)
+        val progress = mapOf(dialogue.id to Progress(dialogue.id, firstAt = 1L))
+        assertEquals(second, learnerExample("ja", listOf(dialogue), progress, saved, listOf(first)))
+        val events = repository.pending().filter { it.kind == "collect" }
+        assertEquals(2, events.size)
+        assertEquals(setOf(first, second), events.map { it.source }.toSet())
+        assertTrue(events.all { it.wordId == id && it.memory?.wordId == id })
+        assertTrue(repository.collect(phrase(2)) != id)
+
+        // An explicit sentence selection has a different purpose from its chunk.
+        val manualId = repository.collect(dialogue.wholeLine(0))
+        assertTrue(manualId != id)
+        assertEquals(manualId, repository.collect(dialogue.wholeLine(1)))
+        assertTrue(repository.collect(dialogue.wholeLine(2)) != manualId)
+        val another = dialogue.copy(id = "station2", lines = dialogue.lines.map { it.copy(chunks = emptyList()) })
+        repository.receive(another)
+        assertTrue(repository.collect(another.wholeLine(0)) != manualId)
+    }
+
+    @Test
+    fun previouslySeparateCardsKeepTheirOwnMemoryAndNewOccurrencesUseTheFirstCard() = runBlocking {
+        val dialogue = practice.copy(lines = listOf(practice.lines.first()) + List(3) { practice.lines.last() })
+        repository.receive(dialogue)
+        val first = repository.collect(dialogue.wholeLine(2))
+        val other = dialogue.wholeLine(1)
+        val u = other.usage
+        db.study().insert(WordRow("legacy", "ja", u.lemma, u.sense, u.meaning, 10, "2026-12-25"))
+        db.study().addSource(SourceRow("legacy", dialogue.id, other.line, u))
+        db.study().save(MemoryRow(Memory("legacy")))
+        repository.grade("legacy", 2)
+        assertEquals("legacy", repository.collect(other))
+        assertEquals(2, queries.word("ja", other).first()?.memory?.rating)
+        assertEquals(first, repository.collect(dialogue.wholeLine(3)))
+        assertEquals(2, queries.reviewSchedule("ja").first().size)
     }
 
     @Test
