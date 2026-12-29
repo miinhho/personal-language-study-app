@@ -1,9 +1,9 @@
 package io.github.miinhho.study
 
-import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.core.net.toUri
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -60,7 +60,7 @@ internal fun FirebaseAppDistribution.openStudyFeedback(attachScreen: Boolean) {
         // beta21 dereferences screenshotUri.scheme before its null check.
         // An empty file stream opens the editor with no image. Never fall
         // back to the single-argument overload: that captures the screen.
-        startFeedback(notice, Uri.parse("file:///dev/null"))
+        startFeedback(notice, "file:///dev/null".toUri())
     }
 }
 
