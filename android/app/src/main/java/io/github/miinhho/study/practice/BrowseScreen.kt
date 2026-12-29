@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.miinhho.study.ui.TopBar
@@ -61,9 +62,9 @@ internal fun BrowseScreen(
 @Composable
 private fun BrowseTabs(totals: PracticeCounts, tab: Int, select: (Int) -> Unit) {
     val palette = MaterialTheme.colorScheme
-    val counts = listOf(totals.fresh, totals.seen, totals.saved)
+    val counts = listOf(totals.pending, totals.completed, totals.saved)
     SecondaryTabRow(selectedTabIndex = tab, containerColor = palette.background) {
-        listOf("새 실습", "본 실습", "저장함").forEachIndexed { index, title ->
+        listOf("할 실습", "완료한 실습", "저장함").forEachIndexed { index, title ->
             Tab(
                 selected = tab == index,
                 onClick = { select(index) },
@@ -72,7 +73,9 @@ private fun BrowseTabs(totals: PracticeCounts, tab: Int, select: (Int) -> Unit) 
                 modifier = Modifier.heightIn(min = 48.dp),
             ) {
                 Text(
-                    title, Modifier.padding(top = 6.dp), fontSize = 13.sp, lineHeight = 18.sp,
+                    title, Modifier.fillMaxWidth().padding(top = 6.dp),
+                    fontSize = 13.sp, lineHeight = 18.sp, textAlign = TextAlign.Center,
+                    style = PracticeHeading,
                     fontWeight = if (tab == index) FontWeight.Bold else FontWeight.Medium,
                 )
                 Text(counts[index].toString(), Modifier.padding(bottom = 6.dp), fontSize = 12.sp, lineHeight = 17.sp)
@@ -105,7 +108,7 @@ private fun BrowseResults(
                 }) {
                     val label = when {
                         order != PracticeOrder.DEFAULT -> order.title
-                        tab == 1 -> "최근 열람순"
+                        tab == 1 -> "최근 완료순"
                         tab == 2 -> "최근 저장순"
                         else -> order.title
                     }

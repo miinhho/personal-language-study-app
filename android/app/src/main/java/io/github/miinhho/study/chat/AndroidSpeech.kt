@@ -5,6 +5,8 @@ import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import io.github.miinhho.study.Incident
+import io.github.miinhho.study.diagnostics
 import java.util.Locale
 
 internal class AndroidSpeech(private val context: Context, private val lang: String) : Speech {
@@ -25,6 +27,10 @@ internal class AndroidSpeech(private val context: Context, private val lang: Str
     ) {
         val request = ++generation
         val id = request.toString()
+        fun synthesisFailed() {
+            diagnostics.report(Incident.SPEECH)
+            error()
+        }
         val play = {
             val tts = engine
             if (tts != null && ready) {
@@ -44,11 +50,19 @@ internal class AndroidSpeech(private val context: Context, private val lang: Str
                     override fun onStop(utteranceId: String?, wasInterrupted: Boolean) =
                         dispatch(utteranceId, true, interrupted)
                     @Deprecated("Implements the legacy Android TTS callback")
-                    override fun onError(utteranceId: String?) = dispatch(utteranceId, true, error)
+                    override fun onError(utteranceId: String?) = dispatch(utteranceId, true, ::synthesisFailed)
+                    override fun onError(utteranceId: String?, errorCode: Int) =
+                        dispatch(utteranceId, true) {
+                            when (errorCode) {
+                                TextToSpeech.ERROR_NETWORK, TextToSpeech.ERROR_NETWORK_TIMEOUT,
+                                TextToSpeech.ERROR_NOT_INSTALLED_YET -> error()
+                                else -> synthesisFailed()
+                            }
+                        }
                 })
                 if (tts.setSpeechRate(speed) == TextToSpeech.ERROR ||
                     tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) == TextToSpeech.ERROR
-                ) error()
+                ) synthesisFailed()
             } else {
                 error()
             }

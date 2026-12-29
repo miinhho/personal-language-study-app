@@ -59,6 +59,32 @@ func TestV1(t *testing.T) {
 	}
 }
 
+func TestCompletionTimeBelongsToTheExplicitAction(t *testing.T) {
+	var e Event
+	fixture(t, "completion", &e)
+	if err := e.Validate(); err != nil || e.Progress.CompletedAt == nil {
+		t.Fatalf("invalid completion: %+v, %v", e.Progress, err)
+	}
+	e.At++
+	if e.Validate() == nil {
+		t.Fatal("accepted a completion action with a different timestamp")
+	}
+	e.Kind = "open"
+	e.Progress.LastAt = new(e.At)
+	if err := e.Validate(); err != nil {
+		t.Fatalf("reopening with the original completion time: %v", err)
+	}
+	e.Kind = "bookmark"
+	e.Progress.FirstAt, e.Progress.LastAt = nil, nil
+	if e.Validate() == nil {
+		t.Fatal("completed snapshot without an opening")
+	}
+	e.Kind, e.Progress.CompletedAt = "completion", nil
+	if e.Validate() == nil {
+		t.Fatal("undo without an opening")
+	}
+}
+
 func TestContextualChunks(t *testing.T) {
 	var p Practice
 	fixture(t, "practice", &p)

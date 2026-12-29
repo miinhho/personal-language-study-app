@@ -26,10 +26,13 @@ internal sealed interface ChatAction {
     data object Back : ChatAction
     data object Settings : ChatAction
     data object Bookmark : ChatAction
+    data class SetCompleted(val completed: Boolean) : ChatAction
     data object Speed : ChatAction
-    data object Toggle : ChatAction
+    data object Play : ChatAction
+    data object Pause : ChatAction
     data object Save : ChatAction
-    data class Seek(val line: Int, val play: Boolean = false) : ChatAction
+    data class Seek(val line: Int) : ChatAction
+    data class PlayLine(val line: Int) : ChatAction
     data class Loop(val line: Int) : ChatAction
     data class Select(val source: Source?) : ChatAction
 }
@@ -41,6 +44,7 @@ internal fun ChatScreen(
     initialLine: Int?,
     back: () -> Unit,
     bookmark: () -> Unit,
+    setCompleted: (Boolean) -> Unit,
     position: (Int, Int) -> Unit,
     log: (String, Int, Source?) -> Unit,
     collect: suspend (Source) -> String,
@@ -73,6 +77,7 @@ internal fun ChatScreen(
         practice = practice,
         settings = preferences,
         bookmarked = state.progress?.savedAt != null,
+        completed = state.progress?.completedAt != null,
         playback = playback,
         selected = renderedSelection?.source,
         collectionAction = target?.action ?: CollectionAction.Checking,
@@ -90,15 +95,21 @@ internal fun ChatScreen(
                 openSettings()
             }
             ChatAction.Bookmark -> bookmark()
+            is ChatAction.SetCompleted -> setCompleted(action.completed)
             ChatAction.Speed -> {
                 val next = preferences.nextSpeed()
                 settings(preferences.copy(speed = next))
                 player.changeSpeed(next)
             }
-            ChatAction.Toggle -> player.toggle(speed)
+            ChatAction.Play -> player.play(speed)
+            ChatAction.Pause -> player.pause()
             is ChatAction.Seek -> {
                 selection = null
-                player.select(action.line, speed, action.play || player.state.value.playing)
+                player.seek(action.line, speed)
+            }
+            is ChatAction.PlayLine -> {
+                selection = null
+                player.playLine(action.line, speed)
             }
             is ChatAction.Loop -> {
                 selection = null

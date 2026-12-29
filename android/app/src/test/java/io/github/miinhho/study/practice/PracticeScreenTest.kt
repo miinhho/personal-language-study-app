@@ -18,6 +18,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -71,7 +72,7 @@ class PracticeScreenTest {
     )
 
     @Test
-    fun firstDownloadAndLastOpenChangeTheHomeAction() {
+    fun firstDownloadAndExplicitCompletionChangeTheHomeAction() {
         var state by mutableStateOf(PracticeFixture("ja"))
         var filter = -1
         var settingsOpened = false
@@ -92,7 +93,13 @@ class PracticeScreenTest {
         ui.runOnIdle { assertEquals(true, settingsOpened) }
         ui.runOnIdle { state = state.copy(practices = listOf(train)) }
         ui.onNodeWithText(train.title).performClick()
-        ui.onNodeWithText("학습 기록 보기").performClick()
+        ui.onNodeWithText("이어서 · 여행·이동").assertIsDisplayed()
+        ui.onNodeWithContentDescription("할 실습 1").assertExists()
+        ui.runOnIdle {
+            state = state.copy(progress = mapOf(train.id to state.progress.getValue(train.id).copy(completedAt = 200)))
+        }
+        ui.onNodeWithText(train.title).assertDoesNotExist()
+        ui.onNodeWithText("완료한 실습 보기").performClick()
         ui.runOnIdle { assertEquals(1, filter) }
     }
 
@@ -142,15 +149,18 @@ class PracticeScreenTest {
             }
         }
         ui.onNodeWithText("저장함").assertIsSelected()
-        for (text in listOf("새 실습", "12", "본 실습", "345", "저장함", "128")) {
+        for (text in listOf("할 실습", "12", "완료한 실습", "345", "저장함", "128")) {
             val layouts = mutableListOf<TextLayoutResult>()
             val node = ui.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed()
             node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
             val visible = node.fetchSemanticsNode().boundsInRoot
             val layout = layouts.single()
-            assertEquals(text, 1, layout.lineCount)
-            assertTrue(text, layout.getLineBottom(0) <= visible.height)
-            assertTrue(text, layout.getLineRight(0) - layout.getLineLeft(0) <= visible.width)
+            assertTrue(text, layout.lineCount <= if (text == "완료한 실습") 2 else 1)
+            assertTrue(text, layout.getLineBottom(layout.lineCount - 1) <= visible.height)
+            for (line in 0 until layout.lineCount) {
+                val width = layout.getLineRight(line) - layout.getLineLeft(line)
+                assertTrue("$text line $line width $width in $visible", width <= visible.width)
+            }
         }
     }
 
@@ -172,18 +182,36 @@ class PracticeScreenTest {
     }
 
     @Test
-    fun customCategoryRemainsBrowsableAfterItsLastPracticeIsSeen() {
+    fun carouselRestoresScrolledPageUntilADifferentPracticeIsResumed() {
+        val cards = List(4) { PracticeCard("p$it", "실습 $it", train.category, train.coverScene(), resume = it == 0) }
+        // The home is off screen when the open event changes the next snapshot.
+        var picks = cards
+        val restore = StateRestorationTester(ui)
+        restore.setContent { StudyTheme("ja") { PracticeCarousel(picks) {} } }
+        val pager = ui.onNode(hasScrollToIndexAction())
+        pager.performScrollToIndex(2)
+        restore.emulateSavedInstanceStateRestore()
+        ui.onNodeWithText("실습 2").assertIsDisplayed()
+        ui.onNodeWithText("실습 0").assertIsNotDisplayed()
+        picks = listOf(cards[2].copy(resume = true), cards[1], cards[3], cards[0])
+        restore.emulateSavedInstanceStateRestore()
+        ui.onNodeWithText("실습 2").assertIsDisplayed()
+        ui.onNodeWithText("실습 3").assertIsNotDisplayed()
+    }
+
+    @Test
+    fun customCategoryRemainsBrowsableAfterItsLastPracticeIsCompleted() {
         val item = train.copy(category = "동네 모임")
         val state = PracticeFixture(
             "ja", practices = listOf(item, train.copy(id = "other", lang = "en")),
-            progress = mapOf(item.id to Progress(item.id, firstAt = 3, lastAt = 3)),
+            progress = mapOf(item.id to Progress(item.id, firstAt = 3, lastAt = 3, completedAt = 4)),
         )
         var opened: String? = null
         ui.setContent {
             StudyTheme("ja") { PracticeScreen(state.catalog.home(), {}, {}) { name, _ -> opened = name } }
         }
         ui.onNodeWithText("여행·이동").assertDoesNotExist()
-        ui.onNodeWithText("새 실습 0").assertDoesNotExist()
+        ui.onNodeWithContentDescription("할 실습 0").assertDoesNotExist()
         ui.onNodeWithText("동네 모임").performClick()
         ui.runOnIdle { assertEquals("동네 모임", opened) }
     }
@@ -199,7 +227,7 @@ class PracticeScreenTest {
             }
         }
         val list = ui.onNode(hasScrollToIndexAction() and !hasAnyAncestor(hasScrollToIndexAction()))
-        for (label in listOf("분류 11", "학습 기록", "저장한 실습")) {
+        for (label in listOf("분류 11", "완료한 실습", "저장한 실습")) {
             list.performScrollToNode(hasText(label))
             ui.onNodeWithText(label).assertIsDisplayed().performClick()
         }
@@ -230,6 +258,13 @@ class PracticeScreenTest {
         ui.onNodeWithContentDescription("실습 저장").assertIsOff().performClick()
         ui.waitUntil(5_000) { ui.onAllNodesWithText("Which bus?").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithContentDescription("실습 저장").assertIsDisplayed().assertIsOn()
+        ui.onNodeWithContentDescription("학습 완료").assertDoesNotExist()
+        ui.runOnIdle {
+            state = state.copy(progress = mapOf(bus.id to Progress(bus.id, firstAt = 3, savedAt = 2, completedAt = 4)))
+        }
+        ui.waitUntil(5_000) { ui.onAllNodesWithContentDescription("학습 완료").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithContentDescription("학습 완료").assertIsDisplayed()
+        ui.onNodeWithContentDescription("실습 저장").assertIsOn()
         ui.onNodeWithText("Which bus?").performClick()
         ui.runOnIdle { assertEquals(bus.id to null, opened) }
     }
@@ -326,7 +361,7 @@ class PracticeScreenTest {
         ui.waitUntil(10_000) { ui.onAllNodesWithText(train.title).fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText(train.title).assertIsDisplayed()
         ui.runOnIdle { assertEquals(emptyList<String>(), opened) }
-        ui.onNodeWithText("새 실습").performClick()
+        ui.onNodeWithText("할 실습").performClick()
         ui.waitUntil(10_000) { ui.onAllNodesWithText(train.title).fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText(train.title).performClick()
         ui.runOnIdle { assertEquals(listOf(train.id), opened) }

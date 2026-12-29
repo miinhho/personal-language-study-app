@@ -220,6 +220,7 @@ class FirebaseEmulatorTest {
                     assertEquals(true, read("practices/${practice.id}").getBoolean("acked"))
                     local.open(practice.id)
                 }
+                local.setCompleted(first.id, true)
                 val rating = if (live) 2 else 3
                 val graded = mutableSetOf<String>()
                 for (source in sources) {
@@ -243,9 +244,12 @@ class FirebaseEmulatorTest {
                 local.changeGeneration("en") { copy(daily = 0, unreadLimit = 9) }
                 local.changeGeneration("ja") { copy(daily = 4, unreadLimit = 15) }
                 assertTrue(exchange(local, relay))
-                val expected = practices.size + sources.size + graded.size + 4 + 2
+                val expected = practices.size + sources.size + graded.size + 4 + 2 + 1
                 val events = local.pending(limit = expected + 1)
                 assertEquals(expected, events.size)
+                val completed = events.single { it.kind == "completion" }
+                assertEquals(first.id, completed.practiceId)
+                assertEquals(completed.at, completed.progress?.completedAt)
                 assertEquals(sources.toSet(), events.filter { it.kind == "collect" }.map { it.source }.toSet())
                 assertEquals(folder, events.single { it.kind == "folder" }.folder)
                 for (kind in listOf("addMember", "removeMember")) {

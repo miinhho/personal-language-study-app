@@ -20,10 +20,11 @@ internal data class PracticeCard(
     val title: String,
     val category: String,
     val scene: CoverScene,
+    val resume: Boolean = false,
 )
 
-internal data class PracticeCounts(val waiting: Boolean, val fresh: Int, val seen: Int, val saved: Int) {
-    val total get() = fresh + seen
+internal data class PracticeCounts(val waiting: Boolean, val pending: Int, val completed: Int, val saved: Int) {
+    val total get() = pending + completed
 }
 
 internal data class PracticeUiState(
@@ -53,10 +54,11 @@ internal class HomeRecommendations(private val lang: String) {
         if (last != null && last.items.get() === items && last.day == day) {
             val records = last.progress.get()
             if (records === progress) return last.state
-            // Seeking or reopening an already read dialogue doesn't change its home category.
+            // Position changes alone don't affect recommendations. Reopening sets the resume priority.
             if (records != null && records.size == progress.size && records.all { (id, old) ->
                     val current = progress[id]
-                    current != null && (old.firstAt == null) == (current.firstAt == null) &&
+                    current != null && (old.completedAt == null) == (current.completedAt == null) &&
+                        old.firstAt == current.firstAt && old.lastAt == current.lastAt &&
                         (old.savedAt == null) == (current.savedAt == null)
                 }) {
                 previous = Snapshot(last.items, WeakReference(progress), day, last.state)

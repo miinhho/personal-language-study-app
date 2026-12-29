@@ -4,8 +4,11 @@ plugins {
     alias(libs.plugins.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
+    alias(libs.plugins.crashlytics)
 }
 
+val privateDistribution = providers.gradleProperty("studyDistribution")
+    .map { it.toBooleanStrict() }.getOrElse(false)
 val studyE2E = providers.gradleProperty("studyE2E").isPresent
 
 if (providers.gradleProperty("studyComposeReports").isPresent) {
@@ -15,6 +18,8 @@ if (providers.gradleProperty("studyComposeReports").isPresent) {
 }
 
 android {
+    // Robolectric reads Room's migration fixtures via the target APK's AssetManager.
+    sourceSets.getByName("debug").assets.directories.add("schemas")
     if (studyE2E) {
         sourceSets.getByName("testDebug").kotlin.directories.add("src/e2e/kotlin")
     }
@@ -39,7 +44,17 @@ android {
         }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
-    buildTypes { debug { applicationIdSuffix = ".debug" } }
+    buildTypes {
+        debug {
+            applicationIdSuffix = ".debug"
+            buildConfigField("boolean", "PRIVATE_DISTRIBUTION", "false")
+            manifestPlaceholders["crashReporting"] = false
+        }
+        release {
+            buildConfigField("boolean", "PRIVATE_DISTRIBUTION", privateDistribution.toString())
+            manifestPlaceholders["crashReporting"] = privateDistribution
+        }
+    }
     buildFeatures {
         compose = true
         buildConfig = true
@@ -93,12 +108,16 @@ dependencies {
     implementation(libs.firebase.auth)
     implementation(libs.firebase.firestore)
     implementation(libs.firebase.messaging)
+    releaseImplementation(libs.firebase.crashlytics)
+    implementation(libs.distribution.api)
+    if (privateDistribution) releaseImplementation(libs.distribution.sdk)
     implementation(libs.work)
     implementation(libs.playServices)
     implementation(libs.credentials.core)
     implementation(libs.credentials.play)
     implementation(libs.googleId)
     testImplementation(libs.robolectric)
+    add("testDebugImplementation", libs.room.testing)
     implementation(platform(libs.bom))
     implementation(libs.activity)
     implementation(libs.material)

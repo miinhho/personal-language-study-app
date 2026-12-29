@@ -80,3 +80,55 @@ func TestChunkCollectionPreservesPublishedSelection(t *testing.T) {
 		}
 	}
 }
+
+func TestSharedCardRetainsEachChunkOccurrence(t *testing.T) {
+	ctx := t.Context()
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	p := wire.Practice{ID: "wait", Lang: "en", Title: "잠시 기다리기", Category: "일상", Situation: "문을 닫으려는 동료를 부른다.", CreatedAt: 1,
+		Lines: []wire.Line{
+			{Mine: true, Text: "Hold on! Hold on!", Translation: "잠깐만! 잠깐만!", Uses: []wire.Usage{}, Chunks: []wire.Usage{
+				{Start: 0, End: 7, Surface: "Hold on", Lemma: "Hold on", Meaning: "잠깐만", Sense: "chunk:wait:0:0:7"},
+				{Start: 9, End: 16, Surface: "Hold on", Lemma: "Hold on", Meaning: "잠깐만", Sense: "chunk:wait:0:9:16"},
+			}},
+			{Text: "What happened?", Translation: "무슨 일이야?", Uses: []wire.Usage{
+				{Start: 5, End: 13, Surface: "happened", Lemma: "happen", Meaning: "일어났다", Sense: "occur"},
+			}},
+		}}
+	if err := publication.Save(ctx, db, p); err != nil {
+		t.Fatal(err)
+	}
+	var events [2]string
+	for i, u := range p.Lines[0].Chunks {
+		e := wire.Event{
+			ID: fmt.Sprint("collect", i), Kind: "collect", Lang: p.Lang, At: int64(2 + i), Day: "2026-05-28", PracticeID: p.ID,
+			WordID: "shared", Memory: &wire.Memory{WordID: "shared", Direction: "recognition", Algorithm: "FSRS-6", Parameters: "default-v1"},
+			Source: &wire.Source{PracticeID: p.ID, Line: 0, Usage: u},
+		}
+		raw, err := json.Marshal(e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		events[i] = string(raw)
+		if i == 1 {
+			e.Source.Usage.Sense = p.Lines[0].Chunks[0].Sense
+			if err := ValidateEvent(ctx, db, e); !errors.Is(err, ErrInvalidEvent) {
+				t.Fatalf("accepted another occurrence's position ID: %v", err)
+			}
+		}
+	}
+	// A new source can arrive before the first collection and be retried.
+	for _, i := range []int{1, 0, 1} {
+		if err := StoreEvent(ctx, db, fmt.Sprint("collect", i), events[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, payload := range events {
+		if ok, err := HasEvent(ctx, db, fmt.Sprint("collect", i), payload); err != nil || !ok {
+			t.Fatalf("missing occurrence %d: %v", i, err)
+		}
+	}
+}

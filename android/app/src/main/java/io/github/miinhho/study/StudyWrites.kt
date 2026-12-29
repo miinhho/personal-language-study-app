@@ -21,7 +21,8 @@ internal class StudyWrites(private val repository: StudyRepository, private val 
                 action()
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                diagnostics.report(Incident.WRITE, error)
                 notices.emit("저장하지 못했어요. 다시 시도해 주세요.")
             }
         }
@@ -33,6 +34,7 @@ internal class StudyWrites(private val repository: StudyRepository, private val 
     }
 
     fun open(id: String, line: Int?) = submit { repository.open(id, line) }
+    fun setCompleted(id: String, completed: Boolean) = submit { repository.setCompleted(id, completed) }
     fun bookmark(id: String) = submit { repository.bookmark(id) }
     fun position(id: String, line: Int, offset: Int) = submit { repository.position(id, line, offset) }
     fun log(id: String, kind: String, line: Int, source: Source?) = submit {
@@ -47,5 +49,12 @@ internal class StudyWrites(private val repository: StudyRepository, private val 
     fun grade(wordId: String, rating: Int) = submit { repository.grade(wordId, rating) }
 
     // Leaving chat cancels the wait for the word ID, not the submitted Room transaction.
-    suspend fun collect(source: Source): String = scope.async { repository.collect(source) }.await()
+    suspend fun collect(source: Source): String = scope.async {
+        try {
+            repository.collect(source)
+        } catch (error: Exception) {
+            diagnostics.report(Incident.COLLECT, error)
+            throw error
+        }
+    }.await()
 }

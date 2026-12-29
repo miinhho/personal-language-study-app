@@ -11,6 +11,7 @@ import androidx.room.Upsert
 import io.github.miinhho.study.model.Folder
 import io.github.miinhho.study.model.Memory
 import io.github.miinhho.study.model.Progress
+import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
 import kotlinx.coroutines.flow.Flow
@@ -66,6 +67,23 @@ private const val WORD_WITH_ORIGINAL = """
     SELECT w.*, s.practiceId AS firstPractice, s.line AS firstLine, s.start AS firstStart, s.end AS firstEnd
     FROM words w LEFT JOIN sources s ON s.rowid = (SELECT MIN(rowid) FROM sources WHERE wordId = w.id)
     WHERE w.lang = :lang
+"""
+
+// Dictionary senses identify a meaning across practices. Contextual senses
+// identify an occurrence, so compare the surface (= lemma) and answer within
+// the same practice and selection kind. Keep exact legacy cards addressable.
+internal val Source.contextPrefix: String?
+    get() = when {
+        usage.sense.startsWith("chunk:") -> "chunk:$practiceId:"
+        usage.sense.startsWith("manual:") -> "manual:$practiceId:"
+        else -> null
+    }
+
+private const val MATCH_SELECTION = """
+    AND w.lemma = :lemma
+    AND (w.sense = :sense OR (instr(w.sense, :contextPrefix) = 1 AND w.meaning = :meaning))
+    ORDER BY (w.sense = :sense) DESC, w.rowid
+    LIMIT 1
 """
 
 // List and calendar cells use the first occurrence, never a word's complete review history.
@@ -154,8 +172,8 @@ internal interface StudyDao {
     fun words(lang: String): Flow<List<CollectedWord>>
 
     @Transaction
-    @Query(WORD_WITH_ORIGINAL + " AND w.lemma = :lemma AND w.sense = :sense")
-    fun watchWord(lang: String, lemma: String, sense: String): Flow<CollectedWord?>
+    @Query(WORD_WITH_ORIGINAL + MATCH_SELECTION)
+    fun watchWord(lang: String, lemma: String, sense: String, contextPrefix: String?, meaning: String): Flow<CollectedWord?>
 
     @Transaction
     @Query(WORD_WITH_ORIGINAL + " AND w.id = :id")
@@ -190,8 +208,8 @@ internal interface StudyDao {
     @Query("SELECT name FROM folders WHERE lang = :lang AND id = :folderId")
     fun folderName(lang: String, folderId: String): Flow<String?>
 
-    @Query("SELECT * FROM words WHERE lang = :lang AND lemma = :lemma AND sense = :sense")
-    suspend fun findWord(lang: String, lemma: String, sense: String): WordRow?
+    @Query("SELECT w.id FROM words w WHERE w.lang = :lang " + MATCH_SELECTION)
+    suspend fun findWordId(lang: String, lemma: String, sense: String, contextPrefix: String?, meaning: String): String?
 
     @Query("SELECT lang FROM words WHERE id = :id")
     suspend fun wordLanguage(id: String): String?
@@ -242,7 +260,7 @@ internal interface StudyDao {
     @Query(
         """
         SELECT payload FROM events NOT INDEXED
-        WHERE rowid > :after AND rowid <= :through AND lang = :lang AND kind IN ('open','grade')
+        WHERE rowid > :after AND rowid <= :through AND lang = :lang AND kind IN ('open','grade','completion')
         ORDER BY rowid DESC
         """,
     )

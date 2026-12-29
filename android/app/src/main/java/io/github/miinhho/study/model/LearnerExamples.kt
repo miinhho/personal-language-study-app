@@ -22,8 +22,13 @@ internal fun learnerExample(
         if (at < latest || (at == latest && best != null && practice.id >= best.practiceId)) continue
         for ((index, line) in practice.lines.withIndex()) {
             if (!line.mine || (practice.id to index) in linkedLines) continue
-            val usage = line.uses.firstOrNull(::matches) ?: line.chunks.firstOrNull(::matches) ?: continue
-            best = Source(practice.id, index, usage)
+            // A contextual card may have collected occurrences whose range IDs
+            // differ from the first one. Use only explicitly linked examples.
+            best = if (word.isManual || word.sense.startsWith("chunk:")) {
+                word.sources.firstOrNull { it.practiceId == practice.id && it.line == index } ?: continue
+            } else {
+                Source(practice.id, index, line.uses.firstOrNull(::matches) ?: continue)
+            }
             latest = at
             break
         }

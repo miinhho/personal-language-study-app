@@ -60,12 +60,16 @@ class PracticeCatalogTest {
         assertEquals("train", home.resolve(items, state.progress, tomorrow).highlights.single().id)
         val seen = mapOf(train.id to Progress(train.id, firstAt = 100))
         val remaining = home.resolve(items, seen, tomorrow)
-        assertEquals("morning", remaining.highlights.single().id)
-        val resumed = mapOf(train.id to Progress(train.id, firstAt = 100, lastAt = 200, offset = 3))
+        assertEquals(listOf("train", "morning"), remaining.highlights.map { it.id })
+        assertTrue(remaining.highlights.first().resume)
+        val resumed = mapOf(train.id to Progress(train.id, firstAt = 100, offset = 3))
         assertSame(remaining, home.resolve(items, resumed, tomorrow))
         val saved = mapOf(train.id to Progress(train.id, firstAt = 100, savedAt = 300))
         assertEquals(1, home.resolve(items, saved, tomorrow).counts.saved)
-        assertEquals(0, home.resolve(items.drop(1), seen, tomorrow).counts.fresh)
+        val done = mapOf(train.id to Progress(train.id, firstAt = 100, completedAt = 301))
+        assertEquals("morning", home.resolve(items, done, tomorrow).highlights.single().id)
+        assertEquals(0, home.resolve(items.drop(1), done, tomorrow).counts.pending)
+        assertEquals(1, home.resolve(items.drop(1), seen, tomorrow).counts.pending)
         val pacific = tomorrow.first to ZoneId.of("America/Los_Angeles")
         assertEquals(2, home.resolve(items, state.progress, pacific).highlights.size)
     }
@@ -123,7 +127,7 @@ class PracticeCatalogTest {
     }
 
     @Test
-    fun coldStartAndOpenedExclusion() {
+    fun onlyCompletionRemovesAPracticeFromPendingAndSavingIsIndependent() {
         val gated = state.copy(
             practices = state.practices + train.copy(id = "ja", lang = "ja") + train.copy(id = "empty", lines = emptyList()),
         )
@@ -132,11 +136,31 @@ class PracticeCatalogTest {
             "morning" to Progress("morning", savedAt = 2),
             "train" to Progress("train", firstAt = 1, lastAt = 5, savedAt = 4),
         )
-        val catalog = catalogFor(gated.copy(progress = progress))
+        val opened = catalogFor(gated.copy(progress = progress))
+        assertEquals(listOf(train, morning), opened.list(0))
+        assertTrue(opened.list(1).isEmpty())
+        assertEquals(1, opened.home().categoryRows.flatten().toMap()[train.category])
+        val done = progress + ("train" to progress.getValue("train").copy(completedAt = 8))
+        val catalog = catalogFor(gated.copy(progress = done))
         assertEquals(listOf(morning), catalog.list(0))
         assertEquals(listOf(train), catalog.list(1))
         assertEquals(listOf(train, morning), catalog.list(2))
-        assertTrue(catalogFor(gated.copy(progress = progress), train.category).fresh.isEmpty())
+        assertTrue(catalogFor(gated.copy(progress = done), train.category).pending.isEmpty())
+        assertEquals(0, catalog.home().categoryRows.flatten().toMap()[train.category])
+    }
+
+    @Test
+    fun reopeningChangesTheResumePickWithoutHidingOtherStartedPractices() {
+        val home = HomeRecommendations("en")
+        val day = LocalDate.ofEpochDay(0) to ZoneId.of("UTC")
+        val opened = mapOf(
+            train.id to Progress(train.id, firstAt = 1, lastAt = 1),
+            morning.id to Progress(morning.id, firstAt = 2, lastAt = 2),
+        )
+        val reopened = opened + (train.id to opened.getValue(train.id).copy(lastAt = 3))
+        assertEquals(morning.id, home.resolve(state.practices, opened, day).highlights.first().id)
+        assertEquals(listOf(train.id, morning.id), home.resolve(state.practices, reopened, day).highlights.map { it.id })
+        assertEquals(listOf(train, morning), catalogFor(state.copy(progress = reopened)).list(0))
     }
 
     @Test
@@ -162,8 +186,8 @@ class PracticeCatalogTest {
         assertEquals(listOf(today, yesterday), catalog.list(0))
         val opened = catalogFor(current.copy(progress = mapOf(today.id to Progress(today.id, firstAt = midnight))))
         assertTrue(opened.today.isEmpty())
-        assertEquals(listOf(yesterday), opened.highlights)
-        assertEquals(listOf(yesterday), opened.list(0))
+        assertEquals(listOf(today, yesterday), opened.highlights)
+        assertEquals(listOf(today, yesterday), opened.list(0))
         assertEquals(listOf(yesterday), catalogFor(current.copy(practices = listOf(yesterday))).highlights)
     }
 
@@ -182,24 +206,24 @@ class PracticeCatalogTest {
         val catalog = catalogFor(
             state.copy(
                 practices = listOf(prior, relevant, train),
-                progress = mapOf(prior.id to Progress(prior.id, firstAt = 3, lastAt = 4)),
+                progress = mapOf(prior.id to Progress(prior.id, firstAt = 3, lastAt = 4, completedAt = 5)),
             ),
         )
         assertEquals(listOf(relevant, train), catalog.list(0))
     }
 
     @Test
-    fun lastOpenUsesRecordedLocalDateAndNotDeliveryTime() {
+    fun completionUsesRecordedLocalDateAndReopeningDoesNotReorderIt() {
         val progress = mapOf(
-            "train" to Progress("train", firstAt = 1, lastAt = 7),
-            "morning" to Progress("morning", firstAt = 2, lastAt = 6),
+            "train" to Progress("train", firstAt = 1, lastAt = 5, completedAt = 7),
+            "morning" to Progress("morning", firstAt = 2, lastAt = 9, completedAt = 6),
         )
         val events = listOf(
-            Event("b", "en", "open", 7, "2026-12-05", "train"),
+            Event("b", "en", "completion", 7, "2026-12-05", "train"),
             Event("a", "en", "open", 1, "2026-12-04", "train"),
         )
         val catalog = catalogFor(state.copy(progress = progress))
-        assertTrue(catalog.fresh.isEmpty())
+        assertTrue(catalog.pending.isEmpty())
         val recent = catalog.browse(1, PracticeOrder.DEFAULT, events)
         assertEquals(listOf(train, morning), recent.entries)
         assertEquals("2026-12-05", recent.history?.lastDay(train))
@@ -208,9 +232,9 @@ class PracticeCatalogTest {
 
     @Test
     fun onlyChronologicalHistorySubscribesToEventDates() = runBlocking {
-        val opened = state.copy(progress = mapOf(train.id to Progress(train.id, firstAt = 1, lastAt = 7)))
+        val opened = state.copy(progress = mapOf(train.id to Progress(train.id, firstAt = 1, lastAt = 5, completedAt = 7)))
         val tabs = MutableStateFlow(BrowseSelection(null, 0))
-        val events = MutableStateFlow(listOf(Event("a", "en", "open", 7, "2026-12-05", train.id)))
+        val events = MutableStateFlow(listOf(Event("a", "en", "completion", 7, "2026-12-05", train.id)))
         val rendered = Channel<BrowseUiState>(Channel.UNLIMITED)
         val job = launch {
             browsePages(flowOf(catalogFor(opened)), tabs, events).collect { rendered.send(it) }

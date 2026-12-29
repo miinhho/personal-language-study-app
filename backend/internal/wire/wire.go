@@ -58,12 +58,13 @@ type Source struct {
 }
 
 type Progress struct {
-	PracticeID string `json:"practiceId"`
-	FirstAt    *int64 `json:"firstAt,omitempty"`
-	LastAt     *int64 `json:"lastAt,omitempty"`
-	Line       int    `json:"line"`
-	Offset     int    `json:"offset"`
-	SavedAt    *int64 `json:"savedAt,omitempty"`
+	PracticeID  string `json:"practiceId"`
+	FirstAt     *int64 `json:"firstAt,omitempty"`
+	LastAt      *int64 `json:"lastAt,omitempty"`
+	CompletedAt *int64 `json:"completedAt,omitempty"`
+	Line        int    `json:"line"`
+	Offset      int    `json:"offset"`
+	SavedAt     *int64 `json:"savedAt,omitempty"`
 }
 
 type Folder struct {
@@ -275,6 +276,24 @@ func (m *Memory) valid(word string) bool {
 		m.Stability > 0 && m.Difficulty >= 1 && m.Difficulty <= 10
 }
 
+// CompletedAt can survive later opens and playback. Only the explicit
+// completion event sets it to the event time or clears it.
+func (p *Progress) validFor(e Event) bool {
+	if p == nil || p.PracticeID != e.PracticeID || p.Line < 0 || p.Offset < 0 ||
+		(p.FirstAt == nil) != (p.LastAt == nil) {
+		return false
+	}
+	if e.Kind == "completion" || p.CompletedAt != nil {
+		if p.FirstAt == nil || *p.FirstAt <= 0 || *p.LastAt <= 0 {
+			return false
+		}
+		if p.CompletedAt != nil && (*p.CompletedAt <= 0 || e.Kind == "completion" && *p.CompletedAt != e.At) {
+			return false
+		}
+	}
+	return e.Kind != "open" || p.LastAt != nil && *p.LastAt == e.At
+}
+
 func (e Event) Validate() error {
 	_, err := time.Parse(time.DateOnly, e.Day)
 	if err != nil || !validDocumentID(e.ID) || !validLanguage(e.Lang) || e.At <= 0 {
@@ -302,11 +321,8 @@ func (e Event) Validate() error {
 			g != nil && g.Daily >= 0 && g.Daily <= 10 && g.UnreadLimit >= 1 && g.UnreadLimit <= 100 {
 			return nil
 		}
-	case "open", "position", "bookmark", "repeat", "play":
-		p := e.Progress
-		if practice && e.Folder == nil && e.Source == nil && p != nil && p.PracticeID == e.PracticeID &&
-			p.Line >= 0 && p.Offset >= 0 && (p.FirstAt == nil) == (p.LastAt == nil) &&
-			(e.Kind != "open" || (p.LastAt != nil && *p.LastAt == e.At)) {
+	case "open", "position", "bookmark", "repeat", "play", "completion":
+		if practice && e.Folder == nil && e.Source == nil && e.Progress.validFor(e) {
 			return nil
 		}
 	case "lookup", "collect":

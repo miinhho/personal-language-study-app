@@ -1,6 +1,7 @@
 package io.github.miinhho.study
 
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.setContent
@@ -16,9 +17,11 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import com.google.firebase.appdistribution.FirebaseAppDistribution
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.miinhho.study.model.ThemeMode
 import io.github.miinhho.study.sync.Sync
+import io.github.miinhho.study.ui.LocalFeedback
 import io.github.miinhho.study.ui.StudyTheme
 import kotlinx.coroutines.launch
 
@@ -30,7 +33,24 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Sync.schedule(this)
         enableEdgeToEdge()
-        setContent { StudyRoot(model) { lifecycleScope.launch { Sync.connect(this@MainActivity) } } }
+        val feedback = if (BuildConfig.PRIVATE_DISTRIBUTION) ::startFeedback else null
+        setContent {
+            CompositionLocalProvider(LocalFeedback provides feedback) {
+                StudyRoot(model) { lifecycleScope.launch { Sync.connect(this@MainActivity) } }
+            }
+        }
+    }
+
+    private fun startFeedback(attachScreen: Boolean) {
+        val notice = "불편한 점이나 개선 의견을 적어 주세요. 개인 정보는 제외해 주세요."
+        try {
+            // App Distribution handles tester sign-in independently of study sync.
+            val distribution = FirebaseAppDistribution.getInstance()
+            if (attachScreen) distribution.startFeedback(notice)
+            else distribution.startFeedback(notice, null)
+        } catch (_: RuntimeException) {
+            Toast.makeText(this, "의견 작성 화면을 열 수 없어요. 잠시 후 다시 시도해 주세요.", Toast.LENGTH_LONG).show()
+        }
     }
 }
 

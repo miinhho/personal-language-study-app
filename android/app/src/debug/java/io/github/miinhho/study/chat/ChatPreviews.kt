@@ -1,12 +1,14 @@
 package io.github.miinhho.study.chat
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.tooling.preview.Preview
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.Usage
+import io.github.miinhho.study.ui.LocalFeedback
 import io.github.miinhho.study.ui.StudyTheme
 
 private val train = Practice(
@@ -39,6 +41,33 @@ private val station = train.copy(
 fun ChatListeningPreview() {
     StudyTheme("en") {
         ChatContent(train, Settings(), false, rememberUpdatedState(Playback(line = 1, offset = 5, playing = true))) {}
+    }
+}
+
+@Preview(name = "실습 완료 전", widthDp = 380, heightDp = 724)
+@Composable
+fun ChatFinishPreview() {
+    StudyTheme("en") {
+        ChatContent(train.copy(lines = train.lines.take(2)), Settings(), false, rememberUpdatedState(Playback())) {}
+    }
+}
+
+@Preview(name = "저장하고 완료한 실습", widthDp = 320, heightDp = 760, fontScale = 1.3f)
+@Composable
+fun ChatCompletedPreview() {
+    StudyTheme("ja") {
+        ChatContent(
+            station.copy(lines = station.lines.takeLast(2)), Settings(), true,
+            rememberUpdatedState(Playback()), completed = true,
+        ) {}
+    }
+}
+
+@Preview(widthDp = 320, heightDp = 640, fontScale = 1.3f)
+@Composable
+fun FeedbackChatPreview() {
+    CompositionLocalProvider(LocalFeedback provides {}) {
+        ChatListeningPreview()
     }
 }
 

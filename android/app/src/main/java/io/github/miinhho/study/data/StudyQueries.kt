@@ -5,6 +5,7 @@ import io.github.miinhho.study.model.Folder
 import io.github.miinhho.study.model.GenerationSettings
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Progress
+import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Word
 import io.github.miinhho.study.model.reviewAt
 import kotlinx.coroutines.Dispatchers
@@ -85,8 +86,10 @@ internal class StudyQueries(
         rows.map { row -> WordSummary(row.id, row.day, reviewAt(row.collectedAt, row.due)) }
     }.flowOn(Dispatchers.Default)
 
-    fun word(lang: String, lemma: String, sense: String): Flow<Word?> =
-        dao.watchWord(lang, lemma, sense).distinctUntilChanged().map { it?.model() }.flowOn(Dispatchers.Default)
+    fun word(lang: String, source: Source): Flow<Word?> = with(source.usage) {
+        dao.watchWord(lang, lemma, sense, source.contextPrefix, meaning)
+            .distinctUntilChanged().map { it?.model() }.flowOn(Dispatchers.Default)
+    }
 
     fun wordById(lang: String, id: String): Flow<Word?> =
         dao.watchWordById(lang, id).distinctUntilChanged().map { it?.model() }.flowOn(Dispatchers.Default)

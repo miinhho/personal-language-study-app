@@ -184,12 +184,12 @@ class DialogueTest {
     @Test
     fun pauseAndSpeedChangesResumeFromAbsoluteWordStart() {
         val player = player()
-        player.toggle(1f)
+        player.play(1f)
         voice.range(4)
         player.pause()
         assertEquals(listOf(0 to 4), positions)
         assertFalse(player.state.value.playing)
-        player.toggle(1f)
+        player.play(1f)
         assertEquals("make it!", voice.text)
         voice.range(5)
         player.changeSpeed(.8f)
@@ -201,8 +201,83 @@ class DialogueTest {
     }
 
     @Test
-    fun repeatReplaysOneSentenceThenAdvancesAndStops() {
+    fun latePauseAfterSentenceCompletionAndDuplicatePlayCannotTogglePlayback() {
         val player = player()
+        player.playLine(0, 1f)
+        player.playLine(0, 1f)
+        voice.done()
+        player.pause()
+        assertFalse(player.state.value.playing)
+        assertEquals(listOf(0 to false), heard)
+
+        player.play(1f)
+        player.play(1f)
+        assertTrue(player.state.value.playing)
+        voice.done()
+        assertEquals(listOf(0 to false, 0 to false, 1 to false), heard)
+    }
+
+    @Test
+    fun speakerInterruptsDialogueAndStopsOnTheChosenLineAfterSpeedChange() {
+        val player = player(line = 1)
+        player.play(1f)
+        player.playLine(0, 1f)
+        assertEquals("Can make it!", voice.text)
+        voice.range(4)
+        player.changeSpeed(.8f)
+        assertEquals("make it!", voice.text)
+        voice.done()
+        assertFalse(player.state.value.playing)
+        assertEquals(0 to 0, positions.last())
+        assertEquals(listOf(1, 0), heard.map { it.first })
+
+        player.play(.8f)
+        assertEquals("Can make it!", voice.text)
+        voice.done()
+        assertEquals("🚆急いでね", voice.text)
+        assertTrue(player.state.value.playing)
+    }
+
+    @Test
+    fun changingSpeedDuringStartupKeepsExactlyOnePlayAndOneRepeat() {
+        val player = player()
+        voice.deferStart = true
+        player.repeatLine(0, 1f)
+        player.changeSpeed(.8f)
+        assertTrue(heard.isEmpty())
+        voice.start()
+        assertEquals(listOf(0 to false), heard)
+        voice.done()
+        player.changeSpeed(1f)
+        voice.start()
+        player.changeSpeed(.8f)
+        voice.start()
+        assertEquals(listOf(0 to false, 0 to true), heard)
+    }
+
+    @Test
+    fun speakerRestartsPausedLineAndEndingItsLoopDoesNotAdvance() {
+        val player = player()
+        player.playLine(0, 1f)
+        voice.range(4)
+        player.pause()
+        assertEquals(0 to 4, positions.last())
+        player.playLine(0, 1f)
+        assertEquals("Can make it!", voice.text)
+        player.repeatLine(0, 1f)
+        voice.done()
+        assertEquals(0 to true, heard.last())
+        player.repeatLine(0, 1f)
+        voice.done()
+        assertFalse(player.state.value.playing)
+        assertEquals(0 to 0, positions.last())
+        assertTrue(heard.all { it.first == 0 })
+    }
+
+    @Test
+    fun endingALoopDuringContinuousPlaybackAdvancesAndStopsAtTheEnd() {
+        val player = player()
+        player.play(1f)
         player.repeatLine(0, 1f)
         voice.done()
         assertEquals(listOf(0 to false, 0 to true), heard)
@@ -213,7 +288,7 @@ class DialogueTest {
         voice.done()
         assertFalse(player.state.value.playing)
         assertEquals(1 to 6, positions.last())
-        player.toggle(1f)
+        player.play(1f)
         assertEquals(0, player.state.value.line)
         assertEquals(0 to 0, positions.last())
     }
@@ -221,7 +296,7 @@ class DialogueTest {
     @Test
     fun engineInterruptionSavesTheCursorAndLoopRestartsAtZero() {
         val player = player()
-        player.toggle(1f)
+        player.play(1f)
         voice.range(4)
         voice.interrupted()
         assertEquals(Playback(offset = 4), player.state.value)
@@ -236,7 +311,7 @@ class DialogueTest {
     fun failedUtterancesDoNotCountAsHeardOrAdvance() {
         val player = player(1, 1)
         voice.fail = true
-        player.toggle(1f)
+        player.play(1f)
         assertEquals("🚆急いでね", voice.text)
         assertTrue(unavailable)
         assertTrue(heard.isEmpty())
@@ -248,6 +323,8 @@ class DialogueTest {
         var rate = 1f
         var closed = false
         var fail = false
+        var deferStart = false
+        lateinit var start: () -> Unit
         lateinit var done: () -> Unit
         lateinit var interrupted: () -> Unit
         lateinit var range: (Int) -> Unit
@@ -266,7 +343,8 @@ class DialogueTest {
             this.range = range
             this.done = done
             this.interrupted = interrupted
-            if (fail) error() else started()
+            this.start = started
+            if (fail) error() else if (!deferStart) started()
         }
 
         override fun stop() = Unit

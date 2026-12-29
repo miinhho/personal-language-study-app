@@ -3,6 +3,7 @@ package io.github.miinhho.study.ui
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -41,6 +42,22 @@ private fun SettingsPreview(state: SettingsUiState, phase: SyncPhase, openSync: 
 fun SignInPreview() {
     StudyTheme("en") {
         SettingsPreview(SettingsUiState(), SyncPhase.SIGN_IN, openSync = true)
+    }
+}
+
+@Preview(widthDp = 320, heightDp = 640, fontScale = 1.3f)
+@Composable
+fun FeedbackSettingsPreview() {
+    CompositionLocalProvider(LocalFeedback provides {}) {
+        JapaneseSettings()
+    }
+}
+
+@Preview(widthDp = 320, heightDp = 640, fontScale = 1.3f)
+@Composable
+fun FeedbackDialogPreview() {
+    StudyTheme("ja", dark = true) {
+        FeedbackDialog({}, {})
     }
 }
 

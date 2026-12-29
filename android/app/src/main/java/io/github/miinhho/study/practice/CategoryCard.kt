@@ -79,7 +79,7 @@ internal fun CategoryCard(name: String, count: Int, modifier: Modifier, onClick:
                     Spacer(Modifier.size(6.dp).background(palette.primary, CircleShape))
                     Text(
                         count.toString(),
-                        Modifier.padding(start = 5.dp).clearAndSetSemantics { contentDescription = "새 실습 $count" },
+                        Modifier.padding(start = 5.dp).clearAndSetSemantics { contentDescription = "할 실습 $count" },
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = palette.primary,

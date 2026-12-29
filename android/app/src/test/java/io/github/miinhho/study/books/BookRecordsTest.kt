@@ -35,6 +35,7 @@ class BookRecordsTest {
         Event("d", "en", "grade", 400L, "2028-03-01", wordId = word.id),
         Event("e", "en", "open", 500L, "2028-03-01", practiceId = conversation.id),
         Event("f", "en", "lookup", 600L, "2028-03-02", practiceId = conversation.id),
+        Event("g", "en", "completion", 700L, "2028-03-02", practiceId = conversation.id),
     )
 
     @Test

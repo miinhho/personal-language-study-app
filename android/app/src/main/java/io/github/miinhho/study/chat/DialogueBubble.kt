@@ -101,7 +101,7 @@ internal fun DialogueBubble(
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton({
-                    action(if (speaking) ChatAction.Toggle else ChatAction.Seek(index, play = true))
+                    action(if (speaking) ChatAction.Pause else ChatAction.PlayLine(index))
                 }) {
                     if (speaking) Wave()
                     else Icon(
