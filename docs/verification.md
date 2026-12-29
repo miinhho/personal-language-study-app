@@ -12,7 +12,19 @@
 | 접근 규칙 | [Auth와 Firestore 규칙 검사](../firebase/README.md#자동-검증)에는 Android나 Go가 필요 없다. |
 | 실제 전송 | [왕복 시험](#생성-데이터로-왕복-확인)에서만 Android SDK, Go, 로컬 Firebase를 함께 구동한다. |
 
-화면 변경은 [화면 동작](screens.md)과 [시안 03.5](wireframes/preview.html)를 기준으로 두 언어에서 빈 상태, 긴 원문, 글자 확대, 표현 선택을 확인한다. 기존 개발용 앱이 설치돼 있으면 [기기 데이터 보존 절차](../android/SYNC.md#동기화-대상과-기존-데이터)를 먼저 읽는다.
+### Android 화면과 전환
+
+1. `android`에서 `.\gradlew.bat :app:testDebugUnitTest --tests '*NavigationTest' --tests '*MotionTest'`를 실행한다. 검색 결과에서 해당 문장이 열리고, 대화 도중 설정에 다녀와도 읽던 위치가 유지돼야 한다. 모션은 테스트 시계로 진입과 복귀 도중의 화면 위치, 종료 시 남은 화면, 동작 줄이기를 확인한다.
+2. Android Studio 또는 Prevue에서 `app/src/debug`의 변경 화면과 진입 화면을 함께 렌더링한다. [화면 동작](screens.md)과 [시안 03.5](wireframes/preview.html)를 기준으로 영어·일본어, 밝은 화면·어두운 화면에서 빈 목록과 긴 원문을 비교한다. 좁은 폭과 큰 글자에서도 제목·표현 선택·주요 버튼이 겹치거나 잘리지 않는지 본다.
+3. 상태 전달 경계를 바꿨다면 아래 명령으로 같은 빌드 변형의 변경 전후 보고서를 비교한다. `*-composables.txt`에서 변경한 화면과 자식 함수의 매개변수 및 재구성 생략 가능 여부를 찾고 `*-classes.txt`에서 관련 타입을 확인한다. 실제로 어떤 상태를 어디서 읽고 새 객체를 만드는지 코드와 대조한다.
+
+```powershell
+# android 디렉터리
+.\gradlew.bat -PstudyComposeReports '-Pkotlin.incremental=false' :app:compileReleaseKotlin --rerun
+Get-ChildItem app/build/reports/compose -Recurse -Filter '*.txt'
+```
+
+여러 빌드 변형이 같은 보고서 파일을 덮어쓰므로 한 번에 한 변형만 실행하고 비교할 파일은 따로 보관한다. 컴파일러 보고서는 최초 구성 비용이나 실제 재구성 횟수를 측정하지 않는다. 테스트 시계로도 기기의 입력 지연이나 프레임 누락은 알 수 없다. 실기기 확인이 필요할 때는 [기기 데이터 보존 절차](../android/SYNC.md#동기화-대상과-기존-데이터)를 먼저 읽는다.
 
 ## PC 재고와 생성 품질
 

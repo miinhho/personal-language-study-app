@@ -8,6 +8,12 @@ plugins {
 
 val studyE2E = providers.gradleProperty("studyE2E").isPresent
 
+if (providers.gradleProperty("studyComposeReports").isPresent) {
+    composeCompiler {
+        reportsDestination.set(layout.buildDirectory.dir("reports/compose"))
+    }
+}
+
 android {
     if (studyE2E) {
         sourceSets.getByName("testDebug").kotlin.directories.add("src/e2e/kotlin")
