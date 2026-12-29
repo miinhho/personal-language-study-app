@@ -45,8 +45,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 private object CarouselLayout : PageSize, SnapPosition {
+    // Each gap sits inside the content area, leaving the outer gutters for adjacent covers.
     override fun Density.calculateMainAxisPageSize(availableSpace: Int, pageSpacing: Int): Int =
-        (availableSpace - 27.dp.roundToPx()).coerceAtLeast(1)
+        (availableSpace - 2 * pageSpacing).coerceAtLeast(1)
 
     // Keep the settled offset at zero even when a new recommendation moves the current card.
     override fun position(

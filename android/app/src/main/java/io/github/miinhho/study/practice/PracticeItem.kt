@@ -17,7 +17,7 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -37,10 +37,10 @@ import androidx.compose.ui.unit.sp
 
 @Composable
 private fun BookmarkAction(saved: Boolean, bookmark: () -> Unit) {
-    IconButton(onClick = bookmark) {
+    IconToggleButton(checked = saved, onCheckedChange = { bookmark() }) {
         Icon(
             if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-            if (saved) "실습 저장 해제" else "실습 저장",
+            "실습 저장",
             Modifier.size(20.dp),
             if (saved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
         )

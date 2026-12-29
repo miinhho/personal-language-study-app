@@ -33,26 +33,24 @@ import io.github.miinhho.study.ui.BaseForm
 @Composable
 internal fun ReviewClock(due: Int, start: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Surface(
+    Button(
         onClick = start,
-        shape = RoundedCornerShape(15.dp),
-        color = if (due == 0) colors.primaryContainer else colors.primary,
-        contentColor = if (due == 0) colors.primary else colors.onPrimary,
-        modifier = Modifier.semantics {
+        modifier = Modifier.sizeIn(minWidth = 50.dp, minHeight = 44.dp).semantics {
             contentDescription = if (due == 0) "복습 완료" else "복습 ${due}개"
         },
+        shape = RoundedCornerShape(15.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (due == 0) colors.primaryContainer else colors.primary,
+            contentColor = if (due == 0) colors.primary else colors.onPrimary,
+        ),
+        contentPadding = PaddingValues(horizontal = 15.dp),
     ) {
-        Row(
-            Modifier.heightIn(min = 44.dp).padding(horizontal = 15.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (due == 0) {
-                Icon(Icons.Default.Check, null, Modifier.size(20.dp))
-            } else {
-                Icon(Icons.Outlined.Schedule, null, Modifier.size(20.dp))
-                Text(due.toString(), fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            }
+        if (due == 0) {
+            Icon(Icons.Default.Check, null, Modifier.size(20.dp))
+        } else {
+            Icon(Icons.Outlined.Schedule, null, Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(due.toString(), fontSize = 15.sp, fontWeight = FontWeight.Bold)
         }
     }
 }

@@ -20,6 +20,7 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -110,9 +111,8 @@ internal fun PlaybackControls(
                 { action(ChatAction.Seek(playback.line + 1)) },
                 enabled = playback.line < lines.lastIndex,
             ) { Icon(Icons.Default.SkipNext, "다음 문장") }
-            IconButton({ action(ChatAction.Bookmark) }) {
-                if (bookmarked) Icon(Icons.Default.Check, "실습 저장 해제", tint = colors.primary)
-                else Icon(Icons.Default.BookmarkBorder, "실습 저장")
+            IconToggleButton(checked = bookmarked, onCheckedChange = { action(ChatAction.Bookmark) }) {
+                Icon(if (bookmarked) Icons.Default.Check else Icons.Default.BookmarkBorder, "실습 저장")
             }
         }
     }

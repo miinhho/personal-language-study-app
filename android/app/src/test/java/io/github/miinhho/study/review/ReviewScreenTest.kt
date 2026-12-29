@@ -7,6 +7,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -150,6 +152,7 @@ class ReviewScreenTest {
         }
         ui.onNodeWithText("1 / 2").assertExists()
         ui.onNodeWithText("정답 보기").performClick()
+        ui.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo(0f, 0f..1f))).assertExists()
         ui.runOnIdle {
             assertEquals(1, library.examples.subscriptionCount.value)
             assertEquals(1, library.ticks.subscriptionCount.value)
@@ -171,6 +174,7 @@ class ReviewScreenTest {
             visible = true
         }
         ui.onNodeWithText("2 / 2").assertExists()
+        ui.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo(0.5f, 0f..1f))).assertExists()
         ui.onNodeWithText("떠나다").assertExists()
     }
 

@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
@@ -20,6 +19,8 @@ import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -108,15 +109,16 @@ internal fun DialogueBubble(
                         tint = if (active) colors.primary else colors.onSurfaceVariant,
                     )
                 }
-                IconButton({ action(ChatAction.Loop(index)) }) {
-                    Icon(
-                        Icons.Default.RepeatOne,
-                        if (looping) "반복 해제" else "한 문장 반복",
-                        Modifier.size(32.dp).background(
-                            if (looping) colors.primaryContainer else Color.Transparent, CircleShape,
-                        ).padding(6.dp),
-                        tint = if (looping) colors.primary else colors.onSurfaceVariant,
-                    )
+                IconToggleButton(
+                    checked = looping,
+                    onCheckedChange = { action(ChatAction.Loop(index)) },
+                    colors = IconButtonDefaults.iconToggleButtonColors(
+                        contentColor = colors.onSurfaceVariant,
+                        checkedContainerColor = colors.primaryContainer,
+                        checkedContentColor = colors.primary,
+                    ),
+                ) {
+                    Icon(Icons.Default.RepeatOne, "한 문장 반복", Modifier.size(20.dp))
                 }
                 if (!hidden) {
                     IconButton({ action(ChatAction.Select(practice.wholeLine(index))) }) {
