@@ -5,6 +5,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
@@ -189,9 +191,9 @@ class PracticeScreenTest {
         ui.runOnIdle { state = state.copy(lang = "en") }
         ui.waitUntil(5_000) { ui.onAllNodesWithText("Which bus?").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText(train.lines.first().text).assertDoesNotExist()
-        ui.onNodeWithContentDescription("실습 저장").performClick()
+        ui.onNodeWithContentDescription("실습 저장").assertIsOff().performClick()
         ui.waitUntil(5_000) { ui.onAllNodesWithText("Which bus?").fetchSemanticsNodes().isNotEmpty() }
-        ui.onNodeWithContentDescription("실습 저장 해제").assertIsDisplayed()
+        ui.onNodeWithContentDescription("실습 저장 해제").assertIsDisplayed().assertIsOn()
         ui.onNodeWithText("Which bus?").performClick()
         ui.runOnIdle { assertEquals(bus.id to null, opened) }
     }
@@ -282,8 +284,8 @@ class PracticeScreenTest {
             }
         }
         ui.waitUntil(10_000) { ui.onAllNodesWithText(train.title).fetchSemanticsNodes().isNotEmpty() }
-        ui.onNodeWithContentDescription("실습 저장").performClick()
-        ui.onNodeWithContentDescription("실습 저장 해제").assertIsDisplayed()
+        ui.onNodeWithContentDescription("실습 저장").assertIsOff().performClick()
+        ui.onNodeWithContentDescription("실습 저장 해제").assertIsDisplayed().assertIsOn()
         ui.onNodeWithText("저장함").performClick()
         ui.waitUntil(10_000) { ui.onAllNodesWithText(train.title).fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText(train.title).assertIsDisplayed()

@@ -9,6 +9,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -152,6 +154,25 @@ class ChatScreenTest {
             assertEquals(listOf(Source(practice.id, 0, hurry)), saved)
             assertEquals(saved, lookups)
         }
+    }
+
+    @Test
+    fun bookmarkAndRepeatReflectTheSavedPracticeAndPlayingLine() {
+        val bookmarked = mutableStateOf(false)
+        val playback = mutableStateOf(Playback())
+        val actions = mutableListOf<ChatAction>()
+        ui.setContent {
+            StudyTheme("ja") {
+                ChatContent(practice, Settings(reduceMotion = true), bookmarked.value, playback) { actions.add(it) }
+            }
+        }
+        ui.onNodeWithContentDescription("실습 저장").assertIsOff().performClick()
+        ui.runOnIdle { bookmarked.value = true }
+        ui.onNodeWithContentDescription("실습 저장 해제").assertIsOn()
+        ui.onAllNodesWithContentDescription("한 문장 반복")[0].performScrollTo().assertIsOff().performClick()
+        ui.runOnIdle { playback.value = Playback(playing = true, repeating = true) }
+        ui.onNodeWithContentDescription("반복 해제").assertIsOn().performClick()
+        ui.runOnIdle { assertEquals(listOf(ChatAction.Bookmark, ChatAction.Loop(0), ChatAction.Loop(0)), actions) }
     }
 
     @Test
