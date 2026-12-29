@@ -1,0 +1,87 @@
+package io.github.miinhho.study.chat
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Settings
+import io.github.miinhho.study.model.Source
+
+internal data class PlayingLine(val line: Int, val playing: Boolean, val repeating: Boolean)
+
+@Composable
+internal fun DialogueList(
+    practice: Practice,
+    settings: Settings,
+    playback: PlayingLine,
+    selected: Source?,
+    modifier: Modifier,
+    action: (ChatAction) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val list = rememberLazyListState()
+    val focus = selected?.line ?: playback.line
+    LaunchedEffect(focus, selected != null, playback.playing) {
+        withFrameNanos { }
+        if (list.isScrollInProgress) return@LaunchedEffect
+        val info = list.layoutInfo
+        val target = focus + 1 // first item is the situation
+        val row = info.visibleItemsInfo.find { it.index == target }
+        if (row == null || row.offset < info.viewportStartOffset ||
+            row.offset + row.size > info.viewportEndOffset
+        ) {
+            val inset = -(info.viewportEndOffset / 8)
+            if (settings.reduceMotion) list.scrollToItem(target, inset)
+            else list.animateScrollToItem(target, inset)
+        }
+    }
+    LazyColumn(
+        state = list,
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 17.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item(key = "situation", contentType = "situation") {
+            Text(
+                practice.situation,
+                Modifier.fillMaxWidth().padding(bottom = 13.dp),
+                color = colors.onSurfaceVariant,
+                fontSize = 12.sp,
+                lineHeight = 20.sp,
+                textAlign = TextAlign.Center,
+            )
+        }
+        itemsIndexed(
+            practice.lines,
+            // Line numbers are immutable within a practice in the transfer contract.
+            key = { index, _ -> "${practice.id}:$index" },
+            contentType = { _, line -> if (line.mine) "mine" else "partner" },
+        ) { index, line ->
+            val active = playback.line == index
+            DialogueBubble(
+                practice, index, line,
+                mask = settings.mask,
+                furigana = settings.furigana,
+                translation = settings.translation,
+                active = active,
+                speaking = active && playback.playing,
+                looping = active && playback.repeating,
+                selected = selected?.takeIf { it.line == index }?.usage,
+                action = action,
+            )
+        }
+    }
+}

@@ -11,8 +11,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import io.github.miinhho.study.model.Line
-import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.ui.StudyTheme
 
 private val everyday = listOf(
@@ -56,15 +54,15 @@ private fun Covers(lang: String, examples: List<Pair<String, String>>) {
             for (pair in examples.chunked(2)) {
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     for ((category, title) in pair) {
-                        val line = Line(false, if (lang == "en") "Hello!" else "こんにちは。", "안녕하세요.", emptyList())
-                        val practice = Practice(title, lang, title, category, title, 1, listOf(line))
+
+                        val card = PracticeCard(title, title, category, CoverScene(CoverMotif.match(category), lang == "ja"))
                         Column(Modifier.weight(1f)) {
                             Icon(
                                 categoryIcon(category), contentDescription = null,
                                 modifier = Modifier.padding(start = 8.dp, bottom = 4.dp).size(20.dp),
                                 tint = MaterialTheme.colorScheme.primary,
                             )
-                            Cover(practice) {}
+                            Cover(card) {}
                         }
                     }
                 }

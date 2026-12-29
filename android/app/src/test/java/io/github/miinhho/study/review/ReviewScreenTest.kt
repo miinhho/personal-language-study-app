@@ -1,26 +1,33 @@
 package io.github.miinhho.study.review
 
 import android.app.Application
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.lifecycle.SavedStateHandle
 import io.github.miinhho.study.chat.rangeSource
+import io.github.miinhho.study.data.WordSummary
 import io.github.miinhho.study.model.Folder
 import io.github.miinhho.study.model.Fsrs
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Memory
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Progress
-import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.Source
-import io.github.miinhho.study.model.StudyState
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
+import io.github.miinhho.study.model.reviewAt
 import io.github.miinhho.study.ui.StudyTheme
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -34,6 +41,46 @@ class ReviewScreenTest {
     @get:Rule
     val ui = createComposeRule()
 
+    private class Library(
+        val lang: String,
+        val now: Long,
+        words: List<Word>,
+        folders: List<Folder> = emptyList(),
+        practices: List<Practice> = emptyList(),
+    ) {
+        val collection = MutableStateFlow(words)
+        val ticks = MutableStateFlow(now)
+        val groups = MutableStateFlow(folders)
+        val examples = MutableStateFlow(ReviewExamples(practices, emptyMap()))
+
+        @Composable
+        fun Screen(
+            folderId: String? = null,
+            handle: SavedStateHandle? = null,
+            books: () -> Unit = {},
+            open: (String, Int) -> Unit = { _, _ -> },
+            grade: (String, Int) -> Unit = { _, _ -> },
+        ) {
+            val session = remember(folderId, handle) {
+                ReviewSession(folderId, handle ?: SavedStateHandle(mapOf("cutoff" to now)))
+            }
+            val cards = remember(session) {
+                session.observe(
+                    summaries = collection.map { words ->
+                        words.filter { it.lang == lang }.map { WordSummary(it.id, it.day, it.reviewAt) }
+                    },
+                    wordById = { id -> collection.map { words -> words.find { it.id == id } } },
+                    folders = groups,
+                    examples = examples,
+                    clock = ticks,
+                    reduceMotion = flowOf(true),
+                )
+            }
+            val state by cards.collectAsState(initial = null)
+            state?.let { ReviewScreen(it, session::reveal, {}, books, open, grade) }
+        }
+    }
+
     @Test
     fun learnerExampleOpensExactLineWithoutGrading() {
         val usage = Usage(0, 4, "Wait", "wait", "pause", "기다리다")
@@ -41,19 +88,24 @@ class ReviewScreenTest {
         val original = Practice("original", "en", "원문", "일상", "기다리기", 1L, listOf(line.copy(mine = false)))
         val other = original.copy(id = "other", lines = listOf(line.copy(mine = false), line))
         val word = Word("w", "en", "wait", "pause", "기다리다", 1L, "1970-01-01", listOf(Source("original", 0, usage)))
-        var state by mutableStateOf(
-            StudyState("en", listOf(original, other), words = listOf(word), now = 100L),
-        )
+        val library = Library("en", 100L, listOf(word), practices = listOf(original, other))
         val actions = mutableListOf<String>()
         ui.setContent {
             StudyTheme("en") {
-                ReviewScreen(state, null, {}, {}, { id, index -> actions.add("open $id $index") }, { _, _ -> actions.add("grade") })
+                library.Screen(
+                    open = { id, index -> actions.add("open $id $index") },
+                    grade = { _, _ -> actions.add("grade") },
+                )
             }
         }
+        ui.runOnIdle { assertEquals(0, library.examples.subscriptionCount.value) }
         ui.onNodeWithText("내 대사 보기").assertDoesNotExist()
         ui.onNodeWithText("정답 보기").performClick()
+        ui.runOnIdle { assertEquals(1, library.examples.subscriptionCount.value) }
         ui.onNodeWithText("내 대사 보기").assertDoesNotExist()
-        ui.runOnIdle { state = state.copy(progress = mapOf("other" to Progress("other", firstAt = 2L))) }
+        ui.runOnIdle {
+            library.examples.value = ReviewExamples(listOf(original, other), mapOf("other" to Progress("other", firstAt = 2L)))
+        }
         ui.onNodeWithText("내 대사 보기").performScrollTo().performClick()
         ui.runOnIdle { assertEquals(listOf("open other 1"), actions) }
     }
@@ -64,13 +116,11 @@ class ReviewScreenTest {
         val overdue = Word("old", "en", "wait", "pause", "기다리다", 1L, "1970-01-01", emptyList(), memory)
         val fresh = Word("new", "en", "leave", "go", "떠나다", memory.due + 1, "1970-01-01", emptyList(), Memory("new"))
         val folder = Folder("f", "Travel", setOf("new", "old"))
-        var state by mutableStateOf(
-            StudyState(words = listOf(fresh, overdue), folders = listOf(folder), now = fresh.collectedAt),
-        )
+        val library = Library("en", fresh.collectedAt, listOf(fresh, overdue), listOf(folder))
         var scope by mutableStateOf<String?>(null)
         ui.setContent {
             StudyTheme("en") {
-                ReviewScreen(state, scope, {}, {}, { _, _ -> }, { _, _ -> })
+                library.Screen(scope)
             }
         }
         ui.onNodeWithText("wait").assertExists()
@@ -78,12 +128,50 @@ class ReviewScreenTest {
         ui.onNodeWithText("기다리다").assertExists()
         ui.runOnIdle { scope = folder.id }
         ui.onNodeWithText("기다리다").assertDoesNotExist()
-        ui.runOnIdle { state = state.copy(folders = listOf(folder.copy(wordIds = setOf("new")))) }
+        ui.runOnIdle { library.groups.value = listOf(folder.copy(wordIds = setOf("new"))) }
         ui.onNodeWithText("leave").assertExists()
         ui.onNodeWithText("1 / 1").assertExists()
-        ui.runOnIdle { state = state.copy(folders = emptyList()) }
+        ui.runOnIdle { library.groups.value = emptyList() }
         ui.onNodeWithText("지금 복습할 표현이 없어요.").assertExists()
         ui.onNodeWithText("복습 완료").assertDoesNotExist()
+    }
+
+    @Test
+    fun returningToAnAnswerKeepsCutoffAndProgressAndReleasesReadsWhileAway() {
+        val first = Word("a", "en", "wait", "pause", "기다리다", 1L, "1970-01-01", emptyList())
+        val second = first.copy(id = "b", lemma = "leave", meaning = "떠나다", collectedAt = 2L)
+        val library = Library("en", 100L, listOf(first, second))
+        val saved = SavedStateHandle(mapOf("cutoff" to library.now))
+        var visible by mutableStateOf(true)
+        ui.setContent {
+            StudyTheme("en") {
+                if (visible) library.Screen(handle = saved)
+            }
+        }
+        ui.onNodeWithText("1 / 2").assertExists()
+        ui.onNodeWithText("정답 보기").performClick()
+        ui.runOnIdle {
+            assertEquals(1, library.examples.subscriptionCount.value)
+            assertEquals(1, library.ticks.subscriptionCount.value)
+            val updated = first.copy(memory = Fsrs.grade(Memory(first.id), 3, library.now))
+            library.collection.value = listOf(updated, second)
+        }
+        ui.onNodeWithText("2 / 2").assertExists()
+        ui.runOnIdle {
+            assertEquals(0, library.examples.subscriptionCount.value)
+            assertEquals(0, library.ticks.subscriptionCount.value)
+        }
+        ui.onNodeWithText("정답 보기").performClick()
+        ui.onNodeWithText("떠나다").assertExists()
+        ui.runOnIdle { visible = false }
+        ui.runOnIdle {
+            assertEquals(0, library.examples.subscriptionCount.value)
+            assertEquals(0, library.collection.subscriptionCount.value)
+            library.collection.value += first.copy(id = "new", collectedAt = library.now + 1)
+            visible = true
+        }
+        ui.onNodeWithText("2 / 2").assertExists()
+        ui.onNodeWithText("떠나다").assertExists()
     }
 
     @Test
@@ -92,9 +180,9 @@ class ReviewScreenTest {
         val practice = Practice("p", "en", "승강장", "여행", "역", 1L, listOf(line))
         val source = requireNotNull(practice.rangeSource(0, 6, 14))
         val word = Word("w", "en", "platform", source.usage.sense, line.translation, 1L, "1970-01-01", listOf(source))
-        val state = StudyState(practices = listOf(practice), words = listOf(word))
+        val library = Library("en", 100L, listOf(word), practices = listOf(practice))
         ui.setContent {
-            StudyTheme("en") { ReviewScreen(state, null, {}, {}, { _, _ -> }, { _, _ -> }) }
+            StudyTheme("en") { library.Screen() }
         }
         ui.onNodeWithText("정답 보기").performClick()
         ui.onNodeWithText("문장 뜻 · ${line.translation}").assertExists()
@@ -111,17 +199,12 @@ class ReviewScreenTest {
             "w", "ja", usage.lemma, usage.sense, usage.meaning, 1L, "2026-12-25",
             listOf(Source(practice.id, 0, usage)),
         )
-        var state by mutableStateOf(
-            StudyState(
-                "ja", practices = listOf(practice), words = listOf(word),
-                settings = Settings(reduceMotion = true), now = 100L,
-            ),
-        )
+        val library = Library("ja", 100L, listOf(word), practices = listOf(practice))
         val actions = mutableListOf<String>()
         ui.setContent {
             StudyTheme("ja") {
-                ReviewScreen(
-                    state = state, folderId = null, back = {}, books = { actions.add("books") },
+                library.Screen(
+                    books = { actions.add("books") },
                     open = { id, index -> actions.add("open $id $index") },
                     grade = { id, rating -> actions.add("grade $id $rating") },
                 )
@@ -145,11 +228,16 @@ class ReviewScreenTest {
         ui.onNodeWithText("복습 완료").assertDoesNotExist()
         ui.runOnIdle {
             assertEquals(listOf("open p 0", "grade w 1"), actions)
-            val updated = word.copy(memory = Fsrs.grade(Memory(word.id), 1, state.now))
-            state = state.copy(words = listOf(updated))
+            val updated = word.copy(memory = Fsrs.grade(Memory(word.id), 1, library.now))
+            library.collection.value = listOf(updated)
         }
         ui.onNodeWithText("복습 완료").assertExists()
         ui.onNodeWithText("1개 표현").assertExists()
+        ui.runOnIdle {
+            assertEquals(0, library.examples.subscriptionCount.value)
+            assertEquals(0, library.ticks.subscriptionCount.value)
+            assertEquals(1, library.collection.subscriptionCount.value)
+        }
         ui.onNodeWithText("단어장으로").performClick()
         ui.runOnIdle { assertEquals("books", actions.last()) }
     }

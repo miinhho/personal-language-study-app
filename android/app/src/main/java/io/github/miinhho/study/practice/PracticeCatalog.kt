@@ -33,6 +33,18 @@ private val latest = compareByDescending<Practice> { it.createdAt }.thenBy { it.
 internal fun readyPractices(practices: List<Practice>, lang: String) =
     practices.filter { it.lang == lang && it.lines.isNotEmpty() }
 
+internal data class PracticeListItem(
+    val id: String,
+    val title: String,
+    val lang: String,
+    val excerpt: String,
+    val unread: Boolean,
+    val saved: Boolean,
+)
+
+internal fun Practice.listItem(progress: Progress?, excerpt: String = lines.first().text) =
+    PracticeListItem(id, title, lang, excerpt, progress?.firstAt == null, progress?.savedAt != null)
+
 internal class BrowsePage(
     val entries: List<Practice>,
     val spotlight: Suggestion?,
@@ -40,7 +52,7 @@ internal class BrowsePage(
 )
 
 internal class PracticeCatalog(
-    ready: List<Practice>,
+    private val ready: List<Practice>,
     private val progress: Map<String, Progress>,
     val date: LocalDate,
     val zone: ZoneId,
@@ -53,7 +65,36 @@ internal class PracticeCatalog(
     val fresh = opened.second
     val saved = all.filter { progress[it.id]?.savedAt != null }
 
-    val categoryRows by lazy {
+    private val counts get() = PracticeCounts(waiting, fresh.size, seen.size, saved.size)
+
+    fun home() = PracticeUiState(
+        highlights.map { PracticeCard(it.id, it.title, it.category, it.coverScene()) },
+        categoryRows,
+        counts,
+    )
+
+    fun display(selection: BrowseSelection, events: List<Event>): BrowseUiState {
+        val subset = if (selection.category == null) this
+            else PracticeCatalog(ready, progress, date, zone, selection.category)
+        val page = subset.browse(selection.tab, selection.order, events)
+        val spotlight = page.spotlight?.let { SpotlightExample(it.example.text, it.exampleKeyword, it.related) }
+        var previousDay: String? = null
+        val entries = page.entries.mapIndexed { index, practice ->
+            val day = page.history?.lastDay(practice)
+            val section = when {
+                index == 1 && spotlight != null -> "다른 새 실습"
+                day == null || day == previousDay -> null
+                day == date.toString() -> "오늘"
+                day == date.minusDays(1).toString() -> "어제"
+                else -> day
+            }
+            previousDay = day
+            BrowseEntry(practice.listItem(progress[practice.id]), section)
+        }
+        return BrowseUiState(selection, subset.counts, entries, spotlight)
+    }
+
+    private val categoryRows by lazy {
         val counts = linkedMapOf<String, Int>()
         for (practice in all) counts.putIfAbsent(practice.category, 0)
         for (practice in fresh) counts[practice.category] = counts.getValue(practice.category) + 1

@@ -36,10 +36,8 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 internal fun StudyRoot(model: StudyViewModel, connect: () -> Unit) {
-    val data = model.state.collectAsStateWithLifecycle()
-    val storageUnavailable by model.storageUnavailable.collectAsStateWithLifecycle()
-    val state by remember(data) { derivedStateOf { data.value?.let { it.lang to it.theme } } }
-    val dark = when (state?.second) {
+    val state by model.state.collectAsStateWithLifecycle()
+    val dark = when (state?.theme) {
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
         else -> isSystemInDarkTheme()
@@ -53,16 +51,11 @@ internal fun StudyRoot(model: StudyViewModel, connect: () -> Unit) {
             }
         }
     }
-    StudyTheme(state?.first ?: "en", dark) {
+    StudyTheme(state?.lang ?: "en", dark) {
         Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-            when {
-                storageUnavailable -> Text(
-                    "저장된 학습 기록을 열지 못했어요. 앱이나 데이터를 삭제하지 말고 설치된 버전과 기기 저장 공간을 확인한 뒤 앱을 다시 열어 주세요.",
-                    Modifier.align(Alignment.Center).padding(24.dp),
-                )
-                state == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                else -> StudyApp(data, model, connect)
-            }
+            val preferences = state
+            if (preferences == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
+            else StudyApp(preferences.lang, preferences.reduceMotion, model, connect)
         }
     }
 }

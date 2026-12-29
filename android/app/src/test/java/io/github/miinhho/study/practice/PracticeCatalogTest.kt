@@ -2,19 +2,23 @@ package io.github.miinhho.study.practice
 
 import io.github.miinhho.study.model.Event
 import io.github.miinhho.study.model.Line
-import io.github.miinhho.study.model.Memory
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Progress
-import io.github.miinhho.study.model.StudyState
 import io.github.miinhho.study.model.Usage
-import io.github.miinhho.study.model.Word
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -30,13 +34,18 @@ class PracticeCatalogTest {
         "morning", "en", "늦잠을 잔 아침", "일상", "약속 시간 직전", 10,
         listOf(Line(false, "Are you ready?", "준비됐어?", emptyList()), reply),
     )
-    private val word = Word("w", "en", "get up", "rise", "일어나다", 1, "2026-12-01", emptyList())
-    private val state = StudyState(practices = listOf(morning, train), now = 100)
+    private data class CatalogFixture(
+        val practices: List<Practice>,
+        val now: Long,
+        val progress: Map<String, Progress> = emptyMap(),
+    )
 
-    private fun catalogFor(state: StudyState, category: String? = null): PracticeCatalog {
+    private val state = CatalogFixture(practices = listOf(morning, train), now = 100)
+
+    private fun catalogFor(state: CatalogFixture, category: String? = null): PracticeCatalog {
         val zone = ZoneId.systemDefault()
         val day = Instant.ofEpochMilli(state.now).atZone(zone).toLocalDate()
-        return PracticeCatalog(readyPractices(state.practices, state.lang), state.progress, day, zone, category)
+        return PracticeCatalog(readyPractices(state.practices, "en"), state.progress, day, zone, category)
     }
 
     @Test
@@ -97,17 +106,15 @@ class PracticeCatalogTest {
     }
 
     @Test
-    fun recommendationsAndExamplesAreIndependentOfReviewHistory() {
+    fun suggestionPrefersALearnerLineWithExpressions() {
         val both = morning.copy(lines = listOf(reply.copy(mine = false), reply))
         val pool = state.copy(practices = listOf(train, both))
-        for (memory in listOf(null, Memory("w", due = 100, rating = 1), Memory("w", due = 150, rating = 2))) {
-            val catalog = catalogFor(pool.copy(words = listOf(word.copy(memory = memory))))
-            assertEquals(listOf(train, both), catalog.list(0))
-            assertEquals(listOf(train, both), catalog.highlights)
-            assertEquals(reply, catalog.suggestion(both).example)
-            assertEquals(usage.lemma, catalog.suggestion(both).exampleKeyword)
-            assertEquals(train.lines.first(), catalog.suggestion(train).example)
-        }
+        val catalog = catalogFor(pool)
+        assertEquals(listOf(train, both), catalog.list(0))
+        assertEquals(listOf(train, both), catalog.highlights)
+        assertEquals(reply, catalog.suggestion(both).example)
+        assertEquals(usage.lemma, catalog.suggestion(both).exampleKeyword)
+        assertEquals(train.lines.first(), catalog.suggestion(train).example)
     }
 
     @Test
@@ -157,12 +164,68 @@ class PracticeCatalogTest {
             Event("b", "en", "open", 7, "2026-12-05", "train"),
             Event("a", "en", "open", 1, "2026-12-04", "train"),
         )
-        val catalog = catalogFor(state.copy(progress = progress, events = events))
+        val catalog = catalogFor(state.copy(progress = progress))
         assertTrue(catalog.fresh.isEmpty())
         val recent = catalog.browse(1, PracticeOrder.DEFAULT, events)
         assertEquals(listOf(train, morning), recent.entries)
         assertEquals("2026-12-05", recent.history?.lastDay(train))
         assertEquals(null, catalog.browse(1, PracticeOrder.NEWEST, events).history)
+    }
+
+    @Test
+    fun onlyChronologicalHistorySubscribesToEventDates() = runBlocking {
+        val opened = state.copy(progress = mapOf(train.id to Progress(train.id, firstAt = 1, lastAt = 7)))
+        val tabs = MutableStateFlow(BrowseSelection(null, 0))
+        val events = MutableStateFlow(listOf(Event("a", "en", "open", 7, "2026-12-05", train.id)))
+        val rendered = Channel<BrowseUiState>(Channel.UNLIMITED)
+        val job = launch {
+            browsePages(flowOf(catalogFor(opened)), tabs, events).collect { rendered.send(it) }
+        }
+        try {
+            withTimeout(5_000) {
+                assertEquals(listOf(morning.id), rendered.receive().entries.map { it.practice.id })
+                assertEquals(0, events.subscriptionCount.value)
+                tabs.value = BrowseSelection(null, 1)
+                assertEquals("2026-12-05", rendered.receive().entries.single().section)
+                assertEquals(1, events.subscriptionCount.value)
+                tabs.value = BrowseSelection(null, 1, PracticeOrder.NAME)
+                assertEquals(null, rendered.receive().entries.single().section)
+                assertEquals(0, events.subscriptionCount.value)
+                tabs.value = BrowseSelection(null, 1)
+                assertEquals("2026-12-05", rendered.receive().entries.single().section)
+            }
+        } finally {
+            job.cancelAndJoin()
+        }
+        assertEquals(0, events.subscriptionCount.value)
+    }
+
+    @Test
+    fun bookmarkUpdatesReuseMatchingLinesAndClearingQueryReturnsTheLazyIndex() = runBlocking {
+        val index = PracticeSearchIndex(listOf(morning, train))
+        val records = MutableStateFlow<Map<String, Progress>>(emptyMap())
+        val input = MutableStateFlow("방금")
+        val model = PracticeSearchViewModel(flowOf(index), records)
+        val rendered = Channel<PracticeSearchUiState>(Channel.UNLIMITED)
+        val job = launch {
+            model.results(input).collect { if (it.matches != null) rendered.send(it) }
+        }
+        try {
+            withTimeout(5_000) {
+                val matched = rendered.receive()
+                assertEquals(1, matched.matches?.single()?.lineIndex)
+                records.value = mapOf(morning.id to Progress(morning.id, savedAt = 55))
+                val saved = rendered.receive()
+                assertSame(matched.matches, saved.matches)
+                assertEquals(55L, saved.progress[morning.id]?.savedAt)
+                input.value = " "
+                val all = rendered.receive()
+                assertSame(index.all, all.matches)
+                assertEquals(null, all.matches?.first()?.lineIndex)
+            }
+        } finally {
+            job.cancelAndJoin()
+        }
     }
 
     @Test

@@ -85,6 +85,8 @@ dependencies {
     ksp(libs.compiler)
     implementation(libs.datastore)
     implementation(libs.lifecycle)
+    implementation(libs.viewmodel.compose)
+    implementation(libs.viewmodel.navigation)
     debugImplementation(libs.tooling)
     debugImplementation(libs.testmanifest)
     testImplementation(libs.junit)

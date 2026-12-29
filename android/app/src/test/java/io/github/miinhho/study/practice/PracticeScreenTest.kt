@@ -19,15 +19,27 @@ import androidx.compose.ui.test.performScrollToNode
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Progress
-import io.github.miinhho.study.model.StudyState
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.ui.StudyTheme
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+
+private data class PracticeFixture(
+    val lang: String,
+    val practices: List<Practice> = emptyList(),
+    val progress: Map<String, Progress> = emptyMap(),
+) {
+    private val ready = readyPractices(practices, lang)
+    val catalog = PracticeCatalog(ready, progress, LocalDate.ofEpochDay(0), ZoneId.of("UTC"))
+    val search = PracticeSearchViewModel(flowOf(PracticeSearchIndex(ready)), flowOf(progress))
+}
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
@@ -45,13 +57,13 @@ class PracticeScreenTest {
 
     @Test
     fun firstDownloadAndLastOpenChangeTheHomeAction() {
-        var state by mutableStateOf(StudyState("ja"))
+        var state by mutableStateOf(PracticeFixture("ja"))
         var filter = -1
         var settingsOpened = false
         ui.setContent {
             StudyTheme("ja") {
                 PracticeScreen(
-                    state,
+                    state.catalog.home(),
                     open = { state = state.copy(progress = mapOf(it to Progress(it, firstAt = 100, lastAt = 100))) },
                     browse = { _, tab -> filter = tab },
                     settings = { settingsOpened = true },
@@ -72,13 +84,13 @@ class PracticeScreenTest {
     @Test
     fun customCategoryRemainsBrowsableAfterItsLastPracticeIsSeen() {
         val item = train.copy(category = "동네 모임")
-        val state = StudyState(
+        val state = PracticeFixture(
             "ja", practices = listOf(item, train.copy(id = "other", lang = "en")),
             progress = mapOf(item.id to Progress(item.id, firstAt = 3, lastAt = 3)),
         )
         var opened: String? = null
         ui.setContent {
-            StudyTheme("ja") { PracticeScreen(state, {}, {}) { name, _ -> opened = name } }
+            StudyTheme("ja") { PracticeScreen(state.catalog.home(), {}, {}) { name, _ -> opened = name } }
         }
         ui.onNodeWithText("여행·이동").assertDoesNotExist()
         ui.onNodeWithText("새 실습 0").assertDoesNotExist()
@@ -89,11 +101,11 @@ class PracticeScreenTest {
     @Test
     fun lastCategoryAndBothShortcutsRemainReachableInLongCatalog() {
         val items = (1..11).map { train.copy(id = "id$it", category = "분류 $it") }
-        val state = StudyState("ja", practices = items)
+        val state = PracticeFixture("ja", practices = items)
         val destinations = mutableListOf<Pair<String?, Int>>()
         ui.setContent {
             StudyTheme("ja") {
-                PracticeScreen(state, {}, {}) { name, tab -> destinations.add(name to tab) }
+                PracticeScreen(state.catalog.home(), {}, {}) { name, tab -> destinations.add(name to tab) }
             }
         }
         val list = ui.onNode(hasScrollToIndexAction() and !hasAnyAncestor(hasScrollToIndexAction()))
@@ -109,21 +121,24 @@ class PracticeScreenTest {
     @Test
     fun blankSearchTracksLanguageAndBookmarkWithoutSelectingALine() {
         val bus = train.copy(id = "bus", lang = "en", lines = listOf(Line(true, "Which bus?", "어떤 버스?", emptyList())))
-        var state by mutableStateOf(StudyState("ja", practices = listOf(train, bus)))
+        var state by mutableStateOf(PracticeFixture("ja", practices = listOf(train, bus)))
         var opened: Pair<String, Int?>? = null
         ui.setContent {
             StudyTheme(state.lang) {
-                PracticeSearch(
-                    state, " ",
+                PracticeSearchRoute(
+                    state.search, " ",
                     open = { id, line -> opened = id to line },
                     bookmark = { state = state.copy(progress = mapOf(it to Progress(it, savedAt = 2))) },
                 )
             }
         }
+        ui.waitUntil(5_000) { ui.onAllNodesWithText(train.lines.first().text).fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText(train.lines.first().text).assertIsDisplayed()
         ui.runOnIdle { state = state.copy(lang = "en") }
+        ui.waitUntil(5_000) { ui.onAllNodesWithText("Which bus?").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText(train.lines.first().text).assertDoesNotExist()
         ui.onNodeWithContentDescription("실습 저장").performClick()
+        ui.waitUntil(5_000) { ui.onAllNodesWithText("Which bus?").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithContentDescription("실습 저장 해제").assertIsDisplayed()
         ui.onNodeWithText("Which bus?").performClick()
         ui.runOnIdle { assertEquals(bus.id to null, opened) }
@@ -132,10 +147,11 @@ class PracticeScreenTest {
     @Test
     fun translatedQueryShowsMatchingJapaneseLineAndOpensItsDialogue() {
         var opened: Pair<String, Int?>? = null
+        val state = PracticeFixture("ja", practices = listOf(train))
         ui.setContent {
             StudyTheme("ja") {
-                PracticeSearch(
-                    StudyState("ja", practices = listOf(train)), "10분",
+                PracticeSearchRoute(
+                    state.search, "10분",
                     open = { id, line -> opened = id to line }, bookmark = {},
                 )
             }
@@ -147,12 +163,12 @@ class PracticeScreenTest {
 
     @Test
     fun replacingAndClearingSearchCannotReuseAnEarlierLineMatch() {
-        val state = StudyState("ja", practices = listOf(train))
+        val state = PracticeFixture("ja", practices = listOf(train))
         var query by mutableStateOf("10분")
         var opened: Pair<String, Int?>? = null
         ui.setContent {
             StudyTheme("ja") {
-                PracticeSearch(state, query, open = { id, line -> opened = id to line }, bookmark = {})
+                PracticeSearchRoute(state.search, query, open = { id, line -> opened = id to line }, bookmark = {})
             }
         }
         ui.waitUntil(10_000) { ui.onAllNodesWithText("あと十分。").fetchSemanticsNodes().isNotEmpty() }
@@ -161,8 +177,19 @@ class PracticeScreenTest {
         ui.onNodeWithText("あと十分。").assertDoesNotExist()
         ui.runOnIdle { query = "10분" }
         ui.runOnIdle { query = "" }
+        ui.waitUntil(5_000) { ui.onAllNodesWithText(train.lines.first().text).fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText(train.lines.first().text).performClick()
         ui.runOnIdle { assertEquals(train.id to null, opened) }
+    }
+
+    @Test
+    fun changedInputHidesEarlierRowsBeforeNewResultsAreDelivered() {
+        val old = PracticeSearchUiState("10분", listOf(PracticeMatch(train, train.lines[1], 1)), false, emptyMap())
+        var query by mutableStateOf("10분")
+        ui.setContent { StudyTheme("ja") { PracticeSearch(old, query, { _, _ -> }, {}) } }
+        ui.onNodeWithText("あと十分。").assertIsDisplayed()
+        ui.runOnIdle { query = "다른 검색어" }
+        ui.onNodeWithText("あと十分。").assertDoesNotExist()
     }
 
     @Test
@@ -188,14 +215,17 @@ class PracticeScreenTest {
 
     @Test
     fun savingFromSpotlightDoesNotOpenThePractice() {
-        var state by mutableStateOf(StudyState("ja", practices = listOf(train)))
+        var state by mutableStateOf(PracticeFixture("ja", practices = listOf(train)))
         val opened = mutableListOf<String>()
+        var selection by mutableStateOf(BrowseSelection(null, 0))
         ui.setContent {
             StudyTheme("ja") {
                 BrowseScreen(
-                    state, null, 0, back = {}, open = { opened.add(it) },
+                    state.catalog.display(selection, emptyList()), selection,
+                    back = {}, open = { opened.add(it) },
                     bookmark = { state = state.copy(progress = mapOf(it to Progress(it, savedAt = 12))) },
-                    search = {},
+                    search = {}, select = { selection = BrowseSelection(null, it) },
+                    sort = { selection = selection.copy(order = it) },
                 )
             }
         }

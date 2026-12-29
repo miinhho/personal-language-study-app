@@ -1,36 +1,62 @@
 package io.github.miinhho.study.model
 
+import android.app.Application
+import androidx.lifecycle.SavedStateHandle
+import androidx.room.Room
+import io.github.miinhho.study.data.StudyDatabase
+import io.github.miinhho.study.data.StudyRepository
+import io.github.miinhho.study.review.ReviewUiState
+import io.github.miinhho.study.review.ReviewViewModel
+import java.io.File
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
 class ReviewQueueTest {
-    private val shared = Word("a", "en", "go", "move", "가다", 1, "1970-01-01", emptyList())
-    private val initial = StudyState(
-        words = listOf(shared, shared.copy(id = "b"), shared.copy(id = "c", lang = "ja")),
-        folders = listOf(Folder("1", "Travel", setOf("a")), Folder("2", "Work", setOf("a"))),
-        now = 2L,
-    )
-
     @Test
-    fun sharedWordAppearsOnceAndOneGradeUpdatesBothFolders() {
-        assertEquals(2, initial.dueCount())
-        assertEquals(1, initial.dueCount("1"))
-        assertEquals(0, initial.dueCount("deleted"))
-        assertEquals(listOf("a", "b"), initial.dueWords().map { it.id })
-        assertEquals(listOf(shared), initial.dueWords("1"))
-        assertEquals(listOf(shared), initial.dueWords("2"))
-        assertTrue(initial.dueWords("deleted").isEmpty())
-        val again = Fsrs.grade(Memory("a"), 1, initial.now)
-        val graded = initial.copy(
-            words = listOf(shared.copy(memory = again), shared.copy(id = "new", collectedAt = 3L)),
-            now = again.due - 1,
-        )
-        assertEquals(0, graded.dueCount("1"))
-        assertTrue(graded.dueWords("1").isEmpty())
-        assertTrue(graded.dueWords("2").isEmpty())
-        val later = graded.copy(now = again.due)
-        assertTrue(later.dueWords(cutoff = initial.now).isEmpty())
-        assertEquals(setOf("new", "a"), later.dueWords().map { it.id }.toSet())
+    fun sharedWordAppearsOnceAndOneCommittedGradeUpdatesBothFolders() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), StudyDatabase::class.java).build()
+        try {
+            val repository = StudyRepository(db)
+            val practice = Json.decodeFromString<Practice>(File("../../contracts/practice-ja.json").readText())
+            repository.receive(practice)
+            val id = repository.collect(Source(practice.id, 0, practice.lines.first().uses.first()))
+            repository.createFolder("ja", "Travel", id)
+            repository.createFolder("ja", "Work", id)
+            val queries = repository.queries
+            val folders = queries.folders("ja").first()
+            assertEquals(2, folders.size)
+            val word = requireNotNull(queries.wordById("ja", id).first())
+            fun review(folder: String?, cutoff: Long) = ReviewViewModel(
+                "ja", queries, flowOf(cutoff), flowOf(Settings()), folder, SavedStateHandle(mapOf("cutoff" to cutoff)),
+            )
+            suspend fun ReviewViewModel.current() = withTimeout(10_000) { state.first() }
+            val session = review(null, word.collectedAt)
+            val card = ReviewUiState.Card(word, 0, 1)
+            assertEquals(card, session.current())
+            assertEquals(ReviewUiState.Complete(0, false), review("missing", word.collectedAt).current())
+            for (folder in folders) assertEquals(card, review(folder.id, word.collectedAt).current())
+
+            repository.grade(id, 1)
+            val again = requireNotNull(queries.wordById("ja", id).first())
+            val due = requireNotNull(again.memory).due
+            assertEquals(ReviewUiState.Complete(1, false), session.current())
+            for (folder in folders) {
+                assertEquals(ReviewUiState.Complete(0, false), review(folder.id, due - 1).current())
+                assertEquals(ReviewUiState.Card(again, 0, 1), review(folder.id, due).current())
+            }
+        } finally {
+            db.close()
+        }
     }
 }

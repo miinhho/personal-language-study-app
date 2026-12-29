@@ -56,7 +56,7 @@ class ExchangeTest {
         val relay = FakeRelay(listOf(message, sample))
         assertFalse(exchange(local, relay))
         assertEquals(setOf(sample.id), relay.acks)
-        assertEquals(listOf(sample.id), local.observe("en").first().practices.map { it.id })
+        assertEquals(listOf(sample.id), local.queries.practices("en").first().map { it.id })
     }
 
     @Test fun duplicateNamesAndQuotedScalarsAreRejectedBeforeStorage() = runBlocking {
@@ -79,7 +79,7 @@ class ExchangeTest {
         ))
         assertFalse(exchange(local, relay))
         assertEquals(setOf(sample.id), relay.acks)
-        assertEquals(listOf(sample.id), local.observe("en").first().practices.map { it.id })
+        assertEquals(listOf(sample.id), local.queries.practices("en").first().map { it.id })
     }
 
     private suspend fun enqueue(event: Event) {
@@ -133,13 +133,13 @@ class ExchangeTest {
         val relay = FakeRelay(listOf(sample))
         relay.failAck = true
         assertTrue(runCatching { exchange(local, relay) }.exceptionOrNull() is IOException)
-        val practice = local.observe("en").first().practices.single()
+        val practice = local.queries.practices("en").first().single()
         assertEquals("en-train", practice.id)
         local.open(practice.id)
         relay.failAck = false
         relay.failAfterPublish = true
         assertTrue(runCatching { exchange(local, relay) }.exceptionOrNull() is IOException)
-        assertEquals(1, local.observe("en").first().practices.size)
+        assertEquals(1, local.queries.practices("en").first().size)
         assertEquals(listOf(practice.id), relay.acks.toList())
         val pending = local.pending().single()
         val written = relay.events.values.single()
@@ -152,7 +152,7 @@ class ExchangeTest {
         relay.events[pending.id] = written.copy(acked = true)
         assertTrue(exchange(local, relay))
         assertTrue(local.pending().isEmpty())
-        assertEquals(pending, local.observe("en").first().events.single())
+        assertEquals(pending, local.queries.events("en").first().single())
     }
 
     @Test fun unsupportedDocumentsAndOutstandingAcksDoNotStarveLaterPages() = runBlocking {
@@ -164,7 +164,7 @@ class ExchangeTest {
         val relay = FakeRelay(invalid + sample.copy(id = "different") + sample)
         assertFalse(exchange(local, relay))
         assertEquals(setOf(sample.id), relay.acks)
-        assertEquals(listOf(sample.id), local.observe("en").first().practices.map { it.id })
+        assertEquals(listOf(sample.id), local.queries.practices("en").first().map { it.id })
         repeat(PAGE_SIZE + 1) { local.open(sample.id) }
         exchange(local, relay)
         assertEquals(PAGE_SIZE + 1, relay.events.size)
@@ -172,7 +172,7 @@ class ExchangeTest {
         relay.events.replaceAll { _, value -> value.copy(acked = true) }
         exchange(local, relay)
         assertTrue(local.pending().isEmpty())
-        assertEquals(PAGE_SIZE + 1, local.observe("en").first().events.size)
+        assertEquals(PAGE_SIZE + 1, local.queries.events("en").first().size)
     }
 
     @Test fun uploadingActivityCannotClearAnUnresolvedIncomingDocument() = runBlocking {
@@ -228,12 +228,12 @@ class ExchangeTest {
 
     @Test fun changedPracticeWithExistingIdDoesNotReplaceOrAcknowledgeTheOriginal() = runBlocking {
         assertTrue(exchange(local, FakeRelay(listOf(sample))))
-        val original = local.observe("en").first().practices.single()
+        val original = local.queries.practices("en").first().single()
         val changed = original.copy(title = "A different conversation")
         val relay = FakeRelay(listOf(sample.copy(payload = Json.encodeToString(changed))))
         assertFalse(exchange(local, relay))
         assertTrue(relay.acks.isEmpty())
-        assertEquals(original, local.observe("en").first().practices.single())
+        assertEquals(original, local.queries.practices("en").first().single())
     }
 
     private class FakeRelay(private val incoming: List<Envelope>) : Relay {

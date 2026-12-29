@@ -112,3 +112,14 @@ fun JapaneseReadingPreview() {
         ChatContent(station.copy(lines = listOf(station.lines.first(), reply)), Settings(), false, rememberUpdatedState(Playback(line = 1))) {}
     }
 }
+
+@Preview(name = "저장 상태 재확인", widthDp = 320, heightDp = 640, fontScale = 1.3f)
+@Composable
+fun CollectionRetryPreview() {
+    StudyTheme("ja") {
+        ChatContent(
+            station, Settings(), false, rememberUpdatedState(Playback()),
+            station.tapSource(0, 1), CollectionAction.Retry,
+        ) {}
+    }
+}

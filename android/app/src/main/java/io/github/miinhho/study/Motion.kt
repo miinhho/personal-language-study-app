@@ -1,5 +1,7 @@
 package io.github.miinhho.study
 
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -20,6 +22,10 @@ internal fun <T : Any> StudyNavigation(
     androidx.navigation3.ui.NavDisplay(
         backStack = backStack,
         onBack = onBack,
+        entryDecorators = listOf(
+            rememberSaveableStateHolderNavEntryDecorator(),
+            rememberViewModelStoreNavEntryDecorator(),
+        ),
         transitionSpec = { studyTransition(false, reduceMotion) },
         popTransitionSpec = { studyTransition(true, reduceMotion) },
         predictivePopTransitionSpec = { studyTransition(true, reduceMotion) },

@@ -1,4 +1,4 @@
-package io.github.miinhho.study.ui
+package io.github.miinhho.study.settings
 
 import android.app.Application
 import androidx.compose.runtime.CompositionLocalProvider
@@ -9,10 +9,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.Density
 import io.github.miinhho.study.model.GenerationSettings
-import io.github.miinhho.study.model.StudyState
+import io.github.miinhho.study.ui.StudyTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -26,14 +27,21 @@ class SettingsScreenTest {
     @get:Rule
     val ui = createComposeRule()
 
-    private var state by mutableStateOf(StudyState(unreadCounts = mapOf("en" to 5, "ja" to 17)))
+    private var state by mutableStateOf(SettingsUiState(
+        english = GenerationPlan(unread = 5),
+        japanese = GenerationPlan(unread = 17),
+    ))
 
     private fun showSettings() {
         ui.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 1.3f)) {
                 StudyTheme(state.lang) {
                     SettingsScreen(state, "동기화 완료", {}, {}, { lang, updated ->
-                        state = state.copy(generationSettings = state.generationSettings + (lang to updated))
+                        state = when (lang) {
+                            "en" -> state.copy(english = state.english.copy(config = updated))
+                            "ja" -> state.copy(japanese = state.japanese.copy(config = updated))
+                            else -> error(lang)
+                        }
                     }, {})
                 }
             }
@@ -61,7 +69,7 @@ class SettingsScreenTest {
 
     @Test
     fun japanesePlaybackAndDisplayOptionsPreserveEachOther() {
-        state = StudyState(lang = "ja")
+        state = SettingsUiState(lang = "ja")
         ui.setContent {
             StudyTheme(state.lang) {
                 SettingsScreen(state, "동기화 완료", {}, { update ->
@@ -91,9 +99,28 @@ class SettingsScreenTest {
         ui.onNodeWithText("저장").performClick()
         ui.onNodeWithText("이 기기의 새 실습 5편 · 한도 1편").assertExists()
         ui.runOnIdle {
-            assertEquals(GenerationSettings(10, 1), state.generation("en"))
-            assertEquals(GenerationSettings(0, 100), state.generation("ja"))
+            assertEquals(GenerationSettings(10, 1), state.english.config)
+            assertEquals(GenerationSettings(0, 100), state.japanese.config)
         }
+    }
+
+    @Test
+    fun unreadUpdatesAndScreenRestorationPreserveTheOpenDraft() {
+        val restore = StateRestorationTester(ui)
+        val saves = mutableListOf<Pair<String, GenerationSettings>>()
+        restore.setContent {
+            StudyTheme(state.lang) {
+                SettingsScreen(state, "동기화 완료", {}, {}, { lang, config -> saves.add(lang to config) }, {})
+            }
+        }
+        ui.onNodeWithText("일본어 · 하루 목표 3편").performScrollTo().performClick()
+        ui.onNodeWithText("하루 생성 목표").performTextReplacement("7")
+        ui.runOnIdle { state = state.copy(japanese = state.japanese.copy(unread = 18)) }
+        restore.emulateSavedInstanceStateRestore()
+        ui.onNodeWithText("하루 생성 목표").assertTextContains("7")
+        ui.onNodeWithText("저장").performClick()
+        ui.onNodeWithText("이 기기의 새 실습 18편 · 한도 21편").assertExists()
+        ui.runOnIdle { assertEquals(listOf("ja" to GenerationSettings(daily = 7)), saves) }
     }
 
     @Test
@@ -118,6 +145,6 @@ class SettingsScreenTest {
         ui.onNodeWithText("영어 · 하루 목표 3편").performClick()
         daily.assertTextContains("3")
         limit.assertTextContains("21")
-        ui.runOnIdle { assertEquals(emptyMap<String, GenerationSettings>(), state.generationSettings) }
+        ui.runOnIdle { assertEquals(GenerationSettings(), state.english.config) }
     }
 }

@@ -4,7 +4,6 @@ import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Progress
 import io.github.miinhho.study.model.Source
-import io.github.miinhho.study.model.StudyState
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
 import io.github.miinhho.study.model.learnerExample
@@ -36,31 +35,26 @@ class ReviewExamplesTest {
                 else -> 10L
             })
         }
-        val state = StudyState("en", practices, progress)
-        assertEquals(Source("recent", 1, usage), state.learnerExample(word, word.sources))
-        assertEquals(Source("recent", 1, usage), state.copy(practices = practices.reversed()).learnerExample(word, word.sources))
-        assertNull(state.learnerExample(word.copy(sense = "manual:original:0:0:4"), word.sources))
-        assertNull(state.copy(lang = "ja").learnerExample(word, word.sources))
+        assertEquals(Source("recent", 1, usage), learnerExample("en", practices, progress, word, word.sources))
+        assertEquals(Source("recent", 1, usage), learnerExample("en", practices.reversed(), progress, word, word.sources))
+        assertNull(learnerExample("en", practices, progress, word.copy(sense = "manual:original:0:0:4"), word.sources))
+        assertNull(learnerExample("ja", practices, progress, word, word.sources))
     }
 
     @Test
     fun originalAndPartnerOnlyExamplesDoNotOfferDuplicateLink() {
-        val state = StudyState(
-            "en", listOf(practice("original"), practice("partner", listOf(line.copy(mine = false)))),
-            mapOf("original" to Progress("original", firstAt = 1L), "partner" to Progress("partner", firstAt = 2L)),
-        )
-        assertNull(state.learnerExample(word, word.sources))
+        val practices = listOf(practice("original"), practice("partner", listOf(line.copy(mine = false))))
+        val progress = mapOf("original" to Progress("original", firstAt = 1L), "partner" to Progress("partner", firstAt = 2L))
+        assertNull(learnerExample("en", practices, progress, word, word.sources))
     }
 
     @Test
     fun onlyVisibleLinkedLinesAreExcludedEvenInTheSamePractice() {
-        val state = StudyState(
-            "en", listOf(practice("original", listOf(line.copy(mine = false), line, line))),
-            mapOf("original" to Progress("original", firstAt = 1L)),
-        )
-        assertEquals(Source("original", 1, usage), state.learnerExample(word, word.sources))
+        val practices = listOf(practice("original", listOf(line.copy(mine = false), line, line)))
+        val progress = mapOf("original" to Progress("original", firstAt = 1L))
+        assertEquals(Source("original", 1, usage), learnerExample("en", practices, progress, word, word.sources))
         val additional = Source("original", 1, usage)
-        assertEquals(additional, state.learnerExample(word, listOf(original)))
-        assertEquals(Source("original", 2, usage), state.learnerExample(word, listOf(original, additional)))
+        assertEquals(additional, learnerExample("en", practices, progress, word, listOf(original)))
+        assertEquals(Source("original", 2, usage), learnerExample("en", practices, progress, word, listOf(original, additional)))
     }
 }

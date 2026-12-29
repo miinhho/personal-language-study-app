@@ -1,19 +1,32 @@
 package io.github.miinhho.study.ui
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import io.github.miinhho.study.books.BookSearch
+import io.github.miinhho.study.books.BookSearchUiState
 import io.github.miinhho.study.model.GenerationSettings
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Settings
-import io.github.miinhho.study.model.StudyState
+import io.github.miinhho.study.practice.PracticeSearch
+import io.github.miinhho.study.practice.PracticeSearchIndex
+import io.github.miinhho.study.practice.PracticeSearchUiState
+import io.github.miinhho.study.search.SearchScreen
+import io.github.miinhho.study.settings.GenerationPlan
+import io.github.miinhho.study.settings.LanguageOptions
+import io.github.miinhho.study.settings.SettingsScreen
+import io.github.miinhho.study.settings.SettingsUiState
 
 @Preview(widthDp = 360, heightDp = 800)
 @Composable
 fun OwnerSetupPreview() {
     StudyTheme("en") {
         SettingsScreen(
-            StudyState(), "소유자 UID 등록 필요", {}, {}, { _, _ -> }, {},
+            SettingsUiState(), "소유자 UID 등록 필요", {}, {}, { _, _ -> }, {},
             setupUid = "sampleOwnerForLocalPreview", openSync = true,
         )
     }
@@ -23,7 +36,7 @@ fun OwnerSetupPreview() {
 @Composable
 fun OfflineSettingsPreview() {
     StudyTheme("en") {
-        SettingsScreen(StudyState(), "동기화 설정 없음", {}, {}, { _, _ -> }, {}, canConnect = false, openSync = true)
+        SettingsScreen(SettingsUiState(), "동기화 설정 없음", {}, {}, { _, _ -> }, {}, canConnect = false, openSync = true)
     }
 }
 
@@ -31,7 +44,7 @@ fun OfflineSettingsPreview() {
 @Composable
 fun EnglishSettings() {
     StudyTheme("en") {
-        val state = StudyState(unreadCounts = mapOf("en" to 6, "ja" to 21))
+        val state = SettingsUiState(english = GenerationPlan(unread = 6), japanese = GenerationPlan(unread = 21))
         SettingsScreen(state, "동기화 완료", {}, {}, { _, _ -> }, {})
     }
 }
@@ -40,10 +53,10 @@ fun EnglishSettings() {
 @Composable
 fun JapaneseSettings() {
     StudyTheme("ja") {
-        val state = StudyState(
+        val state = SettingsUiState(
             lang = "ja", settings = Settings(mask = true),
-            generationSettings = mapOf("en" to GenerationSettings(daily = 0), "ja" to GenerationSettings(10, 100)),
-            unreadCounts = mapOf("ja" to 99),
+            english = GenerationPlan(GenerationSettings(daily = 0)),
+            japanese = GenerationPlan(GenerationSettings(10, 100), unread = 99),
         )
         SettingsScreen(state, "연결 실패 · 자동 재시도 예정", {}, {}, { _, _ -> }, {})
     }
@@ -58,7 +71,8 @@ fun PracticeSearchPreview() {
     )
     val trip = Practice("train", "en", "약속 장소로 가는 길", "여행·이동", "지하철", 1L, lines)
     StudyTheme("en") {
-        SearchScreen(StudyState(practices = listOf(trip)), false, {}, { _, _ -> }, {}, {}, {})
+        val state = PracticeSearchUiState("", PracticeSearchIndex(listOf(trip)).all, false, emptyMap())
+        SearchScreen(false, {}) { query -> PracticeSearch(state, query, { _, _ -> }, {}) }
     }
 }
 
@@ -66,6 +80,16 @@ fun PracticeSearchPreview() {
 @Composable
 fun BookSearchPreview() {
     StudyTheme("ja") {
-        SearchScreen(StudyState(lang = "ja"), true, {}, { _, _ -> }, {}, {}, {})
+        SearchScreen(true, {}) { query -> BookSearch(BookSearchUiState("ja"), query, {}, {}) }
+    }
+}
+
+@Preview(widthDp = 320, heightDp = 480, fontScale = 1.3f)
+@Composable
+fun JapaneseDisplayOptions() {
+    StudyTheme("ja", dark = true) {
+        Column(Modifier.padding(horizontal = 21.dp)) {
+            LanguageOptions("ja", Settings(mask = true, speed = 1.2f), {})
+        }
     }
 }

@@ -49,22 +49,23 @@ class GenerationSettingsTest {
     )
 
     @Test fun defaultsChangesAndUnreadCountsArePerLanguage() = runBlocking {
-        suspend fun state() = repository.observe("en").first()
-        assertEquals(GenerationSettings(), state().generation("en"))
+        val settings = repository.queries.generationSettings()
+        val unread = repository.queries.unreadCounts()
+        assertTrue(settings.first().isEmpty())
         repository.receive(practice)
         repository.receive(practice.copy(id = "two", lang = "ja"))
         repository.receive(practice.copy(id = "three"))
         repository.bookmark("one")
-        assertEquals(2, state().unreadCount("en"))
-        assertEquals(1, state().unreadCount("ja"))
+        assertEquals(mapOf("en" to 2, "ja" to 1), unread.first())
         repository.open("one")
-        assertEquals(1, state().unreadCount("en"))
+        assertEquals(mapOf("en" to 1, "ja" to 1), unread.first())
         repository.changeGeneration("en") { copy(daily = 0, unreadLimit = 100) }
         repository.changeGeneration("ja") { copy(daily = 10, unreadLimit = 1) }
-        assertEquals(GenerationSettings(0, 100), state().generation("en"))
-        assertEquals(GenerationSettings(10, 1), state().generation("ja"))
-        assertEquals(state().generation("ja"), repository.observe("ja").first().generation("ja"))
-        assertEquals(listOf("open"), state().events.map { it.kind })
+        assertEquals(
+            mapOf("en" to GenerationSettings(0, 100), "ja" to GenerationSettings(10, 1)),
+            settings.first(),
+        )
+        assertEquals(listOf("open"), repository.queries.events("en").first().map { it.kind })
         assertTrue(runCatching { repository.changeGeneration("en") { copy(daily = 11) } }.isFailure)
         assertTrue(runCatching { repository.changeGeneration("en") { copy(unreadLimit = 0) } }.isFailure)
         assertEquals(2, repository.pending().count { it.kind == "generation" })
@@ -80,7 +81,7 @@ class GenerationSettingsTest {
         assertTrue(events.zipWithNext().all { (a, b) -> a.at < b.at })
         assertTrue(events.all { LocalDate.parse(it.day) != null })
         assertEquals(3, events.map { it.id }.distinct().size)
-        assertEquals(GenerationSettings(3, 22), repository.observe("en").first().generation("en"))
+        assertEquals(GenerationSettings(3, 22), repository.queries.generationSettings().first()["en"])
         repository.changeGeneration("en") { this }
         assertEquals(3, repository.pending().size)
     }
@@ -133,14 +134,14 @@ class GenerationSettingsTest {
             disk = open()
             repo = StudyRepository(disk)
             assertEquals(pending, repo.pending())
-            assertEquals(GenerationSettings(), repo.observe("en").first().generation("en"))
+            assertNull(repo.queries.generationSettings().first()["en"])
             repo.changeGeneration("en") { copy(daily = 0) }
             disk.close()
             disk = open()
             repo = StudyRepository(disk)
-            assertEquals(GenerationSettings(0, 21), repo.observe("en").first().generation("en"))
+            assertEquals(GenerationSettings(0, 21), repo.queries.generationSettings().first()["en"])
             assertEquals(2, repo.pending().size)
-            assertEquals(pending.single(), repo.observe("en").first().events.single())
+            assertEquals(pending.single(), repo.queries.events("en").first().single())
         } finally {
             disk.close()
             context.deleteDatabase(name)
@@ -185,6 +186,6 @@ class GenerationSettingsTest {
         remote.replaceAll { _, value -> value.copy(acked = true) }
         assertTrue(exchange(repository, relay))
         assertTrue(repository.pending().isEmpty())
-        assertEquals(GenerationSettings(), repository.observe("ja").first().generation("ja"))
+        assertEquals(GenerationSettings(), repository.queries.generationSettings().first()["ja"])
     }
 }

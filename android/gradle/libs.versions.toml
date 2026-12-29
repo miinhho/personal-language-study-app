@@ -15,6 +15,8 @@ ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 hilt = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }
 
 [libraries]
+viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version = "2.11.0" }
+viewmodel-navigation = { module = "androidx.lifecycle:lifecycle-viewmodel-navigation3", version = "2.11.0" }
 room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
 room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }
 extendedIcons = { module = "androidx.compose.material:material-icons-extended", version = "1.7.8" }

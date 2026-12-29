@@ -9,7 +9,6 @@ import io.github.miinhho.study.model.Memory
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Progress
 import io.github.miinhho.study.model.Source
-import io.github.miinhho.study.model.StudyState
 import io.github.miinhho.study.model.expressions
 import io.github.miinhho.study.model.validate
 import java.time.Instant
@@ -17,13 +16,8 @@ import java.time.ZoneId
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
@@ -33,6 +27,7 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
     private val dao = db.study()
     private val json = Json { encodeDefaults = true }
     private val generationChanges = Mutex()
+    internal val queries = StudyQueries(dao, json)
 
     // The first authenticated destination owns all existing and future data.
     // The transaction also serializes concurrent workers attempting to bind.
@@ -44,51 +39,6 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
             target.project == project && target.owner == owner
         }
     }
-
-    // Both tables are append-only. A rowid cursor lives only for this subscription,
-    // never in persistent storage. Late arrivals can have older or equal timestamps.
-    private fun <T> snapshots(
-        lastRow: Flow<Long>,
-        read: suspend (after: Long, through: Long) -> List<T>,
-        timestamp: (T) -> Long,
-    ): Flow<List<T>> = flow {
-        var cursor: Long? = null
-        var snapshot = emptyList<T>()
-        lastRow.distinctUntilChanged().collect { through ->
-            val additions = read(cursor ?: 0L, through)
-            if (cursor == null || additions.isNotEmpty()) {
-                // Most writes append a single current event. Only sort if the
-                // new rows could interleave with the ordered history.
-                val prepend = additions.size == 1 &&
-                    (snapshot.isEmpty() || timestamp(additions.first()) >= timestamp(snapshot.first()))
-                snapshot = buildList(additions.size + snapshot.size) {
-                    addAll(additions)
-                    addAll(snapshot)
-                    if (!prepend) sortByDescending(timestamp)
-                }
-                emit(snapshot)
-            }
-            cursor = through
-        }
-    }
-
-    fun observe(lang: String): Flow<StudyState> = combine(
-        snapshots(dao.latestPracticeRow(), { after, through ->
-            dao.practices(lang, after, through).map { json.decodeFromString<Practice>(it) }
-        }, Practice::createdAt),
-        dao.progressFor(lang).map { rows -> rows.associateBy { it.practiceId } },
-        dao.words(lang).map { rows -> rows.map { it.model() } },
-        dao.folders(lang).map { rows -> rows.map { it.model() } },
-        snapshots(dao.latestEventRow(), { after, through ->
-            dao.history(lang, after, through).map { json.decodeFromString<Event>(it) }
-        }, Event::at),
-    ) { practices, progress, words, folders, events ->
-        StudyState(lang, practices, progress, words, folders, events)
-    }.combine(dao.generationSettings()) { state, rows ->
-        state.copy(generationSettings = rows.associate { it.lang to it.model() })
-    }.combine(dao.unreadCounts()) { state, counts ->
-        state.copy(unreadCounts = counts.associate { it.lang to it.count })
-    }.flowOn(Dispatchers.Default)
 
     suspend fun receive(practice: Practice) {
         practice.validate()

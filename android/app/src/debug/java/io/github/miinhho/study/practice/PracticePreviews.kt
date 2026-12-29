@@ -11,14 +11,26 @@ import androidx.compose.ui.unit.dp
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Progress
-import io.github.miinhho.study.model.StudyState
 import io.github.miinhho.study.model.Usage
-import io.github.miinhho.study.model.Word
+import java.time.Instant
+import java.time.ZoneId
 import io.github.miinhho.study.ui.HomeFrame
 import io.github.miinhho.study.ui.StudyTheme
 import io.github.miinhho.study.ui.TopBar
 
-private fun practiceSample(lang: String): StudyState {
+private data class SampleCatalog(
+    val lang: String = "en",
+    val practices: List<Practice> = emptyList(),
+    val progress: Map<String, Progress> = emptyMap(),
+    val now: Long = 1_798_192_800_000L,
+) {
+    fun catalog(): PracticeCatalog {
+        val zone = ZoneId.systemDefault()
+        return PracticeCatalog(practices, progress, Instant.ofEpochMilli(now).atZone(zone).toLocalDate(), zone)
+    }
+}
+
+private fun practiceSample(lang: String): SampleCatalog {
     val now = 1_798_192_800_000L
     val ja = lang == "ja"
     val keyword = if (ja) "間に合う" else "make it"
@@ -45,18 +57,17 @@ private fun practiceSample(lang: String): StudyState {
         lines = listOf(Line(false, if (ja) "空港に行きますか？" else "Does this go to the airport?", "공항에 가나요?", emptyList())),
     )
     val ticket = train.copy(id = "ticket", title = "기차표를 예매할 때")
-    return StudyState(
+    return SampleCatalog(
         lang = lang, practices = listOf(train, home, coffee, airport, ticket),
         progress = mapOf("ticket" to Progress("ticket", firstAt = now, lastAt = now, savedAt = now)),
-        words = listOf(Word("word", lang, keyword, use.sense, use.meaning, now, "2026-12-25", emptyList())),
         now = now,
     )
 }
 
 @Composable
-private fun PracticeSample(state: StudyState) {
+private fun PracticeSample(state: SampleCatalog) {
     StudyTheme(state.lang) {
-        HomeFrame(state.lang, false) { PracticeScreen(state, {}, {}) { _, _ -> } }
+        HomeFrame(state.lang, false) { PracticeScreen(state.catalog().home(), {}, {}) { _, _ -> } }
     }
 }
 
@@ -91,18 +102,22 @@ private fun FullPracticeCatalog() {
 
 @Preview(name = "첫 동기화 전", widthDp = 380, heightDp = 724)
 @Composable
-private fun WaitingForPractice() = PracticeSample(StudyState())
+private fun WaitingForPractice() = PracticeSample(SampleCatalog())
 
 @Preview(name = "실습 탐색", widthDp = 380, heightDp = 724)
 @Composable
 private fun BrowsePractice() {
-    StudyTheme("ja") { BrowseScreen(practiceSample("ja"), null, 0, {}, {}, {}, {}) }
+    val selection = BrowseSelection(null, 0)
+    val page = practiceSample("ja").catalog().display(selection, emptyList())
+    StudyTheme("ja") { BrowseScreen(page, selection, {}, {}, {}, {}, {}, {}) }
 }
 
 @Preview(name = "본 실습", widthDp = 380, heightDp = 724)
 @Composable
 private fun SeenPractice() {
-    StudyTheme("en") { BrowseScreen(practiceSample("en"), "여행·이동", 1, {}, {}, {}, {}) }
+    val selection = BrowseSelection("여행·이동", 1)
+    val page = practiceSample("en").catalog().display(selection, emptyList())
+    StudyTheme("en") { BrowseScreen(page, selection, {}, {}, {}, {}, {}, {}) }
 }
 
 @Preview(name = "실습 검색 결과", widthDp = 380, heightDp = 724)

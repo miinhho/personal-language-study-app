@@ -28,10 +28,13 @@ import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.Source
-import io.github.miinhho.study.model.StudyState
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
 import io.github.miinhho.study.ui.StudyTheme
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -59,11 +62,15 @@ class ChatScreenTest {
     private val folders = mutableListOf<String>()
     private val opened = mutableListOf<String>()
 
-    private fun show(words: List<Word> = emptyList(), sample: Practice = practice, fontScale: Float? = null) {
-        val state = StudyState(
-            lang = "ja", practices = listOf(sample), words = words,
-            settings = Settings(mask = true, reduceMotion = true),
-        )
+    private fun show(
+        words: List<Word> = emptyList(),
+        sample: Practice = practice,
+        fontScale: Float? = null,
+        observeWord: (Source) -> Flow<Word?> = { source ->
+            flowOf(words.find { it.lemma == source.usage.lemma && it.sense == source.usage.sense })
+        },
+    ) {
+        val state = ChatUiState(sample, null, Settings(mask = true, reduceMotion = true))
         ui.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale ?: density.fontScale)) {
@@ -76,9 +83,74 @@ class ChatScreenTest {
                         picker = { folders.add(it) },
                         settings = {},
                         openSettings = {},
+                        observeWord = observeWord,
                     )
                 }
             }
+        }
+    }
+
+    @Test
+    fun collectionReadsOnlyWhileSelectedAndWaitsForAnExistingWord() {
+        val result = MutableSharedFlow<Word?>(replay = 1)
+        val source = Source(practice.id, 0, hurry)
+        show { selected ->
+            assertEquals(source, selected)
+            result
+        }
+        ui.runOnIdle { assertEquals(0, result.subscriptionCount.value) }
+        ui.onNodeWithText("急いで！").performSemanticsAction(SemanticsActions.SetSelection) { it(0, 3, true) }
+        ui.onNodeWithText("저장 여부 확인 중…").assertExists()
+        ui.runOnIdle {
+            assertEquals(1, result.subscriptionCount.value)
+            result.tryEmit(Word("original", "ja", "急ぐ", "hurry", "서두르다", 1, "2026-09-02", listOf(source)))
+        }
+        ui.onNodeWithText("저장한 표현 보기").performClick()
+        ui.runOnIdle {
+            assertEquals(0, result.subscriptionCount.value)
+            assertEquals(listOf("original"), opened)
+            assertEquals(emptyList<Source>(), saved)
+        }
+    }
+
+    @Test
+    fun changingRangeAndPressingThePreviousButtonInOneFrameDoesNotOpenThePreviousWord() {
+        val source = Source(practice.id, 0, hurry)
+        show(listOf(Word("original", "ja", "急ぐ", "hurry", "서두르다", 1, "2026-09-02", listOf(source))))
+        val line = ui.onNodeWithText("急いで！")
+        line.performSemanticsAction(SemanticsActions.SetSelection) { it(0, 3, true) }
+        val select = requireNotNull(line.fetchSemanticsNode().config[SemanticsActions.SetSelection].action)
+        val open = requireNotNull(
+            ui.onNodeWithText("저장한 표현 보기").fetchSemanticsNode().config[SemanticsActions.OnClick].action,
+        )
+        ui.runOnIdle {
+            select(0, 2, true)
+            open()
+        }
+        ui.onNodeWithText("단어장에 담기").performClick()
+        ui.runOnIdle {
+            assertEquals(emptyList<String>(), opened)
+            assertEquals(listOf(practice.rangeSource(0, 0, 2)), saved)
+            assertEquals(listOf(source) + saved, lookups)
+        }
+    }
+
+    @Test
+    fun unsuccessfulLookupCanRetryWithoutRecordingAnotherEncounter() {
+        var attempts = 0
+        show {
+            flow {
+                if (++attempts == 1) error("read failed")
+                emit(null)
+            }
+        }
+        ui.onNodeWithText("急いで！").performSemanticsAction(SemanticsActions.SetSelection) { it(0, 3, true) }
+        ui.onNodeWithText("저장 여부 다시 확인").performClick()
+        ui.onNodeWithText("단어장에 담기").performClick()
+        ui.runOnIdle {
+            assertEquals(2, attempts)
+            assertEquals(listOf(Source(practice.id, 0, hurry)), saved)
+            assertEquals(saved, lookups)
         }
     }
 
