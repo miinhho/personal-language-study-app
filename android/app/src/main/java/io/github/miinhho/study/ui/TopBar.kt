@@ -31,6 +31,7 @@ fun TopBar(title: String, back: () -> Unit, action: @Composable () -> Unit = {})
             fontWeight = FontWeight.Bold, fontSize = 17.sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
+        FeedbackButton()
         action()
     }
 }

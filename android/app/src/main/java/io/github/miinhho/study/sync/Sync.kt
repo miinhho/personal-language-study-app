@@ -17,9 +17,12 @@ import androidx.work.WorkQuery
 import androidx.work.workDataOf
 import com.google.firebase.firestore.FirebaseFirestoreException
 import io.github.miinhho.study.BuildConfig
+import io.github.miinhho.study.Diagnostics
+import io.github.miinhho.study.Incident
 import io.github.miinhho.study.StudyApplication
 import io.github.miinhho.study.SyncWorker
 import io.github.miinhho.study.data.StudyRepository
+import io.github.miinhho.study.diagnostics
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -65,7 +68,7 @@ internal enum class SyncPhase {
 
 internal data class SyncState(val phase: SyncPhase, val invalidDocument: Boolean = false)
 
-internal class SyncStatus {
+internal class SyncStatus(private val reporter: Diagnostics = diagnostics) {
     private val current = MutableStateFlow(SyncState(SyncPhase.DISABLED))
     val state = current.asStateFlow()
 
@@ -84,6 +87,7 @@ internal class SyncStatus {
     suspend fun transfer(repository: StudyRepository, relay: Relay, onlyNew: Boolean) {
         val valid = if (onlyNew) publishPending(repository, relay, onlyNew = true) else exchange(repository, relay)
         if (!valid) {
+            reporter.report(Incident.INVALID_DELIVERY)
             show(SyncPhase.INVALID, fullCheckValid = false)
             return
         }
@@ -133,7 +137,8 @@ object Sync {
                 observeSyncChanges(context.repository.get()) { scheduleChanges(context) }
             } catch (error: CancellationException) {
                 throw error
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                diagnostics.report(Incident.READ, error)
                 state.show(SyncPhase.READ_FAILED)
             }
         }
@@ -260,9 +265,11 @@ object Sync {
             state.show(SyncPhase.WRONG_TARGET)
             true
         } catch (_: OversizedEvent) {
+            diagnostics.report(Incident.OVERSIZED_EVENT)
             state.show(SyncPhase.OVERSIZED)
             true
         } catch (error: Exception) {
+            diagnostics.report(Incident.SYNC, error)
             val denied = error is FirebaseFirestoreException &&
                 error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
             state.show(if (denied) SyncPhase.DENIED else SyncPhase.RETRY)

@@ -70,7 +70,7 @@ jobs:
       - name: Test and build
         working-directory: android
         run: |
-          ./gradlew --no-daemon "-PstudyVersion=$VERSION" testDebugUnitTest lintDebug assembleRelease
+          ./gradlew --no-daemon -PstudyDistribution=true "-PstudyVersion=$VERSION" testDebugUnitTest lintDebug assembleRelease
           test -z "$(git status --porcelain -- app/schemas)"
 
       - name: Sign and verify the Firebase OAuth certificate

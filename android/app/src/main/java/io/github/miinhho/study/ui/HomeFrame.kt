@@ -47,6 +47,7 @@ fun HomeFrame(
         ) {
             LanguageSelector(lang, language)
             Spacer(Modifier.weight(1f))
+            FeedbackButton()
             IconButton(search) { Icon(Icons.Outlined.Search, "검색") }
             IconButton(settings) { Icon(Icons.Outlined.Settings, "설정") }
         }
