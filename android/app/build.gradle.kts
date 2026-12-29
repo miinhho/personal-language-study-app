@@ -46,16 +46,15 @@ ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 
 // Resolve through Gradle once, before any test class starts. Keep the 200 MB
 // runtime out of the app classpath and use the cached jar in place.
-val robolectricSdk by configurations.creating {
+val robolectricSdk = configurations.create("robolectricSdk") {
     isCanBeConsumed = false
     isTransitive = false
 }
-val sdkJar = robolectricSdk.elements.map { it.single().asFile }
 
 tasks.withType<Test>().configureEach {
     val sdkDir = providers.environmentVariable("ROBOLECTRIC_SDK_DIR").orNull
-    val runtimeJar = sdkJar
     if (sdkDir == null) {
+        val runtimeJar = robolectricSdk.elements.map { it.single().asFile }
         inputs.file(runtimeJar).withPathSensitivity(PathSensitivity.NAME_ONLY)
         doFirst {
             systemProperty("robolectric.dependency.dir", runtimeJar.get().parent)
