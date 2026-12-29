@@ -196,13 +196,13 @@ func historyDialogue(lang, category string, n int) lesson.Draft {
 	d.Situation = fmt.Sprintf("약속 잡기 %d", n)
 	d.Lines = append(d.Lines, lesson.Line{Mine: true, Text: fmt.Sprintf("See you in %d minutes!", n+2), Translation: "이따 봐!", Uses: []lesson.Use{}, Chunks: []lesson.Chunk{}})
 	if lang == "ja" {
-		d.Lines[0] = lesson.Line{Mine: true, Text: "間に合う？", Reading: "まにあう？", Translation: "늦지 않겠어?",
+		d.Lines[0] = lesson.Line{Mine: true, Text: "間に合う？", Annotated: "[間|ま]に[合|あ]う？", Translation: "늦지 않겠어?",
 			Uses:   []lesson.Use{{Surface: "間に合う", Lemma: "間に合う", Sense: "arrive", Meaning: "시간에 맞추다"}},
 			Chunks: []lesson.Chunk{{Surface: "間に合う？", Meaning: "늦지 않겠어?"}}}
-		d.Lines[1].Text, d.Lines[1].Reading = "もちろん。", "もちろん。"
+		d.Lines[1].Text, d.Lines[1].Annotated = "もちろん。", "もちろん。"
 		// Use distinct kana station names to preserve valid readings.
 		station := fmt.Sprintf("%c%c", []rune("あいうえおかきくけこさ")[n/10], []rune("まみむめもやゆよらり")[n%10])
-		d.Lines[2].Text, d.Lines[2].Reading = "じゃあ、"+station+"駅で。", "じゃあ、"+station+"えきで。"
+		d.Lines[2].Text, d.Lines[2].Annotated = "じゃあ、"+station+"駅で。", "じゃあ、"+station+"[駅|えき]で。"
 	}
 	return d
 }

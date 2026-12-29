@@ -147,8 +147,8 @@ func TestContractRepairReportsIndependentDefectsTogether(t *testing.T) {
 	if !errors.As(err, &issue) {
 		t.Fatalf("expected repairable defects, got %v", err)
 	}
-	for _, detail := range []string{"title", "tags[1]", "lines[0].reading", "lines[0].uses[0]", "lines[0].chunks[0].surface",
-		"〜合うよ", "間に合うよ。", "lines[1].translation", "lines[1].reading"} {
+	for _, detail := range []string{"title", "tags[1]", "lines[0].annotated", "lines[0].uses[0]", "lines[0].chunks[0].surface",
+		"〜合うよ", "間に合うよ。", "lines[1].translation", "lines[1].annotated"} {
 		if !strings.Contains(err.Error(), detail) {
 			t.Errorf("missing %q in repair feedback: %v", detail, err)
 		}
@@ -167,16 +167,16 @@ func TestContentJapaneseReading(t *testing.T) {
 	category := lesson.Categories()[0]
 	c := lesson.Draft{Title: "시간에 맞추기", Category: category, Situation: "역으로 가는 길",
 		Lines: []lesson.Line{
-			{Mine: true, Text: "間に合うよ。", Reading: "まにあうよ。", Translation: "시간에 맞출 수 있어.",
+			{Mine: true, Text: "間に合うよ。", Annotated: "[間|ま]に[合|あ]うよ。", Translation: "시간에 맞출 수 있어.",
 				Uses:   []lesson.Use{{Surface: "間に合う", Lemma: "間に合う", Sense: "arrive", Meaning: "시간에 맞추다"}},
 				Chunks: []lesson.Chunk{{Surface: "間に合うよ", Meaning: "시간에 맞출 수 있어"}}},
-			{Text: "よかった。", Reading: "よかった。", Translation: "다행이다.", Uses: []lesson.Use{}, Chunks: []lesson.Chunk{}},
+			{Text: "よかった。", Annotated: "よかった。", Translation: "다행이다.", Uses: []lesson.Use{}, Chunks: []lesson.Chunk{}},
 		}}
 	if _, err := c.Practice(t.Context(), lex, "ja", "p", 1, category); err != nil {
 		t.Fatal(err)
 	}
-	for _, bad := range []string{"間に合うよ。", "", "まにgo"} {
-		c.Lines[0].Reading = bad
+	for _, bad := range []string{"間に合うよ。", "", "まにgo", "[間|あいだ]に[合|あ]うよ。", "[間|ま]に[合|あ]うぞ。"} {
+		c.Lines[0].Annotated = bad
 		if _, err := c.Practice(t.Context(), lex, "ja", "p", 1, category); err == nil {
 			t.Fatalf("accepted non-kana reading %q", bad)
 		}

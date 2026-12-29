@@ -25,11 +25,11 @@ Original:
 const criteria = `
 The learner can tap a word, choose a surrounding phrase or save the full line. Assess words and phrases independently. A sentence-sized chunk that repeats the translation can hide missing collocations; keep independent social responses intact.
 
-Then compare the draft with your reading. Check Korean translation, implied subjects, politeness and exact kana reading for Japanese. Check that title, tags and situation are Korean and the assigned category fits.
+Then compare the draft with your reading. Check Korean translation, implied subjects and politeness. For Japanese, read the original aloud independently and compare each occurrence with the supplied pronunciation. Check that title, tags and situation are Korean and the assigned category fits.
 ` + plan.Introduction + `
 
 `
-const cardCriteria = `Check every card as a learner testing their memory, including the partner's cards. The learner sees only surface before revealing meaning. For each quote, first supply your own natural Korean equivalent in this context, then compare the proposed answer:
+const cardCriteria = `Check every card as a learner testing their memory, including the partner's cards. Before revealing meaning, the learner sees the exact surface and can request its Japanese reading. For each quote, first supply your own natural Korean equivalent in this context, then compare the proposed answer:
 - Does the Korean match the quoted unit itself, whether a word, phrase or full reply? A description of what the expression does is a defective answer even when accurate.
 - Does the answer cover exactly the quote? Check for words borrowed from the rest of the sentence and for lost tense, negation, ability, degree or politeness. For example “arrived” in “arrived early” means “도착했어”, not “일찍 도착했어”. “行けなかった” means “갈 수 없었어”, not the base form “가다”.
 - Would this span work in another sentence? Keep required objects, particles and intervening words. Avoid fragments, invented gaps, and needless variants.
@@ -38,42 +38,44 @@ A dictionary word inside a chunk is a valid separate learning choice. meaningPai
 
 Check contextual meaning separately from dictionary identity. For each word, put its Korean answer back into the translated line and any overlapping phrase in meaningPairs. Would it describe the same action, object and intent? Natural paraphrases are fine. A literal answer that changes the scene is a defect even if the dictionary sense is plausible. In “run a business”, run means “운영하다”, not “달리다”. In “電話をかける”, かける means “걸다”, not “뿌리다”. If only the phrase carries the intended meaning, keep the phrase and remove the misleading word card.
 Then verify the chosen definition supports that reading, including part of speech and participants. For ambiguous or unsupported senses call study lookup with lang and the exact inflected surface as lemma to compare other lemmas and parts of speech. Copy the actual id and canonical lemma. Never invent a sense.`
-const generated = `Use the most specific catalog category for the main activity and compare the premise with recent situations. Recheck the exchange after edits and rebuild affected translations, readings and cards. If the problem is only a card, leave the dialogue alone.
+const generated = `Use the most specific catalog category for the main activity and compare the premise with recent situations. Recheck the exchange after edits and rebuild affected translations, annotations and cards. Keep the dialogue intact when only cards or readings need repair.
 
 ` + auditWords + `
 
 ` + verdicts
 
 const auditWords = `Audit both speakers line by line for offline lookup. Can the learner get a direct Korean answer for each independently meaningful noun, verb, adjective and adverb, even within a longer phrase? missingWords, when present, gives morphology hints for the original draft (one-based line, exact surface, possible lemma, zero-based UTF-16 start). Verify boundaries, inflections and context yourself; the hints can miss words or split compounds and idioms incorrectly.
-- Add missing word uses even when a longer chunk covers the same tap. Look up the exact surface with study lookup and copy the verified sense and lemma. Without a matching sense, use a contextual chunk for a word that has a clear independent meaning. Skip grammatical fragments and misleading literal glosses.
+- Add missing word uses even when a longer chunk covers the same tap. A chunk with exactly the same span already provides an answer. Never add a duplicate use over it. Look up each new use with study lookup on the exact surface and copy the verified sense and canonical lemma together. Without a matching sense, use a contextual chunk for a word that has a clear independent meaning. Skip grammatical fragments and misleading literal glosses.
 - Check separately for reusable combinations inside each sentence. Preserve accurate words when adding phrases and vice versa. Keep a dictionary use and a reusable chunk across learner turns. Uses cannot overlap each other. Allow up to eight chunks per line with distinct spans, including around words. Quote exact text; omit start for unique quotes, otherwise use zero-based UTF-16 offsets in the final text. Retain [] for empty uses and chunks.
 
 `
 const verdicts = `Return exactly one JSON object:
-{"decision":"approve"} only if the exchange sounds spontaneous, word and phrase coverage is complete and answers match. Missing content words, missed reusable phrases and unnatural turns require correction even without validation errors.
-{"decision":"correct","reason":"specific defect","draft":...} if repairable. Supply the entire final draft in the same schema, preserving unaffected content. Resolve ALL validation errors and card defects, including contextual mismatches, even when the full sentence translation is correct. Recheck the resulting exchange, translations, readings and quotes before submitting. No other editor follows you.
+{"decision":"approve"} only if the exchange sounds spontaneous, word and phrase coverage is complete and answers match. Incorrect readings or grouping, missing content words, missed reusable phrases and unnatural turns require correction even without validation errors.
+{"decision":"correct","reason":"specific defect","draft":...} if repairable. Supply the entire final draft in the required schema, preserving unaffected content. Resolve ALL validation errors and card defects, including contextual mismatches. Fix incorrect Japanese groups in annotated even when the full line sounds right. Recheck the resulting exchange, translations, readings and quotes before submitting. No other editor follows you.
 {"decision":"reject","reason":"specific problem"} if a new premise or wholesale rewrite is needed or you cannot verify a correction.
 `
 const imported = `Review this imported text as supplied. Do not require extra cards or alter the draft. Return only {"decision":"approve"} if sound or {"decision":"reject","reason":"specific problem"} otherwise.`
 
 type brief struct {
 	task          string
+	failedEdit    string
 	checkDialogue bool
 	findMissing   bool
 }
 
-func Prompt(ctx context.Context, db, lex *sql.DB, lang, category string, draft lesson.Draft, defects string, lines []wire.Line) (string, error) {
+func Prompt(ctx context.Context, db, lex *sql.DB, lang, category string, draft lesson.Draft, defects, failedEdit string, lines []wire.Line) (string, error) {
 	recent, err := learner.RecentSituations(ctx, db, lang)
 	if err != nil {
 		return "", err
 	}
-	return render(ctx, lex, lang, category, draft, lines, defects, recent, lesson.Categories(), brief{task: generated, checkDialogue: true, findMissing: true})
+	task := lesson.LineInstructions(lang) + "\n\n" + generated
+	return render(ctx, lex, lang, category, draft, lines, defects, recent, lesson.Categories(), brief{task: task, failedEdit: failedEdit, checkDialogue: true, findMissing: true})
 }
 
 // Enrichment creates a separate edition while retaining the original cards and text.
 func EnrichPrompt(ctx context.Context, lex *sql.DB, p wire.Practice) (string, error) {
 	const task = auditWords + `
-This is an existing practice. Only ADD missing word cards. Keep every original use and chunk including its meaning, sense and position. Copy all lines, speakers, translations, readings and metadata exactly. Do not rewrite or remove anything. Return only {"decision":"correct","reason":"added words","draft":...} with the entire augmented draft, or {"decision":"reject","reason":"specific problem"} if no useful words can be added.`
+This is an existing practice. Only ADD missing word cards. Keep every original use and chunk including its meaning, sense and position. Copy all lines, speakers, translations, readings and metadata exactly. Preserve the supplied reading format. Where annotated is present, keep new card boundaries outside [original|hiragana] groups. Do not rewrite or remove anything. Return only {"decision":"correct","reason":"added words","draft":...} with the entire augmented draft, or {"decision":"reject","reason":"specific problem"} if no useful words can be added.`
 	return render(ctx, lex, p.Lang, p.Category, lesson.FromPractice(p), p.Lines, "", nil, nil, brief{task: task, findMissing: true})
 }
 
@@ -121,6 +123,10 @@ func render(ctx context.Context, lex *sql.DB, lang, category string, draft lesso
 			return "", err
 		}
 	}
+	var readings []cardReading
+	if lang == "ja" {
+		readings = cardReadings(lines)
+	}
 	data, err := json.Marshal(struct {
 		Missing     []missingWord                   `json:"missingWords,omitempty"`
 		Catalog     []string                        `json:"catalog,omitempty"`
@@ -128,19 +134,49 @@ func render(ctx context.Context, lex *sql.DB, lang, category string, draft lesso
 		Category    string                          `json:"category"`
 		Draft       lesson.Draft                    `json:"draft"`
 		Pairs       []meaningPair                   `json:"meaningPairs,omitempty"`
+		Readings    []cardReading                   `json:"cardReadings,omitempty"`
 		Definitions map[string]lexicon.UsageContext `json:"definitions"`
 		Recent      []string                        `json:"recent,omitempty"`
 		Errors      string                          `json:"validationErrors,omitempty"`
-	}{gaps, catalog, lang, category, draft, meaningPairs(lines), evidence, recent, defects})
+		FailedEdit  string                          `json:"failedEditCheck,omitempty"`
+	}{gaps, catalog, lang, category, draft, meaningPairs(lines), readings, evidence, recent, defects, b.failedEdit})
 	if err != nil {
 		return "", err
 	}
 	if b.checkDialogue {
 		prompt.WriteString(criteria)
 	}
+	if len(readings) > 0 {
+		prompt.WriteString("cardReadings shows what each saved card would sound like from the draft (one-based line, UTF-16 start). Check each pronunciation against the quote and Korean meaning in context. This is review evidence only.\n")
+	}
+	if b.failedEdit != "" {
+		prompt.WriteString("A proposed edit failed the PC check in failedEditCheck. That message concerns a discarded edit. Assess the supplied original independently and avoid introducing the same error.\n")
+	}
 	prompt.WriteString(cardCriteria + "\n" + b.task + "\nReview data: ")
 	prompt.Write(data)
 	return prompt.String(), nil
+}
+
+type cardReading struct {
+	Line    int    `json:"line"`
+	Start   int    `json:"start"`
+	Surface string `json:"surface"`
+	Reading string `json:"reading"`
+	Meaning string `json:"meaning"`
+}
+
+func cardReadings(lines []wire.Line) []cardReading {
+	var readings []cardReading
+	for i, line := range lines {
+		for _, cards := range [][]wire.Usage{line.Uses, line.Chunks} {
+			for _, u := range cards {
+				if kana := line.ReadingFor(u); kana != "" {
+					readings = append(readings, cardReading{i + 1, u.Start, u.Surface, kana, u.Meaning})
+				}
+			}
+		}
+	}
+	return readings
 }
 
 // Pair actual occurrences, not spellings. Definitions are shared by sense,

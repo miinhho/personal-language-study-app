@@ -82,14 +82,15 @@ func SaveEnriched(ctx context.Context, db *sql.DB, original, next wire.Practice)
 }
 
 func checkCards(p, next wire.Practice) error {
-	if p.ID == next.ID || p.Lang != next.Lang || len(p.Lines) != len(next.Lines) ||
+	if p.ID == next.ID || p.Lang != next.Lang || p.Version() != next.Version() || len(p.Lines) != len(next.Lines) ||
 		p.Category != next.Category || p.Situation != next.Situation || !slices.Equal(p.Tags, next.Tags) {
 		return errors.New("invalid enrichment source or identity")
 	}
 	added := false
 	for i, line := range next.Lines {
 		old := p.Lines[i]
-		if old.Text != line.Text || old.Mine != line.Mine || old.Reading != line.Reading || old.Translation != line.Translation {
+		if old.Text != line.Text || old.Mine != line.Mine || old.Reading != line.Reading ||
+			!slices.Equal(old.Ruby, line.Ruby) || old.Translation != line.Translation {
 			return fmt.Errorf("enrichment changed dialogue on line %d", i+1)
 		}
 		for _, u := range old.Uses {

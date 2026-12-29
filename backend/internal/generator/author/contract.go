@@ -7,11 +7,15 @@ import (
 	"github.com/miinhho/personal-language-study-app/backend/internal/lesson"
 )
 
-const lessonFormat = `
+const dialogueFormat = `
 
 This is a Korean-language app. Write every title, topic tag and situation in Korean even for Japanese dialogue. Copy the assigned category exactly. ` + plan.Introduction + `
 
-Write 2–8 natural turns in English (lang=en) or Japanese (lang=ja). The learner (mine=true) and one partner (mine=false) speak only to each other. Give both a purpose. Each reaction should fit what was actually said, their relationship and what they know. Translate each line into spoken Korean preserving intent, timing, implied subjects and register. For Japanese include the exact kana reading of each line. Omit reading for English.
+Write 2–8 natural turns in English (lang=en) or Japanese (lang=ja). The learner (mine=true) and one partner (mine=false) speak only to each other. Give both a purpose. Each reaction should fit what was actually said, their relationship and what they know. Translate each line into spoken Korean preserving intent, timing, implied subjects and register.
+
+`
+
+const lessonFormat = `
 
 Finish the conversation first. Then annotate every line by both speakers for offline lookup. A tap selects a word first. The learner can also choose a surrounding phrase or save the full line separately.
 
@@ -22,7 +26,7 @@ Finish the conversation first. Then annotate every line by both speakers for off
 - Cross-check word, phrase and translation for the same action and intent. A plausible dictionary definition cannot justify a literal gloss that changes the scene. Learner turns must include both dictionary and phrase cards.
 - Copy every surface from the line verbatim, including inflections and casing. Never add punctuation to a mid-sentence excerpt. Omit start for unique excerpts. For repeated excerpts set start to the zero-based UTF-16 code unit offset. Dictionary uses cannot overlap. Chunks may overlap or nest, including around a dictionary word. Do not duplicate an identical span. Use at most eight chunks per line. Avoid placeholder glosses.
 
-JSON 객체 하나만 출력한다. title과 tags의 각 항목은 한글로 적고, situation과 translation, meaning도 한국어로 쓴다. 원문, 인용, 표제어만 학습 언어를 쓴다.
+JSON 객체 하나만 출력한다. title과 tags의 각 항목은 한글로 적고, situation과 translation, meaning도 한국어로 쓴다. 원문, 인용, 표제어는 학습 언어를 쓴다.
 비어 있는 목록은 []로 쓴다.
 Example of format and card boundaries only. Do not reuse its scene or sense placeholder. Use assignment.category and IDs from lookup for your own dialogue:
 `
@@ -48,7 +52,7 @@ func (r request) render(role string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return role + lessonFormat + string(shape) + productionData + string(data), nil
+	return role + dialogueFormat + lesson.LineInstructions(r.Lang) + lessonFormat + string(shape) + productionData + string(data), nil
 }
 
 // A worked excerpt shows the difference between a full translation,
@@ -57,7 +61,7 @@ func exampleDraft(lang string) lesson.Draft {
 	draft := lesson.Draft{Title: "역에서 집까지", Tags: []string{"이동"}, Category: "교통", Situation: "기차에서 내린 동생이 퇴근하는 언니에게 전화를 건다."}
 	if lang == "ja" {
 		draft.Lines = []lesson.Line{
-			{Mine: true, Text: "帰りに駅まで迎えに来てくれない？", Reading: "かえりにえきまでむかえにきてくれない？", Translation: "오는 길에 역까지 데리러 와 줄래?",
+			{Mine: true, Text: "帰りに駅まで迎えに来てくれない？", Annotated: "[帰|かえ]りに[駅|えき]まで[迎|むか]えに[来|き]てくれない？", Translation: "오는 길에 역까지 데리러 와 줄래?",
 				Uses: []lesson.Use{
 					{Surface: "帰り", Lemma: "帰り", Sense: "LOOKUP_ID", Meaning: "돌아오는 길"},
 					{Surface: "駅", Lemma: "駅", Sense: "LOOKUP_ID_2", Meaning: "역"},
@@ -65,7 +69,7 @@ func exampleDraft(lang string) lesson.Draft {
 					{Surface: "来て", Lemma: "来る", Sense: "LOOKUP_ID_4", Meaning: "와"},
 				},
 				Chunks: []lesson.Chunk{{Surface: "帰りに", Meaning: "돌아오는 길에"}, {Surface: "迎えに来てくれない？", Meaning: "데리러 와 줄래?"}}},
-			{Text: "いいよ。出るときに連絡するね。", Reading: "いいよ。でるときにれんらくするね。", Translation: "그래. 출발할 때 연락할게.",
+			{Text: "いいよ。出るときに連絡するね。", Annotated: "いいよ。[出|で]るときに[連絡|れんらく]するね。", Translation: "그래. 출발할 때 연락할게.",
 				Uses: []lesson.Use{
 					{Surface: "出る", Lemma: "出る", Sense: "LOOKUP_ID_5", Meaning: "출발하다"},
 					{Surface: "とき", Lemma: "時", Sense: "LOOKUP_ID_6", Meaning: "때"},

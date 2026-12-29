@@ -106,7 +106,7 @@ class FirebaseEmulatorTest {
         val file = when {
             live -> File(requireNotNull(System.getenv("STUDY_LIVE_FIXTURE_PATH")))
             bulk -> File("../../data/bulk45.jsonl")
-            else -> return listOf("practice.json", "practice-ja.json").map { name ->
+            else -> return listOf("practice.json", "practice-ja.json", "practice-ja-v2.json").map { name ->
                 val practice = Json.decodeFromString<Practice>(File("../../contracts/$name").readText())
                 Json.encodeToString(practice.withTestId(UUID.randomUUID().toString()))
             }

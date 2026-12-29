@@ -19,10 +19,12 @@ def create(path: Path):
                 ("en:arrive", "en", "make it", "arrive in time", ""),
                 ("ja:arrive", "ja", "間に合う", "be in time", "まにあう"),
                 ("ja:hurry", "ja", "急ぐ", "hurry", "いそぐ"),
+                ("ja:send", "ja", "送る", "send", "おくる"),
             ],
         )
         db.executescript("""
             INSERT INTO forms VALUES
+                ('送る','おくる','ja:send',1),
                 ('急ぐ','いそぐ','ja:hurry',1), ('急いで','','ja:hurry',0),
                 ('間に合う','まにあう','ja:arrive',1);
             INSERT INTO usage_hints VALUES

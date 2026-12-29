@@ -38,6 +38,7 @@ func Parse(ctx context.Context, lex *sql.DB, src io.Reader) (wire.Practice, erro
 		Text        string        `json:"text"`
 		Translation string        `json:"translation"`
 		Reading     string        `json:"reading"`
+		Ruby        wire.Rubies   `json:"ruby"`
 		Uses        []importUsage `json:"uses"`
 		Chunks      []importUsage `json:"chunks"`
 	}
@@ -76,15 +77,11 @@ func Parse(ctx context.Context, lex *sql.DB, src io.Reader) (wire.Practice, erro
 		if l.Mine == nil || l.Uses == nil {
 			return p, lesson.Invalid(path, "specify mine and uses")
 		}
-		if !lesson.Korean(l.Translation) || (p.Lang == "ja" && !lesson.Kana(l.Reading)) {
-			return p, lesson.Invalid(path, "provide a Korean translation and Japanese kana reading when applicable")
+		if !lesson.Korean(l.Translation) {
+			return p, lesson.Invalid(path+".translation", "provide a Korean translation")
 		}
-		if p.Lang == "ja" {
-			if err := lesson.CheckReading(ctx, lex, path+".reading", l.Text, l.Reading); err != nil {
-				return p, err
-			}
-		}
-		line := wire.Line{Mine: *l.Mine, Text: l.Text, Translation: l.Translation, Reading: l.Reading, Uses: []wire.Usage{}}
+		line := wire.Line{Mine: *l.Mine, Text: l.Text, Translation: l.Translation,
+			Reading: l.Reading, Ruby: l.Ruby, Uses: []wire.Usage{}}
 		convert := func(u importUsage, path string, dictionary bool) (wire.Usage, error) {
 			if u.Start == nil || u.End == nil {
 				return wire.Usage{}, lesson.Invalid(path, "specify both UTF-16 start and end")
@@ -126,6 +123,23 @@ func Parse(ctx context.Context, lex *sql.DB, src io.Reader) (wire.Practice, erro
 	}
 	if err := p.Validate(); err != nil {
 		return p, &lesson.Defect{Path: "practice", Err: err}
+	}
+	if p.Lang == "ja" {
+		for i, line := range p.Lines {
+			path := fmt.Sprintf("lines[%d].reading", i)
+			var err error
+			if line.Ruby == nil {
+				if !lesson.Kana(line.Reading) {
+					return p, lesson.Invalid(path, "provide a Japanese kana reading")
+				}
+				err = lesson.CheckReading(ctx, lex, path, line.Text, line.Reading)
+			} else {
+				err = lesson.CheckAlignedReading(ctx, lex, path, line)
+			}
+			if err != nil {
+				return p, err
+			}
+		}
 	}
 	return p, nil
 }

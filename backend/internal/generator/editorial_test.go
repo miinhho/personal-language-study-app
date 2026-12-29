@@ -76,6 +76,86 @@ func TestEditorMustResolveAllDefects(t *testing.T) {
 	}
 }
 
+func TestOnlyApprovedJapaneseCheckpointCanPublishLegacyReadings(t *testing.T) {
+	db, lex := dailyTestDB(t)
+	draft := historyDialogue("ja", "일상", 1)
+	draft.Lines = draft.Lines[:2]
+	draft.Lines[0].Annotated, draft.Lines[0].Reading = "", "まにあう？"
+	draft.Lines[1].Annotated, draft.Lines[1].Reading = "", "もちろん。"
+	m := manuscript{db: db, lex: lex, lang: "ja", job: job{ID: "queued", CreatedAt: 1, Draft: &draft}}
+	m.job.Assignment.Category = draft.Category
+	if _, issue, err := m.validate(t.Context(), draft); err != nil || !strings.Contains(issue, "annotated") {
+		t.Fatal("a new draft must supply ranges", issue, err)
+	}
+	m.job.Approved = true
+	p, issue, err := m.validate(t.Context(), draft)
+	if err != nil || issue != "" || p.Version() != 1 || p.Lines[0].Reading != "まにあう？" {
+		t.Fatal("a reviewed checkpoint must retain its original reading", p, issue, err)
+	}
+}
+
+func TestJapaneseReviewResumesWithOriginalAndFailedEdit(t *testing.T) {
+	db, lex := dailyTestDB(t)
+	calls := 0
+	source := Publisher{Request: func(_ context.Context, prompt string) (string, error) {
+		calls++
+		if calls == 1 {
+			var template lesson.Draft
+			if err := json.Unmarshal([]byte(writeLesson(t, prompt, 1)), &template); err != nil {
+				t.Fatal(err)
+			}
+			draft := historyDialogue("ja", template.Category, 1)
+			draft.Title = "Meeting"
+			raw, err := json.Marshal(draft)
+			return string(raw), err
+		}
+		_, data, ok := strings.Cut(prompt, "Review data: ")
+		var input struct {
+			Draft  lesson.Draft `json:"draft"`
+			Errors string       `json:"validationErrors"`
+			Failed string       `json:"failedEditCheck"`
+		}
+		if !ok || json.Unmarshal([]byte(data), &input) != nil || input.Draft.Title != "Meeting" ||
+			!strings.Contains(input.Errors, "title") || strings.Contains(input.Errors, "annotated") {
+			t.Fatal("lost the original assignment or confused errors", data)
+		}
+		input.Draft.Title = "약속 시간 확인"
+		switch calls {
+		case 2:
+			input.Draft.Lines[0].Annotated = "[間|ま]に合う？"
+			input.Draft.Lines[1].Chunks = []lesson.Chunk{{Surface: "もちろん", Meaning: "물론이지"}}
+			input.Draft.Lines[1].Uses = []lesson.Use{{Surface: "もちろん", Lemma: "もちろん", Sense: "unknown", Meaning: "물론"}}
+		case 3:
+			if !strings.Contains(input.Failed, "annotated") || !strings.Contains(input.Failed, "duplicates lines[1].uses[0]") {
+				t.Fatal("discarded edit diagnostic missing", data)
+			}
+		default:
+			t.Fatal("unexpected generation")
+		}
+		raw, err := json.Marshal(map[string]any{"decision": "correct", "reason": "title", "draft": input.Draft})
+		return string(raw), err
+	}}
+	for _, step := range []struct{ limit, published int }{{2, 0}, {3, 1}} {
+		source.DailyCalls = step.limit
+		if err := source.Daily(t.Context(), db, lex, "ja"); !errors.Is(err, publication.ErrDailyCalls) || calls != step.limit {
+			t.Fatal(err, calls)
+		}
+		var count int
+		if err := db.QueryRow("SELECT count(*) FROM outbox").Scan(&count); err != nil || count != step.published {
+			t.Fatal(err, count)
+		}
+	}
+	var raw string
+	if err := db.QueryRow("SELECT payload FROM outbox").Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var p wire.Practice
+	if err := json.Unmarshal([]byte(raw), &p); err != nil || p.Validate() != nil || p.Title != "약속 시간 확인" ||
+		p.Lines[0].ReadingFor(p.Lines[0].Uses[0]) != "まにあう" {
+		t.Fatal(err, raw)
+	}
+}
+
 // The editor receives the word and the phrase from the same occurrence,
 // even when the same spelling appears twice after a supplementary rune.
 func TestContextualCorrectionReachesSavedCard(t *testing.T) {

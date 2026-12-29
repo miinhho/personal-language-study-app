@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
 	"github.com/miinhho/personal-language-study-app/backend/internal/learner"
@@ -70,20 +71,29 @@ func (a *serverAdapter) generate(ctx context.Context, prompt string) (string, er
 		}
 		meaning := soakKorean[word.en]
 		use := map[string]any{"surface": lemma, "lemma": lemma, "sense": sense, "meaning": meaning}
-		line := func(text, translation, reading string, mine bool, uses, chunks []any) map[string]any {
+		line := func(text, translation, annotated string, mine bool, uses, chunks []any) map[string]any {
 			if uses == nil {
 				uses = []any{}
 			}
 			if chunks == nil {
 				chunks = []any{}
 			}
-			return map[string]any{"text": text, "translation": translation, "reading": reading, "mine": mine, "uses": uses, "chunks": chunks}
+			l := map[string]any{"text": text, "translation": translation, "mine": mine, "uses": uses, "chunks": chunks}
+			if annotated != "" {
+				l["annotated"] = annotated
+			}
+			return l
 		}
 		var lines []map[string]any
 		if lang == "ja" {
+			base := lemma
+			if strings.ContainsFunc(lemma, func(c rune) bool { return unicode.Is(unicode.Han, c) }) {
+				base = fmt.Sprintf("[%s|%s]", lemma, word.kana)
+			}
+			annotated := fmt.Sprintf("%sを[確認|かくにん]してもらえますか？[案内番号|あんないばんごう]は[%d|%s]です。", base, n, soakKanaNumber(n))
 			lines = []map[string]any{
 				line("どうしましたか？", "무슨 일이에요?", "どうしましたか？", false, nil, nil),
-				line(fmt.Sprintf("%sを確認してもらえますか？案内番号は%dです。", lemma, n), meaning+" 확인을 부탁드려도 될까요?", soakReading(lemma)+"をかくにんしてもらえますか？あんないばんごうは"+soakKanaNumber(n)+"です。", true, []any{use}, []any{map[string]any{"surface": "確認してもらえますか", "meaning": "확인해 주실 수 있나요"}}),
+				line(fmt.Sprintf("%sを確認してもらえますか？案内番号は%dです。", lemma, n), meaning+" 확인을 부탁드려도 될까요?", annotated, true, []any{use}, []any{map[string]any{"surface": "確認してもらえますか", "meaning": "확인해 주실 수 있나요"}}),
 			}
 		} else {
 			lines = []map[string]any{
@@ -108,15 +118,6 @@ func (a *serverAdapter) generate(ctx context.Context, prompt string) (string, er
 		return approved, nil
 	}
 	return "", fmt.Errorf("unexpected prompt %.80s", prompt)
-}
-
-func soakReading(lemma string) string {
-	for _, word := range soakTopics {
-		if word.ja == lemma {
-			return word.kana
-		}
-	}
-	return lemma
 }
 
 func TestLastCallCannotStartAnUnreviewableDraft(t *testing.T) {

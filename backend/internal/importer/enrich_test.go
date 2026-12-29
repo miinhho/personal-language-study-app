@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
@@ -13,7 +15,87 @@ import (
 	"github.com/miinhho/personal-language-study-app/backend/internal/lesson"
 	"github.com/miinhho/personal-language-study-app/backend/internal/lessontest"
 	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
+	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
+
+func TestJapaneseEnrichmentKeepsPublishedReadings(t *testing.T) {
+	ctx, lex := t.Context(), lessontest.Lexicon(t)
+	if _, err := lex.Exec(`INSERT INTO senses VALUES
+		('ja:send','ja','送る','send','おくる'),('ja:now','ja','今','now','いま');
+		INSERT INTO forms VALUES ('送る','おくる','ja:send',1),('今','いま','ja:now',1)`); err != nil {
+		t.Fatal(err)
+	}
+	src, err := os.ReadFile("../../../contracts/practice-ja-v2.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := Parse(ctx, lex, bytes.NewReader(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "study.sqlite")
+	db, err := database.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := publication.Save(ctx, db, p); err != nil {
+		t.Fatal(err)
+	}
+	edit := lesson.FromPractice(p)
+	edit.Lines[0].Uses = append(edit.Lines[0].Uses, lesson.Use{Surface: "今", Lemma: "今", Sense: "ja:now", Meaning: "지금"})
+	next, err := enrichedPractice(ctx, lex, p, edit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The overall reading still matches if a sound moves between adjacent words.
+	original := next.Lines[0].Ruby
+	next.Lines[0].Ruby = wire.Rubies{{Start: 3, End: 4, Kana: "い"}, {Start: 4, End: 5, Kana: "まおく"}}
+	if err := next.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	changed, err := json.Marshal(next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Parse(ctx, lex, bytes.NewReader(changed)); err == nil {
+		t.Fatal("import ignored a mismatch with the selected dictionary reading")
+	}
+	if err := publication.SaveEnriched(ctx, db, p, next); err == nil {
+		t.Fatal("enrichment changed the reading of a word")
+	}
+	next.Lines[0].Ruby = original
+	if err := publication.SaveEnriched(ctx, db, p, next); err != nil {
+		t.Fatal(err)
+	}
+	restored := filepath.Join(dir, "restored.sqlite")
+	if err := database.Restore(ctx, path, restored); err != nil {
+		t.Fatal(err)
+	}
+	copyDB, err := database.Open(ctx, restored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer copyDB.Close()
+	for _, id := range []string{p.ID, next.ID} {
+		var raw []byte
+		var reading string
+		if err := copyDB.QueryRow(`SELECT o.payload, u.reading FROM outbox o JOIN utterances u ON o.id=u.practice
+			WHERE u.line=0 AND o.id=?`, id).Scan(&raw, &reading); err != nil {
+			t.Fatal(err)
+		}
+		got, err := Parse(ctx, lex, bytes.NewReader(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := wire.Rubies{{Start: 3, End: 4, Kana: "いま"}, {Start: 4, End: 5, Kana: "おく"}}
+		if reading != "🚆 いまおくるね。" || got.Lines[0].Reading != reading ||
+			!slices.Equal(got.Lines[0].Ruby, want) || got.Lines[1].Ruby == nil {
+			t.Fatalf("lost Japanese readings in stored practice %s: %s", got.ID, raw)
+		}
+	}
+}
 
 func TestEnrichPublishesNewImmutablePracticeOnce(t *testing.T) {
 	ctx := t.Context()

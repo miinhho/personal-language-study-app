@@ -32,6 +32,7 @@ type job struct {
 	Assignment  plan.Assignment
 	Draft       *lesson.Draft
 	Feedback    string
+	FailedEdit  string `json:"failedEdit,omitempty"`
 	Approved    bool
 	Calls       int
 	Replacement bool
