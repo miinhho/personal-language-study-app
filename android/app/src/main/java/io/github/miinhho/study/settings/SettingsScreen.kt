@@ -20,7 +20,7 @@ import io.github.miinhho.study.sync.SyncState
 import io.github.miinhho.study.ui.TopBar
 import kotlinx.coroutines.flow.Flow
 
-private enum class SettingsSection { Theme, Generation, Language, Sync, Sources }
+private enum class SettingsSection { Theme, Generation, Language, Playback, Sync, Sources }
 
 @Composable
 internal fun SettingsScreen(
@@ -32,9 +32,10 @@ internal fun SettingsScreen(
     connect: () -> Unit,
     changeTheme: (ThemeMode) -> Unit = {},
     openSync: Boolean = false,
+    restore: @Composable () -> Unit = {},
 ) {
     SettingsLayout(back) {
-        SettingsContent(state, status, change, submitGeneration, connect, changeTheme, openSync)
+        SettingsContent(state, status, change, submitGeneration, connect, changeTheme, openSync, restore)
     }
 }
 
@@ -66,16 +67,21 @@ internal fun SettingsContent(
     connect: () -> Unit,
     changeTheme: (ThemeMode) -> Unit,
     openSync: Boolean,
+    restore: @Composable () -> Unit = {},
 ) {
     val start = if (openSync) SettingsSection.Sync else SettingsSection.Theme
     val scroll = rememberLazyListState(initialFirstVisibleItemIndex = start.ordinal)
     LazyColumn(state = scroll, contentPadding = PaddingValues(start = 21.dp, end = 21.dp, bottom = 24.dp)) {
-        items(SettingsSection.entries, key = { it.name }) { section ->
+        items(SettingsSection.entries, key = { it.name }, contentType = { it }) { section ->
             when (section) {
                 SettingsSection.Theme -> ThemePicker(state.theme, changeTheme)
                 SettingsSection.Generation -> GenerationOptions(state.english, state.japanese, submitGeneration)
                 SettingsSection.Language -> LanguageOptions(state.lang, state.settings, change)
-                SettingsSection.Sync -> SyncOptions(status, connect)
+                SettingsSection.Playback -> PlaybackOptions(state.lang, state.settings, change)
+                SettingsSection.Sync -> {
+                    SyncOptions(status, connect)
+                    restore()
+                }
                 SettingsSection.Sources -> DictionarySources()
             }
         }

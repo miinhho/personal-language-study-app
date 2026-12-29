@@ -15,6 +15,7 @@ import io.github.miinhho.study.search.SearchScreen
 import io.github.miinhho.study.settings.SettingsContent
 import io.github.miinhho.study.settings.SettingsRoute
 import io.github.miinhho.study.settings.SettingsViewModel
+import io.github.miinhho.study.settings.RestoreRoute
 import io.github.miinhho.study.sync.Sync
 
 internal fun EntryProviderScope<NavKey>.toolsEntries(
@@ -46,7 +47,9 @@ internal fun EntryProviderScope<NavKey>.toolsEntries(
                 val status by Sync.status.collectAsStateWithLifecycle()
                 SettingsContent(state, status, { model.change(lang, it) },
                     writes::submitGeneration, connect,
-                    changeTheme = model::selectTheme, openSync = route.sync)
+                    changeTheme = model::selectTheme, openSync = route.sync) {
+                    RestoreRoute(model.restore, status, writes::requestRestore, writes::cancelRestore)
+                }
             }
         }
     }

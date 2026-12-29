@@ -42,6 +42,7 @@ import io.github.miinhho.study.ui.BaseForm
 internal fun ExpressionSheet(
     lang: String,
     use: Usage,
+    wholeLine: Boolean,
     alternatives: List<Source>,
     collectionAction: CollectionAction,
     saving: Boolean,
@@ -70,8 +71,10 @@ internal fun ExpressionSheet(
                     )
                     IconButton({ action(ChatAction.Select(null)) }) { Icon(Icons.Default.Close, "닫기") }
                 }
-                val context = if (manual) "문장 뜻 · " else ""
-                Text(context + use.meaning, Modifier.padding(vertical = 4.dp), fontSize = 16.sp)
+                if (!manual || wholeLine) {
+                    val meaning = if (manual) "문장 뜻 · ${use.meaning}" else use.meaning
+                    Text(meaning, Modifier.padding(vertical = 4.dp), fontSize = 16.sp)
+                }
                 BaseForm(lang, use)
                 Spacer(Modifier.height(12.dp))
                 if (alternatives.isNotEmpty()) {

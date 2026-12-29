@@ -44,7 +44,7 @@ internal fun ChatScreen(
     initialLine: Int?,
     back: () -> Unit,
     bookmark: () -> Unit,
-    setCompleted: (Boolean) -> Unit,
+    setCompleted: suspend (Boolean) -> Unit,
     position: (Int, Int) -> Unit,
     log: (String, Int, Source?) -> Unit,
     collect: suspend (Source) -> String,
@@ -68,6 +68,7 @@ internal fun ChatScreen(
     val playback = player.state.collectAsStateWithLifecycle()
     var selection by remember(practiceId) { mutableStateOf<ExpressionSelection?>(null) }
     var saving by remember(practiceId) { mutableStateOf(false) }
+    var completionPending by remember(practiceId) { mutableStateOf(false) }
     val preferences = state.settings
     val speed = preferences.speed
     val renderedSelection = selection
@@ -78,6 +79,7 @@ internal fun ChatScreen(
         settings = preferences,
         bookmarked = state.progress?.savedAt != null,
         completed = state.progress?.completedAt != null,
+        completionPending = completionPending,
         playback = playback,
         selected = renderedSelection?.source,
         collectionAction = target?.action ?: CollectionAction.Checking,
@@ -95,7 +97,17 @@ internal fun ChatScreen(
                 openSettings()
             }
             ChatAction.Bookmark -> bookmark()
-            is ChatAction.SetCompleted -> setCompleted(action.completed)
+            is ChatAction.SetCompleted -> if (!completionPending) {
+                completionPending = true
+                if (action.completed) player.pause()
+                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    try {
+                        setCompleted(action.completed)
+                    } finally {
+                        completionPending = false
+                    }
+                }
+            }
             ChatAction.Speed -> {
                 val next = preferences.nextSpeed()
                 settings(preferences.copy(speed = next))

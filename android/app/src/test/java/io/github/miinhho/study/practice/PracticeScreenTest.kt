@@ -5,6 +5,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
@@ -200,6 +201,49 @@ class PracticeScreenTest {
     }
 
     @Test
+    fun returningAfterCompletionRestoresByIdAndDropsTheRemovedPage() {
+        val cards = List(4) { PracticeCard("p$it", "실습 $it", train.category, train.coverScene()) }
+        var picks = cards
+        var opened: String? = null
+        val restore = StateRestorationTester(ui)
+        restore.setContent { StudyTheme("ja") { PracticeCarousel(picks) { opened = it } } }
+        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(2)
+
+        // Another practice disappeared while home was off screen. The selected ID still exists.
+        picks = listOf(cards[2], cards[1], cards[3])
+        restore.emulateSavedInstanceStateRestore()
+        ui.onNodeWithText("실습 2").assertIsDisplayed().performClick()
+        ui.runOnIdle { assertEquals("p2", opened) }
+
+        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(2)
+        picks = listOf(cards[1])
+        restore.emulateSavedInstanceStateRestore()
+        ui.onNodeWithText("실습 3").assertDoesNotExist()
+        ui.onNodeWithText("실습 1").assertIsDisplayed().performClick()
+        ui.runOnIdle { assertEquals("p1", opened) }
+    }
+
+    @Test
+    fun shrinkingToOneCardDuringADragLeavesOnlyTheRemainingAction() {
+        val cards = List(3) { PracticeCard("p$it", "실습 $it", train.category, train.coverScene()) }
+        var picks by mutableStateOf(cards)
+        var opened: String? = null
+        ui.setContent { StudyTheme("ja") { PracticeCarousel(picks) { opened = it } } }
+        val pager = ui.onNode(hasScrollToIndexAction())
+        pager.performScrollToIndex(1)
+        pager.performTouchInput {
+            down(Offset(width * .8f, center.y))
+            moveTo(Offset(width * .4f, center.y))
+        }
+        ui.runOnIdle { picks = cards.take(1) }
+        ui.onRoot().performTouchInput { up() }
+        ui.onNodeWithText("실습 1").assertDoesNotExist()
+        ui.onNodeWithText("실습 2").assertDoesNotExist()
+        ui.onNodeWithText("실습 0").assertIsDisplayed().performClick()
+        ui.runOnIdle { assertEquals("p0", opened) }
+    }
+
+    @Test
     fun customCategoryRemainsBrowsableAfterItsLastPracticeIsCompleted() {
         val item = train.copy(category = "동네 모임")
         val state = PracticeFixture(
@@ -315,6 +359,7 @@ class PracticeScreenTest {
         ui.onNodeWithText("あと十分。").assertIsDisplayed()
         ui.runOnIdle { query = "다른 검색어" }
         ui.onNodeWithText("あと十分。").assertDoesNotExist()
+        ui.onNodeWithText("검색 중…").assertIsDisplayed()
     }
 
     @Test

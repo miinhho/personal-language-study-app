@@ -24,6 +24,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import androidx.navigation3.runtime.NavKey
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.withTransaction
@@ -36,13 +37,19 @@ import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.ThemeMode
 import io.github.miinhho.study.model.Usage
+import io.github.miinhho.study.navigation.Chat
+import io.github.miinhho.study.navigation.Home
+import io.github.miinhho.study.navigation.Search
+import io.github.miinhho.study.navigation.StudyNavigator
 import io.github.miinhho.study.ui.StudyTheme
 import java.io.File
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executor
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -97,7 +104,7 @@ class NavigationTest {
         fun open() = Room.databaseBuilder(context, StudyDatabase::class.java, name).build()
         val previous = open()
         runBlocking { StudyRepository(previous).changeGeneration("ja") { copy(daily = 0) } }
-        previous.openHelper.writableDatabase.version = 3
+        previous.openHelper.writableDatabase.version += 1
         previous.close()
         val db = open()
         val model = StudyViewModel(context, StudyRepository(db))
@@ -111,6 +118,37 @@ class NavigationTest {
             model.viewModelScope.cancel()
             db.close()
             context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun completionReturnsOnlyAfterCommitAndOnlyFromTheOriginalVisit() = withLibrary {
+        val practice = Json.decodeFromString<Practice>(File("../../contracts/practice-ja.json").readText())
+        val chat = Chat(practice.id, null)
+        val search = Search(false)
+        val stack = mutableListOf<NavKey>(Home, search, chat)
+        runBlocking {
+            val nav = StudyNavigator(stack, StudyWrites(repo, this) {})
+            repo.receive(practice)
+            // No opening record yet. A rejected transaction leaves the user in chat.
+            nav.setCompleted(chat, true)
+            assertEquals(chat, stack.last())
+            repo.open(practice.id)
+            val pending = launch(start = CoroutineStart.UNDISPATCHED) { nav.setCompleted(chat, true) }
+            assertEquals(chat, stack.last())
+            nav.back()
+            val reopened = chat.copy()
+            nav.go(reopened)
+            pending.join()
+            assertTrue(db.study().progress(practice.id)?.completedAt != null)
+            assertEquals(reopened, stack.last())
+
+            nav.setCompleted(reopened, false)
+            assertEquals(reopened, stack.last())
+            assertEquals(null, db.study().progress(practice.id)?.completedAt)
+            nav.setCompleted(reopened, true)
+            assertTrue(db.study().progress(practice.id)?.completedAt != null)
+            assertEquals(listOf(Home, search), stack)
         }
     }
 
@@ -205,10 +243,19 @@ class NavigationTest {
                     ui.onNodeWithContentDescription("뒤로").performClick()
                     awaitText("외출 11")
                     checkpoint("home from settings", 0)
+                    ui.onNodeWithText("전체 탐색").performClick()
+                    awaitText("할 실습")
+                    checkpoint("browse", 0)
+                    ui.onNodeWithContentDescription("뒤로").performClick()
+                    awaitText("외출 11")
+                    checkpoint("home from browse", 0)
                     ui.onNodeWithContentDescription("검색").performClick()
                     awaitText("Wait here.")
                     checkpoint("search", 0)
-                    ui.onNode(hasSetTextAction()).performTextInput("외출 11")
+                    val input = ui.onNode(hasSetTextAction())
+                    input.performTextInput("외")
+                    input.performTextInput("출 ")
+                    input.performTextInput("11")
                     ui.waitUntil(10_000) { ui.onAllNodesWithText("Wait here.").fetchSemanticsNodes().size == 1 }
                     checkpoint("typed", 0)
                     ui.onNodeWithContentDescription("뒤로").performClick()

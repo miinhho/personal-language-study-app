@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,8 +28,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -70,10 +77,26 @@ private object CarouselLayout : PageSize, SnapPosition {
 
 @Composable
 internal fun PracticeCarousel(picks: List<PracticeCard>, open: (String) -> Unit) {
+    val first = picks.firstOrNull() ?: return
+    // A new resume target takes priority. Otherwise follow the card, even after restoration.
+    key(first.takeIf { it.resume }?.id) {
+        var anchor by rememberSaveable { mutableStateOf(first.id) }
+        val ids = picks.map { it.id }
+        // Dispose the old layout and its pending scroll together. Its page count, keys
+        // and content must always refer to the same ordered set of cards.
+        key(ids) {
+            val pager = rememberPagerState(initialPage = ids.indexOf(anchor).coerceAtLeast(0)) { ids.size }
+            LaunchedEffect(pager) {
+                snapshotFlow { pager.settledPage }.collect { anchor = ids[it] }
+            }
+            PracticePages(picks, pager, open)
+        }
+    }
+}
+
+@Composable
+private fun PracticePages(picks: List<PracticeCard>, pager: PagerState, open: (String) -> Unit) {
     val palette = MaterialTheme.colorScheme
-    // A newly resumed dialogue moves to the front. Keep the settled page for unrelated updates.
-    val resumeId = picks.firstOrNull()?.takeIf { it.resume }?.id
-    val pager = key(resumeId) { rememberPagerState { picks.size } }
     HorizontalPager(
         state = pager,
         contentPadding = PaddingValues(horizontal = 21.dp),

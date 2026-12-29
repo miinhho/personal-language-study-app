@@ -36,6 +36,7 @@ internal fun DialogueList(
     playback: PlayingLine,
     selected: Source?,
     completed: Boolean,
+    completionPending: Boolean,
     modifier: Modifier,
     action: (ChatAction) -> Unit,
 ) {
@@ -92,15 +93,15 @@ internal fun DialogueList(
             )
         }
         item(key = "completion", contentType = "completion") {
-            PracticeCompletion(completed) { action(ChatAction.SetCompleted(it)) }
+            PracticeCompletion(completed, enabled = !completionPending) { action(ChatAction.SetCompleted(it)) }
         }
     }
 }
 
 @Composable
-private fun PracticeCompletion(completed: Boolean, setCompleted: (Boolean) -> Unit) {
+private fun PracticeCompletion(completed: Boolean, enabled: Boolean, setCompleted: (Boolean) -> Unit) {
     if (!completed) {
-        Button(onClick = { setCompleted(true) }, modifier = Modifier.fillMaxWidth()) {
+        Button(onClick = { setCompleted(true) }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
             Text("실습 완료")
         }
         return
@@ -112,6 +113,6 @@ private fun PracticeCompletion(completed: Boolean, setCompleted: (Boolean) -> Un
     ) {
         Icon(Icons.Filled.CheckCircle, null, tint = MaterialTheme.colorScheme.primary)
         Text("완료한 실습", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-        TextButton(onClick = { setCompleted(false) }) { Text("완료 취소") }
+        TextButton(onClick = { setCompleted(false) }, enabled = enabled) { Text("완료 취소") }
     }
 }

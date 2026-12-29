@@ -11,21 +11,37 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 
 // Screen lifetimes govern reads. A submitted Room transaction survives leaving the destination.
-internal class StudyWrites(private val repository: StudyRepository, private val scope: CoroutineScope) {
+internal class StudyWrites(
+    private val repository: StudyRepository,
+    private val scope: CoroutineScope,
+    private val scheduleRestore: suspend () -> Unit,
+) {
     private val notices = MutableSharedFlow<String>(extraBufferCapacity = 1)
     val messages = notices.asSharedFlow()
 
     fun submit(action: suspend () -> Unit) {
-        scope.launch {
-            try {
-                action()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (error: Exception) {
-                diagnostics.report(Incident.WRITE, error)
-                notices.emit("저장하지 못했어요. 다시 시도해 주세요.")
-            }
-        }
+        scope.launch { attempt(action) }
+    }
+
+    private suspend fun attempt(action: suspend () -> Unit): Boolean = try {
+        action()
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (error: Exception) {
+        diagnostics.report(Incident.WRITE, error)
+        notices.emit("저장하지 못했어요. 다시 시도해 주세요.")
+        false
+    }
+
+    fun requestRestore() = submit {
+        if (repository.requestRestore()) scheduleRestore()
+        else notices.emit("이미 복원을 요청했거나 이 기기에 학습 기록이 있어요.")
+    }
+
+    fun cancelRestore() = submit {
+        repository.cancelRestore()
+        scheduleRestore()
     }
 
     fun submitGeneration(lang: String, settings: GenerationSettings) = submit {
@@ -34,7 +50,9 @@ internal class StudyWrites(private val repository: StudyRepository, private val 
     }
 
     fun open(id: String, line: Int?) = submit { repository.open(id, line) }
-    fun setCompleted(id: String, completed: Boolean) = submit { repository.setCompleted(id, completed) }
+    suspend fun setCompleted(id: String, completed: Boolean): Boolean = scope.async {
+        attempt { repository.setCompleted(id, completed) }
+    }.await()
     fun bookmark(id: String) = submit { repository.bookmark(id) }
     fun position(id: String, line: Int, offset: Int) = submit { repository.position(id, line, offset) }
     fun log(id: String, kind: String, line: Int, source: Source?) = submit {

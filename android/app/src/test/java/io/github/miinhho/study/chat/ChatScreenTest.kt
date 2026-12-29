@@ -34,6 +34,7 @@ import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
 import io.github.miinhho.study.ui.StudyTheme
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.flow
@@ -71,6 +72,7 @@ class ChatScreenTest {
         words: List<Word> = emptyList(),
         sample: Practice = practice,
         fontScale: Float? = null,
+        onCompletion: suspend (Boolean) -> Unit = { completionRequests.add(it) },
         observeWord: (Source) -> Flow<Word?> = { source ->
             flowOf(words.find { it.lemma == source.usage.lemma && it.sense == source.usage.sense })
         },
@@ -81,7 +83,7 @@ class ChatScreenTest {
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale ?: density.fontScale)) {
                 StudyTheme("ja") {
                     ChatScreen(
-                        state, sample.id, null, {}, {}, { completionRequests.add(it) }, { _, _ -> },
+                        state, sample.id, null, {}, {}, onCompletion, { _, _ -> },
                         log = { kind, _, source -> if (kind == "lookup") lookups.add(requireNotNull(source)) },
                         collect = { saved.add(it); "item" },
                         word = { opened.add(it) },
@@ -93,6 +95,26 @@ class ChatScreenTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun repeatedFinishTapsSubmitOneWriteAndReenableTheActionWhenItReturns() {
+        val pending = CompletableDeferred<Unit>()
+        show(onCompletion = { completionRequests.add(it); pending.await() })
+        ui.onNode(hasScrollToIndexAction()).performScrollToKey("completion")
+        val button = ui.onNodeWithText("실습 완료").performScrollTo()
+        val tap = requireNotNull(button.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        ui.runOnIdle {
+            tap()
+            tap()
+        }
+        button.assertIsNotEnabled()
+        ui.runOnIdle {
+            assertEquals(listOf(true), completionRequests)
+            pending.complete(Unit)
+        }
+        button.performClick()
+        ui.runOnIdle { assertEquals(listOf(true, true), completionRequests) }
     }
 
     @Test
@@ -426,6 +448,7 @@ class ChatScreenTest {
             it(0, 2, true)
         }
         ui.onNodeWithText("急い").assertExists()
+        ui.onNodeWithText("문장 뜻 · 서둘러!").assertDoesNotExist()
         ui.onNodeWithText("단어장에 담기").performClick()
         ui.runOnIdle {
             assertEquals(listOf(Source("train", 0, Usage(0, 2, "急い", "急い", "manual:train:0:0:2", "서둘러!"))), saved)
