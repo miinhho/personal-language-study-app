@@ -102,10 +102,12 @@ jobs:
         env:
           TESTER: ${{ secrets.TESTER_EMAIL }}
         run: |
+          jq -r '.release | [.body, .name, .tag_name] | map(select(. != null and . != "")) | first' \
+            "$GITHUB_EVENT_PATH" > "$RUNNER_TEMP/notes.txt"
           # The CLI prints a temporary private download URL. Never log its raw response.
           if ! firebase/node_modules/.bin/firebase appdistribution:distribute "$RUNNER_TEMP/study.apk" \
               --json --non-interactive --project "$PROJECT_ID" --app "$APP_ID" --testers "$TESTER" \
-              --release-notes "Study $GITHUB_REF_NAME" > "$RUNNER_TEMP/result.json" 2>&1; then
+              --release-notes-file "$RUNNER_TEMP/notes.txt" > "$RUNNER_TEMP/result.json" 2>&1; then
             case "$(cat "$RUNNER_TEMP/result.json")" in
               *403*|*PERMISSION_DENIED*) echo 'Firebase denied access. Check the distribution IAM role.' ;;
               *401*|*authenticate*) echo 'Check the GitHub identity provider and service account.' ;;
