@@ -4,7 +4,7 @@ import androidx.lifecycle.ViewModel
 import io.github.miinhho.study.data.SearchEntry
 import io.github.miinhho.study.data.StudyQueries
 import io.github.miinhho.study.data.WordLabel
-import io.github.miinhho.study.model.Folder
+import io.github.miinhho.study.data.FolderSummary
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
@@ -19,7 +19,7 @@ internal class BookSearchUiState(
     val lang: String,
     val query: String = "",
     val collectionEmpty: Boolean = true,
-    val folders: List<IndexedValue<Folder>> = emptyList(),
+    val folders: List<IndexedValue<FolderSummary>> = emptyList(),
     val words: List<WordLabel> = emptyList(),
 )
 
@@ -27,10 +27,10 @@ internal class BookSearchViewModel(
     private val lang: String,
     private val labels: Flow<List<WordLabel>>,
     private val entries: Flow<List<SearchEntry>>,
-    private val folders: Flow<List<Folder>>,
+    private val folders: Flow<List<FolderSummary>>,
 ) : ViewModel() {
     constructor(lang: String, data: StudyQueries) : this(
-        lang, data.wordLabels(lang), data.searchEntries(lang), data.folders(lang),
+        lang, data.wordLabels(lang), data.searchEntries(lang), data.folderSummaries(lang),
     )
 
     // Change the Room subscription only at the blank/nonblank boundary.

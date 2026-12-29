@@ -1,6 +1,6 @@
 package io.github.miinhho.study.books
 
-import io.github.miinhho.study.model.Folder
+import io.github.miinhho.study.data.FolderSummary
 import io.github.miinhho.study.data.SearchEntry
 import io.github.miinhho.study.data.WordLabel
 import kotlin.coroutines.CoroutineContext
@@ -8,7 +8,7 @@ import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.ensureActive
 
 internal class BookSearchIndex(
-    private val folders: List<Folder>,
+    private val folders: List<FolderSummary>,
     private val words: List<SearchEntry>,
 ) {
     fun search(lang: String, term: String, context: CoroutineContext): BookSearchUiState =

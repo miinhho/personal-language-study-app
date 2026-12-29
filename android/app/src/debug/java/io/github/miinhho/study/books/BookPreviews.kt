@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import io.github.miinhho.study.model.Event
+import io.github.miinhho.study.data.FolderSummary
 import io.github.miinhho.study.model.Folder
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Memory
@@ -88,7 +89,7 @@ private fun bookSample(lang: String = "ja"): BookSample {
 private fun BookHome(state: BookSample) {
     val home = BooksUiState(
         state.lang, localDay(state.now), state.words.size, state.words.count { it.reviewAt <= state.now },
-        state.words.groupingBy { it.day }.eachCount(), state.folders,
+        state.words.groupingBy { it.day }.eachCount(), state.folders.map { FolderSummary(it.id, it.name, it.wordIds.size) },
     )
     HomeFrame(state.lang, books = true) { BooksScreen(home, {}, {}, {}, { _, _ -> }) }
 }

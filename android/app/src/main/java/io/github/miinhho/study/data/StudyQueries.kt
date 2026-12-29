@@ -16,8 +16,12 @@ import kotlinx.serialization.json.Json
 
 internal data class WordSummary(val id: String, val day: String, val reviewAt: Long)
 
-/** Cold reads. Each destination owns the lifetime and combination of its subscriptions. */
-internal class StudyQueries(private val dao: StudyDao, private val json: Json) {
+/** Reuse bounded, cross-screen reads. ID-specific details remain cold. */
+internal class StudyQueries(
+    private val dao: StudyDao,
+    private val json: Json,
+    val foreground: ForegroundReads? = null,
+) {
     // Keep just the newest snapshot per supported language, never an active subscription.
     private val catalogs = listOf("en", "ja").associateWith { lang ->
         AppendOnlySnapshot(Practice::createdAt) { after, through ->
@@ -30,17 +34,29 @@ internal class StudyQueries(private val dao: StudyDao, private val json: Json) {
         }
     }
 
-    fun practices(lang: String): Flow<List<Practice>> =
+    private fun <T : Any> byLanguage(vararg tables: String, read: (String) -> Flow<T>) =
+        catalogs.keys.associateWith { lang ->
+            val source = read(lang)
+            foreground?.reuse(source, lang, *tables) ?: source
+        }
+
+    private val dialogues = byLanguage("practices") { lang ->
         catalogs.getValue(lang).observe(dao.latestPracticeRow())
+    }
+
+    fun practices(lang: String) = dialogues.getValue(lang)
 
     fun practice(lang: String, id: String): Flow<Practice?> =
         dao.watchPractice(lang, id).distinctUntilChanged()
             .map { payload -> payload?.let { json.decodeFromString<Practice>(it) } }
             .flowOn(Dispatchers.Default)
 
-    fun progress(lang: String): Flow<Map<String, Progress>> =
+    private val records = byLanguage("progress", "practices") { lang ->
         dao.progressFor(lang).map { rows -> rows.associateBy { it.practiceId } }
             .distinctUntilChanged().flowOn(Dispatchers.Default)
+    }
+
+    fun progress(lang: String) = records.getValue(lang)
 
     fun progressForPractice(lang: String, id: String): Flow<Progress?> =
         dao.watchProgress(lang, id).distinctUntilChanged().flowOn(Dispatchers.Default)
@@ -50,15 +66,24 @@ internal class StudyQueries(private val dao: StudyDao, private val json: Json) {
 
     fun folderName(lang: String, folderId: String) = dao.folderName(lang, folderId).distinctUntilChanged()
 
+    private val labels = byLanguage("words", "sources") { dao.wordLabels(it) }
+
     fun wordLabels(lang: String, folderId: String? = null): Flow<List<WordLabel>> =
-        (if (folderId == null) dao.wordLabels(lang) else dao.memberLabels(lang, folderId))
+        (if (folderId == null) labels.getValue(lang) else dao.memberLabels(lang, folderId))
             .distinctUntilChanged().flowOn(Dispatchers.Default)
 
+    private val summaries = byLanguage("words", "memories") { dao.wordSummaries(it).summaries() }
+
+    // A review fixes the initial count from its first emission. Do not replay a
+    // UI snapshot while a just-committed grade is still notifying observers.
+    fun reviewSchedule(lang: String) = dao.wordSummaries(lang).summaries()
+
     fun wordSummaries(lang: String, folderId: String? = null): Flow<List<WordSummary>> =
-        (if (folderId == null) dao.wordSummaries(lang) else dao.memberSchedules(lang, folderId))
-            .distinctUntilChanged().map { rows ->
-                rows.map { row -> WordSummary(row.id, row.day, reviewAt(row.collectedAt, row.due)) }
-            }.flowOn(Dispatchers.Default)
+        if (folderId == null) summaries.getValue(lang) else dao.memberSchedules(lang, folderId).summaries()
+
+    private fun Flow<List<WordSchedule>>.summaries() = distinctUntilChanged().map { rows ->
+        rows.map { row -> WordSummary(row.id, row.day, reviewAt(row.collectedAt, row.due)) }
+    }.flowOn(Dispatchers.Default)
 
     fun word(lang: String, lemma: String, sense: String): Flow<Word?> =
         dao.watchWord(lang, lemma, sense).distinctUntilChanged().map { it?.model() }.flowOn(Dispatchers.Default)
@@ -66,13 +91,20 @@ internal class StudyQueries(private val dao: StudyDao, private val json: Json) {
     fun wordById(lang: String, id: String): Flow<Word?> =
         dao.watchWordById(lang, id).distinctUntilChanged().map { it?.model() }.flowOn(Dispatchers.Default)
 
+    private val collections = byLanguage("folders", "memberships") { lang ->
+        dao.folderSummaries(lang).distinctUntilChanged().flowOn(Dispatchers.Default)
+    }
+
+    fun folderSummaries(lang: String): Flow<List<FolderSummary>> = collections.getValue(lang)
+
     fun folders(lang: String): Flow<List<Folder>> =
         dao.folders(lang).distinctUntilChanged().map { rows -> rows.map { it.model() } }.flowOn(Dispatchers.Default)
 
     fun events(lang: String): Flow<List<Event>> =
         histories.getValue(lang).observe(dao.latestEventRow())
 
-    fun searchEntries(lang: String): Flow<List<SearchEntry>> =
+    // A source always refers to an existing, immutable dialogue.
+    private val searchable = byLanguage("words", "sources") { lang ->
         dao.searchOccurrences(lang).distinctUntilChanged().map { rows ->
             val required = rows.mapNotNull { it.source }.groupBy({ it.practiceId }, { it.line })
             val lines = mutableMapOf<Pair<String, Int>, SearchLine>()
@@ -99,12 +131,21 @@ internal class StudyQueries(private val dao: StudyDao, private val json: Json) {
                 SearchEntry(label, examples)
             }
         }.flowOn(Dispatchers.Default)
+    }
 
-    fun generationSettings(): Flow<Map<String, GenerationSettings>> =
+    fun searchEntries(lang: String) = searchable.getValue(lang)
+
+    private val plans =
         dao.generationSettings().map { rows -> rows.associate { it.lang to it.model() } }
             .distinctUntilChanged().flowOn(Dispatchers.Default)
+            .let { foreground?.reuse(it, null, "generation_settings") ?: it }
 
-    fun unreadCounts(): Flow<Map<String, Int>> =
+    fun generationSettings(): Flow<Map<String, GenerationSettings>> = plans
+
+    private val counts =
         dao.unreadCounts().map { rows -> rows.associate { it.lang to it.count } }
             .distinctUntilChanged().flowOn(Dispatchers.Default)
+            .let { foreground?.reuse(it, null, "practices", "progress") ?: it }
+
+    fun unreadCounts(): Flow<Map<String, Int>> = counts
 }

@@ -9,13 +9,12 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import io.github.miinhho.study.model.Folder
 
 @Composable
-internal fun NewFolderDialog(folders: List<Folder>, dismiss: () -> Unit, create: (String) -> Unit) {
+internal fun NewFolderDialog(existingNames: List<String>, dismiss: () -> Unit, create: (String) -> Unit) {
     var input by rememberSaveable { mutableStateOf("") }
     val name = input.trim()
-    val duplicate = folders.any { it.name == name }
+    val duplicate = name in existingNames
     AlertDialog(
         onDismissRequest = dismiss,
         title = { Text("새 단어장") },

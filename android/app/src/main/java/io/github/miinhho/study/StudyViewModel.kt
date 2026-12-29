@@ -46,7 +46,7 @@ class StudyViewModel @Inject constructor(
     private val language = stringPreferencesKey("language")
     private val themeKey = stringPreferencesKey("theme")
     private val json = Json { ignoreUnknownKeys = true }
-    internal val queries = repository.queries
+    internal val queries = repository.screenQueries(viewModelScope)
     internal val writes = StudyWrites(repository, viewModelScope)
     // Keep the last successful read across stops so a retry cannot reset the language.
     private val preferences = store.data.retryReads()

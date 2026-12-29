@@ -27,7 +27,7 @@ import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.miinhho.study.data.WordLabel
-import io.github.miinhho.study.model.Folder
+import io.github.miinhho.study.data.FolderSummary
 import io.github.miinhho.study.ui.BaseForm
 
 @Composable
@@ -91,7 +91,7 @@ private fun FolderIcon(lang: String, index: Int) {
 @Composable
 internal fun FolderRow(
     lang: String,
-    folder: Folder,
+    folder: FolderSummary,
     index: Int,
     checked: Boolean? = null,
     click: () -> Unit,
@@ -99,7 +99,7 @@ internal fun FolderRow(
     BookRow(checked, click, leading = { FolderIcon(lang, index) }) {
         Text(folder.name, Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         if (checked == null) {
-            Text(folder.wordIds.size.toString(), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(folder.count.toString(), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

@@ -85,7 +85,7 @@ internal fun BooksScreen(
         }
     }
     if (creating) {
-        NewFolderDialog(folders, dismiss = { creating = false }) {
+        NewFolderDialog(folders.map { it.name }, dismiss = { creating = false }) {
             create(it, null)
             creating = false
         }

@@ -8,6 +8,10 @@ import io.github.miinhho.study.data.StudyRepository
 import io.github.miinhho.study.review.ReviewUiState
 import io.github.miinhho.study.review.ReviewViewModel
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
@@ -26,6 +30,7 @@ class ReviewQueueTest {
     @Test
     fun sharedWordAppearsOnceAndOneCommittedGradeUpdatesBothFolders() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), StudyDatabase::class.java).build()
+        val foreground = Job()
         try {
             val repository = StudyRepository(db)
             val practice = Json.decodeFromString<Practice>(File("../../contracts/practice-ja.json").readText())
@@ -33,7 +38,8 @@ class ReviewQueueTest {
             val id = repository.collect(Source(practice.id, 0, practice.lines.first().uses.first()))
             repository.createFolder("ja", "Travel", id)
             repository.createFolder("ja", "Work", id)
-            val queries = repository.queries
+            val queries = repository.screenQueries(CoroutineScope(foreground + Dispatchers.Default))
+            requireNotNull(queries.foreground).start("ja")
             val folders = queries.folders("ja").first()
             assertEquals(2, folders.size)
             val word = requireNotNull(queries.wordById("ja", id).first())
@@ -47,7 +53,9 @@ class ReviewQueueTest {
             assertEquals(ReviewUiState.Complete(0, false), review("missing", word.collectedAt).current())
             for (folder in folders) assertEquals(card, review(folder.id, word.collectedAt).current())
 
+            assertEquals(word.collectedAt, queries.wordSummaries("ja").first().single().reviewAt)
             repository.grade(id, 1)
+            assertEquals(ReviewUiState.Complete(0, false), review(null, word.collectedAt).current())
             val again = requireNotNull(queries.wordById("ja", id).first())
             val due = requireNotNull(again.memory).due
             assertEquals(ReviewUiState.Complete(1, false), session.current())
@@ -56,6 +64,7 @@ class ReviewQueueTest {
                 assertEquals(ReviewUiState.Card(again, 0, 1), review(folder.id, due).current())
             }
         } finally {
+            foreground.cancelAndJoin()
             db.close()
         }
     }

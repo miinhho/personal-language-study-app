@@ -27,7 +27,10 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
     private val dao = db.study()
     private val json = Json { encodeDefaults = true }
     private val generationChanges = Mutex()
-    internal val queries = StudyQueries(dao, json)
+    internal val queries by lazy { StudyQueries(dao, json) }
+
+    internal fun screenQueries(scope: kotlinx.coroutines.CoroutineScope) =
+        StudyQueries(dao, json, ForegroundReads(scope, db.invalidationTracker))
 
     // The first authenticated destination owns all existing and future data.
     // The transaction also serializes concurrent workers attempting to bind.

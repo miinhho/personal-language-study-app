@@ -36,6 +36,7 @@ import io.github.miinhho.study.data.SearchEntry
 import io.github.miinhho.study.data.SearchExample
 import io.github.miinhho.study.data.SearchLine
 import io.github.miinhho.study.data.FolderRow
+import io.github.miinhho.study.data.FolderSummary
 import io.github.miinhho.study.data.MembershipRow
 import io.github.miinhho.study.data.StudyDatabase
 import io.github.miinhho.study.data.StudyRepository
@@ -78,7 +79,7 @@ class BooksUiTest {
     private data class SearchData(
         val lang: String,
         val words: List<Word> = emptyList(),
-        val folders: List<Folder> = emptyList(),
+        val folders: List<FolderSummary> = emptyList(),
         val practices: List<Practice> = emptyList(),
     )
 

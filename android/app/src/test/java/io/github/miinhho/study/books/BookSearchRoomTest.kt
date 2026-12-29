@@ -2,6 +2,9 @@ package io.github.miinhho.study.books
 
 import android.app.Application
 import androidx.room.Room
+import io.github.miinhho.study.data.FolderRow
+import io.github.miinhho.study.data.FolderSummary
+import io.github.miinhho.study.data.MembershipRow
 import io.github.miinhho.study.data.PracticeRow
 import io.github.miinhho.study.data.SourceRow
 import io.github.miinhho.study.data.StudyDatabase
@@ -11,6 +14,10 @@ import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Usage
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.runBlocking
@@ -28,8 +35,43 @@ import org.robolectric.annotation.Config
 @Config(application = Application::class, sdk = [35])
 class BookSearchRoomTest {
     @Test
+    fun folderCountsKeepEmptyFoldersAndCreationOrderWhenMembershipChanges() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), StudyDatabase::class.java).build()
+        val session = Job()
+        try {
+            val dao = db.study()
+            dao.create(FolderRow("z", "en", "일상"))
+            dao.create(FolderRow("a", "en", "여행"))
+            dao.create(FolderRow("j", "ja", "여행"))
+            dao.insert(WordRow("word", "en", "ride", "ride", "타다", 4, "2027-01-01"))
+            val queries = StudyRepository(db).screenQueries(CoroutineScope(Dispatchers.Default + session))
+            requireNotNull(queries.foreground).start("en")
+            val results = BookSearchViewModel("en", queries).results(flowOf("")).produceIn(this)
+            try {
+                withTimeout(10_000L) {
+                    val daily = FolderSummary("z", "일상", 0)
+                    val travel = FolderSummary("a", "여행", 0)
+                    val empty = listOf(daily, travel)
+                    assertEquals(empty, results.receive().folders.map { it.value })
+                    dao.insert(MembershipRow("a", "word"))
+                    assertEquals(listOf(daily, travel.copy(count = 1)), results.receive().folders.map { it.value })
+                    assertEquals(setOf("word"), queries.folders("en").first().last().wordIds)
+                    dao.remove("a", "word")
+                    assertEquals(empty, results.receive().folders.map { it.value })
+                }
+            } finally {
+                results.cancel()
+            }
+        } finally {
+            session.cancelAndJoin()
+            db.close()
+        }
+    }
+
+    @Test
     fun onlyCollectedLinesAreSearchableAndNewOccurrencesJoinAnActiveQuery() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), StudyDatabase::class.java).build()
+        val session = Job()
         try {
             val dao = db.study()
             val first = Usage(0, 4, "Ride", "ride", "ride", "타다")
@@ -49,7 +91,9 @@ class BookSearchRoomTest {
             dao.insert(WordRow("other", "ja", first.lemma, first.sense, first.meaning, 5, "2027-01-01"))
             dao.addSource(SourceRow("word", trip.id, 0, first))
             dao.addSource(SourceRow("other", "ja", 0, first))
-            val model = BookSearchViewModel("en", StudyRepository(db).queries)
+            val queries = StudyRepository(db).screenQueries(CoroutineScope(Dispatchers.Default + session))
+            requireNotNull(queries.foreground).start("en")
+            val model = BookSearchViewModel("en", queries)
             val results = model.results(flowOf("TRAIN")).produceIn(this)
             try {
                 withTimeout(10_000L) {
@@ -62,11 +106,15 @@ class BookSearchRoomTest {
             } finally {
                 results.cancel()
             }
-            val entries = StudyRepository(db).queries.searchEntries("en").first()
+            val entries = queries.searchEntries("en").first()
             assertEquals(second, entries.searchWords("기차").single().original)
             assertEquals(first, entries.searchWords("ride").single().original)
             assertTrue(entries.searchWords("trip").isEmpty())
+            dao.insert(WordRow("late", "en", "train", "rail", "기차", 6, "2027-01-01"))
+            val resumed = withTimeout(10_000) { model.results(flowOf("train")).first { it.words.size == 2 } }
+            assertEquals(setOf("late", "word"), resumed.words.map { it.id }.toSet())
         } finally {
+            session.cancelAndJoin()
             db.close()
         }
     }

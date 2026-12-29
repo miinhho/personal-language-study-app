@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.miinhho.study.ScreenState
 import kotlinx.coroutines.flow.Flow
+import io.github.miinhho.study.data.FolderSummary
 import io.github.miinhho.study.model.Word
 import io.github.miinhho.study.model.isManual
 import io.github.miinhho.study.ui.BaseForm
@@ -92,7 +93,8 @@ internal fun WordContent(
                     state.folders, key = { _, item -> item.id }, contentType = { _, _ -> "folder" },
                 ) { index, folder ->
                     if (index > 0) HorizontalDivider()
-                    FolderRow(word.lang, folder, index, word.id in folder.wordIds) {
+                    val summary = FolderSummary(folder.id, folder.name, folder.wordIds.size)
+                    FolderRow(word.lang, summary, index, word.id in folder.wordIds) {
                         toggle(folder.id, word.id)
                     }
                 }
@@ -162,7 +164,7 @@ internal fun WordContent(
         }
     }
     if (creating && state.folders != null) {
-        NewFolderDialog(state.folders, dismiss = { creating = false }) {
+        NewFolderDialog(state.folders.map { it.name }, dismiss = { creating = false }) {
             create(it, word.id)
             creating = false
         }

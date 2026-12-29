@@ -12,6 +12,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import io.github.miinhho.study.books.*
@@ -28,6 +29,10 @@ internal fun StudyApp(lang: String, reduceMotion: Boolean, model: StudyViewModel
     val messages = remember { SnackbarHostState() }
     val writes = model.writes
     val data = model.queries
+    LifecycleStartEffect(data, lang) {
+        data.foreground?.start(lang)
+        onStopOrDispose { data.foreground?.stop() }
+    }
     LaunchedEffect(writes) { writes.messages.collect { messages.showSnackbar(it) } }
 
     key(lang) {

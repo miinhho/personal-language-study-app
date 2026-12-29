@@ -20,7 +20,7 @@ internal class ReviewViewModel(
     private val session = ReviewSession(folderId, savedState)
 
     val state: Flow<ReviewUiState> = session.observe(
-        summaries = data.wordSummaries(lang),
+        summaries = data.reviewSchedule(lang),
         wordById = { data.wordById(lang, it) },
         folders = if (folderId == null) flowOf(emptyList()) else data.folders(lang),
         examples = combine(data.practices(lang), data.progress(lang)) { practices, progress ->

@@ -43,6 +43,8 @@ internal data class CollectedWord(
     }
 }
 
+internal data class FolderSummary(val id: String, val name: String, val count: Int)
+
 internal data class FolderWithWords(
     @Embedded val folder: FolderRow,
     @Relation(
@@ -103,7 +105,6 @@ internal interface StudyDao {
 
     @Query("SELECT payload FROM practices WHERE lang = :lang AND id IN (:ids)")
     suspend fun sourceDialogues(lang: String, ids: List<String>): List<String>
-
 
     @Query("SELECT * FROM sync_target WHERE singleton = 1")
     suspend fun syncTarget(): SyncTargetRow?
@@ -206,6 +207,15 @@ internal interface StudyDao {
 
     @Upsert
     suspend fun save(row: MemoryRow)
+
+    @Query("""
+        SELECT f.id, f.name, COUNT(m.wordId) AS count
+        FROM folders f LEFT JOIN memberships m ON m.folderId = f.id
+        WHERE f.lang = :lang
+        GROUP BY f.id
+        ORDER BY f.rowid
+    """)
+    fun folderSummaries(lang: String): Flow<List<FolderSummary>>
 
     @Transaction
     @Query("SELECT * FROM folders WHERE lang = :lang ORDER BY rowid")
