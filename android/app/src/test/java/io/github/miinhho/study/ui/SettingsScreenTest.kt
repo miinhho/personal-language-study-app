@@ -48,13 +48,32 @@ class SettingsScreenTest {
         ui.setContent {
             CompositionLocalProvider(LocalUriHandler provides unavailable) {
                 StudyTheme("en") {
-                    SettingsScreen(state, "동기화 설정 없음", {}, {}, { _, _ -> }, {}, canConnect = false)
+                    SettingsScreen(state, "동기화 설정 없음", {}, {}, { _, _ -> }, {}, canConnect = false, openSync = true)
                 }
             }
         }
-        ui.onNodeWithText("동기화").performScrollTo().assertIsNotEnabled()
+        ui.onNodeWithText("동기화 설정 없음").assertIsDisplayed()
+        ui.onNodeWithText("동기화").assertIsDisplayed().assertIsNotEnabled()
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("JMdict"))
         ui.onNodeWithText("JMdict").performScrollTo().performClick()
         ui.onNodeWithText("https://www.edrdg.org/jmdict/j_jmdict.html").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun japanesePlaybackAndDisplayOptionsPreserveEachOther() {
+        state = StudyState(lang = "ja")
+        ui.setContent {
+            StudyTheme(state.lang) {
+                SettingsScreen(state, "동기화 완료", {}, { update ->
+                    state = state.copy(settings = update(state.settings))
+                }, { _, _ -> }, {})
+            }
+        }
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("후리가나"))
+        ui.onNodeWithText("후리가나").performScrollTo().performClick().assertIsOff()
+        ui.onNodeWithText("재생 속도").performScrollTo().performClick()
+        ui.onNodeWithText("1.2×").assertIsDisplayed()
+        ui.onNodeWithText("후리가나").performScrollTo().assertIsOff()
     }
 
     @Test

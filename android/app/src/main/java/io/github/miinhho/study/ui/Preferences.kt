@@ -2,6 +2,9 @@ package io.github.miinhho.study.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
@@ -36,6 +39,8 @@ import io.github.miinhho.study.practice.PracticeSearch
 
 private const val generationTiming = "내일부터 PC가 동기화 후 처음 세우는 계획에 반영돼요."
 
+private enum class SettingsSection { Theme, Generation, Language, Sync, Sources }
+
 @Composable
 fun SettingsScreen(
     state: StudyState,
@@ -47,79 +52,115 @@ fun SettingsScreen(
     setupUid: String? = null,
     canConnect: Boolean = true,
     changeTheme: (ThemeMode) -> Unit = {},
+    openSync: Boolean = false,
 ) {
-    val config = state.settings
+    val start = if (openSync) SettingsSection.Sync else SettingsSection.Theme
+    val scroll = rememberLazyListState(initialFirstVisibleItemIndex = start.ordinal)
     Column(Modifier.fillMaxSize()) {
         TopBar("학습 설정", back)
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 21.dp)) {
-            Section("앱 테마")
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                ThemeMode.entries.forEachIndexed { index, mode ->
-                    SegmentedButton(
-                        selected = state.theme == mode,
-                        onClick = { changeTheme(mode) },
-                        shape = SegmentedButtonDefaults.itemShape(index, ThemeMode.entries.size),
-                        icon = {},
-                        colors = SegmentedButtonDefaults.colors(
-                            activeContainerColor = MaterialTheme.colorScheme.primary,
-                            activeContentColor = MaterialTheme.colorScheme.onPrimary,
-                        ),
-                    ) {
-                        Text(when (mode) {
-                            ThemeMode.SYSTEM -> "시스템"
-                            ThemeMode.LIGHT -> "라이트"
-                            ThemeMode.DARK -> "다크"
-                        })
-                    }
+        LazyColumn(state = scroll, contentPadding = PaddingValues(start = 21.dp, end = 21.dp, bottom = 24.dp)) {
+            items(SettingsSection.entries, key = { it.name }) { section ->
+                when (section) {
+                    SettingsSection.Theme -> ThemePicker(state.theme, changeTheme)
+                    SettingsSection.Generation -> GenerationOptions(state, submitGeneration)
+                    SettingsSection.Language -> LanguageOptions(state.lang, state.settings, change)
+                    SettingsSection.Sync -> SyncOptions(status, setupUid, canConnect, connect)
+                    SettingsSection.Sources -> DictionarySources()
                 }
             }
-            Section("새 실습")
-            Text(
-                "새 실습이 한도에 가까우면 하루 목표보다 적게 만들어요. $generationTiming",
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            for ((code, name) in listOf("en" to "영어", "ja" to "일본어")) {
-                GenerationOption(name, state.generation(code), state.unreadCount(code)) { updated ->
-                    submitGeneration(code, updated)
-                }
-            }
-            val language = if (state.lang == "ja") "일본어" else "영어"
-            Section("$language 대화 표시")
-            Option("한국어 번역", config.translation) { change { copy(translation = it) } }
-            if (state.lang == "ja") {
-                Option("후리가나", config.furigana) { change { copy(furigana = it) } }
-            }
-            Option("내 대사 가리기", config.mask) { change { copy(mask = it) } }
-            Section("$language 음성")
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("재생 속도", Modifier.weight(1f))
-                TextButton({ change { copy(speed = nextSpeed()) } }) { Text("${config.speed}×") }
-            }
-            Section("$language 화면")
-            Option("동작 줄이기", config.reduceMotion) { change { copy(reduceMotion = it) } }
-            Section("자료와 학습 기록")
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    status.replace(" · ", "\n"), Modifier.weight(1f), fontSize = 13.sp, lineHeight = 20.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                TextButton(connect, enabled = canConnect) { Text("동기화") }
-            }
-            if (setupUid != null) {
-                Text("동기화하려면 아래 UID를 소유자로 등록하세요.", fontSize = 14.sp)
-                SelectionContainer {
-                    Text(setupUid, Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.primary)
-                }
-            }
-            Section("어휘 자료 출처")
-            Text("사전의 뜻을 바탕으로 문맥에 맞게 풀이했어요.", style = MaterialTheme.typography.bodyMedium)
-            SourceLink("Open English WordNet Community", "https://en-word.net/")
-            SourceLink("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/")
-            SourceLink("JMdict", "https://www.edrdg.org/jmdict/j_jmdict.html")
-            Text("© James William Breen & Electronic Dictionary Research and Development Group", fontSize = 13.sp)
-            SourceLink("EDRDG 이용 조건 · CC BY-SA 4.0", "https://www.edrdg.org/edrdg/licence.html")
         }
     }
+}
+
+@Composable
+private fun ThemePicker(theme: ThemeMode, changeTheme: (ThemeMode) -> Unit) {
+    Section("앱 테마")
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        ThemeMode.entries.forEachIndexed { index, mode ->
+            SegmentedButton(
+                selected = theme == mode,
+                onClick = { changeTheme(mode) },
+                shape = SegmentedButtonDefaults.itemShape(index, ThemeMode.entries.size),
+                icon = {},
+                colors = SegmentedButtonDefaults.colors(
+                    activeContainerColor = MaterialTheme.colorScheme.primary,
+                    activeContentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
+            ) {
+                Text(when (mode) {
+                    ThemeMode.SYSTEM -> "시스템"
+                    ThemeMode.LIGHT -> "라이트"
+                    ThemeMode.DARK -> "다크"
+                })
+            }
+        }
+    }
+}
+
+@Composable
+private fun GenerationOptions(state: StudyState, submit: (String, GenerationSettings) -> Unit) {
+    Section("새 실습")
+    Text(
+        "새 실습이 한도에 가까우면 하루 목표보다 적게 만들어요. $generationTiming",
+        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    GenerationOption("영어", state.generation("en"), state.unreadCount("en")) { submit("en", it) }
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    GenerationOption("일본어", state.generation("ja"), state.unreadCount("ja")) { submit("ja", it) }
+}
+
+@Composable
+private fun LanguageOptions(lang: String, config: Settings, change: (Settings.() -> Settings) -> Unit) {
+    val language = if (lang == "ja") "일본어" else "영어"
+    Section("$language 대화 표시")
+    Option("한국어 번역", config.translation) { change { copy(translation = it) } }
+    if (lang == "ja") {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Option("후리가나", config.furigana) { change { copy(furigana = it) } }
+    }
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    Option("내 대사 가리기", config.mask) { change { copy(mask = it) } }
+    Section("$language 음성 및 화면")
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "재생 속도 변경") {
+            change { copy(speed = nextSpeed()) }
+        }.heightIn(min = 56.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("재생 속도", Modifier.weight(1f))
+        Text("${config.speed}×", color = MaterialTheme.colorScheme.primary)
+    }
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    Option("동작 줄이기", config.reduceMotion) { change { copy(reduceMotion = it) } }
+}
+
+@Composable
+private fun SyncOptions(status: String, setupUid: String?, canConnect: Boolean, connect: () -> Unit) {
+    Section("자료와 학습 기록")
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            status.replace(" · ", "\n"), Modifier.weight(1f), fontSize = 13.sp, lineHeight = 20.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        TextButton(connect, enabled = canConnect) { Text("동기화") }
+    }
+    if (setupUid != null) {
+        Text("동기화하려면 아래 UID를 소유자로 등록하세요.", fontSize = 14.sp)
+        SelectionContainer {
+            Text(setupUid, Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
+@Composable
+private fun DictionarySources() {
+    Section("어휘 자료 출처")
+    Text("사전의 뜻을 바탕으로 문맥에 맞게 풀이했어요.", style = MaterialTheme.typography.bodyMedium)
+    SourceLink("Open English WordNet Community", "https://en-word.net/")
+    SourceLink("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/")
+    SourceLink("JMdict", "https://www.edrdg.org/jmdict/j_jmdict.html")
+    Text("© James William Breen & Electronic Dictionary Research and Development Group", fontSize = 13.sp)
+    SourceLink("EDRDG 이용 조건 · CC BY-SA 4.0", "https://www.edrdg.org/edrdg/licence.html")
 }
 
 @Composable
@@ -158,7 +199,6 @@ private fun GenerationOption(name: String, config: GenerationSettings, unread: I
         }
         Icon(Icons.Outlined.Edit, "$name 새 실습 설정", tint = MaterialTheme.colorScheme.primary)
     }
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     if (editing) {
         var daily by rememberSaveable { mutableStateOf(config.daily.toString()) }
         var limit by rememberSaveable { mutableStateOf(config.unreadLimit.toString()) }
@@ -220,7 +260,6 @@ private fun Option(label: String, checked: Boolean, change: (Boolean) -> Unit) {
         Text(label, Modifier.weight(1f))
         Switch(checked, onCheckedChange = null)
     }
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 }
 
 @Composable
@@ -233,28 +272,33 @@ fun SearchScreen(
     folder: (String?) -> Unit,
     word: (String) -> Unit,
 ) {
-    var query by rememberSaveable { mutableStateOf("") }
-    val focus = LocalFocusManager.current
-    val colors = MaterialTheme.colorScheme
+    var query by rememberSaveable(state.lang, books) { mutableStateOf("") }
     Column(Modifier.fillMaxSize()) {
         TopBar("검색", back)
-        OutlinedTextField(
-            value = query, onValueChange = { query = it },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 21.dp, vertical = 10.dp),
-            singleLine = true, shape = MaterialTheme.shapes.large,
-            leadingIcon = { Icon(Icons.Outlined.Search, null) },
-            trailingIcon = if (query.isEmpty()) null else {
-                { IconButton({ query = "" }) { Icon(Icons.Outlined.Close, "검색어 지우기") } }
-            },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-            colors = OutlinedTextFieldDefaults.colors(
-                unfocusedContainerColor = colors.surfaceContainer,
-                unfocusedBorderColor = colors.surfaceContainer,
-                focusedContainerColor = colors.surfaceContainerLowest,
-            ),
-            placeholder = { Text(if (books) "표현, 예문, 단어장" else "제목, 원문, 번역, 표현") },
-        )
+        SearchField(query, books) { query = it }
         if (books) BookSearch(state, query, folder, word) else PracticeSearch(state, query, open, bookmark)
     }
+}
+
+@Composable
+private fun SearchField(query: String, books: Boolean, change: (String) -> Unit) {
+    val focus = LocalFocusManager.current
+    val colors = MaterialTheme.colorScheme
+    OutlinedTextField(
+        value = query, onValueChange = change,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 21.dp, vertical = 10.dp),
+        singleLine = true, shape = MaterialTheme.shapes.large,
+        leadingIcon = { Icon(Icons.Outlined.Search, null) },
+        trailingIcon = if (query.isEmpty()) null else {
+            { IconButton({ change("") }) { Icon(Icons.Outlined.Close, "검색어 지우기") } }
+        },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+        colors = OutlinedTextFieldDefaults.colors(
+            unfocusedContainerColor = colors.surfaceContainer,
+            unfocusedBorderColor = colors.surfaceContainer,
+            focusedContainerColor = colors.surfaceContainerLowest,
+        ),
+        placeholder = { Text(if (books) "표현, 예문, 단어장" else "제목, 원문, 번역, 표현") },
+    )
 }

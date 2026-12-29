@@ -12,7 +12,10 @@ import io.github.miinhho.study.model.StudyState
 @Composable
 fun OwnerSetupPreview() {
     StudyTheme("en") {
-        SettingsScreen(StudyState(), "소유자 UID 등록 필요", {}, {}, { _, _ -> }, {}, "sampleOwnerForLocalPreview")
+        SettingsScreen(
+            StudyState(), "소유자 UID 등록 필요", {}, {}, { _, _ -> }, {},
+            setupUid = "sampleOwnerForLocalPreview", openSync = true,
+        )
     }
 }
 
@@ -20,7 +23,7 @@ fun OwnerSetupPreview() {
 @Composable
 fun OfflineSettingsPreview() {
     StudyTheme("en") {
-        SettingsScreen(StudyState(), "동기화 설정 없음", {}, {}, { _, _ -> }, {}, canConnect = false)
+        SettingsScreen(StudyState(), "동기화 설정 없음", {}, {}, { _, _ -> }, {}, canConnect = false, openSync = true)
     }
 }
 

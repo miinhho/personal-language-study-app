@@ -72,6 +72,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.StudyState
+import java.time.Instant
+import java.time.ZoneId
 
 internal fun categoryIcon(name: String): ImageVector = when (CoverMotif.match(name)) {
     CoverMotif.BUS -> Icons.Outlined.DirectionsBus
@@ -91,112 +93,134 @@ internal fun categoryIcon(name: String): ImageVector = when (CoverMotif.match(na
 }
 
 @Composable
-fun PracticeScreen(state: StudyState, open: (String) -> Unit, settings: () -> Unit, browse: (String?, Int) -> Unit) {
-    val catalog = remember(state) { PracticeCatalog(state) }
-    val picks = catalog.highlights
-    val counts = remember(catalog) { catalog.fresh.groupingBy { it.category }.eachCount() }
-    val rows = remember(catalog) { catalog.all.map { it.category }.distinct().chunked(2) }
-    val palette = MaterialTheme.colorScheme
+internal fun rememberCatalog(state: StudyState, category: String? = null): PracticeCatalog {
+    val ready = remember(state.practices, state.lang) { readyPractices(state.practices, state.lang) }
+    val zone = ZoneId.systemDefault()
+    val day = Instant.ofEpochMilli(state.now).atZone(zone).toLocalDate()
+    val progress = state.progress
+    return remember(ready, progress, day, zone, category) { PracticeCatalog(ready, progress, day, zone, category) }
+}
 
-    LazyColumn(contentPadding = PaddingValues(bottom = 18.dp)) {
+@Composable
+fun PracticeScreen(state: StudyState, open: (String) -> Unit, settings: () -> Unit, browse: (String?, Int) -> Unit) {
+    PracticeHome(rememberCatalog(state), open, settings, browse)
+}
+
+@Composable
+private fun PracticeHome(
+    catalog: PracticeCatalog,
+    open: (String) -> Unit,
+    settings: () -> Unit,
+    browse: (String?, Int) -> Unit,
+) {
+    val rows = catalog.categoryRows
+    LazyColumn(contentPadding = PaddingValues(bottom = 28.dp)) {
         item(key = "title", contentType = "title") {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 21.dp, end = 13.dp, bottom = 13.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text("실습", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge)
-                TextButton(onClick = { browse(null, 0) }) {
-                    Text("전체 탐색", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    Icon(Icons.Default.ChevronRight, null, Modifier.size(17.dp))
-                }
-            }
+            PracticeHeader { browse(null, 0) }
         }
         item(key = "recommendations", contentType = "recommendations") {
-            if (picks.isEmpty()) {
+            if (catalog.highlights.isEmpty()) {
                 PracticeEmpty(catalog, 0, settings) { browse(null, 1) }
             } else {
-                Text(
-                    if (catalog.today.isEmpty()) "추천 실습" else "오늘의 실습",
-                    Modifier.padding(horizontal = 21.dp).padding(bottom = 12.dp).semantics { heading() },
-                    fontWeight = FontWeight.Bold, fontSize = 17.sp,
-                )
-                val pager = rememberPagerState { picks.size }
-                HorizontalPager(
-                    state = pager,
-                    contentPadding = PaddingValues(start = 21.dp, end = if (picks.size == 1) 21.dp else 48.dp),
-                    pageSpacing = 12.dp,
-                    key = { picks[it].id },
-                ) { index ->
-                    val practice = picks[index]
-                    Cover(practice) { open(practice.id) }
-                }
-                if (picks.size > 1) {
-                    Row(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)) {
-                        repeat(picks.size) { index ->
-                            val current = index == pager.currentPage
-                            Spacer(
-                                Modifier.width(if (current) 18.dp else 6.dp).height(6.dp)
-                                    .background(if (current) palette.primary else palette.secondaryContainer, CircleShape),
-                            )
-                        }
-                    }
-                }
+                PracticeCarousel(catalog.highlights, open)
             }
         }
         if (rows.isNotEmpty()) item(key = "categories", contentType = "categories") {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 21.dp, end = 21.dp, top = 18.dp, bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text("상황별 실습", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                if (catalog.fresh.isNotEmpty()) {
-                    Text("새 실습 ${catalog.fresh.size}", color = palette.onSurfaceVariant, fontSize = 12.sp)
-                }
-            }
+            Text(
+                "상황별 실습",
+                Modifier.padding(horizontal = 21.dp).padding(top = 28.dp, bottom = 14.dp).semantics { heading() },
+                fontWeight = FontWeight.Bold, fontSize = 17.sp,
+            )
         }
-        items(rows, key = { "row:${it.first()}" }, contentType = { "categories-row" }) { pair ->
-            Row(Modifier.padding(horizontal = 21.dp).padding(bottom = 10.dp), Arrangement.spacedBy(10.dp)) {
-                for (name in pair) {
-                    val count = counts[name] ?: 0
-                    Surface(
-                        onClick = { browse(name, 0) },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(17.dp),
-                        color = palette.surfaceContainerLowest,
-                        border = BorderStroke(1.dp, palette.outlineVariant),
-                    ) {
-                        Column(
-                            Modifier.heightIn(min = 76.dp).padding(horizontal = 15.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(remember(name) { categoryIcon(name) }, null, Modifier.size(23.dp), palette.primary)
-                                if (count > 0) {
-                                    Spacer(Modifier.weight(1f))
-                                    Spacer(Modifier.size(6.dp).background(palette.primary, CircleShape))
-                                    Text(
-                                        count.toString(),
-                                        Modifier.padding(start = 5.dp).clearAndSetSemantics { contentDescription = "새 실습 $count" },
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = palette.primary,
-                                    )
-                                }
-                            }
-                            Text(name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp)
-                        }
-                    }
+        items(rows, key = { "row:${it.first().first}" }, contentType = { "categories-row" }) { pair ->
+            Row(Modifier.padding(horizontal = 21.dp).padding(bottom = 12.dp), Arrangement.spacedBy(12.dp)) {
+                for ((name, count) in pair) {
+                    CategoryCard(name, count, Modifier.weight(1f)) { browse(name, 0) }
                 }
                 if (pair.size == 1 && rows.size > 1) Spacer(Modifier.weight(1f))
             }
         }
         item(key = "shortcuts", contentType = "shortcuts") {
-            Column(Modifier.padding(horizontal = 21.dp).padding(top = 7.dp)) {
+            Column(Modifier.padding(horizontal = 21.dp).padding(top = 14.dp)) {
                 Shortcut("학습 기록", Icons.Outlined.History) { browse(null, 1) }
+                HorizontalDivider()
                 Shortcut("저장한 실습", Icons.Outlined.BookmarkBorder, catalog.saved.size) { browse(null, 2) }
             }
+        }
+    }
+}
+
+@Composable
+private fun PracticeHeader(browse: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 21.dp, end = 13.dp, bottom = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text("실습", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge)
+        TextButton(onClick = browse) {
+            Text("전체 탐색", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Icon(Icons.Default.ChevronRight, null, Modifier.size(17.dp))
+        }
+    }
+}
+
+@Composable
+private fun PracticeCarousel(picks: List<Practice>, open: (String) -> Unit) {
+    val palette = MaterialTheme.colorScheme
+    val pager = rememberPagerState { picks.size }
+    HorizontalPager(
+        state = pager,
+        contentPadding = PaddingValues(start = 21.dp, end = if (picks.size == 1) 21.dp else 48.dp),
+        pageSpacing = 12.dp,
+        key = { picks[it].id },
+    ) { index ->
+        val practice = picks[index]
+        Cover(practice) { open(practice.id) }
+    }
+    if (picks.size > 1) {
+        val page = pager.currentPage
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)) {
+            repeat(picks.size) { index ->
+                val current = index == page
+                Spacer(
+                    Modifier.width(if (current) 18.dp else 6.dp).height(6.dp)
+                        .background(if (current) palette.primary else palette.secondaryContainer, CircleShape),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategoryCard(name: String, count: Int, modifier: Modifier, onClick: () -> Unit) {
+    val palette = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(17.dp),
+        color = palette.surfaceContainerLowest,
+        border = BorderStroke(1.dp, palette.outlineVariant),
+    ) {
+        Column(
+            Modifier.heightIn(min = 76.dp).padding(horizontal = 15.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(remember(name) { categoryIcon(name) }, null, Modifier.size(23.dp), palette.primary)
+                if (count > 0) {
+                    Spacer(Modifier.weight(1f))
+                    Spacer(Modifier.size(6.dp).background(palette.primary, CircleShape))
+                    Text(
+                        count.toString(),
+                        Modifier.padding(start = 5.dp).clearAndSetSemantics { contentDescription = "새 실습 $count" },
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.primary,
+                    )
+                }
+            }
+            Text(name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp)
         }
     }
 }
@@ -272,41 +296,55 @@ private fun Shortcut(label: String, icon: ImageVector, count: Int? = null, onCli
         if (count != null) Text("$count", color = muted, fontSize = 12.sp)
         Icon(Icons.Default.ChevronRight, null, Modifier.size(19.dp), muted)
     }
-    HorizontalDivider()
 }
 
 @Composable
 internal fun PracticeEmpty(catalog: PracticeCatalog, filter: Int, settings: (() -> Unit)? = null, switch: (Int) -> Unit) {
+    if (catalog.waiting) {
+        WaitingForPractices(settings)
+        return
+    }
+    val label = when {
+        catalog.all.isEmpty() -> "이 상황의 실습은 아직 없어요."
+        filter == 1 -> "열어 본 실습이 없어요."
+        filter == 2 -> "저장한 실습이 없어요."
+        else -> "새 실습을 모두 봤어요."
+    }
+    PracticeMessage(label, settings != null, catalog.all.isEmpty()) {
+        if (catalog.fresh.isNotEmpty()) {
+            TextButton(onClick = { switch(0) }) { Text("새 실습 보기") }
+        } else if (catalog.seen.isNotEmpty()) {
+            TextButton(onClick = { switch(1) }) { Text("학습 기록 보기") }
+        }
+    }
+}
+
+@Composable
+internal fun WaitingForPractices(settings: (() -> Unit)? = null) {
+    PracticeMessage("아직 받은 실습이 없어요.", settings != null, download = true) {
+        if (settings != null) {
+            androidx.compose.material3.Button(onClick = settings) { Text("동기화 설정 열기") }
+        } else {
+            Text("설정에서 동기화 상태를 확인해 주세요.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun PracticeMessage(label: String, framed: Boolean, download: Boolean, action: @Composable () -> Unit) {
     Column(
         Modifier.fillMaxWidth().then(
-            if (settings == null) Modifier else Modifier.padding(horizontal = 21.dp)
+            if (!framed) Modifier else Modifier.padding(horizontal = 21.dp)
                 .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(22.dp)),
         ).heightIn(min = 192.dp).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(
-            if (catalog.all.isEmpty()) Icons.Outlined.CloudDownload else Icons.Outlined.CheckCircle,
+            if (download) Icons.Outlined.CloudDownload else Icons.Outlined.CheckCircle,
             null, Modifier.size(34.dp), MaterialTheme.colorScheme.primary,
         )
-        val label = when {
-            catalog.waiting -> "아직 받은 실습이 없어요."
-            catalog.all.isEmpty() -> "이 상황의 실습은 아직 없어요."
-            filter == 1 -> "열어 본 실습이 없어요."
-            filter == 2 -> "저장한 실습이 없어요."
-            else -> "새 실습을 모두 봤어요."
-        }
         Text(label, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
-        if (catalog.waiting) {
-            if (settings != null) {
-                androidx.compose.material3.Button(onClick = settings) { Text("동기화 설정 열기") }
-            } else {
-                Text("설정에서 동기화 상태를 확인해 주세요.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        } else if (catalog.fresh.isNotEmpty()) {
-            TextButton(onClick = { switch(0) }) { Text("새 실습 보기") }
-        } else if (catalog.seen.isNotEmpty()) {
-            TextButton(onClick = { switch(1) }) { Text("학습 기록 보기") }
-        }
+        action()
     }
 }

@@ -73,6 +73,22 @@ private fun EnglishPractice() {
     PracticeSample(sample.copy(practices = sample.practices.take(1)))
 }
 
+@Preview(name = "상황 11개 · 큰 글씨", widthDp = 340, heightDp = 1460, fontScale = 1.35f)
+@Composable
+private fun FullPracticeCatalog() {
+    val sample = practiceSample("en")
+    val categories = listOf(
+        "일상", "교통", "여행·숙박", "카페·식당", "친구·관계", "업무",
+        "쇼핑", "학교·학습", "건강·진료", "취미·여가", "생활 서비스",
+    )
+    val items = categories.mapIndexed { i, name ->
+        sample.practices.first().copy(
+            id = "practice-$i", category = name, title = "친구와 약속한 장소에 조금 늦을 것 같아",
+        )
+    }
+    PracticeSample(sample.copy(practices = items, progress = emptyMap()))
+}
+
 @Preview(name = "첫 동기화 전", widthDp = 380, heightDp = 724)
 @Composable
 private fun WaitingForPractice() = PracticeSample(StudyState())
@@ -96,7 +112,9 @@ private fun PracticeResults() {
         Column {
             TopBar("검색", {})
             OutlinedTextField("공항", {}, Modifier.fillMaxWidth().padding(horizontal = 21.dp))
-            PracticeSearch(practiceSample("en"), "공항", { _, _ -> }, {})
+            val sample = practiceSample("en")
+            val airport = sample.practices.first { it.id == "airport" }
+            SearchResults(listOf(PracticeMatch(airport, airport.lines.first())), false, sample.progress, { _, _ -> }, {})
         }
     }
 }

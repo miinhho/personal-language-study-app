@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -39,11 +40,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -55,12 +58,14 @@ import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.miinhho.study.model.Event
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Progress
 import io.github.miinhho.study.model.StudyState
 import io.github.miinhho.study.ui.TopBar
-import java.time.Instant
-import java.time.ZoneId
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 @Composable
 fun BrowseScreen(
@@ -72,94 +77,129 @@ fun BrowseScreen(
     bookmark: (String) -> Unit,
     search: () -> Unit,
 ) {
-    val catalog = remember(state, category) { PracticeCatalog(state, category) }
+    val catalog = rememberCatalog(state, category)
     var tab by rememberSaveable(state.lang, category, filter) { mutableIntStateOf(filter) }
     var order by rememberSaveable(tab) { mutableStateOf(PracticeOrder.DEFAULT) }
-    val entries = remember(catalog, tab, order) { catalog.list(tab, order) }
-    val palette = MaterialTheme.colorScheme
-    val today = Instant.ofEpochMilli(state.now).atZone(ZoneId.systemDefault()).toLocalDate()
+    val events = if (tab == 1 && order == PracticeOrder.DEFAULT) state.events else emptyList()
     Column {
         TopBar(category ?: "전체 실습", back) {
             IconButton(onClick = search) { Icon(Icons.Default.Search, "검색") }
         }
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup().padding(horizontal = 12.dp),
-        ) {
-            val counts = listOf(catalog.fresh.size, catalog.seen.size, catalog.saved.size)
-            listOf("새 실습", "본 실습", "저장함").forEachIndexed { index, title ->
-                val active = tab == index
-                val accent = if (active) palette.primary else palette.onSurfaceVariant
-                Column(
-                    Modifier.width(IntrinsicSize.Max).selectable(active, role = Role.Tab) { tab = index },
+        BrowseTabs(catalog, tab) { tab = it }
+        key(state.lang, category, tab, order) {
+            BrowseResults(catalog, tab, order, events, state.progress, open, bookmark, select = { tab = it }, sort = { order = it })
+        }
+    }
+}
+
+@Composable
+private fun BrowseTabs(catalog: PracticeCatalog, tab: Int, select: (Int) -> Unit) {
+    val palette = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup().padding(horizontal = 12.dp),
+    ) {
+        val counts = listOf(catalog.fresh.size, catalog.seen.size, catalog.saved.size)
+        listOf("새 실습", "본 실습", "저장함").forEachIndexed { index, title ->
+            val active = tab == index
+            val accent = if (active) palette.primary else palette.onSurfaceVariant
+            Column(
+                Modifier.width(IntrinsicSize.Max).selectable(active, role = Role.Tab) { select(index) },
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 10.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        Modifier.padding(horizontal = 10.dp, vertical = 13.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(title, color = accent, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium, fontSize = 13.sp)
-                        Text(counts[index].toString(), Modifier.padding(start = 5.dp), color = accent, fontSize = 11.sp)
+                    Text(title, color = accent, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium, fontSize = 13.sp)
+                    Text(counts[index].toString(), Modifier.padding(start = 5.dp), color = accent, fontSize = 11.sp)
+                }
+                if (active) HorizontalDivider(thickness = 2.dp, color = accent)
+            }
+        }
+    }
+    HorizontalDivider()
+}
+
+@Composable
+private fun BrowseResults(
+    catalog: PracticeCatalog,
+    tab: Int,
+    order: PracticeOrder,
+    events: List<Event>,
+    progress: Map<String, Progress>,
+    open: (String) -> Unit,
+    bookmark: (String) -> Unit,
+    select: (Int) -> Unit,
+    sort: (PracticeOrder) -> Unit,
+) {
+    val scroll = rememberLazyListState()
+    val page = if (LocalInspectionMode.current) {
+        remember(catalog, tab, order, events) { catalog.browse(tab, order, events) }
+    } else {
+        val result by produceState<BrowsePage?>(null, catalog, tab, order, events) {
+            value = withContext(Dispatchers.Default) { catalog.browse(tab, order, events) }
+        }
+        result
+    }
+    if (page == null) {
+        PendingList("실습을 불러오는 중…")
+        return
+    }
+    val entries = page.entries
+    val history = page.history
+    val recommended = page.spotlight != null
+    val today = catalog.date
+    val palette = MaterialTheme.colorScheme
+    LazyColumn(state = scroll, contentPadding = PaddingValues(start = 21.dp, end = 21.dp, bottom = 18.dp)) {
+        item(key = "browse:sort", contentType = "sort") {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(onClick = {
+                    val orders = PracticeOrder.entries
+                    sort(orders[(order.ordinal + 1) % orders.size])
+                }) {
+                    val label = when {
+                        order != PracticeOrder.DEFAULT -> order.title
+                        tab == 1 -> "최근 열람순"
+                        tab == 2 -> "최근 저장순"
+                        else -> order.title
                     }
-                    if (active) HorizontalDivider(thickness = 2.dp, color = accent)
+                    Icon(Icons.AutoMirrored.Filled.Sort, null, Modifier.size(16.dp), palette.onSurfaceVariant)
+                    Text(label, Modifier.padding(start = 5.dp), color = palette.onSurfaceVariant, fontSize = 12.sp)
                 }
             }
         }
-        HorizontalDivider()
-        val recommended = tab == 0 && order == PracticeOrder.DEFAULT
-        val history = tab == 1 && order == PracticeOrder.DEFAULT
-        key(tab, order) {
-            LazyColumn(contentPadding = PaddingValues(start = 21.dp, end = 21.dp, bottom = 18.dp)) {
-                item(key = "browse:sort", contentType = "sort") {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text("${entries.size}개 실습", color = palette.onSurfaceVariant, fontSize = 12.sp)
-                        TextButton(onClick = {
-                            val orders = PracticeOrder.entries
-                            order = orders[(order.ordinal + 1) % orders.size]
-                        }) {
-                            val label = when {
-                                order != PracticeOrder.DEFAULT -> order.title
-                                tab == 1 -> "최근 열람순"
-                                tab == 2 -> "최근 저장순"
-                                else -> order.title
-                            }
-                            Icon(Icons.AutoMirrored.Filled.Sort, null, Modifier.size(16.dp), palette.onSurfaceVariant)
-                            Text(label, Modifier.padding(start = 5.dp), color = palette.onSurfaceVariant, fontSize = 12.sp)
-                        }
-                    }
+        if (entries.isEmpty()) {
+            item(key = "browse:empty", contentType = "empty") { PracticeEmpty(catalog, tab, switch = select) }
+        }
+        itemsIndexed(
+            entries,
+            key = { _, practice -> practice.id },
+            contentType = { index, _ -> if (recommended && index == 0) "spotlight" else "practice" },
+        ) { index, practice ->
+            if (history != null) {
+                val day = history.lastDay(practice)
+                if (index == 0 || day != history.lastDay(entries[index - 1])) {
+                    SectionLabel(
+                        when (day) {
+                            today.toString() -> "오늘"
+                            today.minusDays(1).toString() -> "어제"
+                            else -> day
+                        },
+                    )
                 }
-                if (entries.isEmpty()) {
-                    item(key = "browse:empty", contentType = "empty") { PracticeEmpty(catalog, tab) { tab = it } }
-                }
-                itemsIndexed(
-                    entries,
-                    key = { _, practice -> practice.id },
-                    contentType = { index, _ -> if (recommended && index == 0) "spotlight" else "practice" },
-                ) { index, practice ->
-                    if (history) {
-                        val day = catalog.lastDay(practice)
-                        if (index == 0 || day != catalog.lastDay(entries[index - 1])) {
-                            SectionLabel(
-                                when (day) {
-                                    today.toString() -> "오늘"
-                                    today.minusDays(1).toString() -> "어제"
-                                    else -> day
-                                },
-                            )
-                        }
-                    }
-                    if (recommended && index == 1) SectionLabel("다른 새 실습")
-                    if (recommended && index == 0) {
-                        Spotlight(
-                            practice, catalog.suggestions.getValue(practice.id), state.progress[practice.id]?.savedAt != null,
-                            open = { open(practice.id) }, bookmark = { bookmark(practice.id) },
-                        )
-                    } else {
-                        PracticeItem(practice, state.progress[practice.id], open, bookmark)
-                    }
-                }
+            }
+            if (recommended && index == 1) SectionLabel("다른 새 실습")
+            if (page.spotlight != null && index == 0) {
+                Spotlight(
+                    practice, page.spotlight,
+                    progress[practice.id]?.savedAt != null,
+                    open = { open(practice.id) }, bookmark = { bookmark(practice.id) },
+                )
+            } else {
+                PracticeItem(practice, progress[practice.id], open, bookmark)
             }
         }
     }
@@ -167,24 +207,59 @@ fun BrowseScreen(
 
 @Composable
 fun PracticeSearch(state: StudyState, query: String, open: (String, Int?) -> Unit, bookmark: (String) -> Unit) {
-    val catalog = remember(state) { PracticeCatalog(state) }
-    val results = remember(catalog, query) { catalog.search(query) }
-    key(query) {
-        LazyColumn(contentPadding = PaddingValues(horizontal = 21.dp, vertical = 12.dp)) {
-            if (results.isEmpty()) {
-                item(key = "search:empty", contentType = "empty") {
-                    if (catalog.waiting) PracticeEmpty(catalog, 0) {}
-                    else Text("검색 결과가 없어요.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+    val index = remember(state.practices, state.lang) {
+        PracticeSearchIndex(readyPractices(state.practices, state.lang))
+    }
+    val term = query.trim()
+    key(term) {
+        val results = if (term.isEmpty() || index.waiting) index.all else key(index) {
+            val matches by produceState<List<PracticeMatch>?>(null, index, term) {
+                value = withContext(Dispatchers.Default) { index.search(term) }
             }
+            matches
+        }
+        SearchResults(results, index.waiting, state.progress, open, bookmark)
+    }
+}
+
+@Composable
+internal fun SearchResults(
+    results: List<PracticeMatch>?,
+    waiting: Boolean,
+    progress: Map<String, Progress>,
+    open: (String, Int?) -> Unit,
+    bookmark: (String) -> Unit,
+) {
+    val scroll = rememberLazyListState()
+    if (results == null) {
+        PendingList("검색 중…")
+        return
+    }
+    LazyColumn(state = scroll, contentPadding = PaddingValues(horizontal = 21.dp, vertical = 12.dp)) {
+        if (results.isEmpty()) {
+            item(key = "search:empty", contentType = "empty") {
+                if (waiting) WaitingForPractices()
+                else Text("검색 결과가 없어요.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else {
             items(results, key = { it.practice.id }, contentType = { "practice" }) { match ->
                 PracticeItem(
-                    match.practice, state.progress[match.practice.id],
+                    match.practice, progress[match.practice.id],
                     { open(it, match.lineIndex) }, bookmark, match.line.text,
                 )
             }
         }
     }
+}
+
+// Keep the restored scroll position unmeasured until the real rows are available.
+@Composable
+private fun PendingList(label: String) {
+    val show by produceState(false) {
+        delay(180)
+        value = true
+    }
+    if (show) Text(label, Modifier.padding(horizontal = 21.dp, vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable

@@ -9,8 +9,10 @@ import io.github.miinhho.study.model.StudyState
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
 import java.io.File
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -30,6 +32,12 @@ class PracticeCatalogTest {
     )
     private val word = Word("w", "en", "get up", "rise", "일어나다", 1, "2026-12-01", emptyList())
     private val state = StudyState(practices = listOf(morning, train), now = 100)
+
+    private fun catalogFor(state: StudyState, category: String? = null): PracticeCatalog {
+        val zone = ZoneId.systemDefault()
+        val day = Instant.ofEpochMilli(state.now).atZone(zone).toLocalDate()
+        return PracticeCatalog(readyPractices(state.practices, state.lang), state.progress, day, zone, category)
+    }
 
     @Test
     fun generatorCategoriesHaveDistinctCoversAndIcons() {
@@ -76,16 +84,16 @@ class PracticeCatalogTest {
         val gated = state.copy(
             practices = state.practices + train.copy(id = "ja", lang = "ja") + train.copy(id = "empty", lines = emptyList()),
         )
-        assertEquals(listOf(train, morning), PracticeCatalog(gated).list(0))
+        assertEquals(listOf(train, morning), catalogFor(gated).list(0))
         val progress = mapOf(
             "morning" to Progress("morning", savedAt = 2),
             "train" to Progress("train", firstAt = 1, lastAt = 5, savedAt = 4),
         )
-        val catalog = PracticeCatalog(gated.copy(progress = progress))
+        val catalog = catalogFor(gated.copy(progress = progress))
         assertEquals(listOf(morning), catalog.list(0))
         assertEquals(listOf(train), catalog.list(1))
         assertEquals(listOf(train, morning), catalog.list(2))
-        assertTrue(PracticeCatalog(gated.copy(progress = progress), train.category).fresh.isEmpty())
+        assertTrue(catalogFor(gated.copy(progress = progress), train.category).fresh.isEmpty())
     }
 
     @Test
@@ -93,12 +101,12 @@ class PracticeCatalogTest {
         val both = morning.copy(lines = listOf(reply.copy(mine = false), reply))
         val pool = state.copy(practices = listOf(train, both))
         for (memory in listOf(null, Memory("w", due = 100, rating = 1), Memory("w", due = 150, rating = 2))) {
-            val catalog = PracticeCatalog(pool.copy(words = listOf(word.copy(memory = memory))))
+            val catalog = catalogFor(pool.copy(words = listOf(word.copy(memory = memory))))
             assertEquals(listOf(train, both), catalog.list(0))
             assertEquals(listOf(train, both), catalog.highlights)
-            assertEquals(reply, catalog.suggestions.getValue(both.id).example)
-            assertEquals(usage.lemma, catalog.suggestions.getValue(both.id).exampleKeyword)
-            assertEquals(train.lines.first(), catalog.suggestions.getValue(train.id).example)
+            assertEquals(reply, catalog.suggestion(both).example)
+            assertEquals(usage.lemma, catalog.suggestion(both).exampleKeyword)
+            assertEquals(train.lines.first(), catalog.suggestion(train).example)
         }
     }
 
@@ -108,20 +116,20 @@ class PracticeCatalogTest {
         val yesterday = train.copy(createdAt = midnight - 1)
         val today = morning.copy(createdAt = midnight)
         val current = state.copy(practices = listOf(yesterday, today), now = midnight + 10)
-        val catalog = PracticeCatalog(current)
+        val catalog = catalogFor(current)
         assertEquals(listOf(today), catalog.highlights)
         assertEquals(listOf(today, yesterday), catalog.list(0))
-        val opened = PracticeCatalog(current.copy(progress = mapOf(today.id to Progress(today.id, firstAt = midnight))))
+        val opened = catalogFor(current.copy(progress = mapOf(today.id to Progress(today.id, firstAt = midnight))))
         assertTrue(opened.today.isEmpty())
         assertEquals(listOf(yesterday), opened.highlights)
         assertEquals(listOf(yesterday), opened.list(0))
-        assertEquals(listOf(yesterday), PracticeCatalog(current.copy(practices = listOf(yesterday))).highlights)
+        assertEquals(listOf(yesterday), catalogFor(current.copy(practices = listOf(yesterday))).highlights)
     }
 
     @Test
     fun recommendationsRotateCategoriesWhileNewestKeepsCreationOrder() {
         val airport = train.copy(id = "airport", createdAt = 60)
-        val catalog = PracticeCatalog(state.copy(practices = state.practices + airport))
+        val catalog = catalogFor(state.copy(practices = state.practices + airport))
         assertEquals(listOf(airport, morning, train), catalog.highlights)
         assertEquals(listOf(airport, train, morning), catalog.list(0, PracticeOrder.NEWEST))
     }
@@ -130,7 +138,7 @@ class PracticeCatalogTest {
     fun sharedTagsCarryInterestAcrossCategories() {
         val prior = train.copy(id = "prior", category = "업무", tags = listOf("아침"))
         val relevant = morning.copy(tags = listOf("아침"))
-        val catalog = PracticeCatalog(
+        val catalog = catalogFor(
             state.copy(
                 practices = listOf(prior, relevant, train),
                 progress = mapOf(prior.id to Progress(prior.id, firstAt = 3, lastAt = 4)),
@@ -149,15 +157,17 @@ class PracticeCatalogTest {
             Event("b", "en", "open", 7, "2026-12-05", "train"),
             Event("a", "en", "open", 1, "2026-12-04", "train"),
         )
-        val catalog = PracticeCatalog(state.copy(progress = progress, events = events))
+        val catalog = catalogFor(state.copy(progress = progress, events = events))
         assertTrue(catalog.fresh.isEmpty())
-        assertEquals(listOf(train, morning), catalog.list(1))
-        assertEquals("2026-12-05", catalog.lastDay(train))
+        val recent = catalog.browse(1, PracticeOrder.DEFAULT, events)
+        assertEquals(listOf(train, morning), recent.entries)
+        assertEquals("2026-12-05", recent.history?.lastDay(train))
+        assertEquals(null, catalog.browse(1, PracticeOrder.NEWEST, events).history)
     }
 
     @Test
-    fun searchIncludesTranslationLemmaAndContextMeaning() {
-        val catalog = PracticeCatalog(state)
+    fun searchIncludesTranslationLemmaAndContextMeaning() = runBlocking {
+        val catalog = PracticeSearchIndex(listOf(train, morning))
         for (query in listOf(" just GOT ", "방금", "GET UP", "일어나다")) {
             assertEquals(query, listOf(PracticeMatch(morning, reply, 1)), catalog.search(query))
         }
