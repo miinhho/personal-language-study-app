@@ -72,6 +72,7 @@ func run(ctx context.Context, args []string) (result error) {
 	flags.Var(&en, "confirm-en", "English daily/unread limit shown on the device, e.g. 3/21")
 	flags.Var(&ja, "confirm-ja", "Japanese daily/unread limit shown on the device, e.g. 0/15")
 	qualityStats := flags.Bool("quality-stats", false, "report generation quality statistics for -lang from the local database")
+	pruneUpdates := flags.Bool("prune-update-backups", false, "retain two verified pre-update snapshots for an explicit -db")
 	backup := flags.String("backup", "", "write a consistent SQLite snapshot to a new file")
 	restore := flags.String("restore", "", "restore a snapshot into a new, explicitly named -db file")
 	project := flags.String("project", "demo-study", "Firestore project")
@@ -96,7 +97,7 @@ func run(ctx context.Context, args []string) (result error) {
 		return err
 	}
 	actions := 0
-	for _, selected := range []bool{tools, *check, *resume, *qualityStats, *backup != "", *restore != "", *serve, *service, *stop, *sync, *hint, *redeliver, *lemma != "", *related != "", *file != "", *daily, *maintain} {
+	for _, selected := range []bool{tools, *check, *resume, *qualityStats, *pruneUpdates, *backup != "", *restore != "", *serve, *service, *stop, *sync, *hint, *redeliver, *lemma != "", *related != "", *file != "", *daily, *maintain} {
 		if selected {
 			actions++
 		}
@@ -180,6 +181,12 @@ func run(ctx context.Context, args []string) (result error) {
 			return errors.New("specify -owner for non-demo projects")
 		}
 		*owner = "study-owner"
+	}
+	if *pruneUpdates {
+		if !explicit["db"] || len(explicit) != 2 {
+			return errors.New("use -prune-update-backups with only an explicit -db")
+		}
+		return database.PruneUpdateBackups(ctx, *path)
 	}
 	if *backup != "" {
 		return database.Backup(ctx, *path, *backup)

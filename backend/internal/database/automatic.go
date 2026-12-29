@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -60,29 +61,69 @@ func dailyBackup(ctx context.Context, dbPath, today string) error {
 		return errors.New("today's backup destination is occupied")
 	}
 
-	// ReadDir returns filenames in order. Ignore dates ahead of the local
-	// clock so rolling it back cannot evict today's backup or its predecessors.
+	return retainSnapshots(ctx, dir, 7, func(name string) bool {
+		_, err := time.Parse(backupName, name)
+		return err == nil && name <= today
+	})
+}
+
+// PruneUpdateBackups only manages the timestamped names reserved by the
+// Windows updater. A manual -backup never triggers retention.
+func PruneUpdateBackups(ctx context.Context, dbPath string) error {
+	info, err := os.Lstat(dbPath)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || info.Size() == 0 {
+		return errors.New("expected an existing study database")
+	}
+	live, err := connect(dbPath, "mode=ro&_busy_timeout=5000")
+	if err != nil {
+		return err
+	}
+	defer live.Close()
+	if err := studySchema(ctx, live); err != nil {
+		return err
+	}
+	if err := checkSnapshot(ctx, live); err != nil {
+		return err
+	}
+	prefix := filepath.Base(dbPath) + ".before-"
+	now := time.Now()
+	return retainSnapshots(ctx, filepath.Dir(dbPath), 2, func(name string) bool {
+		stamp, ok := strings.CutPrefix(name, prefix)
+		if !ok {
+			return false
+		}
+		// The launcher separates milliseconds with a dash, Go uses a dot.
+		const seconds = "20060102-150405"
+		const layout = seconds + ".000.sqlite"
+		if len(stamp) != len(layout) || stamp[len(seconds)] != '-' {
+			return false
+		}
+		stamp = stamp[:len(seconds)] + "." + stamp[len(seconds)+1:]
+		parsed, err := time.Parse(layout, stamp)
+		return err == nil && parsed.Format(layout) == stamp && stamp <= now.Format(layout)
+	})
+}
+
+// ReadDir sorts names. Count only verified snapshots, newest first. Future
+// dates are left alone when the local clock moves backwards.
+func retainSnapshots(ctx context.Context, dir string, keep int, managed func(string) bool) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return err
 	}
-	const keep = 7
 	var older []string
 	for _, entry := range entries {
-		name := entry.Name()
-		if name < today && entry.Type().IsRegular() {
-			if _, err := time.Parse(backupName, name); err == nil {
-				older = append(older, filepath.Join(dir, name))
-			}
+		if entry.Type().IsRegular() && managed(entry.Name()) {
+			older = append(older, filepath.Join(dir, entry.Name()))
 		}
 	}
-	if len(older) < keep {
+	if len(older) <= keep {
 		return ctx.Err()
 	}
-
-	// Only pay for integrity checks when a file could be removed. Neither a
-	// damaged backup nor a live DB may displace a restorable snapshot.
-	kept := 1 // Today's validated snapshot.
+	kept := 0
 	for i := len(older) - 1; i >= 0; i-- {
 		path := older[i]
 		if !isSnapshot(ctx, path) {
