@@ -26,6 +26,8 @@ Get-ChildItem app/build/reports/compose -Recurse -Filter '*.txt'
 
 여러 빌드 변형이 같은 보고서 파일을 덮어쓰므로 한 번에 한 변형만 실행하고 비교할 파일은 따로 보관한다. 컴파일러 보고서는 최초 구성 비용이나 실제 재구성 횟수를 측정하지 않는다. 테스트 시계로도 기기의 입력 지연이나 프레임 누락은 알 수 없다. 실기기 확인이 필요할 때는 [기기 데이터 보존 절차](../android/SYNC.md#동기화-대상과-기존-데이터)를 먼저 읽는다.
 
+Android 로컬 테스트와 동기화 E2E는 같은 API 35 런타임을 사용한다. 첫 실행은 Gradle이 Maven Central에서 런타임을 받아 캐시하므로 네트워크가 필요하다. 오프라인 PC에 별도로 받은 JAR가 있으면 `ROBOLECTRIC_SDK_DIR`에 해당 파일이 있는 디렉터리를 지정한다. Robolectric 또는 테스트 API를 변경할 때는 `android/gradle/libs.versions.toml`의 `androidTestRuntime`도 함께 확인한다.
+
 ## PC 재고와 생성 품질
 
 ### 중단 복구와 재고 유지
