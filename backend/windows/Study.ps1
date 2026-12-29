@@ -58,8 +58,8 @@ function Get-StudyCredentials($id) {
 }
 
 function Get-StudyCodex($saved) {
-    if ($saved -and (Test-Path -LiteralPath $saved -PathType Leaf)) { return $saved }
-    $cmd = Get-Command codex.exe -CommandType Application -ErrorAction SilentlyContinue
+    if ($saved -is [string] -and $saved -and (Test-Path -LiteralPath $saved -PathType Leaf)) { return $saved }
+    $cmd = Get-Command codex.exe -CommandType Application -TotalCount 1 -ErrorAction SilentlyContinue
     if ($cmd) { return $cmd.Source }
     # The Store app's installation directory changes on update.
     $package = Get-AppxPackage OpenAI.Codex
@@ -92,7 +92,7 @@ function Watch-Study {
                 try {
                     $env:CODEX_PATH = Get-StudyCodex $config.codex
                     foreach ($path in $config.lexicon, $config.adapter, $config.node) {
-                        if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw 'Missing generation dependency.' }
+                        if ($path -isnot [string] -or !(Test-Path -LiteralPath $path -PathType Leaf)) { throw 'Missing generation dependency.' }
                     }
                     $cli += " -lexicon `"$($config.lexicon)`" -- `"$($config.node)`" `"$($config.adapter)`""
                     $mode = 'sync and generation'
@@ -206,7 +206,7 @@ function Install-Study {
     if ($Generate) {
         $data.lexicon = (Resolve-Path -LiteralPath "$PSScriptRoot\..\..\pipeline\data\lexicon.sqlite").Path
         $data.adapter = (Resolve-Path -LiteralPath "$PSScriptRoot\..\..\data\tools\acp6\node_modules\@agentclientprotocol\codex-acp\dist\index.js").Path
-        $data.node = (Get-Command node.exe -CommandType Application).Source
+        $data.node = (Get-Command node.exe -CommandType Application -TotalCount 1).Source
         $data.codex = Get-StudyCodex $env:CODEX_PATH
     }
     if (!(Test-Path -LiteralPath $exe)) { Set-StudyFile $source $exe }

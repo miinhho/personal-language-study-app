@@ -6,6 +6,8 @@ import (
 	"errors"
 	"log/slog"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"time"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
@@ -26,7 +28,7 @@ func runService(ctx context.Context, db *sql.DB, path, project, owner, lexicon s
 			database.RunBackups(ctx, path)
 		}()
 		source := maintenanceSource(0, lessonAdapter(command, lexicon).Generate, time.Now)
-		var stock serviceStock
+		stock := serviceStock{adapter: command}
 		for ctx.Err() == nil {
 			delay := stock.update(ctx, db, lexicon, source, refresh)
 			select {
@@ -41,6 +43,7 @@ func runService(ctx context.Context, db *sql.DB, path, project, owner, lexicon s
 // Both languages share one adapter process at a time, but have independent
 // publication limits and retry clocks. Completed plans never grow that day.
 type serviceStock struct {
+	adapter   []string
 	day       string
 	languages [2]struct {
 		maintenanceSchedule
@@ -54,11 +57,32 @@ func (s *serviceStock) pauseToday() {
 	}
 }
 
+func (s *serviceStock) ready() bool {
+	if len(s.adapter) > 0 {
+		if _, err := exec.LookPath(s.adapter[0]); err != nil {
+			return false
+		}
+	}
+	// The Windows launcher passes an absolute entry script to Node.
+	required := []string{os.Getenv("CODEX_PATH")}
+	if len(s.adapter) > 1 && filepath.IsAbs(s.adapter[1]) {
+		required = append(required, s.adapter[1])
+	}
+	for _, path := range required {
+		if path != "" {
+			if file, err := os.Stat(path); err != nil || !file.Mode().IsRegular() {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func (s *serviceStock) update(ctx context.Context, db *sql.DB, lexicon string, source generator.Publisher, refresh func() error) time.Duration {
 	now := source.Now
 	day := now().Format(time.DateOnly)
 	if day != s.day {
-		*s = serviceStock{day: day}
+		*s = serviceStock{adapter: s.adapter, day: day}
 	}
 	for i, lang := range []string{"en", "ja"} {
 		task := &s.languages[i]
@@ -78,12 +102,10 @@ func (s *serviceStock) update(ctx context.Context, db *sql.DB, lexicon string, s
 		}
 		// An app update can move the Store executable while the worker is
 		// asleep. Never spend the day's retries on a known missing binary.
-		if path := os.Getenv("CODEX_PATH"); path != "" {
-			if file, err := os.Stat(path); err != nil || !file.Mode().IsRegular() {
-				slog.Warn("Codex unavailable. Restart the service after updating Codex")
-				s.pauseToday()
-				break
-			}
+		if !s.ready() {
+			slog.Warn("ACP unavailable - check Node, Codex and adapter paths and restart the service")
+			s.pauseToday()
+			break
 		}
 		err := runDailyForDay(ctx, db, lexicon, lang, source, day)
 		at := now().Round(0) // wall time includes sleep on platforms whose monotonic clock stops

@@ -3,21 +3,22 @@
 # server, account, credentials or model adapter is required.
 [CmdletBinding()]
 param(
-    [string] $Binary = "$PSScriptRoot\..\bin\study.exe",
+    [string] $Binary,
     [string] $PreviousBinary
 )
 $ErrorActionPreference = 'Stop'
+if (!$Binary) { $Binary = Join-Path $PSScriptRoot '..\bin\study.exe' }
 $temp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
 $folder = Join-Path $temp "Study lifecycle $([guid]::NewGuid())"
 $profileRoot = Join-Path $folder 'profile'
 $startup = Join-Path $folder 'startup'
-$program = Join-Path $folder 'windows\Study.ps1'
-$build = Join-Path $folder 'bin\study.exe'
+$program = Join-Path $folder 'backend\windows\Study.ps1'
+$build = Join-Path $folder 'backend\bin\study.exe'
 $db = Join-Path $profileRoot 'language-study\study.sqlite'
 $runtime = Join-Path $profileRoot 'LanguageStudy'
 $exe = Join-Path $runtime 'study.exe'
 $link = Join-Path $startup 'Language Study.lnk'
-$envBefore = $env:LOCALAPPDATA, $env:APPDATA, $env:FIRESTORE_EMULATOR_HOST
+$envBefore = $env:LOCALAPPDATA, $env:APPDATA, $env:FIRESTORE_EMULATOR_HOST, $env:Path, $env:CODEX_PATH
 
 function Invoke-TestStudy($action) {
     & $program $action -StartupFolder $startup @args
@@ -36,7 +37,7 @@ function Get-TestService {
 }
 
 try {
-    foreach ($dir in 'bin', 'windows', 'profile', 'startup') {
+    foreach ($dir in 'backend\bin', 'backend\windows', 'profile', 'startup') {
         $null = [IO.Directory]::CreateDirectory((Join-Path $folder $dir))
     }
     Copy-Item -LiteralPath "$PSScriptRoot\Study.ps1" -Destination $program
@@ -65,6 +66,21 @@ try {
             throw 'No pre-update backup.'
         }
     }
+    # Multiple installations must resolve to one executable, never a joined
+    # command line. Do not launch any of these placeholder dependencies.
+    foreach ($name in 'first\node.exe','second\node.exe','first\codex.exe','second\codex.exe',
+        'pipeline\data\lexicon.sqlite','data\tools\acp6\node_modules\@agentclientprotocol\codex-acp\dist\index.js') {
+        $null = New-Item -ItemType File -Path (Join-Path $folder $name) -Force
+    }
+    $env:Path = "$folder\first;$folder\second;$env:Path"
+    $env:CODEX_PATH = $null
+    & $program Install @install -Generate
+    $paths = Get-Content -LiteralPath "$runtime\settings.json" -Raw | ConvertFrom-Json
+    if ($paths.node -isnot [string] -or $paths.node -ne "$folder\first\node.exe" -or
+        $paths.codex -isnot [string] -or $paths.codex -ne "$folder\first\codex.exe") {
+        throw 'Expected a single Node and Codex executable in PATH order.'
+    }
+    & $program Install @install
     Invoke-TestStudy Start
     Invoke-TestStudy Start
     $service = @(Get-TestService)
@@ -117,7 +133,7 @@ try {
     try {
         if ((Test-Path -LiteralPath $program) -and $env:LOCALAPPDATA -eq $profileRoot) { Invoke-TestStudy Stop }
     } finally {
-        $env:LOCALAPPDATA, $env:APPDATA, $env:FIRESTORE_EMULATOR_HOST = $envBefore
+        $env:LOCALAPPDATA, $env:APPDATA, $env:FIRESTORE_EMULATOR_HOST, $env:Path, $env:CODEX_PATH = $envBefore
         if ((Test-Path -LiteralPath $folder) -and (Resolve-Path -LiteralPath $folder).Path -eq $folder -and
             $folder.StartsWith($temp) -and !(Get-TestService)) {
             Remove-Item -LiteralPath $folder -Force -Recurse

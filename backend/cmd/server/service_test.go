@@ -127,7 +127,7 @@ func TestServiceProviderBackoffAppliesOnlyToFailedLanguage(t *testing.T) {
 	checkCalls("ja", 6)
 }
 
-func TestMissingCodexKeepsBothBudgetsIntact(t *testing.T) {
+func TestMissingExecutablesKeepBothBudgetsIntact(t *testing.T) {
 	ctx := t.Context()
 	dir := t.TempDir()
 	t.Setenv("CODEX_PATH", filepath.Join(dir, "removed-version", "codex.exe"))
@@ -137,8 +137,15 @@ func TestMissingCodexKeepsBothBudgetsIntact(t *testing.T) {
 	}
 	defer db.Close()
 	a := &serverAdapter{}
-	var stock serviceStock
-	stock.update(ctx, db, soakLexicon(t), maintenanceSource(0, a.generate, dayClock(0)), func() error { return nil })
+	stock := serviceStock{adapter: []string{os.Args[0]}}
+	source := maintenanceSource(0, a.generate, dayClock(0))
+	lex := soakLexicon(t)
+	stock.update(ctx, db, lex, source, func() error { return nil })
+	t.Setenv("CODEX_PATH", os.Args[0])
+	stock = serviceStock{adapter: []string{filepath.Join(dir, "node.exe other-node.exe")}}
+	stock.update(ctx, db, lex, source, func() error { return nil })
+	stock = serviceStock{adapter: []string{os.Args[0], filepath.Join(dir, "missing.js")}}
+	stock.update(ctx, db, lex, source, func() error { return nil })
 	for _, lang := range []string{"en", "ja"} {
 		calls, err := publication.DailyCallsForDay(ctx, db, lang, testDay(0).Format(time.DateOnly))
 		if err != nil || calls != 0 {
