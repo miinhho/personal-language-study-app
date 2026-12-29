@@ -17,7 +17,7 @@ Set-Location android
 .\gradlew.bat --max-workers=4 assembleDebug
 ```
 
-APK는 `android/app/build/outputs/apk/`에 생긴다. 통합 전에는 같은 폴더에서 `.\gradlew.bat testDebugUnitTest lintDebug assembleRelease`를 실행한다. Release APK는 서명하지 않는다. 같은 폴더에서 여러 Gradle 빌드를 동시에 실행하면 생성 파일이 충돌할 수 있다.
+APK는 `android/app/build/outputs/apk/`에 생긴다. 통합 전에는 같은 폴더에서 `.\gradlew.bat testDebugUnitTest lintDebug assembleRelease`를 실행한다. 로컬 Release APK는 서명하지 않는다. 개인 기기에는 [Firebase App Distribution으로 배포](android/SYNC.md#개인-기기에-배포하기)한다. 같은 폴더에서 여러 Gradle 빌드를 동시에 실행하면 생성 파일이 충돌할 수 있다.
 
 Android Studio에서 `android/`를 열고 Debug 변형을 선택한다. [미리보기와 화면별 상태](android/app/src/debug/java/io/github/miinhho/study)는 Compose Preview 또는 Prevue에서 [시안 03.5](docs/wireframes/preview.html)와 비교할 수 있다. 미리보기 데이터는 사용자 DB에 넣지 않는다.
 
