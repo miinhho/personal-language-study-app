@@ -1,12 +1,24 @@
 package lesson_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/lesson"
 	"github.com/miinhho/personal-language-study-app/backend/internal/lessontest"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
+
+func TestAnnotationMustKeepWrittenKana(t *testing.T) {
+	line := wire.Line{Text: "もうすぐ着く。"}
+	err := lesson.Align(&line, "もう[直|すぐ][着|つ]く。")
+	if err == nil || !strings.Contains(err.Error(), "Replace [直|すぐ] with literal \"すぐ\"") {
+		t.Fatal("the editor needs the mismatched quote and original kana", err)
+	}
+	if err := lesson.Align(&line, "もうすぐ[着|つ]く。"); err != nil || line.Reading != "もうすぐつく。" {
+		t.Fatal(line, err)
+	}
+}
 
 func TestWordAnnotationRequiresExactLiteralKana(t *testing.T) {
 	line := wire.Line{Text: "🚆 お届けします。"}

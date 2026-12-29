@@ -59,7 +59,7 @@ func TestReviewCardReadings(t *testing.T) {
 	}
 	prompt, err = Prompt(ctx, db, lex, "ja", draft.Category, draft, issue.Error(), "", partial.Lines)
 	_, raw, ok = strings.Cut(prompt, "Review data: ")
-	if err != nil || !ok || json.Unmarshal([]byte(raw), &input) != nil || !slices.Equal(input.Readings, want[3:]) || !strings.Contains(prompt, "lines[0].annotated") {
+	if err != nil || !ok || json.Unmarshal([]byte(raw), &input) != nil || !slices.Equal(input.Readings, want[3:]) || !strings.Contains(prompt, "line 1.annotated") {
 		t.Fatal("editor needs the defect and intact readings of the other turns", err, prompt)
 	}
 }

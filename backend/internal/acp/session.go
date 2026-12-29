@@ -25,7 +25,7 @@ func (client) SessionUpdate(context.Context, *acp1.SessionNotification) error {
 	return nil // Generate consumes the active turn's ordered updates.
 }
 
-func (a Adapter) newSession(ctx context.Context, agent *acp1.RemoteAgent, dir, executable, path string) (*acp1.ClientSession, error) {
+func (a Adapter) newSession(ctx context.Context, agent *acp1.RemoteAgent, dir, executable string, toolArgs []string) (*acp1.ClientSession, error) {
 	init, err := agent.Initialize(ctx, &acp1.InitializeRequest{})
 	if err != nil {
 		return nil, fmt.Errorf("initialize ACP: %w", err)
@@ -41,7 +41,7 @@ func (a Adapter) newSession(ctx context.Context, agent *acp1.RemoteAgent, dir, e
 		},
 		Meta: acp1.Meta{"codex": []byte(`{"ephemeral":true}`)},
 		MCPServers: []acp1.MCPServer{acp1.NewMCPServer(acp1.MCPServerStdio{
-			Name: "study", Command: executable, Args: []string{"tools", "-lexicon", path},
+			Name: "study", Command: executable, Args: toolArgs,
 		})},
 	})
 	if err != nil {

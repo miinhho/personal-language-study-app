@@ -30,7 +30,10 @@ func Align(line *wire.Line, annotated string) error {
 		group, after, closed := strings.Cut(rest, "]")
 		base, kana, sep := strings.Cut(group, "|")
 		if !open || !closed || !sep || base == "" || !strings.HasPrefix(text, base) {
-			return fmt.Errorf("expected exact text or [base|hiragana] at UTF-16 offset %d", offset)
+			if open && closed && sep && kana != "" && Kana(kana) && strings.HasPrefix(text, kana) {
+				return fmt.Errorf("the original already spells %q in kana at UTF-16 offset %d. Replace [%s] with literal %q in annotated, leaving text unchanged", kana, offset, group, kana)
+			}
+			return fmt.Errorf("expected exact original %.24q at UTF-16 offset %d, found %.24q in annotated. Use only the written spelling inside [base|hiragana]", text, offset, annotated)
 		}
 		span, err := annotatedSpan(base, kana, offset)
 		if err != nil {

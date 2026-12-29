@@ -61,10 +61,10 @@ func CardRange(lang, text, surface string, start *int) (int, int, error) {
 	return lo, hi, nil
 }
 
-// The writer can capitalize a phrase as a standalone card. Resolve only
+// PhraseRange allows capitalization of a standalone phrase. Resolve only
 // unambiguous ASCII case differences without changing the original utterance,
 // dictionary words, or any explicit coordinates. Review and store the exact slice.
-func phraseRange(lang, text, surface string, start *int) (int, int, string, error) {
+func PhraseRange(lang, text, surface string, start *int) (int, int, string, error) {
 	lo, hi, err := CardRange(lang, text, surface, start)
 	if err == nil || start != nil {
 		return lo, hi, surface, err

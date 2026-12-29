@@ -84,6 +84,11 @@ func (m *manuscript) run(ctx context.Context) error {
 			return err
 		}
 	}
+	// The daily plan owns the category. The editor judges whether the
+	// conversation fits it, including drafts resumed from older checkpoints.
+	if !j.Approved {
+		j.Draft.Category = j.Assignment.Category
+	}
 	original, defects, err := m.validate(ctx, *j.Draft)
 	if err != nil {
 		return err
@@ -101,7 +106,8 @@ func (m *manuscript) run(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		raw, err := m.call(ctx, "reviewer", prompt)
+		editor := review.WithInput(ctx, review.Input{Lang: m.lang, Draft: *j.Draft})
+		raw, err := m.call(editor, "reviewer", prompt)
 		if err != nil {
 			return err
 		}
@@ -146,7 +152,11 @@ func (m *manuscript) run(ctx context.Context) error {
 // stop this pass, leaving the checkpoint intact.
 func (m *manuscript) assess(ctx context.Context, raw string, original wire.Practice, defects string) (review.Verdict, wire.Practice, error) {
 	var err error
-	v, parseErr := review.Parse(raw)
+	v, parseErr := review.Resolve(ctx, m.lex, m.lang, *m.job.Draft, raw)
+	var defect *lesson.Defect
+	if parseErr != nil && !errors.As(parseErr, &defect) {
+		return review.Verdict{}, wire.Practice{}, parseErr
+	}
 	final := original
 	if parseErr == nil && v.Decision == review.Correct {
 		final, defects, err = m.validate(ctx, *v.Draft)

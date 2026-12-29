@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/ironpark/acp-go/acp1"
@@ -16,6 +17,10 @@ func readTurn(ctx context.Context, turn *acp1.Turn) (string, error) {
 	var answer strings.Builder
 	var id string
 	for update := range turn.Updates() {
+		if call, ok := update.As[acp1.SessionUpdateToolCall](); ok &&
+			(strings.Contains(call.Title, "check_review") || call.Name != nil && strings.HasSuffix(*call.Name, "check_review")) {
+			slog.Info("ACP requested check_review")
+		}
 		chunk, ok := update.As[acp1.SessionUpdateAgentMessageChunk]()
 		if !ok {
 			continue

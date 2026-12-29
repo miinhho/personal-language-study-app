@@ -102,7 +102,7 @@ func (c Draft) practice(ctx context.Context, lex *sql.DB, lang, id string, creat
 	}
 	var learnerUse, learnerChunk bool
 	for i, l := range c.Lines {
-		path := fmt.Sprintf("lines[%d]", i)
+		path := fmt.Sprintf("line %d", i+1)
 		if !Korean(l.Translation) {
 			issues = append(issues, Invalid(path+".translation", "provide a Korean translation"))
 		}
@@ -150,7 +150,7 @@ func (c Draft) practice(ctx context.Context, lex *sql.DB, lang, id string, creat
 			if !Korean(chunk.Meaning) {
 				issues = append(issues, Invalid(cp+".meaning", "provide a Korean contextual meaning"))
 			}
-			start, end, quoted, err := phraseRange(lang, l.Text, chunk.Surface, chunk.Start)
+			start, end, quoted, err := PhraseRange(lang, l.Text, chunk.Surface, chunk.Start)
 			if err != nil {
 				issues = append(issues, quoteError(cp, l.Text, chunk.Surface, err))
 				continue

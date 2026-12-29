@@ -9,12 +9,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
-	"github.com/miinhho/personal-language-study-app/backend/internal/lesson"
 	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 )
 
@@ -128,7 +126,7 @@ func runLiveDay(t *testing.T, path, lex, adapter, lang string, date time.Time) {
 			t.Fatal(err)
 		}
 		clock := func() time.Time { return base.Add(time.Since(started)) }
-		generate := lessonAdapter([]string{"node", adapter}, lex).Generate
+		generate := lessonAdapter([]string{"node", adapter}, lex)
 		source := maintenanceSource(0, generate, clock)
 		if err := dailyPass(ctx, db, lex, lang, source); err != nil {
 			t.Fatal(err)
@@ -241,15 +239,7 @@ func TestWeekEvidenceRequiresExplicitResumeAndSuccessfulReview(t *testing.T) {
 		if err != nil || raw != approved || a.reviews != 1 {
 			return raw, err
 		}
-		_, data, ok := strings.Cut(prompt, "Review data: ")
-		var request struct {
-			Draft lesson.Draft `json:"draft"`
-		}
-		if !ok || json.Unmarshal([]byte(data), &request) != nil {
-			t.Fatal("editor did not receive the draft")
-		}
-		request.Draft.Title = title
-		response, err := json.Marshal(map[string]any{"decision": "correct", "reason": "안내 번호가 필요한 대화임을 명시합니다.", "draft": request.Draft})
+		response, err := json.Marshal(map[string]any{"decision": "correct", "reason": "안내 번호가 필요한 대화임을 명시합니다.", "changes": map[string]string{"title": title}})
 		return string(response), err
 	}
 	first := maintenanceSource(3, correctFirst, func() time.Time { return later })

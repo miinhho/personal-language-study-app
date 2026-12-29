@@ -147,8 +147,8 @@ func TestContractRepairReportsIndependentDefectsTogether(t *testing.T) {
 	if !errors.As(err, &issue) {
 		t.Fatalf("expected repairable defects, got %v", err)
 	}
-	for _, detail := range []string{"title", "tags[1]", "lines[0].annotated", "lines[0].uses[0]", "lines[0].chunks[0].surface",
-		"〜合うよ", "間に合うよ。", "lines[1].translation", "lines[1].annotated"} {
+	for _, detail := range []string{"title", "tags[1]", "line 1.annotated", "line 1.uses[0]", "line 1.chunks[0].surface",
+		"〜合うよ", "間に合うよ。", "line 2.translation", "line 2.annotated"} {
 		if !strings.Contains(err.Error(), detail) {
 			t.Errorf("missing %q in repair feedback: %v", detail, err)
 		}
