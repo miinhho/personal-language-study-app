@@ -9,7 +9,10 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -21,28 +24,30 @@ import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.room.Room
+import androidx.room.RoomDatabase
 import androidx.room.withTransaction
 import io.github.miinhho.study.data.StudyDatabase
 import io.github.miinhho.study.data.StudyRepository
-import io.github.miinhho.study.model.Folder
 import io.github.miinhho.study.model.GenerationSettings
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.Source
-import io.github.miinhho.study.model.StudyState
 import io.github.miinhho.study.model.ThemeMode
 import io.github.miinhho.study.model.Usage
-import io.github.miinhho.study.ui.SearchScreen
-import io.github.miinhho.study.ui.SettingsScreen
+import io.github.miinhho.study.settings.SettingsScreen
+import io.github.miinhho.study.settings.SettingsUiState
 import io.github.miinhho.study.ui.StudyTheme
 import java.io.File
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.Executor
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -54,6 +59,37 @@ import org.robolectric.annotation.Config
 @Config(application = Application::class, sdk = [35])
 class NavigationTest {
     @get:Rule val ui = createComposeRule()
+
+    private fun awaitText(label: String) {
+        ui.waitUntil(10_000) { ui.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun awaitDescription(label: String) {
+        ui.waitUntil(10_000) { ui.onAllNodesWithContentDescription(label).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private class Library(val context: Application, val db: StudyDatabase) {
+        val repo = StudyRepository(db)
+        val model = StudyViewModel(context, repo)
+    }
+
+    private fun withLibrary(queryCallback: RoomDatabase.QueryCallback? = null, test: Library.() -> Unit) {
+        val context = RuntimeEnvironment.getApplication()
+        val builder = Room.inMemoryDatabaseBuilder(context, StudyDatabase::class.java)
+        if (queryCallback != null) builder.setQueryCallback(queryCallback, Executor { it.run() })
+        val library = Library(context, builder.build())
+        try {
+            library.test()
+        } finally {
+            library.model.viewModelScope.cancel()
+            library.db.close()
+        }
+    }
+
+    private fun start(model: StudyViewModel, lang: String = "en") {
+        ui.setContent { StudyTheme(lang) { StudyApp(lang, false, model) {} } }
+        awaitText("전체 탐색")
+    }
 
     @Test
     fun incompatibleDatabaseShowsPreservationGuidanceInsteadOfAnEmptyLibrary() {
@@ -80,58 +116,135 @@ class NavigationTest {
     }
 
     @Test
-    fun practiceSearchOpensTheMatchingLine() {
-        val context = RuntimeEnvironment.getApplication()
-        val db = Room.inMemoryDatabaseBuilder(context, StudyDatabase::class.java).build()
-        val repo = StudyRepository(db)
-        val model = StudyViewModel(context, repo)
+    fun practiceSearchOpensTheMatchingLine() = withLibrary {
         val practice = Json.decodeFromString<Practice>(File("../../contracts/practice-ja.json").readText())
-        try {
-            val state = runBlocking {
-                repo.receive(practice)
-                repo.observe("ja").first()
-            }
-            ui.setContent { StudyTheme("ja") { StudyApp(state, model) {} } }
-            ui.onNodeWithContentDescription("검색").performClick()
-            ui.onNode(hasSetTextAction()).performTextInput("急ぐ")
-            ui.onNodeWithText(practice.title).performClick()
-            ui.onNodeWithContentDescription("전체 2문장 중 2번째 문장").assertExists()
-            ui.onNodeWithText(practice.lines[1].text).assertExists()
-        } finally {
-            model.viewModelScope.cancel()
-            db.close()
+        runBlocking { repo.receive(practice) }
+        start(model, "ja")
+        ui.onNodeWithContentDescription("검색").performClick()
+        ui.onNode(hasSetTextAction()).performTextInput("急ぐ")
+        ui.waitUntil(5_000) {
+            ui.onAllNodesWithText(practice.lines[1].text, substring = true).fetchSemanticsNodes().isNotEmpty()
         }
+        ui.onNodeWithText(practice.title).performClick()
+        awaitDescription("전체 2문장 중 2번째 문장")
+        ui.onNodeWithText(practice.lines[1].text).assertExists()
     }
 
     @Test
-    fun clearingBookSearchRestoresTheCollection() {
-        val state = StudyState(folders = listOf(Folder("greetings", "첫인사")))
-        ui.setContent { StudyTheme("en") { SearchScreen(state, true, {}, { _, _ -> }, {}, {}, {}) } }
-        ui.onNodeWithText("첫인사").assertExists()
+    fun clearingBookSearchRestoresTheCollection() = withLibrary {
+        runBlocking { repo.createFolder("en", "첫인사") }
+        start(model)
+        ui.onNodeWithText("단어장").performClick()
+        awaitText("전체 표현")
+        ui.onNodeWithContentDescription("검색").performClick()
+        awaitText("첫인사")
         ui.onNode(hasSetTextAction()).performTextInput("기차")
-        ui.onNodeWithText("검색 결과가 없어요.").assertExists()
+        awaitText("검색 결과가 없어요.")
         ui.onNodeWithContentDescription("검색어 지우기").performClick()
         ui.onNodeWithContentDescription("검색어 지우기").assertDoesNotExist()
-        ui.onNodeWithText("첫인사").assertExists()
+        awaitText("첫인사")
     }
 
     @Test
-    fun historyShortcutAlwaysStartsOnSeenTab() {
-        val context = RuntimeEnvironment.getApplication()
-        val db = Room.inMemoryDatabaseBuilder(context, StudyDatabase::class.java).build()
-        val model = StudyViewModel(context, StudyRepository(db))
-        try {
-            ui.setContent { StudyTheme("en") { StudyApp(StudyState(), model) {} } }
-            ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("학습 기록"))
-            ui.onNodeWithText("학습 기록").performScrollTo().performClick()
-            ui.onNodeWithText("저장함").performClick().assertIsSelected()
-            ui.onNodeWithContentDescription("뒤로").performClick()
-            ui.onNodeWithText("학습 기록").performScrollTo().performClick()
-            ui.onNodeWithText("본 실습").assertIsSelected()
-        } finally {
-            model.viewModelScope.cancel()
-            db.close()
+    fun restoringSearchAndRepeatingBackDoesNotPopTheUnderlyingBrowser() = withLibrary {
+        val restore = StateRestorationTester(ui)
+        restore.setContent { StudyTheme("en") { StudyApp("en", false, model) {} } }
+        awaitText("전체 탐색")
+        ui.onNodeWithText("전체 탐색").performClick()
+        awaitText("본 실습")
+        ui.onNodeWithContentDescription("검색").performClick()
+        ui.onNode(hasSetTextAction()).performTextInput("hello")
+        restore.emulateSavedInstanceStateRestore()
+        ui.onNodeWithText("hello").assertExists()
+        val back = requireNotNull(
+            ui.onNodeWithContentDescription("뒤로").fetchSemanticsNode().config[SemanticsActions.OnClick].action,
+        )
+        ui.runOnIdle { back(); back() }
+        awaitText("본 실습")
+        ui.onNodeWithContentDescription("뒤로").performClick()
+        awaitText("전체 탐색")
+    }
+
+    @Test
+    fun practiceRoundTrips() {
+        val reads = ConcurrentLinkedQueue<String>()
+        val tables = Regex("(?i)\\b(practices|progress|generation_settings|words|events|folders)\\b")
+        val callback = RoomDatabase.QueryCallback { query, _ ->
+            val sql = query.trim().replace(Regex("\\s+"), " ")
+            if (sql.startsWith("SELECT", true) && tables.containsMatchIn(sql)) reads.add(sql)
         }
+        withLibrary(callback) {
+            val lines = listOf(
+                Line(false, "Wait here.", "여기서 기다려.", listOf(Usage(0, 4, "Wait", "wait", "pause", "기다리다"))),
+                Line(true, "OK.", "응.", emptyList()),
+            )
+            runBlocking {
+                repeat(12) { i ->
+                    repo.receive(Practice("trip$i", "en", "외출 $i", "일상", "역 앞", i.toLong() + 1, lines))
+                }
+            }
+            reads.clear()
+            NavigationTrace().use { trace ->
+                fun checkpoint(step: String, expected: Int) {
+                    ui.waitForIdle()
+                    val calls = trace.drain()
+                    println("$step SQL=${reads.size} compose=$calls")
+                    if (step == "typed") {
+                        assertTrue(calls.toString(), "SearchField" in calls)
+                        assertTrue(calls.toString(), "SearchScreen" !in calls && "TopBar" !in calls)
+                    }
+                    assertEquals("$step $reads", expected, reads.size)
+                    reads.clear()
+                }
+                start(model, "en")
+                awaitText("외출 11")
+                checkpoint("home", 3)
+                repeat(2) { round ->
+                    ui.onNodeWithContentDescription("설정").performClick()
+                    awaitText("영어 · 하루 목표 3편")
+                    checkpoint("settings", if (round == 0) 2 else 0)
+                    ui.onNodeWithContentDescription("뒤로").performClick()
+                    awaitText("외출 11")
+                    checkpoint("home from settings", 0)
+                    ui.onNodeWithContentDescription("검색").performClick()
+                    awaitText("Wait here.")
+                    checkpoint("search", 0)
+                    ui.onNode(hasSetTextAction()).performTextInput("외출 11")
+                    ui.waitUntil(10_000) { ui.onAllNodesWithText("Wait here.").fetchSemanticsNodes().size == 1 }
+                    checkpoint("typed", 0)
+                    ui.onNodeWithContentDescription("뒤로").performClick()
+                    awaitText("외출 11")
+                    checkpoint("home from search", 0)
+                }
+                // A hidden home should invalidate without executing its query. The
+                // settings count confirms Room has delivered the progress change.
+                ui.onNodeWithContentDescription("설정").performClick()
+                awaitText("이 기기의 새 실습 12편")
+                ui.waitForIdle()
+                runBlocking { repo.open("trip11", null) }
+                awaitText("이 기기의 새 실습 11편")
+                assertTrue(reads.toString(), reads.none { it.contains("FROM progress p JOIN") })
+                ui.onNodeWithContentDescription("뒤로").performClick()
+                ui.waitUntil(10_000) { ui.onAllNodesWithText("외출 11").fetchSemanticsNodes().isEmpty() }
+                awaitText("외출 10")
+                assertEquals(reads.toString(), 1, reads.count { it.contains("FROM progress p JOIN") })
+            }
+        }
+    }
+
+    @Test
+    fun historyShortcutAlwaysStartsOnSeenTab() = withLibrary {
+        start(model)
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("학습 기록"))
+        ui.onNodeWithText("학습 기록").performScrollTo().performClick()
+        awaitText("저장함")
+        ui.onNodeWithText("저장함").performClick().assertIsSelected()
+        ui.onNodeWithContentDescription("뒤로").performClick()
+        awaitText("전체 탐색")
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("학습 기록"))
+        ui.onNodeWithText("학습 기록").performScrollTo().performClick()
+        awaitText("본 실습")
+        ui.onNodeWithText("본 실습").assertIsSelected()
     }
 
     @Test
@@ -139,198 +252,205 @@ class NavigationTest {
         val uid = mutableStateOf<String?>(null)
         ui.setContent {
             StudyTheme("en") {
-                SettingsScreen(StudyState(), "로그인", {}, {}, { _, _ -> }, { uid.value = "local-test-owner" }, uid.value)
+                SettingsScreen(SettingsUiState(), "로그인", {}, {}, { _, _ -> }, { uid.value = "local-test-owner" }, uid.value)
             }
         }
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("동기화"))
         ui.onNodeWithText("local-test-owner").assertDoesNotExist()
         ui.onNodeWithText("동기화").performScrollTo().performClick()
-        ui.onNodeWithText("local-test-owner").assertExists()
+        ui.onNodeWithText("local-test-owner").performScrollTo().assertIsDisplayed()
     }
 
     @Test
-    fun resendingDefaultsFromSettingsEnqueuesOnlyTheChosenLanguage() {
-        val context = RuntimeEnvironment.getApplication()
-        val db = Room.inMemoryDatabaseBuilder(context, StudyDatabase::class.java).build()
-        val repo = StudyRepository(db)
-        val model = StudyViewModel(context, repo)
-        try {
-            ui.setContent { StudyTheme("en") { StudyApp(StudyState(), model) {} } }
-            ui.onNodeWithContentDescription("설정").performClick()
-            ui.onNodeWithText("일본어 · 하루 목표 3편").performScrollTo().performClick()
-            ui.onNodeWithText("다시 보내기").assertIsDisplayed().performClick()
-            ui.waitForIdle()
-            val event = runBlocking { db.withTransaction { repo.pending().single() } }
-            assertEquals("generation", event.kind)
-            assertEquals("ja", event.lang)
-            assertEquals(GenerationSettings(3, 21), event.generation)
-        } finally {
-            model.viewModelScope.cancel()
-            db.close()
+    fun settingsOnlyReadsGenerationAndUnreadDataAfterLeavingBooks() {
+        val reads = ConcurrentLinkedQueue<String>()
+        val tables = Regex("""(?i)\b(?:from|join)\s+[`"]?([a-z_]+)""")
+        val callback = RoomDatabase.QueryCallback { sql, _ ->
+            tables.findAll(sql).forEach { reads.add(it.groupValues[1].lowercase()) }
         }
-    }
+        withLibrary(callback) {
+            start(model)
+            assertTrue(reads.toString(), "practices" in reads)
+            val unrelated = setOf("words", "folders", "memberships", "memories", "sources", "events")
+            assertTrue(reads.toString(), reads.none { it in unrelated || it == "generation_settings" })
 
-    @Test
-    fun hardRatingFromReviewReachesTheCollectedWord() {
-        val context = RuntimeEnvironment.getApplication()
-        val db = Room.inMemoryDatabaseBuilder(context, StudyDatabase::class.java).build()
-        val repo = StudyRepository(db)
-        val model = StudyViewModel(context, repo)
-        try {
-            val practice = Json.decodeFromString<Practice>(File("../../contracts/practice.json").readText())
-            val state = runBlocking {
-                repo.receive(practice)
-                repo.collect(Source(practice.id, 0, practice.lines.first().uses.single()))
-                repo.observe("en").first()
-            }
-            ui.setContent { StudyTheme("en") { StudyApp(state, model) {} } }
             ui.onNodeWithText("단어장").performClick()
-            ui.onNodeWithContentDescription("복습 1개").performClick()
-            ui.onNodeWithText("정답 보기").performClick()
-            ui.onNodeWithText("어려움").performClick()
+            awaitText("전체 표현")
+            assertTrue(reads.toString(), "words" in reads && "folders" in reads)
+            reads.clear()
+            ui.onNodeWithContentDescription("설정").performClick()
+            awaitText("영어 · 하루 목표 3편")
             ui.waitForIdle()
-            val saved = runBlocking { db.withTransaction { db.study().memory(state.words.single().id) } }
-            assertEquals(2, saved?.rating)
-        } finally {
-            model.viewModelScope.cancel()
-            db.close()
+            assertTrue(reads.toString(), "generation_settings" in reads && "practices" in reads)
+            assertTrue(reads.toString(), reads.none { it in unrelated })
+
+            // Invalidate both the previous screen and the active screen, then wait for
+            // the visible setting to update before checking for leaked subscriptions.
+            reads.clear()
+            runBlocking {
+                repo.createFolder("en", "출퇴근")
+                repo.changeGeneration("en") { copy(daily = 4) }
+            }
+            awaitText("영어 · 하루 목표 4편")
+            assertTrue(reads.toString(), reads.none { it in unrelated })
+            ui.onNodeWithContentDescription("뒤로").performClick()
+            awaitText("전체 표현")
+            ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("출퇴근"))
+            ui.onNodeWithText("출퇴근").assertIsDisplayed()
         }
     }
 
     @Test
-    fun sourceLinkRestoresTheCursorUntilExplicitlyOpenedAgain() {
-        val context = RuntimeEnvironment.getApplication()
-        val db = Room.inMemoryDatabaseBuilder(context, StudyDatabase::class.java).build()
-        val repo = StudyRepository(db)
-        val model = StudyViewModel(context, repo)
+    fun resendingDefaultsFromSettingsEnqueuesOnlyTheChosenLanguage() = withLibrary {
+        start(model)
+        ui.onNodeWithContentDescription("설정").performClick()
+        awaitText("일본어 · 하루 목표 3편")
+        ui.onNodeWithText("일본어 · 하루 목표 3편").performScrollTo().performClick()
+        ui.onNodeWithText("다시 보내기").assertIsDisplayed().performClick()
+        ui.waitUntil(10_000) { runBlocking { repo.pending().isNotEmpty() } }
+        val event = runBlocking { repo.pending().single() }
+        assertEquals("generation", event.kind)
+        assertEquals("ja", event.lang)
+        assertEquals(GenerationSettings(3, 21), event.generation)
+    }
+
+    @Test
+    fun hardRatingFromReviewReachesTheCollectedWord() = withLibrary {
+        val practice = Json.decodeFromString<Practice>(File("../../contracts/practice.json").readText())
+        val wordId = runBlocking {
+            repo.receive(practice)
+            repo.collect(Source(practice.id, 0, practice.lines.first().uses.single()))
+        }
+        start(model)
+        ui.onNodeWithText("단어장").performClick()
+        awaitDescription("복습 1개")
+        ui.onNodeWithContentDescription("복습 1개").performClick()
+        awaitText("정답 보기")
+        ui.onNodeWithText("정답 보기").performClick()
+        awaitText("어려움")
+        ui.onNodeWithText("어려움").performClick()
+        ui.waitUntil(10_000) { runBlocking { db.study().memory(wordId)?.rating == 2 } }
+    }
+
+    @Test
+    fun sourceLinkRestoresTheCursorUntilExplicitlyOpenedAgain() = withLibrary {
         val use = Usage(0, 4, "Wait", "wait", "pause", "기다리다")
         val line = Line(false, "Wait here.", "여기서 기다려.", listOf(use))
         val practice = Practice("p", "en", "약속", "일상", "역 앞", 1, listOf(line, Line(true, "OK.", "알았어.", emptyList())))
         fun storedLine() = runBlocking { db.withTransaction { db.study().progress(practice.id)?.line } }
-        try {
-            val state = runBlocking {
-                repo.receive(practice)
-                repo.collect(Source(practice.id, 0, use))
-                repo.open(practice.id, 1)
-                repo.observe("en").first()
-            }
-            ui.setContent { StudyTheme(state.lang) { StudyApp(state, model) {} } }
-            ui.onNodeWithText("단어장").performClick()
-            ui.onNodeWithContentDescription("복습 1개").performClick()
-            ui.onNodeWithText("정답 보기").performClick()
-            ui.onNodeWithText("원문 보기").performScrollTo().performClick()
-            ui.onNodeWithContentDescription("전체 2문장 중 1번째 문장").assertExists()
-            assertEquals(0, storedLine())
-            ui.onNodeWithContentDescription("다음 문장").performClick()
-            ui.onNodeWithContentDescription("학습 설정").performClick()
-            ui.onNodeWithContentDescription("뒤로").performClick()
-            ui.onNodeWithContentDescription("전체 2문장 중 2번째 문장").assertExists()
-            assertEquals(1, storedLine())
-            ui.onNodeWithContentDescription("재생").assertExists()
-            ui.onNodeWithText(line.text).performSemanticsAction(SemanticsActions.SetSelection) { it(0, 4, true) }
-            ui.onNodeWithText("저장한 표현 보기").performClick()
-            ui.onNodeWithText("원래 대화 보기").performScrollTo().performClick()
-            ui.onNodeWithContentDescription("전체 2문장 중 1번째 문장").assertExists()
-            assertEquals(0, storedLine())
-            ui.onNodeWithContentDescription("뒤로").performClick()
-            ui.onNodeWithText("원문 보기").assertExists()
-        } finally {
-            model.viewModelScope.cancel()
-            db.close()
+        runBlocking {
+            repo.receive(practice)
+            repo.collect(Source(practice.id, 0, use))
+            repo.open(practice.id, 1)
         }
+        start(model)
+        ui.onNodeWithText("단어장").performClick()
+        awaitDescription("복습 1개")
+        ui.onNodeWithContentDescription("복습 1개").performClick()
+        awaitText("정답 보기")
+        ui.onNodeWithText("정답 보기").performClick()
+        awaitText("원문 보기")
+        ui.onNodeWithText("원문 보기").performScrollTo().performClick()
+        awaitDescription("전체 2문장 중 1번째 문장")
+        ui.waitUntil(10_000) { storedLine() == 0 }
+        ui.onNodeWithContentDescription("다음 문장").performClick()
+        ui.onNodeWithContentDescription("학습 설정").performClick()
+        awaitText("시스템")
+        ui.onNodeWithContentDescription("뒤로").performClick()
+        awaitDescription("전체 2문장 중 2번째 문장")
+        ui.waitUntil(10_000) { storedLine() == 1 }
+        ui.onNodeWithContentDescription("재생").assertExists()
+        ui.onNodeWithText(line.text).performSemanticsAction(SemanticsActions.SetSelection) { it(0, 4, true) }
+        awaitText("저장한 표현 보기")
+        ui.onNodeWithText("저장한 표현 보기").performClick()
+        awaitText("원래 대화 보기")
+        ui.onNodeWithText("원래 대화 보기").performScrollTo().performClick()
+        awaitDescription("전체 2문장 중 1번째 문장")
+        ui.waitUntil(10_000) { storedLine() == 0 }
+        ui.onNodeWithContentDescription("뒤로").performClick()
+        awaitText("원문 보기")
+        ui.onNodeWithText("원문 보기").assertExists()
     }
 
     @Test
-    fun recoveredLanguageLeavesTheFallbackDialogueAndShowsItsOwnHome() {
-        val context = RuntimeEnvironment.getApplication()
-        val db = Room.inMemoryDatabaseBuilder(context, StudyDatabase::class.java).build()
-        val repo = StudyRepository(db)
-        val model = StudyViewModel(context, repo)
+    fun recoveredLanguageLeavesTheFallbackDialogueAndShowsItsOwnHome() = withLibrary {
         val english = Json.decodeFromString<Practice>(File("../../contracts/practice.json").readText())
-        try {
-            runBlocking { repo.receive(english) }
-            val state = mutableStateOf(StudyState(lang = "en", practices = listOf(english)))
-            ui.setContent { StudyTheme(state.value.lang) { StudyApp(state.value, model) {} } }
-            ui.onNodeWithContentDescription("검색").performClick()
-            ui.onNodeWithText(english.title).performClick()
-            ui.onNodeWithText(english.lines.first().text).assertExists()
+        runBlocking { repo.receive(english) }
+        val lang = mutableStateOf("en")
+        ui.setContent { StudyTheme(lang.value) { StudyApp(lang.value, false, model) {} } }
+        awaitText("전체 탐색")
+        ui.onNodeWithContentDescription("검색").performClick()
+        awaitText(english.title)
+        ui.onNodeWithText(english.title).performClick()
+        awaitDescription("다음 문장")
+        ui.onNodeWithText(english.lines.first().text).assertExists()
 
-            ui.runOnIdle { state.value = StudyState(lang = "ja") }
-            ui.onNodeWithText("JA").assertIsSelected()
-            ui.onNodeWithText("전체 탐색").assertExists()
+        ui.runOnIdle { lang.value = "ja" }
+        awaitText("전체 탐색")
+        ui.onNodeWithText("JA").assertIsSelected()
+    }
+
+    @Test
+    fun themeAppliesToBothLanguagesAfterRestart() = withLibrary {
+        ui.setContent { StudyRoot(model) {} }
+        awaitText("전체 탐색")
+        ui.onNodeWithContentDescription("설정").performClick()
+        awaitText("시스템")
+        ui.onNodeWithText("시스템").assertIsSelected()
+        ui.onNodeWithText("다크").performClick()
+        ui.waitUntil(10_000) { ui.runOnIdle { model.state.value?.theme == ThemeMode.DARK } }
+        ui.waitUntil(10_000) {
+            ui.onAllNodes(hasText("다크") and isSelected()).fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onNodeWithContentDescription("뒤로").performClick()
+        awaitText("전체 탐색")
+        ui.onNodeWithText("JA").performClick()
+        ui.waitUntil(10_000) { ui.runOnIdle { model.state.value?.lang == "ja" } }
+        val restored = StudyViewModel(context, repo)
+        try {
+            val observation = restored.state.launchIn(restored.viewModelScope)
+            ui.waitUntil(10_000) { ui.runOnIdle { restored.state.value != null } }
+            val state = checkNotNull(restored.state.value)
+            observation.cancel()
+            assertEquals("ja", state.lang)
+            assertEquals(ThemeMode.DARK, state.theme)
         } finally {
-            model.viewModelScope.cancel()
-            db.close()
+            restored.viewModelScope.cancel()
         }
     }
 
     @Test
-    fun themeAppliesToBothLanguagesAfterRestart() {
-        val context = RuntimeEnvironment.getApplication()
-        val db = Room.inMemoryDatabaseBuilder(context, StudyDatabase::class.java).build()
-        val repo = StudyRepository(db)
-        val model = StudyViewModel(context, repo)
-        try {
-            ui.setContent { StudyRoot(model) {} }
-            ui.waitUntil(10_000) { ui.runOnIdle { model.state.value != null } }
-            ui.onNodeWithContentDescription("설정").performClick()
-            ui.onNodeWithText("시스템").assertIsSelected()
-            ui.onNodeWithText("다크").performClick()
-            ui.waitUntil(10_000) { ui.runOnIdle { model.state.value?.theme == ThemeMode.DARK } }
-            ui.onNodeWithText("다크").assertIsSelected()
-            ui.onNodeWithContentDescription("뒤로").performClick()
-            ui.onNodeWithText("JA").performClick()
-            ui.waitUntil(10_000) { ui.runOnIdle { model.state.value?.lang == "ja" } }
-            val restored = StudyViewModel(context, repo)
-            try {
-                val observation = restored.state.launchIn(restored.viewModelScope)
-                ui.waitUntil(10_000) { ui.runOnIdle { restored.state.value != null } }
-                val state = checkNotNull(restored.state.value)
-                observation.cancel()
-                org.junit.Assert.assertEquals("ja", state.lang)
-                org.junit.Assert.assertEquals(ThemeMode.DARK, state.theme)
-            } finally {
-                restored.viewModelScope.cancel()
-            }
-        } finally {
-            model.viewModelScope.cancel()
-            db.close()
-        }
-    }
-
-    @Test
-    fun languageSwitchKeepsTabAndOpensOnlyTheChosenPractice() {
-        val context = RuntimeEnvironment.getApplication()
-        val db = Room.inMemoryDatabaseBuilder(context, StudyDatabase::class.java).build()
-        val repo = StudyRepository(db)
-        val model = StudyViewModel(context, repo)
+    fun languageSwitchKeepsTabAndOpensOnlyTheChosenPractice() = withLibrary {
         val p = Json.decodeFromString<Practice>(File("../../contracts/practice-ja.json").readText())
         runBlocking { repo.receive(p) }
         ui.setContent {
             val state by model.state.collectAsStateWithLifecycle()
-            state?.let { StudyTheme(it.lang) { StudyApp(it, model) {} } }
+            state?.let { StudyTheme(it.lang) { StudyApp(it.lang, it.reduceMotion, model) {} } }
         }
-        ui.waitUntil(10_000) { ui.onAllNodesWithText("전체 탐색").fetchSemanticsNodes().isNotEmpty() }
+        awaitText("전체 탐색")
         ui.runOnIdle {
             model.change("en") { copy(translation = false) }
             model.change("en") { copy(speed = nextSpeed()) }
         }
         ui.waitUntil(10_000) {
-            ui.runOnIdle { model.state.value?.settings == Settings(translation = false, speed = 1.2f) }
+            ui.runOnIdle { runBlocking { model.settingsFor("en").first() } == Settings(translation = false, speed = 1.2f) }
         }
         ui.onNodeWithText("단어장").performClick()
+        awaitText("전체 표현")
         ui.onNodeWithText("JA").performClick()
         ui.waitUntil(10_000) { ui.runOnIdle { model.state.value?.lang == "ja" } }
+        awaitText("전체 표현")
         ui.onNodeWithText("JA").assertIsSelected()
-        org.junit.Assert.assertEquals(Settings(), model.state.value?.settings)
-        ui.onNodeWithText("전체 표현").assertExists()
+        assertEquals(Settings(), runBlocking { model.settingsFor("ja").first() })
         ui.onNodeWithText("실습").performClick()
+        awaitText("전체 탐색")
         ui.onNodeWithContentDescription("검색").performClick()
+        awaitText(p.title)
         ui.onNodeWithText(p.title).performClick()
+        awaitDescription("다음 문장")
         ui.onNodeWithText("🚆 間に合う？").assertExists()
-        ui.waitUntil(10_000) { ui.runOnIdle { model.state.value?.progress?.get(p.id)?.firstAt != null } }
+        ui.waitUntil(10_000) { runBlocking { repo.queries.progress("ja").first()[p.id]?.firstAt != null } }
         ui.onNodeWithContentDescription("뒤로").performClick()
-        ui.onNodeWithText("검색").assertExists()
-        model.viewModelScope.cancel()
-        db.close()
+        awaitText("검색")
     }
 }

@@ -6,11 +6,11 @@ import androidx.room.Room
 import io.github.miinhho.study.chat.wholeLine
 import io.github.miinhho.study.model.Fsrs
 import io.github.miinhho.study.model.Event
+import io.github.miinhho.study.model.GenerationSettings
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Memory
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Source
-import io.github.miinhho.study.model.StudyState
 import io.github.miinhho.study.model.Usage
 import java.io.File
 import kotlinx.coroutines.flow.first
@@ -57,7 +57,84 @@ class StudyRepositoryTest {
     @After
     fun close() = db.close()
 
-    private suspend fun state() = repository.observe("ja").first()
+    private val queries get() = repository.queries
+
+    private suspend fun progress() = requireNotNull(queries.progressForPractice("ja", practice.id).first())
+
+    @Test
+    fun listLabelsKeepTheOriginalOccurrenceAndLimitFolderRowsByIdentity() = runBlocking {
+        val dao = db.study()
+        dao.insert(PracticeRow("first", "ja", 1, "{}"))
+        dao.insert(PracticeRow("next", "ja", 2, "{}"))
+        dao.insert(WordRow("a", "ja", usage.lemma, usage.sense, usage.meaning, 10, "2026-12-25"))
+        dao.insert(WordRow("b", "ja", usage.lemma, "another", "다른 뜻", 20, "2026-12-26"))
+        dao.addSource(SourceRow("a", "first", 1, usage))
+        dao.addSource(SourceRow("a", "next", 0, usage.copy(surface = "向かった")))
+        dao.create(FolderRow("f", "ja", "회화"))
+        dao.insert(MembershipRow("f", "a"))
+        val all = queries.wordLabels("ja").first()
+        assertEquals(listOf("b", "a"), all.map { it.id })
+        assertNull(all.first().original)
+        assertEquals(usage, all.last().original)
+        assertEquals(listOf(all.last()), queries.wordLabels("ja", "f").first())
+        assertEquals(listOf("a"), queries.wordSummaries("ja", "f").first().map { it.id })
+        assertTrue(queries.wordLabels("en", "f").first().isEmpty())
+        dao.remove("f", "a")
+        assertTrue(queries.wordLabels("ja", "f").first().isEmpty())
+    }
+
+    @Test
+    fun chatAndSettingsCanOpenWithoutReadingOtherDialoguesOrHistory() = runBlocking {
+        repository.receive(practice)
+        repository.open(practice.id)
+        // The catalog and history cannot be decoded. The selected dialogue and
+        // unread counts should still work because neither consumes those payloads.
+        db.study().insert(PracticeRow("damaged", "ja", 20, "{"))
+        db.study().insert(EventRow("damaged", "ja", "open", 20, "{"))
+        assertEquals(practice, queries.practice("ja", practice.id).first())
+        assertNotNull(queries.progressForPractice("ja", practice.id).first()?.firstAt)
+        assertNull(queries.practice("en", practice.id).first())
+        assertNull(queries.progressForPractice("en", practice.id).first())
+        assertEquals(mapOf("ja" to 1), queries.unreadCounts().first())
+        assertEquals(emptyMap<String, GenerationSettings>(), queries.generationSettings().first())
+    }
+
+    @Test
+    fun selectedProgressIgnoresOtherDialoguesAndResumesAtThePersistedPosition() = runBlocking {
+        repository.receive(practice)
+        repository.receive(practice.copy(id = "other"))
+        val positions = repository.queries.progressForPractice("ja", practice.id)
+        val updates = positions.produceIn(this)
+        try {
+            assertNull(withTimeout(10_000) { updates.receive() })
+            repository.open("other")
+            repository.position(practice.id, 0, 2)
+            assertEquals(2, withTimeout(10_000) { updates.receive() }?.offset)
+        } finally {
+            updates.cancel()
+        }
+        repository.position(practice.id, 1, 0)
+        assertEquals(1, positions.first()?.line)
+    }
+
+    @Test
+    fun wordLookupsAndBookSummaryTrackTheSameCollectionAndReviewSchedule() = runBlocking {
+        repository.receive(practice)
+        val selection = queries.word("ja", usage.lemma, usage.sense)
+        assertNull(selection.first())
+        val source = Source(practice.id, 0, usage)
+        val id = repository.collect(source)
+        val word = requireNotNull(selection.first())
+        assertEquals(source, word.original)
+        assertEquals(word, queries.wordById("ja", id).first())
+        assertNull(queries.wordById("en", id).first())
+        assertNull(queries.word("ja", usage.lemma, "different").first())
+        assertEquals(WordSummary(id, word.day, word.collectedAt), queries.wordSummaries("ja").first().single())
+        repository.grade(id, 3)
+        val graded = requireNotNull(selection.first()?.memory)
+        assertTrue(graded.due > word.collectedAt)
+        assertEquals(graded.due, queries.wordSummaries("ja").first().single().reviewAt)
+    }
 
     @Test
     fun collectionOrderSurvivesReloadWhenPracticeIdsSortInReverse() = runBlocking {
@@ -69,7 +146,7 @@ class StudyRepositoryTest {
         }
         val first = collect("z", "乗りたい", "타고 싶다")
         val later = collect("a", "乗った", "탔다")
-        val word = StudyRepository(db).observe("ja").first().words.single()
+        val word = StudyRepository(db).queries.words("ja").first().single()
         assertEquals("乗る", word.lemma)
         assertEquals(first.usage.meaning, word.meaning)
         assertEquals(listOf(first, later), word.sources)
@@ -97,41 +174,65 @@ class StudyRepositoryTest {
     }
 
     @Test
+    fun resubscribingReusesDecodedRowsAndIncludesOfflineArrivalsOnlyInTheirLanguage() = runBlocking {
+        repository.receive(practice)
+        repository.open(practice.id)
+        val catalog = queries.practices("ja").first()
+        val history = queries.events("ja").first()
+        repository.receive(practice.copy(id = "english", lang = "en"))
+        repository.open("english")
+        assertSame(catalog, queries.practices("ja").first())
+        assertSame(history, queries.events("ja").first())
+        assertEquals("english", queries.practices("en").first().single().id)
+        assertEquals("english", queries.events("en").first().single().practiceId)
+
+        repository.receive(practice.copy(id = "late", createdAt = 1))
+        repository.open("late")
+        val resumed = queries.practices("ja").first()
+        assertEquals(listOf("station", "late"), resumed.map { it.id })
+        assertSame(catalog.single(), resumed.first())
+        assertSame(history.single(), queries.events("ja").first().last())
+    }
+
+    @Test
     fun liveSnapshotsIncludeLateAndTiedArrivalsWithoutDecodingPastRows() = runBlocking {
-        val snapshots = repository.observe("ja").produceIn(this)
-        suspend fun await(matches: (StudyState) -> Boolean) = withTimeout(10_000L) {
-            snapshots.receiveAsFlow().first(matches)
-        }
+        val catalog = queries.practices("ja").produceIn(this)
+        val history = queries.events("ja").produceIn(this)
         try {
-            val empty = await { true }
-            assertTrue(empty.events.isEmpty() && empty.practices.isEmpty())
-            repository.receive(practice)
-            repository.open(practice.id)
-            val first = await { it.practices.size == 1 && it.events.size == 1 }
-            val opening = first.events.single()
-            repository.position(practice.id, 0, 2)
-            val playback = await { it.progress[practice.id]?.offset == 2 }
-            assertSame(first.events, playback.events)
-            repository.receive(practice.copy(id = "late", createdAt = 1))
-            repository.receive(practice.copy(id = "tie"))
-            for (event in listOf(
-                opening.copy(id = "older", at = opening.at - 1),
-                opening.copy(id = "english", lang = "en"),
-                opening.copy(id = "tied"),
-            )) {
-                db.study().insert(EventRow(event.id, event.lang, event.kind, event.at, Json.encodeToString(event)))
+            withTimeout(10_000L) {
+                assertTrue(catalog.receive().isEmpty())
+                assertTrue(history.receive().isEmpty())
+                repository.receive(practice)
+                repository.open(practice.id)
+                val initialPractice = catalog.receive().single()
+                val initialHistory = history.receive()
+                val opening = initialHistory.single()
+                repository.position(practice.id, 0, 2)
+                assertEquals(2, progress().offset)
+                assertSame(initialHistory, queries.events("ja").first())
+                repository.receive(practice.copy(id = "late", createdAt = 1))
+                repository.receive(practice.copy(id = "tie"))
+                for (event in listOf(
+                    opening.copy(id = "older", at = opening.at - 1),
+                    opening.copy(id = "english", lang = "en"),
+                    opening.copy(id = "tied"),
+                )) {
+                    db.study().insert(EventRow(event.id, event.lang, event.kind, event.at, Json.encodeToString(event)))
+                }
+                val updatedCatalog = catalog.receiveAsFlow().first { it.size == 3 }
+                val updatedHistory = history.receiveAsFlow().first { it.size == 3 }
+                assertEquals(listOf("tie", "station", "late"), updatedCatalog.map { it.id })
+                assertEquals(listOf("tied", opening.id, "older"), updatedHistory.map { it.id })
+                assertSame(initialPractice, updatedCatalog[1])
+                assertSame(opening, updatedHistory[1])
+                assertEquals(listOf(opening), initialHistory)
+                val restarted = StudyRepository(db).queries
+                assertEquals(updatedHistory, restarted.events("ja").first())
+                assertEquals(updatedCatalog, restarted.practices("ja").first())
             }
-            val result = await { it.practices.size == 3 && it.events.size == 3 }
-            assertEquals(listOf("tie", "station", "late"), result.practices.map { it.id })
-            assertEquals(listOf("tied", opening.id, "older"), result.events.map { it.id })
-            assertSame(first.practices.single(), result.practices[1])
-            assertSame(opening, result.events[1])
-            assertEquals(listOf(opening), first.events)
-            val restarted = state()
-            assertEquals(result.events, restarted.events)
-            assertEquals(result.practices, restarted.practices)
         } finally {
-            snapshots.cancel()
+            catalog.cancel()
+            history.cancel()
         }
     }
 
@@ -140,7 +241,7 @@ class StudyRepositoryTest {
         for (name in listOf("practice.json", "practice-ja.json")) {
             val input = Json.decodeFromString<Practice>(File("../../contracts/$name").readText())
             repository.receive(input)
-            val stored = repository.observe(input.lang).first().practices.single { it.id == input.id }
+            val stored = requireNotNull(queries.practice(input.lang, input.id).first())
             assertEquals(input, stored)
             val line = stored.lines.indexOfFirst { it.uses.isNotEmpty() }
             val usage = stored.lines[line].uses.first()
@@ -171,26 +272,25 @@ class StudyRepositoryTest {
         repository.receive(practice)
         repository.receive(practice)
         assertTrue(runCatching { repository.receive(practice.copy(title = "변경")) }.isFailure)
-        assertEquals(listOf(practice), state().practices)
+        assertEquals(listOf(practice), queries.practices("ja").first())
         repository.bookmark(practice.id)
-        assertNull(state().progress.getValue(practice.id).firstAt)
+        assertNull(progress().firstAt)
         repository.open(practice.id)
-        val first = state().progress.getValue(practice.id)
+        val first = progress()
         assertNotNull(first.savedAt)
         assertNotNull(first.firstAt)
         repository.log(practice.id, "play", 1)
         repository.log(practice.id, "repeat", 1)
         repository.position(practice.id, 1, 2)
         repository.open(practice.id)
-        val reopened = state()
-        assertEquals(listOf("open", "open"), reopened.events.map { it.kind })
-        val progress = reopened.progress.getValue(practice.id)
-        assertEquals(first.firstAt, progress.firstAt)
-        assertEquals(1, progress.line)
-        assertEquals(2, progress.offset)
+        val reopened = progress()
+        assertEquals(listOf("open", "open"), queries.events("ja").first().map { it.kind })
+        assertEquals(first.firstAt, reopened.firstAt)
+        assertEquals(1, reopened.line)
+        assertEquals(2, reopened.offset)
         repository.open(practice.id, 0)
         repository.bookmark(practice.id)
-        val linked = state().progress.getValue(practice.id)
+        val linked = progress()
         assertNull(linked.savedAt)
         assertEquals(0, linked.offset)
         assertEquals(0, linked.line)
@@ -209,7 +309,7 @@ class StudyRepositoryTest {
         assertEquals(2, events.getValue("play").progress!!.offset)
         val repeated = events.getValue("repeat").progress!!
         assertEquals(0, repeated.offset)
-        assertEquals(repeated, state().progress.getValue(practice.id))
+        assertEquals(repeated, progress())
     }
 
     @Test
@@ -227,7 +327,7 @@ class StudyRepositoryTest {
         }
         val pending = repository.pending()
         assertEquals(lines.size, pending.size)
-        val saved = state().words
+        val saved = queries.words("ja").first()
         for ((index, line) in lines.withIndex()) {
             val expected = Usage(0, line.text.length, line.text, line.text, "manual:station:$index:0:${line.text.length}", line.translation)
             val source = Source(practice.id, index, expected)
@@ -242,14 +342,14 @@ class StudyRepositoryTest {
         val first = repository.collect(Source(practice.id, 0, usage))
         val second = repository.collect(Source(practice.id, 0, manual))
         repository.createFolder("ja", "여행", first)
-        val folder = state().folders.single()
+        val folder = queries.folders("ja").first().single()
         assertEquals(setOf(first), folder.wordIds)
         repository.toggle(folder.id, second)
-        assertEquals(setOf(first, second), state().folders.single().wordIds)
+        assertEquals(setOf(first, second), queries.folders("ja").first().single().wordIds)
         repository.toggle(folder.id, first)
-        assertEquals(setOf(second), state().folders.single().wordIds)
+        assertEquals(setOf(second), queries.folders("ja").first().single().wordIds)
         repository.deleteFolder(folder.id)
-        assertTrue(state().folders.isEmpty())
+        assertTrue(queries.folders("ja").first().isEmpty())
         val events = repository.pending().filter { it.kind != "collect" }
         assertEquals(4, events.size)
         assertEquals(folder, events.single { it.kind == "folder" }.folder)
@@ -267,7 +367,7 @@ class StudyRepositoryTest {
         repository.receive(practice.copy(id = "return"))
         val source = Source(practice.id, 0, usage)
         val id = repository.collect(source)
-        val first = state().words.single()
+        val first = queries.words("ja").first().single()
         repository.createFolder("ja", "출근", id)
         repository.createFolder("ja", "여행", id)
         repository.createFolder("ja", " 여행 ")
@@ -277,14 +377,14 @@ class StudyRepositoryTest {
         repository.log(practice.id, "lookup", 0, source)
         repository.collect(source)
         assertEquals(id, repository.collect(source.copy(practiceId = "return")))
-        val result = state()
-        assertEquals(2, result.folders.size)
-        assertTrue(result.folders.all { it.wordIds == setOf(id) })
-        val word = result.words.single()
+        val folders = queries.folders("ja").first()
+        assertEquals(2, folders.size)
+        assertTrue(folders.all { it.wordIds == setOf(id) })
+        val word = queries.words("ja").first().single()
         assertEquals(2, word.sources.size)
         assertEquals(first.collectedAt, word.collectedAt)
         assertEquals(first.day, word.day)
-        val grade = result.events.single()
+        val grade = queries.events("ja").first().single()
         assertEquals("grade", grade.kind)
         assertEquals(2, grade.rating)
         assertEquals(Fsrs.grade(Memory(id), 2, grade.at), word.memory)
@@ -293,12 +393,13 @@ class StudyRepositoryTest {
         assertEquals(Fsrs.ALGORITHM, grade.algorithm)
         assertEquals(Fsrs.PARAMETERS, grade.parameters)
         assertEquals(2, repository.pending().count { it.kind == "collect" })
-        repository.toggle(result.folders.first().id, id)
-        repository.deleteFolder(result.folders.last().id)
-        assertTrue(state().folders.single().wordIds.isEmpty())
-        assertEquals(word, state().words.single())
-        val english = repository.observe("en").first()
-        assertTrue(english.words.isEmpty() && english.folders.isEmpty() && english.events.isEmpty())
+        repository.toggle(folders.first().id, id)
+        repository.deleteFolder(folders.last().id)
+        assertTrue(queries.folders("ja").first().single().wordIds.isEmpty())
+        assertEquals(word, queries.words("ja").first().single())
+        assertTrue(queries.words("en").first().isEmpty())
+        assertTrue(queries.folders("en").first().isEmpty())
+        assertTrue(queries.events("en").first().isEmpty())
     }
 
     @Test
@@ -312,7 +413,7 @@ class StudyRepositoryTest {
         val source = Source(practice.id, 0, manual)
         val id = repository.collect(source)
         assertTrue(runCatching { repository.collect(source.copy(usage = manual.copy(surface = "海に"))) }.isFailure)
-        val words = state().words
+        val words = queries.words("ja").first()
         assertEquals(3, words.size)
         assertEquals(source, words.single { it.id == id }.sources.single())
     }
@@ -331,10 +432,11 @@ class StudyRepositoryTest {
         assertTrue(first != second)
         repository.grade(first, 3)
         repository.grade(second, 2)
-        val restored = StudyRepository(db).observe("ja").first()
-        assertEquals(sample, restored.practices.single())
-        assertEquals(3, restored.words.single { it.id == first }.memory?.rating)
-        assertEquals(2, restored.words.single { it.id == second }.memory?.rating)
+        val restored = StudyRepository(db).queries
+        assertEquals(sample, restored.practices("ja").first().single())
+        val words = restored.words("ja").first()
+        assertEquals(3, words.single { it.id == first }.memory?.rating)
+        assertEquals(2, words.single { it.id == second }.memory?.rating)
         val events = repository.pending()
         assertEquals(setOf(word, chunk), events.filter { it.kind == "collect" }.map { it.source!!.usage }.toSet())
         assertEquals(setOf(first, second), events.filter { it.kind == "grade" }.map { it.wordId }.toSet())
@@ -349,8 +451,8 @@ class StudyRepositoryTest {
         )
         val error = runCatching { repository.open(practice.id) }.exceptionOrNull()
         assertTrue(error.toString(), error is SQLiteException)
-        assertTrue(state().events.isEmpty())
-        assertTrue(state().progress.isEmpty())
+        assertTrue(queries.events("ja").first().isEmpty())
+        assertTrue(queries.progress("ja").first().isEmpty())
         assertTrue(repository.pending().isEmpty())
     }
 

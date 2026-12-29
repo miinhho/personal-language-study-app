@@ -58,7 +58,7 @@ class FirebaseEmulatorTest {
                     val error = runCatching { session.relay(local) }.exceptionOrNull()
                     assertTrue("Expected target mismatch, got $error", error is SyncTargetMismatch)
                     assertEquals(pending, local.pending())
-                    assertEquals(0, local.observe("en").first().generation("en").daily)
+                    assertEquals(0, local.queries.generationSettings().first().getValue("en").daily)
                 } finally {
                     db.close()
                 }
@@ -214,7 +214,7 @@ class FirebaseEmulatorTest {
                 assertEquals(false, read("practices/${first.id}").getBoolean("acked"))
                 assertTrue(exchange(local, relay))
                 assertTrue(relay.acknowledge(first))
-                val stored = counts.keys.flatMap { local.observe(it).first().practices }.associateBy { it.id }
+                val stored = counts.keys.flatMap { local.queries.practices(it).first() }.associateBy { it.id }
                 for (practice in practices) {
                     assertEquals(practice, stored[practice.id])
                     assertEquals(true, read("practices/${practice.id}").getBoolean("acked"))
@@ -225,17 +225,17 @@ class FirebaseEmulatorTest {
                 for (source in sources) {
                     val word = local.collect(source)
                     if (graded.add(word)) local.grade(word, rating)
-                    val state = local.observe(stored.getValue(source.practiceId).lang).first()
-                    assertTrue(state.words.any { it.id == word && source in it.sources && it.memory?.rating == rating })
+                    val words = local.queries.words(stored.getValue(source.practiceId).lang).first()
+                    assertTrue(words.any { it.id == word && source in it.sources && it.memory?.rating == rating })
                 }
                 val unique = sources.map { source ->
                     Triple(stored.getValue(source.practiceId).lang, source.usage.lemma, source.usage.sense)
                 }.toSet()
                 assertEquals(unique.size, graded.size)
 
-                val member = local.observe("en").first().words.first().id
+                val member = local.queries.words("en").first().first().id
                 local.createFolder("en", "출근길")
-                val folder = local.observe("en").first().folders.single()
+                val folder = local.queries.folders("en").first().single()
                 local.toggle(folder.id, member)
                 local.toggle(folder.id, member)
                 local.deleteFolder(folder.id)

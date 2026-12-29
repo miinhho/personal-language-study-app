@@ -69,7 +69,8 @@ private fun CheckedCards(reduceMotion: Boolean) {
         val spread = gather * gather
         val check = ((time.value - 0.45f) / 0.4f).coerceIn(0f, 1f)
         scale(size.minDimension / 199f) {
-            for (side in listOf(-1f, 1f)) {
+            repeat(2) { index ->
+                val side = if (index == 0) -1f else 1f
                 translate(side * 37 * spread, -22 * spread) {
                     rotate(side * (10 + 15 * spread)) {
                         drawRoundRect(pale, center - Offset(44f, 55f), Size(88f, 110f), CornerRadius(16f))

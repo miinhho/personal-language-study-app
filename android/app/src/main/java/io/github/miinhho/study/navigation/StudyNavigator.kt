@@ -1,0 +1,49 @@
+package io.github.miinhho.study.navigation
+
+import androidx.navigation3.runtime.NavKey
+import io.github.miinhho.study.StudyWrites
+import kotlinx.serialization.Serializable
+
+@Serializable internal data object Home : NavKey
+@Serializable internal data class Browse(val category: String?, val filter: Int) : NavKey
+@Serializable internal data class Chat(val id: String, val line: Int?, val visit: Int = 0) : NavKey
+@Serializable internal data class Folder(val id: String?) : NavKey
+@Serializable internal data object Calendar : NavKey
+@Serializable internal data class Review(val folderId: String?) : NavKey
+@Serializable internal data class Search(val books: Boolean) : NavKey
+@Serializable internal data class Preferences(val sync: Boolean = false) : NavKey
+
+internal class StudyNavigator(
+    private val stack: MutableList<NavKey>,
+    private val writes: StudyWrites,
+) {
+    fun active(key: NavKey) = stack.lastOrNull() == key
+
+    fun go(key: NavKey) {
+        val previous = stack.indexOf(key)
+        if (previous < 0) stack.add(key)
+        else while (stack.lastIndex > previous) back()
+    }
+
+    fun back() {
+        if (stack.size > 1) stack.removeAt(stack.lastIndex)
+    }
+
+    fun leave(key: NavKey) {
+        if (active(key)) back()
+    }
+
+    fun openChat(id: String, line: Int? = null) {
+        val previous = stack.lastOrNull { it is Chat && it.id == id } as? Chat
+        val sameScreen = previous == stack.last()
+        if (sameScreen && line == null) return
+        if (previous == null) {
+            go(Chat(id, line))
+        } else {
+            go(previous)
+            // Following a source link is an explicit seek, even for a repeated link.
+            if (line != null) stack[stack.lastIndex] = previous.copy(line = line, visit = previous.visit + 1)
+        }
+        if (sameScreen && line != null) writes.position(id, line, 0) else writes.open(id, line)
+    }
+}

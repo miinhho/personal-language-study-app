@@ -1,0 +1,51 @@
+package io.github.miinhho.study
+
+import io.github.miinhho.study.data.StudyRepository
+import io.github.miinhho.study.model.GenerationSettings
+import io.github.miinhho.study.model.Source
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.launch
+
+// Screen lifetimes govern reads. A submitted Room transaction survives leaving the destination.
+internal class StudyWrites(private val repository: StudyRepository, private val scope: CoroutineScope) {
+    private val notices = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    val messages = notices.asSharedFlow()
+
+    fun submit(action: suspend () -> Unit) {
+        scope.launch {
+            try {
+                action()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                notices.emit("저장하지 못했어요. 다시 시도해 주세요.")
+            }
+        }
+    }
+
+    fun submitGeneration(lang: String, settings: GenerationSettings) = submit {
+        repository.changeGeneration(lang, sendUnchanged = true) { settings }
+        notices.emit("새 실습 설정을 저장했어요. 동기화할 때 PC로 보내요.")
+    }
+
+    fun open(id: String, line: Int?) = submit { repository.open(id, line) }
+    fun bookmark(id: String) = submit { repository.bookmark(id) }
+    fun position(id: String, line: Int, offset: Int) = submit { repository.position(id, line, offset) }
+    fun log(id: String, kind: String, line: Int, source: Source?) = submit {
+        repository.log(id, kind, line, source)
+    }
+
+    fun createFolder(lang: String, name: String, wordId: String?) = submit {
+        repository.createFolder(lang, name, wordId)
+    }
+    fun deleteFolder(id: String) = submit { repository.deleteFolder(id) }
+    fun toggleMembership(folderId: String, wordId: String) = submit { repository.toggle(folderId, wordId) }
+    fun grade(wordId: String, rating: Int) = submit { repository.grade(wordId, rating) }
+
+    // Leaving chat cancels the wait for the word ID, not the submitted Room transaction.
+    suspend fun collect(source: Source): String = scope.async { repository.collect(source) }.await()
+}

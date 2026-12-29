@@ -2,7 +2,13 @@ package io.github.miinhho.study.model
 
 // An example is useful for production only when the learner owns the line.
 // Keep the original source link separate and prefer a recently opened dialogue.
-internal fun StudyState.learnerExample(word: Word, linked: Collection<Source>): Source? {
+internal fun learnerExample(
+    lang: String,
+    practices: List<Practice>,
+    progress: Map<String, Progress>,
+    word: Word,
+    linked: Collection<Source>,
+): Source? {
     if (word.lang != lang) return null
     val linkedLines = linked.mapTo(mutableSetOf()) { it.practiceId to it.line }
     fun matches(usage: Usage) = usage.lemma == word.lemma && usage.sense == word.sense

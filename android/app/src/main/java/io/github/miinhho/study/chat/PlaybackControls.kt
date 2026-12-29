@@ -1,0 +1,119 @@
+package io.github.miinhho.study.chat
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.miinhho.study.model.Line
+
+@Composable
+private fun PlaybackProgress(lines: List<Line>, position: State<Playback>) {
+    val colors = MaterialTheme.colorScheme
+    val count = lines.size
+    fun fraction(playback: Playback) =
+        (playback.offset.toFloat() / lines[playback.line].text.length).coerceIn(0f, 1f)
+    Canvas(
+        Modifier.fillMaxWidth().height(5.dp).semantics {
+            val playback = position.value
+            contentDescription = "전체 ${count}문장 중 ${playback.line + 1}번째 문장"
+            progressBarRangeInfo = ProgressBarRangeInfo((playback.line + fraction(playback)) / count, 0f..1f)
+        },
+    ) {
+        val playback = position.value
+        val gap = minOf(4.dp.toPx(), size.width / count / 4)
+        val segment = (size.width + gap) / count
+        val width = segment - gap
+        val stroke = minOf(size.height, width)
+        repeat(count) { index ->
+            val start = index * segment + stroke / 2
+            fun bar(color: Color, fill: Float) {
+                drawLine(color, Offset(start, center.y), Offset(start + (width - stroke) * fill, center.y), stroke, StrokeCap.Round)
+            }
+            when {
+                index < playback.line -> bar(colors.primary, 1f)
+                index == playback.line -> {
+                    bar(colors.secondaryContainer, 1f)
+                    bar(colors.primary, fraction(playback))
+                }
+                else -> bar(colors.outlineVariant, 1f)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun PlaybackControls(
+    lines: List<Line>,
+    speed: Float,
+    playback: PlayingLine,
+    position: State<Playback>,
+    bookmarked: Boolean,
+    action: (ChatAction) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    HorizontalDivider(color = colors.outlineVariant)
+    Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 8.dp)) {
+        PlaybackProgress(lines, position)
+        Row(
+            Modifier.fillMaxWidth().padding(top = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton({ action(ChatAction.Speed) }) {
+                Text(
+                    "${speed}×",
+                    Modifier.clearAndSetSemantics { contentDescription = "재생 속도 ${speed}배" },
+                    color = colors.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                )
+            }
+            IconButton({ action(ChatAction.Seek(playback.line - 1)) }, enabled = playback.line > 0) {
+                Icon(Icons.Default.SkipPrevious, "이전 문장")
+            }
+            FilledIconButton({ action(ChatAction.Toggle) }, Modifier.size(54.dp), shape = CircleShape) {
+                if (playback.playing) Icon(Icons.Default.Pause, "일시정지")
+                else Icon(Icons.Default.PlayArrow, "재생")
+            }
+            IconButton(
+                { action(ChatAction.Seek(playback.line + 1)) },
+                enabled = playback.line < lines.lastIndex,
+            ) { Icon(Icons.Default.SkipNext, "다음 문장") }
+            IconButton({ action(ChatAction.Bookmark) }) {
+                if (bookmarked) Icon(Icons.Default.Check, "실습 저장 해제", tint = colors.primary)
+                else Icon(Icons.Default.BookmarkBorder, "실습 저장")
+            }
+        }
+    }
+}

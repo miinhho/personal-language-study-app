@@ -42,7 +42,7 @@ class CollectionLifecycleTest {
             transactions.execute { release.await() }
             // Cancel the UI's wait after tapping Save, before Room can start the write.
             runBlocking {
-                val chat = launch(start = CoroutineStart.UNDISPATCHED) { model.collect(source) }
+                val chat = launch(start = CoroutineStart.UNDISPATCHED) { model.writes.collect(source) }
                 chat.cancel()
                 release.countDown()
             }

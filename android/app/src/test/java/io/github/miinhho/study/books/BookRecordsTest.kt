@@ -1,11 +1,9 @@
 package io.github.miinhho.study.books
 
 import io.github.miinhho.study.model.Event
-import io.github.miinhho.study.model.Folder
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Source
-import io.github.miinhho.study.model.StudyState
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
 import java.time.DayOfWeek
@@ -28,48 +26,28 @@ class BookRecordsTest {
         "entry", "en", original.lemma, original.sense, original.meaning, 100L, "2028-02-29",
         listOf(Source("train", 0, original), Source("train", 1, original)),
     )
-    private val state = StudyState(
-        practices = listOf(conversation),
-        words = listOf(word),
-        events = listOf(
-            Event("a", "en", "collect", 100L, "2028-02-29", wordId = word.id),
-            Event("b", "en", "collect", 200L, "2028-03-01", wordId = word.id),
-            Event("c", "en", "grade", 300L, "2028-03-01", wordId = word.id),
-            Event("d", "en", "grade", 400L, "2028-03-01", wordId = word.id),
-            Event("e", "en", "open", 500L, "2028-03-01", practiceId = conversation.id),
-            Event("f", "en", "lookup", 600L, "2028-03-02", practiceId = conversation.id),
-        ),
+    private val practices = listOf(conversation)
+    private val words = listOf(word)
+    private val events = listOf(
+        Event("a", "en", "collect", 100L, "2028-02-29", wordId = word.id),
+        Event("b", "en", "collect", 200L, "2028-03-01", wordId = word.id),
+        Event("c", "en", "grade", 300L, "2028-03-01", wordId = word.id),
+        Event("d", "en", "grade", 400L, "2028-03-01", wordId = word.id),
+        Event("e", "en", "open", 500L, "2028-03-01", practiceId = conversation.id),
+        Event("f", "en", "lookup", 600L, "2028-03-02", practiceId = conversation.id),
     )
 
     @Test
     fun firstSavedDaySurvivesNewSourcesAndRepeatedGrades() {
-        val history = BookHistory(state.words, state.practices, state.events)
+        val history = BookHistory(words.map { it.label() }, practices, events)
         assertEquals(mapOf(word.day to 1), history.counts)
-        assertEquals(collectionCounts(state.words), history.counts)
         assertEquals(setOf("2028-03-01"), history.studyDays)
-        assertEquals(listOf(word), history.records(word.day).collected)
+        assertEquals(listOf(word.label()), history.records(word.day).collected)
         val next = history.records("2028-03-01")
         assertTrue(next.collected.isEmpty())
-        assertEquals(listOf(HistoryEntry("d", word), HistoryEntry("c", word)), next.graded)
+        assertEquals(listOf(HistoryEntry("d", word.label()), HistoryEntry("c", word.label())), next.graded)
         assertEquals(listOf(HistoryEntry("e", conversation)), next.opened)
         assertTrue(history.records("2028-03-02").empty)
-    }
-
-    @Test
-    fun searchIncludesLaterExamplesAndTheirTranslations() {
-        val byId = state.practices.associateBy { it.id }
-        assertEquals(listOf(WordMatch(word, original)), state.words.searchWords("IF WE RUN", byId))
-        assertEquals(listOf(WordMatch(word, original)), state.words.searchWords("뛰면", byId))
-        assertTrue(state.words.searchWords("train", byId).isEmpty())
-    }
-
-    @Test
-    fun scopingUsesIdentityEvenWhenLemmasMatch() {
-        val other = word.copy(id = "another", sense = "succeed", meaning = "성공하다", collectedAt = 200L)
-        val folder = Folder("one", "이동", setOf(word.id))
-        val collection = state.copy(words = listOf(word, other))
-        assertEquals(listOf(word), collection.folderWords(folder, byName = true))
-        assertEquals(listOf(other, word), collection.folderWords(null, byName = false))
     }
 
     @Test
