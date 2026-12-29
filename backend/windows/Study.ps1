@@ -254,10 +254,20 @@ function Install-Study {
     Write-Output 'Automatic start enabled at sign-in. Use Start to run now.'
 }
 
+function Publish-StudyRollback($installedHash) {
+    # A locked rollback.zip may have interrupted an earlier update after the swap.
+    $archive = Join-Path $root "rollback-$installedHash.zip"
+    if (![IO.File]::Exists($archive)) { return }
+    $previous = Join-Path $root 'rollback.zip'
+    if ([IO.File]::Exists($previous)) { [IO.File]::Replace($archive, $previous, [NullString]::Value) }
+    else { [IO.File]::Move($archive, $previous) }
+}
+
 function Update-Study {
     Assert-StudyDatabase $config.database
     $new = Get-FileHash -LiteralPath $source
     $old = Get-FileHash -LiteralPath $exe
+    Publish-StudyRollback $old.Hash
     $running = Test-StudyWatcher
     if ($running) { Stop-Study }
     try {
@@ -267,10 +277,21 @@ function Update-Study {
             & $exe -db $config.database -backup $snapshot
             if ($LASTEXITCODE -or !(Test-Path -LiteralPath $snapshot)) { throw 'Pre-update backup failed.' }
             Write-Output "Pre-update backup: $snapshot"
-            Set-StudyFile $source $exe
+            $archive = Join-Path $root "rollback-$($new.Hash).zip"
+            try {
+                Compress-Archive -LiteralPath $exe,$launcher -DestinationPath $archive -CompressionLevel Fastest -Force
+                Set-StudyFile $source $exe
+            } catch {
+                [IO.File]::Delete($archive)
+                throw
+            }
         }
         Set-StudyFile $PSCommandPath $launcher
+        if ($new.Hash -ne $old.Hash) { Publish-StudyRollback $new.Hash }
     } finally { if ($running) { Start-Study } }
+    # A failed update never removes older snapshots. Retry cleanup even on a no-op update.
+    & $exe -db $config.database -prune-update-backups
+    if ($LASTEXITCODE) { throw 'Update installed but backup retention failed. Retry Update.' }
 }
 
 function Show-Study {

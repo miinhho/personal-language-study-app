@@ -70,6 +70,44 @@ try {
             throw 'Update should back up the database only when replacing the binary.'
         }
     }
+    # Exercise an actual binary change even when CI supplies only today's build.
+    $previous = Join-Path $runtime 'rollback.zip'
+    foreach ($stamp in '20200101-010101-000','20200102-010101-000') {
+        & $exe -db $db -backup "$db.before-$stamp.sqlite"
+        if ($LASTEXITCODE) { throw 'Test snapshot failed.' }
+    }
+    # A PE overlay changes the hash without affecting the runnable test executable.
+    $stream = [IO.File]::OpenWrite($exe)
+    try { $stream.Position = $stream.Length; $stream.WriteByte(1) } finally { $stream.Dispose() }
+    $oldHash = (Get-FileHash $exe).Hash
+    Add-Content -LiteralPath "$runtime\Study.ps1" -Value '# previous launcher' -Encoding ASCII
+    $oldLauncher = (Get-FileHash "$runtime\Study.ps1").Hash
+    # Simulate a reader blocking only the publication of the rollback slot.
+    $reader = [IO.File]::Open($previous, 'OpenOrCreate', 'ReadWrite', 'Read')
+    try {
+        $failed = $false
+        try { Invoke-TestStudy Update } catch { $failed = $true }
+        if (!$failed -or (Get-FileHash $exe).Hash -ne (Get-FileHash $build).Hash -or
+            (Get-FileHash "$runtime\Study.ps1").Hash -ne (Get-FileHash $program).Hash) {
+            throw 'Expected a pending archive after the executable changed.'
+        }
+    } finally { $reader.Dispose() }
+    Invoke-TestStudy Update
+    $expanded = Join-Path $folder 'previous'
+    Expand-Archive -LiteralPath $previous -DestinationPath $expanded
+    if ((Get-FileHash "$expanded\study.exe").Hash -ne $oldHash -or
+        (Get-FileHash "$expanded\Study.ps1").Hash -ne $oldLauncher) {
+        throw 'Rollback archive does not contain the previous installation.'
+    }
+    $pair = @(Get-ChildItem -LiteralPath (Split-Path $db) -Filter '*.before-*.sqlite')
+    if ($pair.Count -ne 2 -or (Test-Path -LiteralPath "$db.before-20200101-010101-000.sqlite")) {
+        throw 'Update failed to rotate pre-update backups.'
+    }
+    $archiveHash = (Get-FileHash $previous).Hash
+    Invoke-TestStudy Update
+    if ((Get-FileHash $previous).Hash -ne $archiveHash -or !(Test-Path -LiteralPath $pair[0].FullName)) {
+        throw 'No-op update changed the rollback set.'
+    }
     # Multiple installations must resolve to one executable, never a joined
     # command line. Do not launch any of these placeholder dependencies.
     foreach ($name in 'first\node.exe','second\node.exe','first\codex.exe','second\codex.exe',

@@ -50,7 +50,7 @@ $uid = Read-Host 'Firebase Authentication의 소유자 UID'
 | PC가 꺼져 있었거나 네트워크가 끊김 | 로그인 후 수신을 재개하고 오늘 계획만 진행한다. 생성 직전 수신이 실패하면 1분 후 재확인한다. 프로그램이 비정상 종료되면 5초부터 최대 5분 간격으로 재시작한다. |
 | 로그인 만료 또는 Codex 업데이트 | `.\windows\Study.ps1 Stop` 후 해당 로그인을 갱신하고 `.\windows\Study.ps1 Start`로 경로와 인증을 다시 읽는다. 생성 도구가 없으면 동기화만 유지한다. |
 | 수동 가져오기, 생성, 전달, 복원 확인 | 먼저 `.\windows\Study.ps1 Stop`으로 중지하고 끝나면 `Start`한다. 상시 실행 중에도 `-check`, `-quality-stats`, `-backup`은 가능하다. |
-| 버전 교체 | 새 소스를 빌드한 뒤 `.\windows\Study.ps1 Update`를 실행한다. 실행 파일 변경 시 기존 버전으로 DB를 백업한 후 교체한다. 실행 중이었다면 다시 시작한다. |
+| 버전 교체 | 새 소스를 빌드한 뒤 `.\windows\Study.ps1 Update`를 실행한다. 실행 파일 변경 시 기존 버전으로 DB를 백업하고 [직전 프로그램 1개와 업데이트 전 DB 2개](RECOVERY.md)를 보관한다. 실행 중이었다면 다시 시작한다. |
 | 자동 실행 해제 | `.\windows\Study.ps1 Uninstall`로 중지하고 시작 바로가기와 설치한 프로그램을 제거한다. DB·백업·설정·인증은 유지된다. |
 
 서비스 로그는 DB 옆의 `<DB>.log`와 이전 파일 `.log.1`에 최대 1 MiB씩 보관한다. 감시자가 사라졌는데 잠금이 남아 있으면 실행 중인 프로세스와 DB를 먼저 확인한다. 단독 실행한 `-run`은 `.\bin\study.exe -stop -db $path`로 종료한다. 잠금 파일은 종료 후에도 남으며 삭제할 필요가 없다.
