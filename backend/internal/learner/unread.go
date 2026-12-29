@@ -5,9 +5,9 @@ import (
 	"database/sql"
 )
 
-// A progress snapshot can arrive before the open event. A bookmark or
-// playback event alone is not evidence of opening. Legacy opens use event time.
-const openedAt = `CASE WHEN e.kind IN ('open','position','play','repeat','bookmark')
+// A progress snapshot can arrive before the open event. Only its opening
+// timestamps count, even after undoing completion. Legacy opens use event time.
+const openedAt = `CASE WHEN e.kind IN ('open','position','play','repeat','bookmark','completion')
  AND json_type(e.payload,'$.progress.firstAt')='integer'
  AND json_type(e.payload,'$.progress.lastAt')='integer'
  AND json_extract(e.payload,'$.progress.firstAt') BETWEEN 1 AND json_extract(e.payload,'$.progress.lastAt')
