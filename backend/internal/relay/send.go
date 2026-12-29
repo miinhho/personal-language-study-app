@@ -46,8 +46,10 @@ func (r relay) send(ctx context.Context, manual bool) error {
 		}
 	}
 	if published && r.notifyProject != "" {
-		if err := notify(ctx, r.notifyProject); err != nil {
+		if _, err := SendHint(ctx, r.notifyProject); err != nil {
 			slog.Warn("FCM hint failed; client will retry on schedule", "error", err)
+		} else {
+			slog.Info("FCM accepted sync hint")
 		}
 	}
 	return firstFailure

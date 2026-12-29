@@ -61,6 +61,7 @@ func run(ctx context.Context, args []string) (result error) {
 	project := flags.String("project", "demo-study", "Firestore project")
 	owner := flags.String("owner", "", "owner UID (defaults to study-owner only for demo projects)")
 	sync := flags.Bool("sync", false, "reconcile Firestore once")
+	hint := flags.Bool("send-hint", false, "send one real FCM sync hint to -project with STUDY_FCM=1")
 	redeliver := flags.Bool("redeliver-unread", false, "requeue acknowledged unread practices once; stop the PC service first and specify -db, -project and -owner")
 	serve := flags.Bool("serve", false, "listen for events and retry outgoing deliveries")
 	service := flags.Bool("run", false, "sync and back up an existing database. Add -- and an ACP command for daily English and Japanese lessons")
@@ -79,7 +80,7 @@ func run(ctx context.Context, args []string) (result error) {
 		return err
 	}
 	actions := 0
-	for _, selected := range []bool{tools, *check, *resume, *qualityStats, *backup != "", *restore != "", *serve, *service, *stop, *sync, *redeliver, *lemma != "", *related != "", *file != "", *daily, *maintain} {
+	for _, selected := range []bool{tools, *check, *resume, *qualityStats, *backup != "", *restore != "", *serve, *service, *stop, *sync, *hint, *redeliver, *lemma != "", *related != "", *file != "", *daily, *maintain} {
 		if selected {
 			actions++
 		}
@@ -94,6 +95,17 @@ func run(ctx context.Context, args []string) (result error) {
 	}
 	explicit := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
+	if *hint {
+		if len(explicit) != 2 || !explicit["project"] {
+			return errors.New("use -send-hint with only an explicit -project")
+		}
+		receipt, err := relay.SendHint(ctx, *project)
+		if err != nil {
+			return fmt.Errorf("FCM sync hint not confirmed: %s", serviceError(err))
+		}
+		fmt.Println("FCM accepted sync hint:", receipt)
+		return nil
+	}
 	if *service {
 		if !explicit["db"] || !explicit["project"] || !explicit["owner"] || strings.TrimSpace(*project) == "" || strings.TrimSpace(*owner) == "" {
 			return errors.New("-run requires explicit -db, -project and -owner")

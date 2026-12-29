@@ -107,12 +107,48 @@ func TestWakeUpHint(t *testing.T) {
 		if err != nil || string(raw) != `{"message":{"android":{"collapseKey":"sync"},"data":{"sync":"1"},"topic":"sync"}}` {
 			t.Error("unexpected payload", string(raw), err)
 		}
-		_, _ = io.WriteString(w, "{}")
+		_, _ = io.WriteString(w, `{"name":"projects/test/messages/123"}`)
 	}))
 	defer server.Close()
 	service, err := fcm.NewService(t.Context(), option.WithEndpoint(server.URL+"/"), option.WithoutAuthentication())
 	check(t, err)
-	check(t, sendHint(t.Context(), service, "test"))
+	receipt, err := sendHint(t.Context(), service, "test")
+	check(t, err)
+	if receipt != "projects/test/messages/123" {
+		t.Fatal("missing FCM receipt", receipt)
+	}
+}
+
+func TestHintRequiresConfirmedAcceptance(t *testing.T) {
+	for _, code := range []int{http.StatusOK, http.StatusForbidden} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(code)
+			_, _ = io.WriteString(w, "{}")
+		}))
+		service, err := fcm.NewService(t.Context(), option.WithEndpoint(server.URL+"/"), option.WithoutAuthentication())
+		check(t, err)
+		receipt, err := sendHint(t.Context(), service, "test")
+		server.Close()
+		if err == nil || receipt != "" {
+			t.Errorf("accepted HTTP %d without a receipt", code)
+		}
+	}
+}
+
+func TestHintRequiresOptedInProductionTarget(t *testing.T) {
+	t.Setenv("STUDY_FCM", "0")
+	t.Setenv("FIRESTORE_EMULATOR_HOST", "")
+	if hintsEnabled("study-project") {
+		t.Fatal("enabled with no opt-in")
+	}
+	t.Setenv("STUDY_FCM", "1")
+	if !hintsEnabled("study-project") || hintsEnabled("demo-study") || hintsEnabled("") {
+		t.Fatal("only an explicit production project may send hints")
+	}
+	t.Setenv("FIRESTORE_EMULATOR_HOST", "127.0.0.1:8080")
+	if hintsEnabled("study-project") {
+		t.Fatal("emulator settings allowed a live message")
+	}
 }
 
 func fixture(t *testing.T, path string, value any) {

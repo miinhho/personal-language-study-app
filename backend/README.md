@@ -40,6 +40,8 @@ $uid = Read-Host 'Firebase Authentication의 소유자 UID'
 
 **`-Generate`를 지정하면 시작 직후부터 실제 Codex 사용량이 발생할 수 있다.** 생략하면 동기화와 백업만 한다. 모드를 바꾸려면 `Stop` 후 같은 대상에 `Install`을 다시 실행하고 `Start`한다. 앱의 하루 수량 변경은 다음 날부터 적용된다. 기본 하루 3편씩이면 작성과 심사에 언어별 최대 9세션을 쓴다. [편수별 한도와 재시도](#호출-한도와-중단-복구)를 참고한다.
 
+[FCM 발송 권한](../firebase/README.md#새-실습-동기화-신호)을 설정했다면 `Install`에 `-Fcm`을 추가한다. 최초 설치에서 생략하면 꺼져 있고 재설치에서 생략하면 기존 값을 유지한다. 끄려면 `-Fcm:$false`를 지정한다. 자동 생성도 계속 사용하려면 재설치할 때마다 `-Generate`를 함께 지정한다. `Status`의 `FCM enabled`는 저장된 설정이고, 시작 로그의 `FCM sync hints enabled`는 실행 중인 서비스가 해당 설정을 읽었다는 뜻이다.
+
 시작프로그램의 **Language Study**가 로그인할 때 감시자를 시작한다. 감시자는 `%LOCALAPPDATA%\LanguageStudy`의 실행 파일과 설정을 사용한다. 사전과 ACP는 설치 시 기록한 절대 경로에서 읽으므로 저장소를 옮기면 다시 설정한다. 기본 DB는 `%APPDATA%\language-study\study.sqlite`다. 최초 설치 시 기존 DB를 발견하거나 이후 DB가 사라지면 중단한다. [복구 절차](RECOVERY.md#서비스-전환)를 따른다.
 
 | 상황 | `backend`에서 할 일 |

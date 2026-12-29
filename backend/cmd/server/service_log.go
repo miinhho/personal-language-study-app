@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"strings"
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/generator"
 	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
+	"google.golang.org/api/googleapi"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -34,6 +36,9 @@ func serviceLogger(path string) *slog.Logger {
 func serviceError(err error) string {
 	if err != nil && strings.Contains(err.Error(), "invalid_grant") {
 		return "authentication expired - renew PC login"
+	}
+	if apiErr, ok := errors.AsType[*googleapi.Error](err); ok {
+		return fmt.Sprintf("HTTP %d", apiErr.Code)
 	}
 	for _, reason := range []error{publication.ErrRestored, publication.ErrDeferred, publication.ErrDailyCalls,
 		generator.ErrProvider, generator.ErrAssignmentsExhausted, context.DeadlineExceeded, os.ErrPermission, os.ErrNotExist} {
