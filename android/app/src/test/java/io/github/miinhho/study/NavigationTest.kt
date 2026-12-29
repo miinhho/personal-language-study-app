@@ -2,6 +2,7 @@ package io.github.miinhho.study
 
 import android.app.Application
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
@@ -91,9 +92,12 @@ class NavigationTest {
                 repo.receive(practice)
                 repo.observe("ja").first()
             }
-            ui.setContent { StudyTheme("ja") { StudyApp(state, model) {} } }
+            ui.setContent { StudyTheme("ja") { StudyApp(rememberUpdatedState(state), model) {} } }
             ui.onNodeWithContentDescription("검색").performClick()
             ui.onNode(hasSetTextAction()).performTextInput("急ぐ")
+            ui.waitUntil(5_000) {
+                ui.onAllNodesWithText(practice.lines[1].text, substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
             ui.onNodeWithText(practice.title).performClick()
             ui.onNodeWithContentDescription("전체 2문장 중 2번째 문장").assertExists()
             ui.onNodeWithText(practice.lines[1].text).assertExists()
@@ -109,10 +113,37 @@ class NavigationTest {
         ui.setContent { StudyTheme("en") { SearchScreen(state, true, {}, { _, _ -> }, {}, {}, {}) } }
         ui.onNodeWithText("첫인사").assertExists()
         ui.onNode(hasSetTextAction()).performTextInput("기차")
-        ui.onNodeWithText("검색 결과가 없어요.").assertExists()
+        ui.waitUntil(5_000) { ui.onAllNodesWithText("검색 결과가 없어요.").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithContentDescription("검색어 지우기").performClick()
         ui.onNodeWithContentDescription("검색어 지우기").assertDoesNotExist()
         ui.onNodeWithText("첫인사").assertExists()
+    }
+
+    @Test
+    fun restoringSearchAndRepeatingBackDoesNotPopTheUnderlyingBrowser() {
+        val context = RuntimeEnvironment.getApplication()
+        val db = Room.inMemoryDatabaseBuilder(context, StudyDatabase::class.java).build()
+        val model = StudyViewModel(context, StudyRepository(db))
+        val restore = androidx.compose.ui.test.junit4.StateRestorationTester(ui)
+        try {
+            val state = StudyState()
+            restore.setContent { StudyTheme("en") { StudyApp(rememberUpdatedState(state), model) {} } }
+            ui.onNodeWithText("전체 탐색").performClick()
+            ui.onNodeWithContentDescription("검색").performClick()
+            ui.onNode(hasSetTextAction()).performTextInput("hello")
+            restore.emulateSavedInstanceStateRestore()
+            ui.onNodeWithText("hello").assertExists()
+            val back = requireNotNull(
+                ui.onNodeWithContentDescription("뒤로").fetchSemanticsNode().config[SemanticsActions.OnClick].action,
+            )
+            ui.runOnIdle { back(); back() }
+            ui.onNodeWithText("본 실습").assertExists()
+            ui.onNodeWithContentDescription("뒤로").performClick()
+            ui.onNodeWithText("전체 탐색").assertExists()
+        } finally {
+            model.viewModelScope.cancel()
+            db.close()
+        }
     }
 
     @Test
@@ -121,7 +152,7 @@ class NavigationTest {
         val db = Room.inMemoryDatabaseBuilder(context, StudyDatabase::class.java).build()
         val model = StudyViewModel(context, StudyRepository(db))
         try {
-            ui.setContent { StudyTheme("en") { StudyApp(StudyState(), model) {} } }
+            ui.setContent { StudyTheme("en") { StudyApp(rememberUpdatedState(StudyState()), model) {} } }
             ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("학습 기록"))
             ui.onNodeWithText("학습 기록").performScrollTo().performClick()
             ui.onNodeWithText("저장함").performClick().assertIsSelected()
@@ -142,9 +173,10 @@ class NavigationTest {
                 SettingsScreen(StudyState(), "로그인", {}, {}, { _, _ -> }, { uid.value = "local-test-owner" }, uid.value)
             }
         }
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("동기화"))
         ui.onNodeWithText("local-test-owner").assertDoesNotExist()
         ui.onNodeWithText("동기화").performScrollTo().performClick()
-        ui.onNodeWithText("local-test-owner").assertExists()
+        ui.onNodeWithText("local-test-owner").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -154,7 +186,7 @@ class NavigationTest {
         val repo = StudyRepository(db)
         val model = StudyViewModel(context, repo)
         try {
-            ui.setContent { StudyTheme("en") { StudyApp(StudyState(), model) {} } }
+            ui.setContent { StudyTheme("en") { StudyApp(rememberUpdatedState(StudyState()), model) {} } }
             ui.onNodeWithContentDescription("설정").performClick()
             ui.onNodeWithText("일본어 · 하루 목표 3편").performScrollTo().performClick()
             ui.onNodeWithText("다시 보내기").assertIsDisplayed().performClick()
@@ -182,7 +214,7 @@ class NavigationTest {
                 repo.collect(Source(practice.id, 0, practice.lines.first().uses.single()))
                 repo.observe("en").first()
             }
-            ui.setContent { StudyTheme("en") { StudyApp(state, model) {} } }
+            ui.setContent { StudyTheme("en") { StudyApp(rememberUpdatedState(state), model) {} } }
             ui.onNodeWithText("단어장").performClick()
             ui.onNodeWithContentDescription("복습 1개").performClick()
             ui.onNodeWithText("정답 보기").performClick()
@@ -213,7 +245,7 @@ class NavigationTest {
                 repo.open(practice.id, 1)
                 repo.observe("en").first()
             }
-            ui.setContent { StudyTheme(state.lang) { StudyApp(state, model) {} } }
+            ui.setContent { StudyTheme(state.lang) { StudyApp(rememberUpdatedState(state), model) {} } }
             ui.onNodeWithText("단어장").performClick()
             ui.onNodeWithContentDescription("복습 1개").performClick()
             ui.onNodeWithText("정답 보기").performClick()
@@ -249,7 +281,7 @@ class NavigationTest {
         try {
             runBlocking { repo.receive(english) }
             val state = mutableStateOf(StudyState(lang = "en", practices = listOf(english)))
-            ui.setContent { StudyTheme(state.value.lang) { StudyApp(state.value, model) {} } }
+            ui.setContent { StudyTheme(state.value.lang) { StudyApp(rememberUpdatedState(state.value), model) {} } }
             ui.onNodeWithContentDescription("검색").performClick()
             ui.onNodeWithText(english.title).performClick()
             ui.onNodeWithText(english.lines.first().text).assertExists()
@@ -307,7 +339,7 @@ class NavigationTest {
         runBlocking { repo.receive(p) }
         ui.setContent {
             val state by model.state.collectAsStateWithLifecycle()
-            state?.let { StudyTheme(it.lang) { StudyApp(it, model) {} } }
+            state?.let { StudyTheme(it.lang) { StudyApp(rememberUpdatedState(it), model) {} } }
         }
         ui.waitUntil(10_000) { ui.onAllNodesWithText("전체 탐색").fetchSemanticsNodes().isNotEmpty() }
         ui.runOnIdle {

@@ -55,7 +55,6 @@ class StudyViewModel @Inject constructor(
     // Keep the last successful read across stops so a retry cannot reset the language.
     private val preferences = store.data.retryReads()
         .shareIn(viewModelScope, SharingStarted.Lazily, replay = 1)
-    private val clock = MutableStateFlow(System.currentTimeMillis())
     private val readFailed = MutableStateFlow(false)
     val storageUnavailable = readFailed.asStateFlow()
 
@@ -72,8 +71,8 @@ class StudyViewModel @Inject constructor(
             val theme = ThemeMode.entries.firstOrNull { it.name == prefs[themeKey] } ?: ThemeMode.SYSTEM
             settings(prefs[key]) to theme
         }.distinctUntilChanged()
-        combine(repository.observe(lang), config, clock) { data, (settings, theme), now ->
-            data.copy(settings = settings, theme = theme, now = maxOf(now, System.currentTimeMillis()))
+        combine(repository.observe(lang), config) { data, (settings, theme) ->
+            data.copy(settings = settings, theme = theme)
         }
     }.onEach {
         readFailed.value = false
@@ -81,8 +80,6 @@ class StudyViewModel @Inject constructor(
         if (error !is Exception || error is CancellationException) throw error
         readFailed.value = true
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
-
-    fun tick() { clock.value = System.currentTimeMillis() }
 
     private fun update(action: suspend () -> Unit) {
         viewModelScope.launch {
