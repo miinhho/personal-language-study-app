@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -62,7 +61,6 @@ internal fun PracticeScreen(
                 for ((name, count) in pair) {
                     CategoryCard(name, count, Modifier.weight(1f)) { browse(name, 0) }
                 }
-                if (pair.size == 1 && rows.size > 1) Spacer(Modifier.weight(1f))
             }
         }
         item(key = "shortcuts", contentType = "shortcuts") {

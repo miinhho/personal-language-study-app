@@ -13,9 +13,12 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Progress
@@ -79,6 +82,55 @@ class PracticeScreenTest {
         ui.onNodeWithText(train.title).performClick()
         ui.onNodeWithText("학습 기록 보기").performClick()
         ui.runOnIdle { assertEquals(1, filter) }
+    }
+
+    @Test
+    @Config(qualifiers = "w380dp-h780dp-mdpi")
+    fun carouselAndUnpairedCategoryAlignWithTheFullRow() {
+        val items = listOf(
+            train,
+            train.copy(id = "bus", title = "버스 환승", category = "교통"),
+            train.copy(id = "home", title = "아침 준비", category = "일상"),
+        )
+        val home = PracticeFixture("ja", practices = items).catalog.home()
+        ui.setContent { StudyTheme("ja") { PracticeScreen(home, {}, {}) { _, _ -> } } }
+
+        val pager = hasScrollToIndexAction() and hasAnyAncestor(hasScrollToIndexAction())
+        fun category(name: String) = ui.onNode(hasText(name) and !hasAnyAncestor(pager))
+            .fetchSemanticsNode().boundsInRoot
+        val (left, right) = home.categoryRows.first()
+        val start = category(left.first).left
+        val end = category(right.first).right
+        val single = category(home.categoryRows.last().single().first)
+        assertEquals(start, single.left)
+        assertEquals(end, single.right)
+
+        val cards = home.highlights
+        val first = ui.onNodeWithText(cards.first().title).fetchSemanticsNode().boundsInRoot
+        assertEquals(start, first.left)
+        repeat(cards.lastIndex) {
+            ui.onNode(pager).performTouchInput { swipeLeft(startX = width * .8f, endX = width * .2f) }
+        }
+        val last = ui.onNodeWithText(cards.last().title).fetchSemanticsNode().boundsInRoot
+        assertEquals(end, last.right)
+        assertEquals(first.width, last.width)
+    }
+
+    @Test
+    fun newRecommendationCentersTheCardThatMovedFromFirstToMiddle() {
+        val items = listOf(
+            train.copy(id = "new", title = "새 실습"),
+            train,
+            train.copy(id = "later", title = "다음 실습"),
+        )
+        val cards = items.map { PracticeCard(it.id, it.title, it.category, it.coverScene()) }
+        var picks by mutableStateOf(cards.drop(1))
+        ui.setContent { StudyTheme("ja") { PracticeCarousel(picks) {} } }
+        ui.onNodeWithText(train.title).assertIsDisplayed()
+        ui.runOnIdle { picks = cards }
+        val current = ui.onNodeWithText(train.title).fetchSemanticsNode().boundsInRoot
+        val viewport = ui.onRoot().fetchSemanticsNode().boundsInRoot
+        assertEquals(viewport.center.x, current.center.x, 1f)
     }
 
     @Test

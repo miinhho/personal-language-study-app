@@ -1,6 +1,7 @@
 package io.github.miinhho.study.practice
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,8 +40,31 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+
+private object CarouselLayout : PageSize, SnapPosition {
+    override fun Density.calculateMainAxisPageSize(availableSpace: Int, pageSpacing: Int): Int =
+        (availableSpace - 27.dp.roundToPx()).coerceAtLeast(1)
+
+    // Keep the settled offset at zero even when a new recommendation moves the current card.
+    override fun position(
+        layoutSize: Int,
+        itemSize: Int,
+        beforeContentPadding: Int,
+        afterContentPadding: Int,
+        itemIndex: Int,
+        itemCount: Int,
+    ): Int {
+        val alignment = when (itemIndex) {
+            0 -> SnapPosition.Start
+            itemCount - 1 -> SnapPosition.End
+            else -> SnapPosition.Center
+        }
+        return alignment.position(layoutSize, itemSize, beforeContentPadding, afterContentPadding, itemIndex, itemCount)
+    }
+}
 
 @Composable
 internal fun PracticeCarousel(picks: List<PracticeCard>, open: (String) -> Unit) {
@@ -47,7 +72,9 @@ internal fun PracticeCarousel(picks: List<PracticeCard>, open: (String) -> Unit)
     val pager = rememberPagerState { picks.size }
     HorizontalPager(
         state = pager,
-        contentPadding = PaddingValues(start = 21.dp, end = if (picks.size == 1) 21.dp else 48.dp),
+        contentPadding = PaddingValues(horizontal = 21.dp),
+        pageSize = if (picks.size == 1) PageSize.Fill else CarouselLayout,
+        snapPosition = CarouselLayout,
         pageSpacing = 12.dp,
         key = { picks[it].id },
     ) { index ->
