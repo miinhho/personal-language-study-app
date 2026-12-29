@@ -51,14 +51,6 @@ class BookRecordsTest {
     }
 
     @Test
-    fun searchIncludesLaterExamplesAndTheirTranslations() {
-        val byId = practices.associateBy { it.id }
-        assertEquals(listOf(word.label(original)), words.searchWords("IF WE RUN", byId))
-        assertEquals(listOf(word.label(original)), words.searchWords("뛰면", byId))
-        assertTrue(words.searchWords("train", byId).isEmpty())
-    }
-
-    @Test
     fun recentWeeksCrossTheYearAndStayMondayAligned() {
         val today = LocalDate.parse("2027-01-01")
         val weeks = recentWeeks(today)

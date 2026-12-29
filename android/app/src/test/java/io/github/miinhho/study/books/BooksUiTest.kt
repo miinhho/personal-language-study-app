@@ -32,6 +32,9 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import androidx.room.Room
 import io.github.miinhho.study.ScreenState
+import io.github.miinhho.study.data.SearchEntry
+import io.github.miinhho.study.data.SearchExample
+import io.github.miinhho.study.data.SearchLine
 import io.github.miinhho.study.data.FolderRow
 import io.github.miinhho.study.data.MembershipRow
 import io.github.miinhho.study.data.StudyDatabase
@@ -89,8 +92,18 @@ class BooksUiTest {
         val state by rememberUpdatedState(data)
         val model = remember(data.lang) {
             BookSearchViewModel(
-                data.lang, snapshotFlow { state.words.map { it.label() } }, snapshotFlow { state.words },
-                snapshotFlow { state.folders }, snapshotFlow { state.practices },
+                data.lang,
+                snapshotFlow { state.words.map { it.label() } },
+                snapshotFlow {
+                    state.words.map { word ->
+                        SearchEntry(word.label(), word.sources.map { source ->
+                            val practice = state.practices.find { it.id == source.practiceId }
+                            val line = practice?.lines?.getOrNull(source.line)
+                            SearchExample(source.usage, line?.let { SearchLine(it.text, it.translation) })
+                        })
+                    }
+                },
+                snapshotFlow { state.folders },
             )
         }
         BookSearchRoute(model, term, folder, word)

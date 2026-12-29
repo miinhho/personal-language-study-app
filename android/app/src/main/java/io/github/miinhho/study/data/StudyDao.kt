@@ -84,8 +84,27 @@ private const val LABELS = """
     FROM words w LEFT JOIN sources s ON s.rowid = (SELECT MIN(rowid) FROM sources WHERE wordId = w.id)
 """
 
+internal data class SearchOccurrence(
+    @Embedded val word: WordRow,
+    @Embedded(prefix = "source_") val source: SourceRow?,
+)
+
 @Dao
 internal interface StudyDao {
+    @Query("""
+        SELECT w.*, s.wordId AS source_wordId, s.practiceId AS source_practiceId, s.line AS source_line,
+               s.start AS source_start, s.end AS source_end, s.surface AS source_surface,
+               s.lemma AS source_lemma, s.sense AS source_sense, s.meaning AS source_meaning
+        FROM words w LEFT JOIN sources s ON s.wordId = w.id
+        WHERE w.lang = :lang
+        ORDER BY w.collectedAt DESC, w.rowid DESC, s.rowid
+    """)
+    fun searchOccurrences(lang: String): Flow<List<SearchOccurrence>>
+
+    @Query("SELECT payload FROM practices WHERE lang = :lang AND id IN (:ids)")
+    suspend fun sourceDialogues(lang: String, ids: List<String>): List<String>
+
+
     @Query("SELECT * FROM sync_target WHERE singleton = 1")
     suspend fun syncTarget(): SyncTargetRow?
 

@@ -1,8 +1,9 @@
 package io.github.miinhho.study.books
 
+import io.github.miinhho.study.data.SearchEntry
+import io.github.miinhho.study.data.SearchExample
+import io.github.miinhho.study.data.SearchLine
 import io.github.miinhho.study.data.WordSummary
-import io.github.miinhho.study.model.Line
-import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
@@ -47,34 +48,29 @@ class BookStateTest {
     @Test
     fun dialogueSearchSubscribesOnceAndReleasesWhenCleared() = runBlocking {
         val use = Usage(0, 4, "Ride", "ride", "ride", "타다")
-        val practice = Practice(
-            "trip", "en", "여행", "이동", "여행", 1L,
-            listOf(Line(true, "Ride the bus.", "버스를 타세요.", listOf(use))),
-        )
         val word = Word(
             "w", "en", use.lemma, use.sense, use.meaning, 1L, "2026-12-25", listOf(Source("trip", 0, use)),
         )
         var starts = 0
         val stopped = CompletableDeferred<Unit>()
+        val example = SearchExample(use, SearchLine("Ride the bus.", "버스를 타세요."))
         val dialogues = flow {
             starts++
             try {
-                emit(listOf(practice))
+                emit(listOf(SearchEntry(word.label(), listOf(example))))
                 awaitCancellation()
             } finally {
                 stopped.complete(Unit)
             }
         }
         val labels = MutableStateFlow(listOf(word.label()))
-        val fullWords = MutableStateFlow(listOf(word))
-        val model = BookSearchViewModel("en", labels, fullWords, flowOf(emptyList()), dialogues)
+        val model = BookSearchViewModel("en", labels, dialogues, flowOf(emptyList()))
         val query = MutableStateFlow("")
         val states = Channel<BookSearchUiState>(Channel.UNLIMITED)
         val collect = launch { model.results(query).collect { states.send(it) } }
         withTimeout(5_000L) {
             assertEquals(word.label(), states.receive().words.single())
             assertEquals(1, labels.subscriptionCount.value)
-            assertEquals(0, fullWords.subscriptionCount.value)
             assertEquals(0, starts)
             for (text in listOf("bus", "버스")) {
                 query.value = text
@@ -82,14 +78,12 @@ class BookStateTest {
                 assertEquals(text, matches.query)
                 assertEquals(word.label(), matches.words.single())
                 assertEquals(0, labels.subscriptionCount.value)
-                assertEquals(1, fullWords.subscriptionCount.value)
             }
             assertEquals(1, starts)
             query.value = "   "
             assertEquals("", states.receive().query)
             stopped.await()
             assertEquals(1, labels.subscriptionCount.value)
-            assertEquals(0, fullWords.subscriptionCount.value)
             collect.cancelAndJoin()
         }
     }

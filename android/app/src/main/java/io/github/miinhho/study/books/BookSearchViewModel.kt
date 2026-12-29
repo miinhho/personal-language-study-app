@@ -1,11 +1,10 @@
 package io.github.miinhho.study.books
 
 import androidx.lifecycle.ViewModel
+import io.github.miinhho.study.data.SearchEntry
 import io.github.miinhho.study.data.StudyQueries
 import io.github.miinhho.study.data.WordLabel
 import io.github.miinhho.study.model.Folder
-import io.github.miinhho.study.model.Practice
-import io.github.miinhho.study.model.Word
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
@@ -27,12 +26,11 @@ internal class BookSearchUiState(
 internal class BookSearchViewModel(
     private val lang: String,
     private val labels: Flow<List<WordLabel>>,
-    private val words: Flow<List<Word>>,
+    private val entries: Flow<List<SearchEntry>>,
     private val folders: Flow<List<Folder>>,
-    private val practices: Flow<List<Practice>>,
 ) : ViewModel() {
     constructor(lang: String, data: StudyQueries) : this(
-        lang, data.wordLabels(lang), data.words(lang), data.folders(lang), data.practices(lang),
+        lang, data.wordLabels(lang), data.searchEntries(lang), data.folders(lang),
     )
 
     // Change the Room subscription only at the blank/nonblank boundary.
@@ -48,7 +46,7 @@ internal class BookSearchViewModel(
                     )
                 }
             } else {
-                val index = combine(folders, words, practices, ::BookSearchIndex)
+                val index = combine(folders, entries, ::BookSearchIndex)
                 combine(index, query.filter { it.isNotBlank() }) { entries, text -> entries to text.trim() }
                     .mapLatest { (entries, text) -> entries.search(lang, text, currentCoroutineContext()) }
             }

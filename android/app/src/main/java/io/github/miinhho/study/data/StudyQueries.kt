@@ -72,6 +72,34 @@ internal class StudyQueries(private val dao: StudyDao, private val json: Json) {
     fun events(lang: String): Flow<List<Event>> =
         histories.getValue(lang).observe(dao.latestEventRow())
 
+    fun searchEntries(lang: String): Flow<List<SearchEntry>> =
+        dao.searchOccurrences(lang).distinctUntilChanged().map { rows ->
+            val required = rows.mapNotNull { it.source }.groupBy({ it.practiceId }, { it.line })
+            val lines = mutableMapOf<Pair<String, Int>, SearchLine>()
+            // Practices are immutable. Read each referenced dialogue once in bounded
+            // batches and keep only the text of the collected lines.
+            for (ids in required.keys.chunked(400)) {
+                for (payload in dao.sourceDialogues(lang, ids)) {
+                    val practice = json.decodeFromString<Practice>(payload)
+                    for (index in required.getValue(practice.id)) {
+                        val line = practice.lines.getOrNull(index) ?: continue
+                        lines[practice.id to index] = SearchLine(line.text, line.translation)
+                    }
+                }
+            }
+            rows.groupBy { it.word.id }.values.map { occurrences ->
+                val word = occurrences.first().word
+                val examples = occurrences.mapNotNull { row ->
+                    val source = row.source ?: return@mapNotNull null
+                    SearchExample(source.usage, lines[source.practiceId to source.line])
+                }
+                val label = with(word) {
+                    WordLabel(id, lang, lemma, sense, meaning, day, collectedAt, examples.firstOrNull()?.usage)
+                }
+                SearchEntry(label, examples)
+            }
+        }.flowOn(Dispatchers.Default)
+
     fun generationSettings(): Flow<Map<String, GenerationSettings>> =
         dao.generationSettings().map { rows -> rows.associate { it.lang to it.model() } }
             .distinctUntilChanged().flowOn(Dispatchers.Default)
