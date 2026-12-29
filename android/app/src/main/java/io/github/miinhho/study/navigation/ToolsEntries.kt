@@ -44,9 +44,8 @@ internal fun EntryProviderScope<NavKey>.toolsEntries(
             val vm = viewModel { SettingsViewModel(lang, data, model.settingsFor(lang), model.theme) }
             SettingsRoute(vm.state, { nav.leave(route) }) { state ->
                 val status by Sync.status.collectAsStateWithLifecycle()
-                val uid by Sync.setupUid.collectAsStateWithLifecycle()
                 SettingsContent(state, status, { model.change(lang, it) },
-                    writes::submitGeneration, connect, uid, canConnect = Sync.canConnect,
+                    writes::submitGeneration, connect, canConnect = Sync.canConnect,
                     changeTheme = model::selectTheme, openSync = route.sync)
             }
         }

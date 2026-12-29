@@ -43,7 +43,7 @@ class SettingsScreenTest {
         ui.setContent {
             StudyTheme("en") {
                 SettingsRoute(states, { backCount++ }) {
-                    SettingsContent(it, "동기화 완료", {}, { _, _ -> }, {}, null, true, {}, false)
+                    SettingsContent(it, "동기화 완료", {}, { _, _ -> }, {}, true, {}, false)
                 }
             }
         }

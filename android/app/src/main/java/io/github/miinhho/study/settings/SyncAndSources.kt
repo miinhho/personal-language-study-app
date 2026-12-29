@@ -12,7 +12,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-internal fun SyncOptions(status: String, setupUid: String?, canConnect: Boolean, connect: () -> Unit) {
+internal fun SyncOptions(status: String, canConnect: Boolean, connect: () -> Unit) {
     Section("자료와 학습 기록")
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
@@ -20,12 +20,6 @@ internal fun SyncOptions(status: String, setupUid: String?, canConnect: Boolean,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         TextButton(connect, enabled = canConnect) { Text("동기화") }
-    }
-    if (setupUid != null) {
-        Text("동기화하려면 아래 UID를 소유자로 등록하세요.", fontSize = 14.sp)
-        SelectionContainer {
-            Text(setupUid, Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.primary)
-        }
     }
 }
 

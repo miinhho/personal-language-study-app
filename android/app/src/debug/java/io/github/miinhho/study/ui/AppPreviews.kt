@@ -26,8 +26,7 @@ import io.github.miinhho.study.settings.SettingsUiState
 fun OwnerSetupPreview() {
     StudyTheme("en") {
         SettingsScreen(
-            SettingsUiState(), "소유자 UID 등록 필요", {}, {}, { _, _ -> }, {},
-            setupUid = "sampleOwnerForLocalPreview", openSync = true,
+            SettingsUiState(), "계정 확인 완료 · 업데이트 후 동기화 가능", {}, {}, { _, _ -> }, {}, openSync = true,
         )
     }
 }

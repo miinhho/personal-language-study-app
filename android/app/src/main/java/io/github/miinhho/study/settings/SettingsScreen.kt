@@ -29,13 +29,12 @@ internal fun SettingsScreen(
     change: (Settings.() -> Settings) -> Unit,
     submitGeneration: (String, GenerationSettings) -> Unit,
     connect: () -> Unit,
-    setupUid: String? = null,
     canConnect: Boolean = true,
     changeTheme: (ThemeMode) -> Unit = {},
     openSync: Boolean = false,
 ) {
     SettingsLayout(back) {
-        SettingsContent(state, status, change, submitGeneration, connect, setupUid, canConnect, changeTheme, openSync)
+        SettingsContent(state, status, change, submitGeneration, connect, canConnect, changeTheme, openSync)
     }
 }
 
@@ -65,7 +64,6 @@ internal fun SettingsContent(
     change: (Settings.() -> Settings) -> Unit,
     submitGeneration: (String, GenerationSettings) -> Unit,
     connect: () -> Unit,
-    setupUid: String?,
     canConnect: Boolean,
     changeTheme: (ThemeMode) -> Unit,
     openSync: Boolean,
@@ -78,7 +76,7 @@ internal fun SettingsContent(
                 SettingsSection.Theme -> ThemePicker(state.theme, changeTheme)
                 SettingsSection.Generation -> GenerationOptions(state.english, state.japanese, submitGeneration)
                 SettingsSection.Language -> LanguageOptions(state.lang, state.settings, change)
-                SettingsSection.Sync -> SyncOptions(status, setupUid, canConnect, connect)
+                SettingsSection.Sync -> SyncOptions(status, canConnect, connect)
                 SettingsSection.Sources -> DictionarySources()
             }
         }

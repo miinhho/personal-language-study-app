@@ -90,11 +90,9 @@ object Sync {
     private const val NOW = "sync-now"
     private const val OUTBOX = "sync-outbox"
     private const val LOGIN = "개인 Google 계정으로 로그인"
-    private const val IDENTIFY = "Google 로그인으로 UID 확인"
+    private const val IDENTIFY = "Google 계정 확인 필요"
     private val state = SyncStatus()
     val status = state.text
-    private val identifiedUid = MutableStateFlow<String?>(null)
-    val setupUid = identifiedUid.asStateFlow()
     private var session: FirebaseSession? = null
     val canConnect get() = session != null
     private val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
@@ -110,6 +108,10 @@ object Sync {
             return
         } catch (_: IllegalArgumentException) {
             state.show("Firebase 설정을 확인하세요")
+            return
+        }
+        if (session?.access == SyncAccess.SETUP) {
+            state.show(IDENTIFY)
             return
         }
         // Observe committed events, including writes made while a sync is
@@ -139,9 +141,8 @@ object Sync {
     suspend fun connect(activity: Activity) {
         val current = session ?: return
         if (!BuildConfig.DEBUG && current.access != SyncAccess.OWNER) {
-            identifiedUid.value = null
             try {
-                identifiedUid.value = current.signIn(activity)
+                current.signIn(activity)
             } catch (_: GetCredentialCancellationException) {
                 state.show(if (current.access == SyncAccess.SETUP) IDENTIFY else LOGIN)
                 return
@@ -152,6 +153,10 @@ object Sync {
                 throw error
             } catch (_: Exception) {
                 state.show("로그인 실패 · 소유자 계정을 확인하세요")
+                return
+            }
+            if (current.access == SyncAccess.SETUP) {
+                state.show("계정 확인 완료 · 업데이트 후 동기화 가능")
                 return
             }
             if (current.access == SyncAccess.OWNER) schedulePeriodic(activity)
@@ -168,7 +173,7 @@ object Sync {
                 if (BuildConfig.DEBUG) return current
                 state.show(LOGIN)
             }
-            SyncAccess.SETUP -> state.show(if (identifiedUid.value == null) IDENTIFY else "소유자 UID 등록 필요")
+            SyncAccess.SETUP -> return null
         }
         return null
     }

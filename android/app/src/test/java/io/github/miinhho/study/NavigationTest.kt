@@ -35,8 +35,6 @@ import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.ThemeMode
 import io.github.miinhho.study.model.Usage
-import io.github.miinhho.study.settings.SettingsScreen
-import io.github.miinhho.study.settings.SettingsUiState
 import io.github.miinhho.study.ui.StudyTheme
 import java.io.File
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -245,20 +243,6 @@ class NavigationTest {
         ui.onNodeWithText("학습 기록").performScrollTo().performClick()
         awaitText("본 실습")
         ui.onNodeWithText("본 실습").assertIsSelected()
-    }
-
-    @Test
-    fun setupUidAppearsOnlyAfterIdentification() {
-        val uid = mutableStateOf<String?>(null)
-        ui.setContent {
-            StudyTheme("en") {
-                SettingsScreen(SettingsUiState(), "로그인", {}, {}, { _, _ -> }, { uid.value = "local-test-owner" }, uid.value)
-            }
-        }
-        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("동기화"))
-        ui.onNodeWithText("local-test-owner").assertDoesNotExist()
-        ui.onNodeWithText("동기화").performScrollTo().performClick()
-        ui.onNodeWithText("local-test-owner").performScrollTo().assertIsDisplayed()
     }
 
     @Test
