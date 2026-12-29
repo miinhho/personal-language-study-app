@@ -1,7 +1,24 @@
 # Firebase 전달 환경
 
-프로젝트 ID는 `demo-study`, 소유자 UID는 `study-owner`다. 에뮬레이터는
+로컬 시험 프로젝트 ID는 `demo-study`, 소유자 UID는 `study-owner`다. 에뮬레이터는
 이 PC의 루프백에서만 실행한다. 테스트는 실제 Firebase 계정이나 키를 쓰지 않는다.
+
+## 앱에서 보낸 의견 조회
+
+개인 배포본에서 보낸 의견은 PC가 꺼져 있어도 Firebase App Distribution에서 받는다. 프로젝트의 Firebase App Testers API를 켜고, 앱에서 처음 요청할 때 배포 초대를 받은 계정으로 인증한다. 스크린샷은 [Firebase 콘솔](https://console.firebase.google.com/)의 App Distribution에서 해당 버전의 **Tester feedback**을 열어 확인한다.
+
+PC에서는 Node 24.2 이상과 Firebase CLI에 로그인한 프로젝트 계정을 사용한다. 저장소 루트에서 `firebase/google-services.json`이 올바른 프로젝트의 Android 설정인지 확인한다. 다음 명령은 [App Distribution API](https://firebase.google.com/docs/reference/app-distribution/rest/v1/projects.apps.releases.feedbackReports/list)를 읽는다. 별도 서비스 계정 키는 필요 없다.
+
+```powershell
+Set-Location firebase
+npm.cmd ci
+node feedback.mjs
+node feedback.mjs --version 0.1.2 --limit 5 --text
+```
+
+기본값은 모든 릴리스에서 최근 20건이다. 버전과 빌드 번호, 등록 시각, 스크린샷 유무를 JSON으로 출력한다. `--text`를 붙이면 의견 본문도 표시하므로 개인 터미널에서만 사용한다. 테스터 계정과 스크린샷 다운로드 주소는 출력하지 않는다. `[]`는 의견이 없음을 뜻한다. 조회가 실패하면 일부 결과를 표시하지 않고 오류로 종료한다.
+
+로그인이 필요하면 `.\node_modules\.bin\firebase.cmd login`을 실행한다. SDK 로그인과 별개로 PC 계정에 App Distribution 조회 권한이 필요하다. `FIREBASE_TOKEN`이 설정된 셸에서는 실행하지 않는다.
 
 ## 자동 검증
 
