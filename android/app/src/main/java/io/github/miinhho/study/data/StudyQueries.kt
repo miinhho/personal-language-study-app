@@ -1,0 +1,151 @@
+package io.github.miinhho.study.data
+
+import io.github.miinhho.study.model.Event
+import io.github.miinhho.study.model.Folder
+import io.github.miinhho.study.model.GenerationSettings
+import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Progress
+import io.github.miinhho.study.model.Word
+import io.github.miinhho.study.model.reviewAt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.serialization.json.Json
+
+internal data class WordSummary(val id: String, val day: String, val reviewAt: Long)
+
+/** Reuse bounded, cross-screen reads. ID-specific details remain cold. */
+internal class StudyQueries(
+    private val dao: StudyDao,
+    private val json: Json,
+    val foreground: ForegroundReads? = null,
+) {
+    // Keep just the newest snapshot per supported language, never an active subscription.
+    private val catalogs = listOf("en", "ja").associateWith { lang ->
+        AppendOnlySnapshot(Practice::createdAt) { after, through ->
+            dao.practices(lang, after, through).map { json.decodeFromString<Practice>(it) }
+        }
+    }
+    private val histories = catalogs.keys.associateWith { lang ->
+        AppendOnlySnapshot(Event::at) { after, through ->
+            dao.history(lang, after, through).map { json.decodeFromString<Event>(it) }
+        }
+    }
+
+    private fun <T : Any> byLanguage(vararg tables: String, read: (String) -> Flow<T>) =
+        catalogs.keys.associateWith { lang ->
+            val source = read(lang)
+            foreground?.reuse(source, lang, *tables) ?: source
+        }
+
+    private val dialogues = byLanguage("practices") { lang ->
+        catalogs.getValue(lang).observe(dao.latestPracticeRow())
+    }
+
+    fun practices(lang: String) = dialogues.getValue(lang)
+
+    fun practice(lang: String, id: String): Flow<Practice?> =
+        dao.watchPractice(lang, id).distinctUntilChanged()
+            .map { payload -> payload?.let { json.decodeFromString<Practice>(it) } }
+            .flowOn(Dispatchers.Default)
+
+    private val records = byLanguage("progress", "practices") { lang ->
+        dao.progressFor(lang).map { rows -> rows.associateBy { it.practiceId } }
+            .distinctUntilChanged().flowOn(Dispatchers.Default)
+    }
+
+    fun progress(lang: String) = records.getValue(lang)
+
+    fun progressForPractice(lang: String, id: String): Flow<Progress?> =
+        dao.watchProgress(lang, id).distinctUntilChanged().flowOn(Dispatchers.Default)
+
+    fun words(lang: String): Flow<List<Word>> =
+        dao.words(lang).distinctUntilChanged().map { rows -> rows.map { it.model() } }.flowOn(Dispatchers.Default)
+
+    fun folderName(lang: String, folderId: String) = dao.folderName(lang, folderId).distinctUntilChanged()
+
+    private val labels = byLanguage("words", "sources") { dao.wordLabels(it) }
+
+    fun wordLabels(lang: String, folderId: String? = null): Flow<List<WordLabel>> =
+        (if (folderId == null) labels.getValue(lang) else dao.memberLabels(lang, folderId))
+            .distinctUntilChanged().flowOn(Dispatchers.Default)
+
+    private val summaries = byLanguage("words", "memories") { dao.wordSummaries(it).summaries() }
+
+    // A review fixes the initial count from its first emission. Do not replay a
+    // UI snapshot while a just-committed grade is still notifying observers.
+    fun reviewSchedule(lang: String) = dao.wordSummaries(lang).summaries()
+
+    fun wordSummaries(lang: String, folderId: String? = null): Flow<List<WordSummary>> =
+        if (folderId == null) summaries.getValue(lang) else dao.memberSchedules(lang, folderId).summaries()
+
+    private fun Flow<List<WordSchedule>>.summaries() = distinctUntilChanged().map { rows ->
+        rows.map { row -> WordSummary(row.id, row.day, reviewAt(row.collectedAt, row.due)) }
+    }.flowOn(Dispatchers.Default)
+
+    fun word(lang: String, lemma: String, sense: String): Flow<Word?> =
+        dao.watchWord(lang, lemma, sense).distinctUntilChanged().map { it?.model() }.flowOn(Dispatchers.Default)
+
+    fun wordById(lang: String, id: String): Flow<Word?> =
+        dao.watchWordById(lang, id).distinctUntilChanged().map { it?.model() }.flowOn(Dispatchers.Default)
+
+    private val collections = byLanguage("folders", "memberships") { lang ->
+        dao.folderSummaries(lang).distinctUntilChanged().flowOn(Dispatchers.Default)
+    }
+
+    fun folderSummaries(lang: String): Flow<List<FolderSummary>> = collections.getValue(lang)
+
+    fun folders(lang: String): Flow<List<Folder>> =
+        dao.folders(lang).distinctUntilChanged().map { rows -> rows.map { it.model() } }.flowOn(Dispatchers.Default)
+
+    fun events(lang: String): Flow<List<Event>> =
+        histories.getValue(lang).observe(dao.latestEventRow())
+
+    // A source always refers to an existing, immutable dialogue.
+    private val searchable = byLanguage("words", "sources") { lang ->
+        dao.searchOccurrences(lang).distinctUntilChanged().map { rows ->
+            val required = rows.mapNotNull { it.source }.groupBy({ it.practiceId }, { it.line })
+            val lines = mutableMapOf<Pair<String, Int>, SearchLine>()
+            // Practices are immutable. Read each referenced dialogue once in bounded
+            // batches and keep only the text of the collected lines.
+            for (ids in required.keys.chunked(400)) {
+                for (payload in dao.sourceDialogues(lang, ids)) {
+                    val practice = json.decodeFromString<Practice>(payload)
+                    for (index in required.getValue(practice.id)) {
+                        val line = practice.lines.getOrNull(index) ?: continue
+                        lines[practice.id to index] = SearchLine(line.text, line.translation)
+                    }
+                }
+            }
+            rows.groupBy { it.word.id }.values.map { occurrences ->
+                val word = occurrences.first().word
+                val examples = occurrences.mapNotNull { row ->
+                    val source = row.source ?: return@mapNotNull null
+                    SearchExample(source.usage, lines[source.practiceId to source.line])
+                }
+                val label = with(word) {
+                    WordLabel(id, lang, lemma, sense, meaning, day, collectedAt, examples.firstOrNull()?.usage)
+                }
+                SearchEntry(label, examples)
+            }
+        }.flowOn(Dispatchers.Default)
+    }
+
+    fun searchEntries(lang: String) = searchable.getValue(lang)
+
+    private val plans =
+        dao.generationSettings().map { rows -> rows.associate { it.lang to it.model() } }
+            .distinctUntilChanged().flowOn(Dispatchers.Default)
+            .let { foreground?.reuse(it, null, "generation_settings") ?: it }
+
+    fun generationSettings(): Flow<Map<String, GenerationSettings>> = plans
+
+    private val counts =
+        dao.unreadCounts().map { rows -> rows.associate { it.lang to it.count } }
+            .distinctUntilChanged().flowOn(Dispatchers.Default)
+            .let { foreground?.reuse(it, null, "practices", "progress") ?: it }
+
+    fun unreadCounts(): Flow<Map<String, Int>> = counts
+}

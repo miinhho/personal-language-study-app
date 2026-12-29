@@ -1,0 +1,181 @@
+package io.github.miinhho.study.settings
+
+import android.app.Application
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.unit.Density
+import io.github.miinhho.study.model.GenerationSettings
+import io.github.miinhho.study.ui.StudyTheme
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class, qualifiers = "w320dp-h640dp")
+class SettingsScreenTest {
+    @get:Rule
+    val ui = createComposeRule()
+
+    private var state by mutableStateOf(SettingsUiState(
+        english = GenerationPlan(unread = 5),
+        japanese = GenerationPlan(unread = 17),
+    ))
+
+    @Test
+    fun backRemainsAvailableAcrossLoadingContentAndReadFailure() {
+        val updates = Channel<SettingsUiState>(Channel.UNLIMITED)
+        val states = updates.receiveAsFlow()
+        var backCount = 0
+        ui.setContent {
+            StudyTheme("en") {
+                SettingsRoute(states, { backCount++ }) {
+                    SettingsContent(it, "동기화 완료", {}, { _, _ -> }, {}, null, true, {}, false)
+                }
+            }
+        }
+        val back = ui.onNodeWithContentDescription("뒤로")
+        val buttonId = back.assertIsDisplayed().fetchSemanticsNode().id
+        back.performClick()
+        updates.trySend(SettingsUiState()).getOrThrow()
+        ui.waitUntil(5_000) { ui.onAllNodesWithText("시스템").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(buttonId, back.fetchSemanticsNode().id)
+        back.performClick()
+        updates.close(IllegalStateException("read failed"))
+        ui.waitUntil(5_000) {
+            ui.onAllNodesWithText("저장된 학습 기록을 열지 못했어요", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(buttonId, back.fetchSemanticsNode().id)
+        back.assertIsDisplayed().performClick()
+        ui.runOnIdle { assertEquals(3, backCount) }
+    }
+
+    private fun showSettings() {
+        ui.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 1.3f)) {
+                StudyTheme(state.lang) {
+                    SettingsScreen(state, "동기화 완료", {}, {}, { lang, updated ->
+                        state = when (lang) {
+                            "en" -> state.copy(english = state.english.copy(config = updated))
+                            "ja" -> state.copy(japanese = state.japanese.copy(config = updated))
+                            else -> error(lang)
+                        }
+                    }, {})
+                }
+            }
+        }
+    }
+
+    @Test
+    fun unconfiguredSyncIsDisabledAndAnUnhandledLicenseLinkShowsItsAddress() {
+        val unavailable = object : UriHandler {
+            override fun openUri(uri: String) = throw IllegalArgumentException(uri)
+        }
+        ui.setContent {
+            CompositionLocalProvider(LocalUriHandler provides unavailable) {
+                StudyTheme("en") {
+                    SettingsScreen(state, "동기화 설정 없음", {}, {}, { _, _ -> }, {}, canConnect = false, openSync = true)
+                }
+            }
+        }
+        ui.onNodeWithText("동기화 설정 없음").assertIsDisplayed()
+        ui.onNodeWithText("동기화").assertIsDisplayed().assertIsNotEnabled()
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("JMdict"))
+        ui.onNodeWithText("JMdict").performScrollTo().performClick()
+        ui.onNodeWithText("https://www.edrdg.org/jmdict/j_jmdict.html").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun japanesePlaybackAndDisplayOptionsPreserveEachOther() {
+        state = SettingsUiState(lang = "ja")
+        ui.setContent {
+            StudyTheme(state.lang) {
+                SettingsScreen(state, "동기화 완료", {}, { update ->
+                    state = state.copy(settings = update(state.settings))
+                }, { _, _ -> }, {})
+            }
+        }
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("후리가나"))
+        ui.onNodeWithText("후리가나").performScrollTo().performClick().assertIsOff()
+        ui.onNodeWithText("재생 속도").performScrollTo().performClick()
+        ui.onNodeWithText("1.2×").assertIsDisplayed()
+        ui.onNodeWithText("후리가나").performScrollTo().assertIsOff()
+    }
+
+    @Test
+    fun bothLanguagesCanBeEditedIndependentlyWithoutChangingTodaysUnreadCounts() {
+        showSettings()
+        ui.onNodeWithText("일본어 · 하루 목표 3편").performScrollTo().performClick()
+        ui.onNodeWithText("하루 생성 목표").performTextReplacement("0")
+        ui.onNodeWithText("새 실습 한도").performScrollTo().assertIsDisplayed().performTextReplacement("100")
+        ui.onNodeWithText("저장").performClick()
+        ui.onNodeWithText("일본어 · 생성 일시정지").assertExists()
+        ui.onNode(hasText("이 기기의 새 실습 17편") and hasText("한도 100편")).assertExists()
+        ui.onNodeWithText("영어 · 하루 목표 3편").performScrollTo().performClick()
+        ui.onNodeWithText("하루 생성 목표").performTextReplacement("10")
+        ui.onNodeWithText("새 실습 한도").performTextReplacement("1")
+        ui.onNodeWithText("저장").performClick()
+        ui.onNode(hasText("이 기기의 새 실습 5편") and hasText("한도 1편")).assertExists()
+        ui.runOnIdle {
+            assertEquals(GenerationSettings(10, 1), state.english.config)
+            assertEquals(GenerationSettings(0, 100), state.japanese.config)
+        }
+    }
+
+    @Test
+    fun unreadUpdatesAndScreenRestorationPreserveTheOpenDraft() {
+        val restore = StateRestorationTester(ui)
+        val saves = mutableListOf<Pair<String, GenerationSettings>>()
+        restore.setContent {
+            StudyTheme(state.lang) {
+                SettingsScreen(state, "동기화 완료", {}, {}, { lang, config -> saves.add(lang to config) }, {})
+            }
+        }
+        ui.onNodeWithText("일본어 · 하루 목표 3편").performScrollTo().performClick()
+        ui.onNodeWithText("하루 생성 목표").performTextReplacement("7")
+        ui.runOnIdle { state = state.copy(japanese = state.japanese.copy(unread = 18)) }
+        restore.emulateSavedInstanceStateRestore()
+        ui.onNodeWithText("하루 생성 목표").assertTextContains("7")
+        ui.onNodeWithText("저장").performClick()
+        ui.onNode(hasText("이 기기의 새 실습 18편") and hasText("한도 21편")).assertExists()
+        ui.runOnIdle { assertEquals(listOf("ja" to GenerationSettings(daily = 7)), saves) }
+    }
+
+    @Test
+    fun invalidValuesCannotBeSavedAndCancelDiscardsDraft() {
+        showSettings()
+        ui.onNodeWithText("영어 · 하루 목표 3편").performScrollTo().performClick()
+        val daily = ui.onNodeWithText("하루 생성 목표")
+        val limit = ui.onNodeWithText("새 실습 한도")
+        val save = ui.onNodeWithText("저장")
+        for (value in listOf("", "-1", "11")) {
+            daily.performTextReplacement(value)
+            save.assertIsNotEnabled()
+        }
+        daily.performTextReplacement("5")
+        for (value in listOf("0", "101")) {
+            limit.performTextReplacement(value)
+            save.assertIsNotEnabled()
+        }
+        limit.performTextReplacement("8")
+        save.assertIsEnabled()
+        ui.onNodeWithText("취소").performClick()
+        ui.onNodeWithText("영어 · 하루 목표 3편").performClick()
+        daily.assertTextContains("3")
+        limit.assertTextContains("21")
+        ui.runOnIdle { assertEquals(GenerationSettings(), state.english.config) }
+    }
+}

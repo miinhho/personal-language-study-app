@@ -10,7 +10,6 @@ import io.github.miinhho.study.model.Memory
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Progress
 import io.github.miinhho.study.model.Source
-import io.github.miinhho.study.model.StudyState
 import io.github.miinhho.study.model.validate
 import io.github.miinhho.study.sync.withTestId
 import java.io.File
@@ -113,18 +112,18 @@ class HistoryLoadTest {
             withStore { db ->
                 val repo = StudyRepository(db)
                 val start = TimeSource.Monotonic.markNow()
-                val snapshots = repo.observe("en").produceIn(this)
-                suspend fun await(predicate: (StudyState) -> Boolean) = withTimeout(60_000L) {
-                    snapshots.receiveAsFlow().first(predicate)
-                }
+                val data = repo.queries
+                val history = data.events("en").produceIn(this)
                 try {
-                    val original = await { true }
+                    val practices = data.practices("en").first()
+                    val words = data.wordLabels("en").first()
+                    val events = withTimeout(60_000L) { history.receive() }
                     val load = start.elapsedNow()
-                    assertEquals(2 * days, original.practices.size)
-                    assertEquals(2 * days, original.words.size)
-                    assertEquals(2 * days + grades, original.events.size)
+                    assertEquals(2 * days, practices.size)
+                    assertEquals(2 * days, words.size)
+                    assertEquals(2 * days + grades, events.size)
                     assertTrue(repo.pending().isEmpty())
-                    val calendar = BookHistory(original.words, original.practices, original.events)
+                    val calendar = BookHistory(words, practices, events)
                     assertEquals(days, calendar.studyDays.size)
                     val first = calendar.records(firstDay.toString())
                     assertEquals(2, first.collected.size)
@@ -135,16 +134,17 @@ class HistoryLoadTest {
                     repo.open("train-0")
                     repo.position("train-0", 0, 0)
                     repo.grade("word-0", 3)
-                    val latest = await {
-                        it.events.size == original.events.size + 2 &&
-                            it.progress["train-0"]?.offset == 0 &&
-                            it.words.last().memory?.lastReview == it.events.first { event -> event.kind == "grade" }.at
+                    val latest = withTimeout(60_000L) {
+                        history.receiveAsFlow().first { it.size == events.size + 2 }
                     }
-                    println("HistoryLoad days=$days words=${latest.words.size} grades=$grades load=$load update=${update.elapsedNow()}")
-                    original.events.forEachIndexed { index, event -> assertSame(event, latest.events[index + 2]) }
+                    assertEquals(0, data.progressForPractice("en", "train-0").first()?.offset)
+                    val reviewed = requireNotNull(data.wordById("en", "word-0").first())
+                    assertEquals(latest.first { it.kind == "grade" }.at, reviewed.memory?.lastReview)
+                    println("HistoryLoad days=$days words=${words.size} grades=$grades load=$load update=${update.elapsedNow()}")
+                    events.forEachIndexed { index, event -> assertSame(event, latest[index + 2]) }
                     assertEquals(setOf("open", "position", "grade"), repo.pending().map { it.kind }.toSet())
                 } finally {
-                    snapshots.cancel()
+                    history.cancel()
                 }
             }
         } finally {

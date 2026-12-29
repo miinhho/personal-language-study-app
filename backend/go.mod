@@ -4,6 +4,8 @@ go 1.27.1
 
 require (
 	cloud.google.com/go/firestore v1.30.0
+	github.com/ikawaha/kagome-dict/ipa v1.2.7
+	github.com/ikawaha/kagome/v2 v2.11.1
 	github.com/ironpark/acp-go v0.10.0
 	github.com/mattn/go-sqlite3 v1.14.55
 	github.com/modelcontextprotocol/go-sdk v1.9.1
@@ -28,6 +30,7 @@ require (
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/googleapis/enterprise-certificate-proxy v0.3.26 // indirect
 	github.com/googleapis/gax-go/v2 v2.27.1 // indirect
+	github.com/ikawaha/kagome-dict v1.1.8 // indirect
 	github.com/mfridman/interpolate v0.2.0 // indirect
 	github.com/segmentio/asm v1.2.1 // indirect
 	github.com/segmentio/encoding v0.5.4 // indirect

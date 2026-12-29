@@ -69,6 +69,7 @@ func run(ctx context.Context, args []string) error {
 	cue := flags.String("cue", "", "rank -lookup results by a same-language context word or sense ID")
 	offset := flags.Int("offset", 0, "skip results for -lookup or -related (50 per page)")
 	file := flags.String("import", "", "validate and store a practice JSON file")
+	enrich := flags.Bool("enrich", false, "add lookup cards to an imported dialogue as a new practice with one ACP review")
 	daily := flags.Bool("daily", false, "publish today's planned lessons or fail if incomplete. Follow with -- and an ACP command")
 	maintain := flags.Bool("maintain", false, "check today's lesson plan periodically. Follow with -- and an ACP command")
 	dailyCalls := flags.Int("daily-calls", 0, "override the per-language daily ACP ceiling for this invocation only (2-200, default two calls per planned lesson plus one spare per lesson, minimum two spares). Calls already spent today still count. Raising the daily limit does not reset retry counts")
@@ -91,6 +92,9 @@ func run(ctx context.Context, args []string) error {
 	}
 	explicit := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
+	if *enrich && (*file == "" || !explicit["db"] || flags.NArg() == 0) {
+		return errors.New("-enrich requires -import, explicit -db and an ACP command")
+	}
 	if *file != "" && explicit["lang"] {
 		return errors.New("-import reads lang from the practice JSON. Omit -lang")
 	}
@@ -209,6 +213,9 @@ func run(ctx context.Context, args []string) error {
 		var request func(context.Context, string) (string, error)
 		if flags.NArg() > 0 {
 			request = lessonAdapter(flags.Args(), *lexicon).Generate
+		}
+		if *enrich {
+			return importer.Enrich(ctx, db, lex, src, request)
 		}
 		return importer.Import(ctx, db, lex, src, request)
 	case *qualityStats:

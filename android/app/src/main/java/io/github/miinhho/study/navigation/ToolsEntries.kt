@@ -1,0 +1,54 @@
+package io.github.miinhho.study.navigation
+
+import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation3.runtime.EntryProviderScope
+import androidx.navigation3.runtime.NavKey
+import io.github.miinhho.study.PageSurface
+import io.github.miinhho.study.StudyViewModel
+import io.github.miinhho.study.books.BookSearchRoute
+import io.github.miinhho.study.books.BookSearchViewModel
+import io.github.miinhho.study.practice.PracticeSearchRoute
+import io.github.miinhho.study.practice.PracticeSearchViewModel
+import io.github.miinhho.study.search.SearchScreen
+import io.github.miinhho.study.settings.SettingsContent
+import io.github.miinhho.study.settings.SettingsRoute
+import io.github.miinhho.study.settings.SettingsViewModel
+import io.github.miinhho.study.sync.Sync
+
+internal fun EntryProviderScope<NavKey>.toolsEntries(
+    lang: String,
+    model: StudyViewModel,
+    nav: StudyNavigator,
+    showWord: (String) -> Unit,
+    connect: () -> Unit,
+) {
+    val data = model.queries
+    val writes = model.writes
+    entry<Search> { route ->
+        PageSurface({ nav.active(route) }) {
+            SearchScreen(route.books, { nav.leave(route) }) { query ->
+                if (route.books) {
+                    val vm = viewModel { BookSearchViewModel(lang, data) }
+                    BookSearchRoute(vm, query.value, { nav.go(Folder(it)) }, showWord)
+                } else {
+                    val vm = viewModel { PracticeSearchViewModel(lang, data) }
+                    PracticeSearchRoute(vm, query.value, nav::openChat, writes::bookmark)
+                }
+            }
+        }
+    }
+    entry<Preferences> { route ->
+        PageSurface({ nav.active(route) }) {
+            val vm = viewModel { SettingsViewModel(lang, data, model.settingsFor(lang), model.theme) }
+            SettingsRoute(vm.state, { nav.leave(route) }) { state ->
+                val status by Sync.status.collectAsStateWithLifecycle()
+                val uid by Sync.setupUid.collectAsStateWithLifecycle()
+                SettingsContent(state, status, { model.change(lang, it) },
+                    writes::submitGeneration, connect, uid, canConnect = Sync.canConnect,
+                    changeTheme = model::selectTheme, openSync = route.sync)
+            }
+        }
+    }
+}

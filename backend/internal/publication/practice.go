@@ -29,6 +29,9 @@ func Save(ctx context.Context, db *sql.DB, p wire.Practice) error {
 		return err
 	}
 	defer tx.Rollback()
+	if err := checkDuplicate(ctx, tx, prepared.fingerprint); err != nil {
+		return err
+	}
 	if err := insertPractice(ctx, tx, prepared); err != nil {
 		return err
 	}
@@ -55,12 +58,16 @@ func preparePractice(p wire.Practice) (preparedPractice, error) {
 	if err := checkCollectTransferSize(p); err != nil {
 		return preparedPractice{}, err
 	}
+	return preparedPractice{p: p, payload: payload, fingerprint: fingerprint(p)}, nil
+}
+
+func fingerprint(p wire.Practice) string {
 	digest := sha256.New()
 	fmt.Fprintln(digest, p.Lang)
 	for _, l := range p.Lines {
 		fmt.Fprintln(digest, strings.ToLower(strings.Join(strings.Fields(l.Text), " ")))
 	}
-	return preparedPractice{p: p, payload: payload, fingerprint: fmt.Sprintf("%x", digest.Sum(nil))}, nil
+	return fmt.Sprintf("%x", digest.Sum(nil))
 }
 
 // publishReviewed writes one practice and its provenance with the active
@@ -78,8 +85,10 @@ func publishReviewed(ctx context.Context, tx *sql.Tx, p wire.Practice, scene str
 	if room == 0 {
 		return false, errors.New("unread limit reached during publication")
 	}
-	var exists bool
-	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM practices WHERE fingerprint=?)", prepared.fingerprint).Scan(&exists); err != nil || exists {
+	if err := checkDuplicate(ctx, tx, prepared.fingerprint); err != nil {
+		if errors.Is(err, ErrDuplicatePractice) {
+			return false, nil
+		}
 		return false, err
 	}
 	var task struct {

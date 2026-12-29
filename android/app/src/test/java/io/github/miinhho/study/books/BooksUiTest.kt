@@ -3,39 +3,66 @@ package io.github.miinhho.study.books
 import android.app.Application
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
+import androidx.room.Room
+import io.github.miinhho.study.ScreenState
+import io.github.miinhho.study.data.SearchEntry
+import io.github.miinhho.study.data.SearchExample
+import io.github.miinhho.study.data.SearchLine
+import io.github.miinhho.study.data.FolderRow
+import io.github.miinhho.study.data.FolderSummary
+import io.github.miinhho.study.data.MembershipRow
+import io.github.miinhho.study.data.StudyDatabase
+import io.github.miinhho.study.data.StudyRepository
+import io.github.miinhho.study.data.WordRow
 import io.github.miinhho.study.model.Event
 import io.github.miinhho.study.model.Folder
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Progress
 import io.github.miinhho.study.model.Source
-import io.github.miinhho.study.model.StudyState
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
 import io.github.miinhho.study.ui.StudyTheme
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -44,7 +71,99 @@ class BooksUiTest {
     @get:Rule
     val ui = createComposeRule()
 
+    private fun awaitResult(label: String) {
+        ui.waitUntil(5_000) { ui.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText(label).assertIsDisplayed()
+    }
+
+    private data class SearchData(
+        val lang: String,
+        val words: List<Word> = emptyList(),
+        val folders: List<FolderSummary> = emptyList(),
+        val practices: List<Practice> = emptyList(),
+    )
+
+    @Composable
+    private fun SearchFixture(
+        data: SearchData,
+        term: String,
+        folder: (String?) -> Unit,
+        word: (String) -> Unit,
+    ) {
+        val state by rememberUpdatedState(data)
+        val model = remember(data.lang) {
+            BookSearchViewModel(
+                data.lang,
+                snapshotFlow { state.words.map { it.label() } },
+                snapshotFlow {
+                    state.words.map { word ->
+                        SearchEntry(word.label(), word.sources.map { source ->
+                            val practice = state.practices.find { it.id == source.practiceId }
+                            val line = practice?.lines?.getOrNull(source.line)
+                            SearchExample(source.usage, line?.let { SearchLine(it.text, it.translation) })
+                        })
+                    }
+                },
+                snapshotFlow { state.folders },
+            )
+        }
+        BookSearchRoute(model, term, folder, word)
+    }
+
     private val word = Word("w", "ja", "向かう", "towards", "향하다", 1, "2026-12-20", emptyList())
+
+    @Test
+    fun folderBadgeTracksTimeAndMembershipWithoutReopeningTheFolder() {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), StudyDatabase::class.java).build()
+        var showing by mutableStateOf(true)
+        val now = MutableStateFlow(0L)
+        val folder = FolderRow("f", "ja", "여행")
+        var reviewed: String? = null
+        fun awaitBadge(description: String) {
+            ui.waitUntil(5_000) {
+                ui.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+        try {
+            val dao = db.study()
+            runBlocking {
+                with(word) { dao.insert(WordRow(id, lang, lemma, sense, meaning, collectedAt, day)) }
+                dao.create(folder)
+                dao.insert(MembershipRow(folder.id, word.id))
+            }
+            val vm = FolderViewModel("ja", StudyRepository(db).queries, now, folder.id)
+            ui.setContent {
+                if (showing) StudyTheme("ja") {
+                    FolderRoute(vm, folder.id, {}, {}, { reviewed = it }, { _, _ -> }, {}, {})
+                }
+            }
+            awaitResult(word.lemma)
+            awaitBadge("복습 완료")
+            now.value = word.collectedAt
+            awaitBadge("복습 1개")
+            ui.onNodeWithContentDescription("복습 1개").performClick()
+            ui.runOnIdle { assertEquals(folder.id, reviewed) }
+            runBlocking { dao.remove(folder.id, word.id) }
+            awaitBadge("복습 완료")
+            awaitResult("아직 저장한 표현이 없어요.")
+            ui.onNodeWithText(word.lemma).assertDoesNotExist()
+        } finally {
+            ui.runOnIdle { showing = false }
+            ui.waitForIdle()
+            db.close()
+        }
+    }
+
+    @Test
+    fun unmatchedQueryShowsCollectionHintOnlyWhileThereIsNothingToSearch() {
+        var state by mutableStateOf(SearchData("ja"))
+        ui.setContent { StudyTheme("ja") { SearchFixture(state, "乗る", {}, {}) } }
+        awaitResult("대화에서 담은 표현이 여기에 표시돼요.")
+        ui.onNodeWithText("검색 결과가 없어요.").assertDoesNotExist()
+        ui.runOnIdle { state = state.copy(words = listOf(word)) }
+        awaitResult("검색 결과가 없어요.")
+        ui.onNodeWithText("대화에서 담은 표현이 여기에 표시돼요.").assertDoesNotExist()
+    }
 
     @Test
     fun searchingALaterFormShowsItsOwnGlossAndOpensTheSharedCollection() {
@@ -61,21 +180,23 @@ class BooksUiTest {
             lemma = first.lemma, sense = first.sense, meaning = first.meaning,
             sources = listOf(Source("trip", 0, first), Source("trip", 1, later)),
         )
-        val state = StudyState("ja", practices = listOf(practice), words = listOf(entry))
+        val state = SearchData("ja", practices = listOf(practice), words = listOf(entry))
         var query by mutableStateOf("乗る")
         var selected by mutableStateOf<String?>(null)
         ui.setContent {
             StudyTheme("ja") {
-                if (selected == null) BookSearch(state, query, {}, { selected = it })
-                else WordContent(state, entry, false, {}, { _, _ -> }, { _, _ -> }, { _, _ -> })
+                if (selected == null) SearchFixture(state, query, {}, { selected = it })
+                else WordContent(
+                    wordDetails(entry, listOf(practice), emptyMap()), entry, {}, {}, { _, _ -> }, { _, _ -> }, { _, _ -> },
+                )
             }
         }
-        ui.onNodeWithText("乗りたい").assertIsDisplayed()
+        awaitResult("乗りたい")
         ui.onNodeWithText("타고 싶다").assertIsDisplayed()
         ui.onNodeWithText("기본형 · 乗る").assertIsDisplayed()
         for (term in listOf("乗った", "탔다", "탔어")) {
             ui.runOnIdle { query = term }
-            ui.onNodeWithText("乗った").assertIsDisplayed()
+            awaitResult("乗った")
             ui.onNodeWithText("탔다").assertIsDisplayed()
             ui.onNodeWithText("타고 싶다").assertDoesNotExist()
         }
@@ -90,13 +211,13 @@ class BooksUiTest {
     @Test
     fun pickerKeepsFoldersAndDoneReachableForLongManualSelections() {
         val longWord = word.copy(lemma = "すぐに駅に向かいます。".repeat(40))
-        val state = StudyState("ja", words = listOf(longWord), folders = listOf(Folder("a", "일상")))
+        val state = WordSheetUiState(longWord, listOf(Folder("a", "일상")))
         var selected = ""
         ui.setContent {
             StudyTheme("ja") {
                 Box(Modifier.height(240.dp)) {
                     WordContent(
-                        state, longWord, true, close = {}, open = { _, _ -> },
+                        state, longWord, {}, close = {}, open = { _, _ -> },
                         toggle = { folder, _ -> selected = folder }, create = { _, _ -> },
                     )
                 }
@@ -111,23 +232,47 @@ class BooksUiTest {
     @Test
     fun changingSearchStartsAtFirstResultEvenIfTheOldTopWordStillMatches() {
         var query by mutableStateOf("")
-        val state = StudyState("ja", words = List(60) { word.copy(id = "w$it", lemma = "向かう $it") })
+        val state = SearchData("ja", words = List(60) { word.copy(id = "w$it", lemma = "向かう $it") })
         ui.setContent {
-            StudyTheme("ja") { BookSearch(state, query, {}, {}) }
+            StudyTheme("ja") { SearchFixture(state, query, {}, {}) }
         }
+        awaitResult("向かう 0")
         ui.onNode(hasScrollToIndexAction()).performScrollToIndex(30)
         ui.onNodeWithText("向かう 30").assertIsDisplayed()
         ui.runOnIdle { query = "向かう" }
-        ui.onNodeWithText("向かう 0").assertIsDisplayed()
+        awaitResult("向かう 0")
+    }
+
+    @Test
+    fun updatingResultsPreservesScrollButReplacingTheQueryDropsEarlierMatches() {
+        val words = List(60) { word.copy(id = "w$it", lemma = "向かう $it") }
+        var state by mutableStateOf(SearchData("ja", words = words))
+        var query by mutableStateOf("向かう")
+        ui.setContent { StudyTheme("ja") { SearchFixture(state, query, {}, {}) } }
+        awaitResult("向かう 0")
+        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(30)
+        ui.onNodeWithText("向かう 30").assertIsDisplayed()
+        ui.runOnIdle {
+            state = state.copy(words = words.mapIndexed { i, item ->
+                if (i == 30) item.copy(lemma = "駅へ向かう") else item
+            })
+        }
+        awaitResult("駅へ向かう")
+        ui.runOnIdle { query = "向かう 1" }
+        ui.onNodeWithText("駅へ向かう").assertDoesNotExist()
+        ui.runOnIdle { query = "向かう 2" }
+        awaitResult("向かう 2")
+        ui.onNodeWithText("向かう 1").assertDoesNotExist()
     }
 
     @Test
     fun todayFollowsMidnightButAnExplicitPastDayStaysSelected() {
         val start = LocalDate.parse("2026-12-31")
         fun at(days: Long) = start.plusDays(days).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val history = BookHistory(emptyList(), emptyList(), emptyList())
         var now by mutableStateOf(at(0))
         ui.setContent {
-            StudyTheme("ja") { CalendarScreen(StudyState("ja", now = now), {}, {}, { _, _ -> }) }
+            StudyTheme("ja") { CalendarScreen(CalendarUiState("ja", localDay(now), history), {}, {}, { _, _ -> }) }
         }
         ui.onNodeWithText("2026년 12월").assertIsDisplayed()
         ui.runOnIdle { now = at(1) }
@@ -141,30 +286,56 @@ class BooksUiTest {
 
     @Test
     fun wordDetailPickerReflectsChangesToEachMembershipIndependently() {
-        var state by mutableStateOf(
-            StudyState("ja", words = listOf(word), folders = listOf(Folder("a", "일상", setOf("w")), Folder("b", "여행"))),
+        val folders = MutableStateFlow(listOf(Folder("a", "일상", setOf("w")), Folder("b", "여행")))
+        val detailReads = AtomicInteger()
+        val practices = MutableStateFlow(emptyList<Practice>())
+        val progress = MutableStateFlow(emptyMap<String, Progress>())
+        val model = WordSheetViewModel(
+            flowOf(word),
+            folders,
+            practices.onStart { detailReads.incrementAndGet() },
+            progress,
         )
         val changes = mutableListOf<Pair<String, String>>()
-        ui.setContent {
+        val restore = StateRestorationTester(ui)
+        restore.setContent {
             StudyTheme("ja") {
-                WordContent(
-                    state, word, false, close = {}, open = { _, _ -> },
-                    toggle = { id, entry ->
-                        changes.add(id to entry)
-                        state = state.copy(folders = state.folders.map {
-                            if (it.id != id) it
-                            else if (entry in it.wordIds) it.copy(wordIds = it.wordIds - entry)
-                            else it.copy(wordIds = it.wordIds + entry)
-                        })
-                    },
-                    create = { _, _ -> },
-                )
+                var picker by rememberSaveable { mutableStateOf(false) }
+                val state = remember { model.state(snapshotFlow { picker }) }
+                ScreenState(state) { item ->
+                    WordContent(
+                        item, word, { picker = true }, close = {}, open = { _, _ -> },
+                        toggle = { id, entry ->
+                            changes.add(id to entry)
+                            folders.value = folders.value.map {
+                                if (it.id != id) it
+                                else if (entry in it.wordIds) it.copy(wordIds = it.wordIds - entry)
+                                else it.copy(wordIds = it.wordIds + entry)
+                            }
+                        },
+                        create = { _, _ -> },
+                    )
+                }
             }
         }
+        awaitResult("단어장에 추가")
+        assertEquals(0, folders.subscriptionCount.value)
+        assertEquals(1, practices.subscriptionCount.value)
+        assertEquals(1, progress.subscriptionCount.value)
         ui.onNodeWithText("단어장에 추가").performClick()
+        awaitResult("여행")
+        assertEquals(0, practices.subscriptionCount.value)
+        assertEquals(0, progress.subscriptionCount.value)
+        assertEquals(1, folders.subscriptionCount.value)
         ui.onNodeWithText("여행").assertIsOff().performClick()
+        restore.emulateSavedInstanceStateRestore()
+        awaitResult("여행")
+        ui.onNodeWithText("여행").assertIsOn()
+        assertEquals(1, detailReads.get())
         ui.onNodeWithText("일상").assertIsOn().performClick()
-        ui.onNodeWithText("일상").assertIsOff()
+        ui.waitUntil(5_000) {
+            ui.onNodeWithText("일상").fetchSemanticsNode().config[SemanticsProperties.ToggleableState] == ToggleableState.Off
+        }
         ui.onNodeWithText("여행").assertIsOn()
         ui.runOnIdle { assertEquals(listOf("b" to "w", "a" to "w"), changes) }
     }
@@ -173,13 +344,13 @@ class BooksUiTest {
     fun calendarDisablesTomorrowAndOpensReviewsOnAnOtherwiseEmptyDay() {
         val today = LocalDate.parse("2026-12-25")
         val now = today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val state = StudyState(
-            "ja", words = listOf(word), now = now,
+        val history = BookHistory(
+            words = listOf(word.label()), practices = emptyList(),
             events = listOf(Event("e", "ja", "grade", now - 1L, "2026-12-24", wordId = word.id)),
         )
         var selected = ""
         ui.setContent {
-            StudyTheme("ja") { CalendarScreen(state, {}, { selected = it }, { _, _ -> }) }
+            StudyTheme("ja") { CalendarScreen(CalendarUiState("ja", today, history), {}, { selected = it }, { _, _ -> }) }
         }
         ui.onNodeWithContentDescription("2026년 12월 26일", substring = true).assertIsNotEnabled()
         ui.onNodeWithContentDescription("수집 0개, 학습 기록 있음", substring = true).performClick()

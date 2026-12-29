@@ -1,31 +1,17 @@
 package io.github.miinhho.study.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.MenuBook
-import androidx.compose.material.icons.outlined.*
-import androidx.compose.material3.*
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.intl.LocaleList
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.miinhho.study.model.Usage
 
 private fun palette(ja: Boolean): ColorScheme {
     fun tone(en: Long, jp: Long) = Color(if (ja) jp else en)
@@ -48,6 +34,33 @@ private fun palette(ja: Boolean): ColorScheme {
     )
 }
 
+private fun nightPalette(ja: Boolean): ColorScheme {
+    fun tone(en: Long, jp: Long) = Color(if (ja) jp else en)
+    val bg = tone(0xFF10151C, 0xFF191412)
+    val ink = tone(0xFFE4EAF2, 0xFFF5E8E1)
+    val accent = tone(0xFF9BCBFF, 0xFFFFB39B)
+    val onAccent = tone(0xFF082E52, 0xFF541E10)
+    return darkColorScheme(
+        background = bg, surface = bg, onBackground = ink, onSurface = ink,
+        primary = accent, onPrimary = onAccent, secondary = accent, onSecondary = onAccent,
+        primaryContainer = tone(0xFF193D61, 0xFF642F21),
+        onPrimaryContainer = tone(0xFFD7EBFF, 0xFFFFDFD5),
+        secondaryContainer = tone(0xFF345D80, 0xFF854732), onSecondaryContainer = ink,
+        surfaceContainerLowest = tone(0xFF0B0F15, 0xFF120E0C),
+        surfaceContainerLow = tone(0xFF161C24, 0xFF211B18),
+        surfaceContainer = tone(0xFF1C242E, 0xFF2A211E),
+        surfaceContainerHigh = tone(0xFF222C38, 0xFF342924),
+        surfaceContainerHighest = tone(0xFF293544, 0xFF40312C),
+        surfaceVariant = tone(0xFF25313D, 0xFF372D29),
+        onSurfaceVariant = tone(0xFFB8C4D2, 0xFFD2C0B9),
+        outline = tone(0xFF8A99AD, 0xFFAE9990),
+        outlineVariant = tone(0xFF3A495A, 0xFF53413B),
+        surfaceTint = accent,
+    )
+}
+
+private val darkEnglish = nightPalette(false)
+private val darkJapanese = nightPalette(true)
 private val english = palette(false)
 private val japanese = palette(true)
 private val studyType = Typography(
@@ -57,102 +70,12 @@ private val studyType = Typography(
 )
 
 @Composable
-fun StudyTheme(lang: String, content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (lang == "ja") japanese else english, typography = studyType) {
+fun StudyTheme(lang: String, dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+    val colors = when {
+        lang == "ja" -> if (dark) darkJapanese else japanese
+        else -> if (dark) darkEnglish else english
+    }
+    MaterialTheme(colorScheme = colors, typography = studyType) {
         Surface(color = MaterialTheme.colorScheme.background, content = content)
-    }
-}
-
-@Composable
-internal fun BaseForm(lang: String, usage: Usage?) {
-    if (usage != null && usage.surface != usage.lemma) {
-        Text(
-            buildAnnotatedString {
-                append("기본형 · ")
-                withStyle(SpanStyle(localeList = LocaleList(lang))) { append(usage.lemma) }
-            },
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 13.sp, lineHeight = 20.sp,
-        )
-    }
-}
-
-@Composable
-fun TopBar(title: String, back: () -> Unit, action: @Composable () -> Unit = {}) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(horizontal = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "뒤로") }
-        Text(
-            title, Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 17.sp,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
-        action()
-    }
-}
-
-@Composable
-fun HomeFrame(
-    lang: String,
-    books: Boolean,
-    language: (String) -> Unit = {},
-    switchTab: (Boolean) -> Unit = {},
-    search: () -> Unit = {},
-    settings: () -> Unit = {},
-    content: @Composable () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.padding(start = 19.dp, end = 11.dp, top = 6.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(Modifier.selectableGroup().background(colors.surfaceContainer, RoundedCornerShape(15.dp)).padding(4.dp)) {
-                for (code in listOf("en", "ja")) {
-                    val selected = code == lang
-                    Box(
-                        Modifier.clip(RoundedCornerShape(10.dp))
-                            .background(if (selected) colors.primary else Color.Transparent)
-                            .selectable(selected, role = Role.Tab) { language(code) }
-                            .sizeIn(minWidth = 52.dp, minHeight = 40.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            code.uppercase(), fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                            color = if (selected) colors.onPrimary else colors.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            IconButton(search) { Icon(Icons.Outlined.Search, "검색") }
-            IconButton(settings) { Icon(Icons.Outlined.Settings, "설정") }
-        }
-        Box(Modifier.weight(1f)) { content() }
-        HorizontalDivider(color = colors.outlineVariant)
-        Row(Modifier.fillMaxWidth().selectableGroup()) {
-            for (tab in listOf(false, true)) {
-                val active = books == tab
-                Column(
-                    Modifier.weight(1f).selectable(active, role = Role.Tab) { switchTab(tab) }
-                        .padding(vertical = 7.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    val tint = if (active) colors.primary else colors.onSurfaceVariant
-                    Box(
-                        Modifier.size(68.dp, 32.dp)
-                            .background(if (active) colors.primaryContainer else Color.Transparent, RoundedCornerShape(22.dp)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(if (tab) Icons.AutoMirrored.Outlined.MenuBook else Icons.Outlined.ChatBubbleOutline, null, tint = tint)
-                    }
-                    Text(
-                        if (tab) "단어장" else "실습", color = tint, fontSize = 12.sp,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                    )
-                }
-            }
-        }
     }
 }

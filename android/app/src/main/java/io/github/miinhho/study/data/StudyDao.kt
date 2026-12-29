@@ -11,6 +11,7 @@ import androidx.room.Upsert
 import io.github.miinhho.study.model.Folder
 import io.github.miinhho.study.model.Memory
 import io.github.miinhho.study.model.Progress
+import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
 import kotlinx.coroutines.flow.Flow
 
@@ -42,6 +43,8 @@ internal data class CollectedWord(
     }
 }
 
+internal data class FolderSummary(val id: String, val name: String, val count: Int)
+
 internal data class FolderWithWords(
     @Embedded val folder: FolderRow,
     @Relation(
@@ -55,8 +58,54 @@ internal data class FolderWithWords(
     fun model() = Folder(folder.id, folder.name, words.toSet())
 }
 
+internal data class WordSchedule(val id: String, val day: String, val collectedAt: Long, val due: Long?)
+
+// Sources have no implicit relation order. Preserve the first collected occurrence
+// for full lists and both detail lookups, even when a newer practice sorts earlier.
+private const val WORD_WITH_ORIGINAL = """
+    SELECT w.*, s.practiceId AS firstPractice, s.line AS firstLine, s.start AS firstStart, s.end AS firstEnd
+    FROM words w LEFT JOIN sources s ON s.rowid = (SELECT MIN(rowid) FROM sources WHERE wordId = w.id)
+    WHERE w.lang = :lang
+"""
+
+// List and calendar cells use the first occurrence, never a word's complete review history.
+internal data class WordLabel(
+    val id: String,
+    val lang: String,
+    val lemma: String,
+    val sense: String,
+    val meaning: String,
+    val day: String,
+    val collectedAt: Long,
+    @Embedded(prefix = "original_") val original: Usage?,
+)
+
+private const val LABELS = """
+    SELECT w.*, s.start AS original_start, s.end AS original_end, s.surface AS original_surface,
+           s.lemma AS original_lemma, s.sense AS original_sense, s.meaning AS original_meaning
+    FROM words w LEFT JOIN sources s ON s.rowid = (SELECT MIN(rowid) FROM sources WHERE wordId = w.id)
+"""
+
+internal data class SearchOccurrence(
+    @Embedded val word: WordRow,
+    @Embedded(prefix = "source_") val source: SourceRow?,
+)
+
 @Dao
 internal interface StudyDao {
+    @Query("""
+        SELECT w.*, s.wordId AS source_wordId, s.practiceId AS source_practiceId, s.line AS source_line,
+               s.start AS source_start, s.end AS source_end, s.surface AS source_surface,
+               s.lemma AS source_lemma, s.sense AS source_sense, s.meaning AS source_meaning
+        FROM words w LEFT JOIN sources s ON s.wordId = w.id
+        WHERE w.lang = :lang
+        ORDER BY w.collectedAt DESC, w.rowid DESC, s.rowid
+    """)
+    fun searchOccurrences(lang: String): Flow<List<SearchOccurrence>>
+
+    @Query("SELECT payload FROM practices WHERE lang = :lang AND id IN (:ids)")
+    suspend fun sourceDialogues(lang: String, ids: List<String>): List<String>
+
     @Query("SELECT * FROM sync_target WHERE singleton = 1")
     suspend fun syncTarget(): SyncTargetRow?
 
@@ -77,11 +126,22 @@ internal interface StudyDao {
     @Query("SELECT payload FROM practices WHERE id = :id")
     suspend fun practice(id: String): String?
 
+    @Query("SELECT payload FROM practices WHERE id = :id AND lang = :lang")
+    fun watchPractice(lang: String, id: String): Flow<String?>
+
     @Insert
     suspend fun insert(row: PracticeRow)
 
     @Query("SELECT p.* FROM progress p JOIN practices r ON p.practiceId = r.id WHERE r.lang = :lang")
     fun progressFor(lang: String): Flow<List<Progress>>
+
+    @Query(
+        """
+        SELECT p.* FROM progress p JOIN practices r ON p.practiceId = r.id
+        WHERE p.practiceId = :id AND r.lang = :lang
+        """,
+    )
+    fun watchProgress(lang: String, id: String): Flow<Progress?>
 
     @Query("SELECT * FROM progress WHERE practiceId = :id")
     suspend fun progress(id: String): Progress?
@@ -89,17 +149,46 @@ internal interface StudyDao {
     @Upsert
     suspend fun save(row: ProgressRow)
 
-    // Room's relation has no order. The first append to sources belongs to the
-    // original collection, even when a later practice sorts earlier by ID.
     @Transaction
+    @Query(WORD_WITH_ORIGINAL + " ORDER BY w.collectedAt DESC")
+    fun words(lang: String): Flow<List<CollectedWord>>
+
+    @Transaction
+    @Query(WORD_WITH_ORIGINAL + " AND w.lemma = :lemma AND w.sense = :sense")
+    fun watchWord(lang: String, lemma: String, sense: String): Flow<CollectedWord?>
+
+    @Transaction
+    @Query(WORD_WITH_ORIGINAL + " AND w.id = :id")
+    fun watchWordById(lang: String, id: String): Flow<CollectedWord?>
+
     @Query(
         """
-        SELECT w.*, s.practiceId AS firstPractice, s.line AS firstLine, s.start AS firstStart, s.end AS firstEnd
-        FROM words w LEFT JOIN sources s ON s.rowid = (SELECT MIN(rowid) FROM sources WHERE wordId = w.id)
-        WHERE w.lang = :lang ORDER BY w.collectedAt DESC
+        SELECT w.id, w.day, w.collectedAt, m.due
+        FROM words w LEFT JOIN memories m ON w.id = m.wordId AND m.direction = 'recognition'
+        WHERE w.lang = :lang
         """,
     )
-    fun words(lang: String): Flow<List<CollectedWord>>
+    fun wordSummaries(lang: String): Flow<List<WordSchedule>>
+
+    @Query(LABELS + " WHERE w.lang = :lang ORDER BY w.collectedAt DESC, w.rowid DESC")
+    fun wordLabels(lang: String): Flow<List<WordLabel>>
+
+    @Query(LABELS + """
+        JOIN memberships f ON f.wordId = w.id
+        WHERE f.folderId = :folderId AND w.lang = :lang ORDER BY w.collectedAt DESC, w.rowid DESC
+    """)
+    fun memberLabels(lang: String, folderId: String): Flow<List<WordLabel>>
+
+    @Query("""
+        SELECT w.id, w.day, w.collectedAt, m.due FROM memberships f
+        JOIN words w ON w.id = f.wordId
+        LEFT JOIN memories m ON w.id = m.wordId AND m.direction = 'recognition'
+        WHERE f.folderId = :folderId AND w.lang = :lang
+    """)
+    fun memberSchedules(lang: String, folderId: String): Flow<List<WordSchedule>>
+
+    @Query("SELECT name FROM folders WHERE lang = :lang AND id = :folderId")
+    fun folderName(lang: String, folderId: String): Flow<String?>
 
     @Query("SELECT * FROM words WHERE lang = :lang AND lemma = :lemma AND sense = :sense")
     suspend fun findWord(lang: String, lemma: String, sense: String): WordRow?
@@ -118,6 +207,15 @@ internal interface StudyDao {
 
     @Upsert
     suspend fun save(row: MemoryRow)
+
+    @Query("""
+        SELECT f.id, f.name, COUNT(m.wordId) AS count
+        FROM folders f LEFT JOIN memberships m ON m.folderId = f.id
+        WHERE f.lang = :lang
+        GROUP BY f.id
+        ORDER BY f.rowid
+    """)
+    fun folderSummaries(lang: String): Flow<List<FolderSummary>>
 
     @Transaction
     @Query("SELECT * FROM folders WHERE lang = :lang ORDER BY rowid")

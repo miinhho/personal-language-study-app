@@ -8,6 +8,12 @@ plugins {
 
 val studyE2E = providers.gradleProperty("studyE2E").isPresent
 
+if (providers.gradleProperty("studyComposeReports").isPresent) {
+    composeCompiler {
+        reportsDestination.set(layout.buildDirectory.dir("reports/compose"))
+    }
+}
+
 android {
     if (studyE2E) {
         sourceSets.getByName("testDebug").kotlin.directories.add("src/e2e/kotlin")
@@ -38,8 +44,22 @@ android {
 
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 
+// Resolve through Gradle once, before any test class starts. Keep the 200 MB
+// runtime out of the app classpath and use the cached jar in place.
+val robolectricSdk = configurations.create("robolectricSdk") {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+
 tasks.withType<Test>().configureEach {
-    providers.environmentVariable("ROBOLECTRIC_SDK_DIR").orNull?.let { sdkDir ->
+    val sdkDir = providers.environmentVariable("ROBOLECTRIC_SDK_DIR").orNull
+    if (sdkDir == null) {
+        val runtimeJar = robolectricSdk.elements.map { it.single().asFile }
+        inputs.file(runtimeJar).withPathSensitivity(PathSensitivity.NAME_ONLY)
+        doFirst {
+            systemProperty("robolectric.dependency.dir", runtimeJar.get().parent)
+        }
+    } else {
         inputs.dir(sdkDir)
         systemProperty("robolectric.dependency.dir", sdkDir)
     }
@@ -55,6 +75,7 @@ tasks.withType<Test>().configureEach {
 }
 
 dependencies {
+    robolectricSdk(libs.androidTestRuntime)
     implementation(libs.room.runtime)
     ksp(libs.room.compiler)
     implementation(libs.extendedIcons)
@@ -79,6 +100,8 @@ dependencies {
     ksp(libs.compiler)
     implementation(libs.datastore)
     implementation(libs.lifecycle)
+    implementation(libs.viewmodel.compose)
+    implementation(libs.viewmodel.navigation)
     debugImplementation(libs.tooling)
     debugImplementation(libs.testmanifest)
     testImplementation(libs.junit)

@@ -2,7 +2,6 @@ package io.github.miinhho.study.practice
 
 import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -12,8 +11,17 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun PracticeIllustration(scene: CoverScene, ink: Color, modifier: Modifier) {
-    val illustration = remember(scene, ink) { scene.vector(ink) }
-    Image(illustration, contentDescription = null, modifier = modifier)
+    Image(scene.illustration(ink), contentDescription = null, modifier = modifier)
+}
+
+// The artwork consists of fixed paths, independent of the activity and display density.
+private val illustrations = object : LinkedHashMap<Pair<CoverScene, Color>, ImageVector>(16, .75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<CoverScene, Color>, ImageVector>) =
+        size > CoverMotif.entries.size * 2
+}
+
+internal fun CoverScene.illustration(ink: Color) = synchronized(illustrations) {
+    illustrations.getOrPut(this to ink) { vector(ink) }
 }
 
 private val paper = Color(0xFFFFF9EA)

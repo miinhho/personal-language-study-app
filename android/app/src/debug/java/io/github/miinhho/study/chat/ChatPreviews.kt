@@ -1,6 +1,7 @@
 package io.github.miinhho.study.chat
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.tooling.preview.Preview
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
@@ -37,7 +38,7 @@ private val station = train.copy(
 @Composable
 fun ChatListeningPreview() {
     StudyTheme("en") {
-        ChatContent(train, Settings(), false, Playback(line = 1, offset = 5, playing = true)) {}
+        ChatContent(train, Settings(), false, rememberUpdatedState(Playback(line = 1, offset = 5, playing = true))) {}
     }
 }
 
@@ -45,7 +46,7 @@ fun ChatListeningPreview() {
 @Composable
 fun ChatSelectionPreview() {
     StudyTheme("ja") {
-        ChatContent(station, Settings(), false, Playback(), station.tapSource(0, 1)) {}
+        ChatContent(station, Settings(), false, rememberUpdatedState(Playback()), station.tapSource(0, 1)) {}
     }
 }
 
@@ -61,7 +62,7 @@ fun ChatChunkSelectionPreview() {
         },
     )
     StudyTheme("en") {
-        ChatContent(sample, Settings(), false, Playback(), sample.rangeSource(0, 15, 22)) {}
+        ChatContent(sample, Settings(), false, rememberUpdatedState(Playback()), sample.rangeSource(0, 15, 22)) {}
     }
 }
 
@@ -69,7 +70,7 @@ fun ChatChunkSelectionPreview() {
 @Composable
 fun ChatMaskedPreview() {
     StudyTheme("ja") {
-        ChatContent(station, Settings(mask = true), true, Playback(repeating = true)) {}
+        ChatContent(station, Settings(mask = true), true, rememberUpdatedState(Playback(repeating = true))) {}
     }
 }
 
@@ -77,7 +78,7 @@ fun ChatMaskedPreview() {
 @Composable
 fun ChatCollectedPreview() {
     StudyTheme("en") {
-        ChatContent(train, Settings(), false, Playback(), train.tapSource(0, 9), CollectionAction.Open) {}
+        ChatContent(train, Settings(), false, rememberUpdatedState(Playback()), train.tapSource(0, 9), CollectionAction.Open) {}
     }
 }
 
@@ -93,7 +94,7 @@ fun WholeLinePreview() {
     )
     val practice = train.copy(lines = listOf(request, train.lines[1].copy(text = "Sure.", translation = "그래.")))
     StudyTheme("en") {
-        ChatContent(practice, Settings(), false, Playback(), practice.wholeLine(0)) {}
+        ChatContent(practice, Settings(), false, rememberUpdatedState(Playback()), practice.wholeLine(0)) {}
     }
 }
 
@@ -108,6 +109,17 @@ fun JapaneseReadingPreview() {
         "いまからはしってもまにあわないとおもう。つぎのでんしゃにのって、えきについたられんらくしようか。",
     )
     StudyTheme("ja") {
-        ChatContent(station.copy(lines = listOf(station.lines.first(), reply)), Settings(), false, Playback(line = 1)) {}
+        ChatContent(station.copy(lines = listOf(station.lines.first(), reply)), Settings(), false, rememberUpdatedState(Playback(line = 1))) {}
+    }
+}
+
+@Preview(name = "저장 상태 재확인", widthDp = 320, heightDp = 640, fontScale = 1.3f)
+@Composable
+fun CollectionRetryPreview() {
+    StudyTheme("ja") {
+        ChatContent(
+            station, Settings(), false, rememberUpdatedState(Playback()),
+            station.tapSource(0, 1), CollectionAction.Retry,
+        ) {}
     }
 }

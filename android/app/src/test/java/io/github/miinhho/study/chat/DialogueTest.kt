@@ -58,8 +58,10 @@ class DialogueTest {
             listOf(Line(true, text, "제시간에 해내자.", listOf(word), chunks = chunks),
                 Line(false, "Yes.", "응.", emptyList())))
         sample.validate()
-        assertEquals(chunks.first(), sample.tapSource(0, 15)?.usage)
-        assertEquals(chunks.first(), sample.alternatives(Source("p", 0, word)).first().usage)
+        assertEquals(word, sample.tapSource(0, 15)?.usage)
+        assertEquals(chunks[1], sample.tapSource(0, 9)?.usage)
+        assertEquals(listOf(chunks[3], chunks[2], chunks[0]),
+            sample.alternatives(Source("p", 0, word)).map { it.usage })
         assertEquals(setOf(word, chunks[1], chunks[2], chunks[3]),
             sample.alternatives(Source("p", 0, chunks[0])).map { it.usage }.toSet())
         assertEquals(chunks[1], sample.rangeSource(0, 3, 10)?.usage)
@@ -88,7 +90,8 @@ class DialogueTest {
         )
         sample.validate()
         assertEquals(sample, Json.decodeFromString<Practice>(Json.encodeToString(Practice.serializer(), sample)))
-        assertEquals(chunk, sample.tapSource(0, 5)?.usage)
+        assertEquals(word, sample.tapSource(0, 5)?.usage)
+        assertEquals(chunk, sample.tapSource(0, 9)?.usage)
         assertEquals(word, sample.rangeSource(0, 4, 8)?.usage)
         assertEquals(chunk, sample.alternatives(Source("p", 0, word)).single().usage)
         assertEquals(chunk, sample.rangeSource(0, 4, 11)?.usage)
@@ -107,6 +110,40 @@ class DialogueTest {
         val legacy = Json.encodeToString(Practice.serializer(), sample.copy(lines = sample.lines.map { it.copy(chunks = emptyList()) }))
         assertFalse(legacy.contains("chunks"))
         assertTrue(Json.decodeFromString<Practice>(legacy).lines.all { it.chunks.isEmpty() })
+    }
+
+    @Test
+    fun tappingJapaneseWordKeepsOverlappingRequestAvailable() {
+        val text = "🚆荷物を預けてもいいですか？"
+        val word = Usage(2, 4, "荷物", "荷物", "luggage", "짐")
+        val phrase = text.substring(2, text.lastIndex)
+        val request = Usage(2, text.lastIndex, phrase, phrase, "chunk:p:0:2:${text.lastIndex}", "짐을 맡겨도 될까요?")
+        val line = Line(true, text, request.meaning, listOf(word), chunks = listOf(request))
+        val sample = practice.copy(lang = "ja", lines = listOf(line))
+        val pick = requireNotNull(sample.tapSource(0, 3))
+        assertEquals(word, pick.usage)
+        assertEquals(request, sample.alternatives(pick).single().usage)
+        assertEquals(request, sample.rangeSource(0, 2, text.length)?.usage)
+        assertEquals(text, sample.wholeLine(0).usage.surface)
+    }
+
+    @Test
+    fun legacySentenceCardDoesNotSwallowATappedWord() {
+        fun check(lang: String, text: String, target: String, sentence: String) {
+            val start = text.indexOf(sentence)
+            val end = start + sentence.length
+            val chunk = Usage(start, end, sentence, sentence, "chunk:p:0:$start:$end", "어느 승강장이에요?")
+            val line = Line(true, text, "번역", emptyList(), chunks = listOf(chunk))
+            val sample = practice.copy(lang = lang, lines = listOf(line))
+            val pick = requireNotNull(sample.tapSource(0, text.indexOf(target)))
+            assertEquals(target, pick.usage.surface)
+            assertTrue(pick.usage.sense.startsWith("manual:"))
+            assertEquals(line.translation, pick.usage.meaning)
+            assertEquals(chunk, sample.alternatives(pick).single().usage)
+            assertEquals(chunk, sample.rangeSource(0, start, end)?.usage)
+        }
+        check("en", "Which platform?", "platform", "Which platform")
+        check("ja", "はい。どのホームですか？", "ホーム", "どのホームですか")
     }
 
     @Test

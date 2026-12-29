@@ -15,13 +15,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import io.github.miinhho.study.model.Event
+import io.github.miinhho.study.data.FolderSummary
 import io.github.miinhho.study.model.Folder
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Memory
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Progress
 import io.github.miinhho.study.model.Source
-import io.github.miinhho.study.model.StudyState
+import io.github.miinhho.study.model.reviewAt
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
 import io.github.miinhho.study.ui.HomeFrame
@@ -29,7 +30,17 @@ import io.github.miinhho.study.ui.StudyTheme
 import java.time.LocalDate
 import java.time.ZoneId
 
-private fun bookSample(lang: String = "ja"): StudyState {
+private data class BookSample(
+    val lang: String = "en",
+    val practices: List<Practice> = emptyList(),
+    val progress: Map<String, Progress> = emptyMap(),
+    val words: List<Word> = emptyList(),
+    val folders: List<Folder> = emptyList(),
+    val events: List<Event> = emptyList(),
+    val now: Long = 0,
+)
+
+private fun bookSample(lang: String = "ja"): BookSample {
     val today = LocalDate.of(2026, 12, 25)
     val time = today.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
     val ja = lang == "ja"
@@ -71,12 +82,16 @@ private fun bookSample(lang: String = "ja"): StudyState {
         Event("1", lang, "open", time, today.toString(), practiceId = practice.id),
         Event("2", lang, "grade", time, today.minusDays(1).toString(), wordId = words.last().id),
     )
-    return StudyState(lang, listOf(practice), words = words, folders = folders, events = events, now = time)
+    return BookSample(lang, listOf(practice), words = words, folders = folders, events = events, now = time)
 }
 
 @Composable
-private fun BookHome(state: StudyState) {
-    HomeFrame(state.lang, books = true) { BooksScreen(state, {}, {}, {}, { _, _ -> }) }
+private fun BookHome(state: BookSample) {
+    val home = BooksUiState(
+        state.lang, localDay(state.now), state.words.size, state.words.count { it.reviewAt <= state.now },
+        state.words.groupingBy { it.day }.eachCount(), state.folders.map { FolderSummary(it.id, it.name, it.wordIds.size) },
+    )
+    HomeFrame(state.lang, books = true) { BooksScreen(home, {}, {}, {}, { _, _ -> }) }
 }
 
 @Preview(widthDp = 380, heightDp = 724)
@@ -88,25 +103,33 @@ fun BooksJapanesePreview() {
 @Preview(widthDp = 380, heightDp = 724)
 @Composable
 fun CalendarEnglishPreview() {
-    StudyTheme("en") { CalendarScreen(bookSample("en"), {}, {}, { _, _ -> }) }
+    val sample = bookSample("en")
+    val history = BookHistory(sample.words.map { it.label() }, sample.practices, sample.events)
+    StudyTheme("en") { CalendarScreen(CalendarUiState("en", localDay(sample.now), history), {}, {}, { _, _ -> }) }
 }
 
 @Preview(widthDp = 320, heightDp = 615, fontScale = 1.3f)
 @Composable
 fun BooksEmptyPreview() {
-    StudyTheme("en") { BookHome(StudyState()) }
+    StudyTheme("en") { BookHome(BookSample()) }
 }
 
 @Preview(widthDp = 380, heightDp = 724)
 @Composable
 fun FolderPreview() {
     StudyTheme("ja") {
-        FolderScreen(bookSample(), "transport", {}, {}, {}, { _, _ -> }, {}, {})
+        val sample = bookSample()
+        val folder = sample.folders.first()
+        val rows = sample.words.filter { it.id in folder.wordIds }.map { it.label() }
+        FolderScreen(
+            FolderUiState(folder, rows, due = rows.size),
+            folder.id, {}, {}, {}, { _, _ -> }, {}, {}, {}, {},
+        )
     }
 }
 
 @Composable
-private fun BookSheetPreview(state: StudyState, picker: Boolean) {
+private fun BookSheetPreview(state: BookSample, picker: Boolean) {
     StudyTheme(state.lang) {
         Box(Modifier.fillMaxSize()) {
             BookHome(state)
@@ -117,7 +140,10 @@ private fun BookSheetPreview(state: StudyState, picker: Boolean) {
                 color = MaterialTheme.colorScheme.surface,
             ) {
                 Column(Modifier.padding(top = 24.dp)) {
-                    WordContent(state, state.words.first(), picker, {}, { _, _ -> }, { _, _ -> }, { _, _ -> })
+                    val word = state.words.first()
+                    val sheet = if (picker) WordSheetUiState(word, state.folders)
+                        else wordDetails(word, state.practices, state.progress)
+                    WordContent(sheet, word, {}, {}, { _, _ -> }, { _, _ -> }, { _, _ -> })
                 }
             }
         }

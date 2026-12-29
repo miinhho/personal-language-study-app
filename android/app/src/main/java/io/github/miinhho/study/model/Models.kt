@@ -95,21 +95,7 @@ data class GenerationSettings(val daily: Int = 3, val unreadLimit: Int = 21) {
     }
 }
 
-data class StudyState(
-    val lang: String = "en",
-    val practices: List<Practice> = emptyList(),
-    val progress: Map<String, Progress> = emptyMap(),
-    val words: List<Word> = emptyList(),
-    val folders: List<Folder> = emptyList(),
-    val events: List<Event> = emptyList(),
-    val settings: Settings = Settings(),
-    val now: Long = System.currentTimeMillis(),
-    val generationSettings: Map<String, GenerationSettings> = emptyMap(),
-    val unreadCounts: Map<String, Int> = emptyMap(),
-) {
-    fun generation(lang: String): GenerationSettings = generationSettings[lang] ?: GenerationSettings()
-    fun unreadCount(lang: String): Int = unreadCounts[lang] ?: 0
-}
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 @Serializable
 data class Settings(
