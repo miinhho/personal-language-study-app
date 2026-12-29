@@ -43,6 +43,22 @@ PC를 예전 백업으로 복원하면 이미 전송이 끝난 설정이 사라�
 5. 연결을 복원하고 동기화한다. PC에서 해당 이벤트를 저장한 뒤 앱을 다시 동기화해 전송 대기열에서 제거한다. 재시도 시에도 실습과 활동 수가 늘면 안 된다.
 6. 확인이 끝나면 `adb reverse --remove tcp:9099`와 `adb reverse --remove tcp:8080`으로 이번에 연결한 포트를 해제한다.
 
+## 개인 기기에 배포하기
+
+GitHub에서 현재 `main` 커밋으로 `v0.1.0` 같은 새 태그를 만들고 Release를 발행한다. [배포 작업](../.github/workflows/distribute.yml)은 테스트와 lint, Release 빌드 후 APK를 서명한다. 패키지와 버전, Firebase Android OAuth에 등록된 서명 지문을 대조한 뒤 지정한 테스터 한 명에게만 전달한다. 공개 릴리스에 APK를 첨부하지 않는다. 일반 푸시나 PR 머지만으로는 배포되지 않는다.
+
+1. 소유자 UID를 모를 때만 GitHub 환경의 `STUDY_OWNER_UID`에 `setup:v0.1.0`처럼 첫 태그를 정확히 지정한다. 초대받은 Google 계정으로 Firebase App Distribution에서 설치하고 **학습 설정 → 동기화**에서 로그인한다. 이 빌드는 UID를 표시하고 로그아웃한다. 개발용 앱과 데이터는 분리된다.
+2. Firebase Authentication 사용자 목록에서 본인 계정과 UID를 대조한다. 환경의 `STUDY_OWNER_UID`를 실제 UID로 교체하고 [운영 규칙과 PC 서비스](../firebase/README.md#운영-pc-연결)에도 같은 UID를 적용한다.
+3. 다음 버전(예: `v0.1.1`)을 발행한다. 새 빌드 안내에서 업데이트하고 본인 계정으로 다시 로그인한다. 이후에도 같은 서명 키를 유지한다.
+
+태그는 `v주.부.패치` 형식으로 각 숫자는 0~999이고 앞에 0을 덧붙이지 않는다. `versionCode`는 주 × 1,000,000 + 부 × 1,000 + 패치다. 더 높은 버전이 태그로 존재하거나 현재 main과 커밋이 다르면 배포하지 않는다. 실패한 릴리스를 재시도할 때는 해당 실행의 실패한 작업을 다시 실행한다.
+
+### 배포 환경을 복구할 때
+
+GitHub의 `firebase-distribution` 환경에 태그 `v*`만 허용하고 태그를 만들 수 있는 계정을 제한한다. 환경 Secret은 `FIREBASE_ANDROID_CONFIG_B64`(Android 설정 파일), `ANDROID_KEYSTORE_BASE64`(별칭 `language-study`인 키 저장소), `STORE_PASSWORD`, `TESTER_EMAIL`, `STUDY_OWNER_UID`다. 두 파일은 각각 Base64로 인코딩한다. 서명 키와 비밀번호의 원본은 별도 보관한다.
+
+Google 인증은 [Workload Identity Federation](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines)을 쓴다. `study-distribution` 풀의 `github` 공급자는 저장소와 소유자의 숫자 ID, release 이벤트, 태그, 환경, 배포 워크플로 경로를 모두 검사한다. 해당 저장소에만 `study-app-distribution` 서비스 계정의 `roles/iam.workloadIdentityUser`를 부여하고 계정에는 `roles/firebaseappdistro.admin`만 준다. PC 동기화 계정과 분리한다.
+
 ## 운영 연결을 준비할 때
 
 릴리스 앱은 설정이 비어 있으면 로컬 학습만 제공한다. [Google 로그인 설정](https://firebase.google.com/docs/auth/android/google-signin)에 따라 패키지 `io.github.miinhho.study`와 출시용 서명 인증서 지문을 등록하고 Google 로그인을 활성화한다. 갱신한 Android 설정을 `firebase/google-services.json`에 저장한다. 설정 파일과 생성된 `android/app/src/release/res/values/firebase.xml`은 Git에서 제외된다. Android 앱에는 서비스 계정 키를 넣지 않는다.

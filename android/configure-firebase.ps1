@@ -2,13 +2,14 @@
 [CmdletBinding()]
 param(
     [ValidatePattern('^[A-Za-z0-9_-]{1,128}$')]
-    [string] $OwnerUid
+    [string] $OwnerUid,
+    [string] $ConfigPath = (Join-Path $PSScriptRoot '../firebase/google-services.json')
 )
 
 $ErrorActionPreference = 'Stop'
 $output = Join-Path $PSScriptRoot 'app/src/release/res/values/firebase.xml'
 $package = 'io.github.miinhho.study'
-$config = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../firebase/google-services.json') -Raw | ConvertFrom-Json
+$config = Get-Content -LiteralPath $ConfigPath -Raw | ConvertFrom-Json
 $clients = @($config.client | Where-Object { $_.client_info.android_client_info.package_name -ceq $package })
 if ($clients.Count -ne 1) { throw "Expected one Firebase Android app for $package." }
 $app = $clients[0]

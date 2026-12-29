@@ -26,8 +26,17 @@ android {
         applicationId = "io.github.miinhho.study"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        val release = providers.gradleProperty("studyVersion").orNull
+        versionName = release ?: "0.1.0"
+        versionCode = if (release == null) 1 else {
+            val parts = release.split('.')
+            require(parts.size == 3 && parts.all { it.matches(Regex("0|[1-9][0-9]{0,2}")) }) {
+                "Expected a release version like 1.2.3 (each component 0..999)"
+            }
+            parts.fold(0) { code, part -> code * 1000 + part.toInt() }.also {
+                require(it > 0) { "Version 0.0.0 cannot be distributed" }
+            }
+        }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes { debug { applicationIdSuffix = ".debug" } }

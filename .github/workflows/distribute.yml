@@ -1,0 +1,116 @@
+name: Firebase App Distribution
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-distribution
+  cancel-in-progress: false
+
+jobs:
+  distribute:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    environment: firebase-distribution
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Require the newest version on the current main commit
+        run: |
+          set -eu
+          version='^v(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$'
+          [[ "$GITHUB_REF_NAME" =~ $version ]]
+          test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
+          test "$(git tag | grep -E "$version" | sort -V | tail -1)" = "$GITHUB_REF_NAME"
+          echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          packages: 'platform-tools platforms;android-37.0 build-tools;36.0.0'
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '24'
+      - run: npm ci --prefix firebase --ignore-scripts --no-audit
+
+      - name: Prepare private release resources
+        shell: pwsh
+        env:
+          ANDROID_CONFIG: ${{ secrets.FIREBASE_ANDROID_CONFIG_B64 }}
+          OWNER: ${{ secrets.STUDY_OWNER_UID }}
+          TESTER: ${{ secrets.TESTER_EMAIL }}
+          READY: ${{ secrets.STORE_PASSWORD != '' }}
+        run: |
+          if ($env:READY -ne 'true' -or $env:TESTER -notmatch '^[^,;\s@]+@[^,;\s@]+$') {
+              throw 'Set the signing password and one personal tester first.'
+          }
+          $file = "$PWD/firebase/google-services.json"
+          [IO.File]::WriteAllBytes($file, [Convert]::FromBase64String($env:ANDROID_CONFIG))
+          $config = Get-Content -Raw -LiteralPath $file | ConvertFrom-Json
+          $client = $config.client | Where-Object { $_.client_info.android_client_info.package_name -ceq 'io.github.miinhho.study' }
+          if ($env:OWNER -ceq "setup:$env:GITHUB_REF_NAME") {
+              ./android/configure-firebase.ps1
+          } elseif ($env:OWNER) {
+              ./android/configure-firebase.ps1 -OwnerUid $env:OWNER
+          } else {
+              throw 'Set the owner UID or explicitly designate a single setup tag.'
+          }
+          "APP_ID=$($client.client_info.mobilesdk_app_id)" >> $env:GITHUB_ENV
+          "PROJECT_ID=$($config.project_info.project_id)" >> $env:GITHUB_ENV
+          "PROJECT_NUMBER=$($config.project_info.project_number)" >> $env:GITHUB_ENV
+
+      - name: Test and build
+        working-directory: android
+        run: |
+          ./gradlew --no-daemon "-PstudyVersion=$VERSION" testDebugUnitTest lintDebug assembleRelease
+          test -z "$(git status --porcelain -- app/schemas)"
+
+      - name: Sign and verify the Firebase OAuth certificate
+        shell: pwsh
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+        run: |
+          $key = Join-Path $env:RUNNER_TEMP 'release.jks'
+          try {
+              [IO.File]::WriteAllBytes($key, [Convert]::FromBase64String($env:KEYSTORE))
+              ./android/sign-release.ps1 -Keystore $key -Version $env:VERSION -OutputApk "$env:RUNNER_TEMP/study.apk"
+          } finally {
+              Remove-Item -LiteralPath $key -Force -ErrorAction SilentlyContinue
+          }
+
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
+        with:
+          project_id: ${{ env.PROJECT_ID }}
+          workload_identity_provider: projects/${{ env.PROJECT_NUMBER }}/locations/global/workloadIdentityPools/study-distribution/providers/github
+          service_account: study-app-distribution@${{ env.PROJECT_ID }}.iam.gserviceaccount.com
+
+      - name: Deliver to the personal tester
+        env:
+          TESTER: ${{ secrets.TESTER_EMAIL }}
+        run: |
+          # The CLI prints a temporary private download URL. Never log its raw response.
+          if ! firebase/node_modules/.bin/firebase appdistribution:distribute "$RUNNER_TEMP/study.apk" \
+              --json --non-interactive --project "$PROJECT_ID" --app "$APP_ID" --testers "$TESTER" \
+              --release-notes "Study $GITHUB_REF_NAME" > "$RUNNER_TEMP/result.json" 2>&1; then
+            case "$(cat "$RUNNER_TEMP/result.json")" in
+              *403*|*PERMISSION_DENIED*) echo 'Firebase denied access. Check the distribution IAM role.' ;;
+              *401*|*authenticate*) echo 'Check the GitHub identity provider and service account.' ;;
+              *404*|*onboard*) echo 'Check the Android app registration in App Distribution.' ;;
+              *) echo 'Distribution failed. Check the release and tester in the Firebase console.' ;;
+            esac
+            exit 1
+          fi
