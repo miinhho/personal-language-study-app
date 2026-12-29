@@ -73,6 +73,27 @@ func ValidSurface(ctx context.Context, db *sql.DB, lang, sense, lemma, surface s
 	return valid, err
 }
 
+// ResolveGloss binds an exact dictionary definition to the quoted form.
+// Multiple spellings of one sense are fine, but two matching IDs are ambiguous.
+func ResolveGloss(ctx context.Context, db *sql.DB, lang, surface, gloss string) (Sense, error) {
+	term := LookupTerm(surface)
+	if term == "" {
+		return Sense{}, sql.ErrNoRows
+	}
+	const query = `WITH candidates(id,priority) AS (` + surfaceMatches + `)` + matchSelect + `'',0
+ FROM candidates c CROSS JOIN senses s ON s.id=c.id
+ LEFT JOIN usage_hints h ON h.sense=s.id
+ WHERE s.lang=?1 AND s.gloss=?4 GROUP BY s.id LIMIT 2`
+	hits, err := scanSenses(db.QueryContext(ctx, query, lang, term, folded(lang, term), gloss))
+	if err != nil {
+		return Sense{}, err
+	}
+	if len(hits) != 1 {
+		return Sense{}, sql.ErrNoRows
+	}
+	return hits[0], nil
+}
+
 func RelatedSenses(ctx context.Context, db *sql.DB, lang, id string, offset int) ([]Sense, error) {
 	return scanSenses(db.QueryContext(ctx, matchSelect+`r.kind,r.score
  FROM relations r JOIN senses s ON s.id=r.target JOIN senses src ON src.id=r.source
