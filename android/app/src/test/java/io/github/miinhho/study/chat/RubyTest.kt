@@ -1,6 +1,9 @@
 package io.github.miinhho.study.chat
 
 import androidx.compose.ui.text.AnnotatedString
+import io.github.miinhho.study.model.Ruby
+import io.github.miinhho.study.model.rubySpans
+import io.github.miinhho.study.ui.GroupWrap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test

@@ -7,15 +7,41 @@ import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
+import io.github.miinhho.study.model.rubyFor
 import io.github.miinhho.study.ui.StudyTheme
 
 @Preview(name = "복습 · 앞면", widthDp = 380, heightDp = 724)
 @Composable
-private fun ReviewFront() = PreviewReview("en", false)
+internal fun ReviewFront() = PreviewReview("en", false)
+
+@Preview(name = "복습 · 읽는 법", widthDp = 380, heightDp = 724)
+@Composable
+internal fun JapaneseReviewFront() = PreviewReview("ja", false)
 
 @Preview(name = "복습 · 정답", widthDp = 380, heightDp = 724)
 @Composable
-private fun ReviewAnswer() = PreviewReview("ja", true)
+internal fun JapaneseReviewAnswer() = PreviewReview("ja", true)
+
+@Preview(name = "복습 · 일본어 구절", widthDp = 320, heightDp = 724, fontScale = 1.4f)
+@Composable
+internal fun JapanesePhraseAnswer() {
+    val usage = Usage(3, 12, "荷物を預けてもいい", "荷物を預けてもいい", "permission", "짐을 맡겨도 되다")
+    val line = Line(
+        true, "今から荷物を預けてもいいですか？", "지금부터 짐을 맡겨도 될까요?", listOf(usage),
+        "いまからにもつをあずけてもいいですか？",
+    )
+    val word = Word(
+        "luggage", "ja", usage.lemma, usage.sense, usage.meaning, 1L, "2026-12-25",
+        listOf(Source("hotel", 0, usage)),
+    )
+    val answer = ReviewAnswer(line, null, listOf("10분", "1일", "3일", "7일"))
+    StudyTheme("ja", dark = true) {
+        ReviewCard(
+            ReviewUiState.Card(word, 1, 4, line.rubyFor(usage), answer),
+            back = {}, reveal = {}, open = { _, _ -> }, grade = {},
+        )
+    }
+}
 
 @Preview(name = "복습 · 큰 글자", widthDp = 320, heightDp = 600, fontScale = 1.4f)
 @Composable
@@ -29,7 +55,7 @@ private fun ReviewDone() {
 
 @Preview(name = "복습 · 대기 없음", widthDp = 380, heightDp = 724)
 @Composable
-private fun ReviewEmpty() {
+internal fun ReviewEmpty() {
     StudyTheme("en") { ReviewComplete(0, true) {} }
 }
 
@@ -42,7 +68,7 @@ private fun PreviewReview(lang: String, revealed: Boolean) {
         Usage(13, 20, "make it", "make it", "arrive", "시간 안에 도착하다")
     }
     val line = if (ja) {
-        Line(true, "急いで駅に向かってるよ。", "서둘러 역으로 가고 있어.", listOf(usage))
+        Line(true, "急いで駅に向かってるよ。", "서둘러 역으로 가고 있어.", listOf(usage), "いそいでえきにむかってるよ。")
     } else {
         Line(true, "Can we still make it by six?", "우리 여섯 시까지 갈 수 있을까?", listOf(usage))
     }
@@ -62,7 +88,7 @@ private fun PreviewReview(lang: String, revealed: Boolean) {
     } else null
     StudyTheme(lang) {
         ReviewCard(
-            ReviewUiState.Card(word, 1, 4, answer),
+            ReviewUiState.Card(word, 1, 4, line.rubyFor(usage), answer),
             back = {}, reveal = {}, open = { _, _ -> }, grade = {},
         )
     }

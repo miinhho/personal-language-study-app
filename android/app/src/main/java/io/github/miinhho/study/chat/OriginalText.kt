@@ -1,6 +1,5 @@
 package io.github.miinhho.study.chat
 
-import android.graphics.Paint
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.text.BasicTextField
@@ -15,10 +14,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -31,10 +26,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.input.TransformedText
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.em
@@ -43,6 +35,9 @@ import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.expressions
+import io.github.miinhho.study.model.rubySpans
+import io.github.miinhho.study.ui.GroupWrap
+import io.github.miinhho.study.ui.rubyLabels
 
 // Keep the handles where the reader placed them, even if a card's stored
 // excerpt includes or omits the final punctuation.
@@ -99,38 +94,7 @@ internal fun OriginalText(
             },
             onTextLayout = { layout = it },
             modifier = Modifier
-                .drawWithCache {
-                    val result = layout
-                    if (result == null || ruby.isEmpty()) return@drawWithCache onDrawWithContent { drawContent() }
-                    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        textLocale = java.util.Locale.JAPANESE
-                        color = ink.toArgb()
-                        textSize = 9.sp.toPx()
-                        textAlign = Paint.Align.CENTER
-                    }
-                    val labels = ruby.mapNotNull { span ->
-                        val start = wrap.originalToTransformed(span.start)
-                        val last = wrap.originalToTransformed(line.text.offsetByCodePoints(span.end, -1))
-                        val row = result.getLineForOffset(start)
-                        // A compound wider than the entire bubble may still wrap at extreme scales.
-                        if (result.getLineForOffset(last) != row) return@mapNotNull null
-                        val left = result.getBoundingBox(start).left
-                        val right = result.getBoundingBox(last).right
-                        val width = paint.measureText(span.kana)
-                        val scale = ((right - left) / width).coerceIn(0f, 1f)
-                        val y = result.getLineTop(row) - paint.ascent()
-                        RubyLabel(span.kana, (left + right) / 2, y, scale)
-                    }
-                    onDrawWithContent {
-                        drawContent()
-                        drawIntoCanvas { canvas ->
-                            for (label in labels) {
-                                paint.textScaleX = label.scale
-                                canvas.nativeCanvas.drawText(label.text, label.x, label.baseline, paint)
-                            }
-                        }
-                    }
-                }
+                .rubyLabels(wrap, ink, 9.sp) { layout }
                 .semantics {
                     customActions = line.expressions.map {
                         CustomAccessibilityAction("${it.surface} 뜻 보기") {
@@ -169,40 +133,5 @@ internal fun OriginalText(
                     }
                 },
         )
-    }
-}
-
-private data class RubyLabel(val text: String, val x: Float, val baseline: Float, val scale: Float)
-
-// Keep a compound and its single reading on one row. Word joiners exist only
-// in the layout; native selection and stored cards still address original UTF-16.
-internal class GroupWrap(private val original: String, spans: List<Ruby>) : VisualTransformation, OffsetMapping {
-    private val joins = spans.flatMap { span ->
-        (span.start + 1 until span.end).filterNot { original[it].isLowSurrogate() }
-    }
-
-    override fun filter(text: AnnotatedString): TransformedText {
-        if (joins.isEmpty() || text.text != original) return TransformedText(text, OffsetMapping.Identity)
-        val joined = buildAnnotatedString {
-            var start = 0
-            for (offset in joins) {
-                append(text.subSequence(start, offset))
-                append('\u2060')
-                start = offset
-            }
-            append(text.subSequence(start, text.length))
-        }
-        return TransformedText(joined, this)
-    }
-
-    override fun originalToTransformed(offset: Int): Int = offset + joins.count { it <= offset }
-
-    override fun transformedToOriginal(offset: Int): Int {
-        var result = offset
-        for (join in joins) {
-            if (join >= result) break
-            result--
-        }
-        return result
     }
 }

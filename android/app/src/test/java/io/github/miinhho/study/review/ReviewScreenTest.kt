@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -48,12 +49,13 @@ class ReviewScreenTest {
         val now: Long,
         words: List<Word>,
         folders: List<Folder> = emptyList(),
-        practices: List<Practice> = emptyList(),
+        private val practices: List<Practice> = emptyList(),
     ) {
         val collection = MutableStateFlow(words)
         val ticks = MutableStateFlow(now)
         val groups = MutableStateFlow(folders)
         val examples = MutableStateFlow(ReviewExamples(practices, emptyMap()))
+        val lookups = mutableListOf<String>()
 
         @Composable
         fun Screen(
@@ -72,6 +74,10 @@ class ReviewScreenTest {
                         words.filter { it.lang == lang }.map { WordSummary(it.id, it.day, it.reviewAt) }
                     },
                     wordById = { id -> collection.map { words -> words.find { it.id == id } } },
+                    practiceById = { id ->
+                        lookups.add(id)
+                        practices.find { it.id == id }
+                    },
                     folders = groups,
                     examples = examples,
                     clock = ticks,
@@ -100,7 +106,11 @@ class ReviewScreenTest {
                 )
             }
         }
-        ui.runOnIdle { assertEquals(0, library.examples.subscriptionCount.value) }
+        ui.runOnIdle {
+            assertEquals(0, library.examples.subscriptionCount.value)
+            assertEquals(emptyList<String>(), library.lookups)
+        }
+        ui.onNodeWithText("읽는 법").assertDoesNotExist()
         ui.onNodeWithText("내 대사 보기").assertDoesNotExist()
         ui.onNodeWithText("정답 보기").performClick()
         ui.runOnIdle { assertEquals(1, library.examples.subscriptionCount.value) }
@@ -195,6 +205,50 @@ class ReviewScreenTest {
     }
 
     @Test
+    fun readingHintDoesNotRevealOrGradeAndResetsForTheNextPrompt() {
+        val first = Usage(0, 2, "今日", "今日", "today", "오늘")
+        val second = Usage(3, 5, "明日", "明日", "tomorrow", "내일")
+        val line = Line(false, "今日と明日。", "오늘과 내일.", listOf(first, second), "きょうとあした。")
+        val practice = Practice("days", "ja", "주말", "일상", "일정", 1L, listOf(line))
+        fun word(usage: Usage) = Word(
+            usage.sense, "ja", usage.lemma, usage.sense, usage.meaning, 1L, "2026-12-25",
+            listOf(Source(practice.id, 0, usage)),
+        )
+        val library = Library("ja", 100L, listOf(word(first), word(second)), practices = listOf(practice))
+        val grades = mutableListOf<String>()
+        ui.setContent {
+            StudyTheme("ja") { library.Screen(grade = { id, _ -> grades.add(id) }) }
+        }
+        ui.onNodeWithContentDescription("きょう").assertDoesNotExist()
+        ui.onNodeWithText("읽는 법").performClick()
+        ui.onNodeWithContentDescription("きょう").assertExists()
+        ui.onNodeWithText(first.meaning).assertDoesNotExist()
+        ui.onNodeWithText(line.text).assertDoesNotExist()
+        ui.onNodeWithText("좋음").assertDoesNotExist()
+        ui.runOnIdle {
+            assertEquals(0, library.examples.subscriptionCount.value)
+            assertEquals(0, library.ticks.subscriptionCount.value)
+            assertEquals(emptyList<String>(), grades)
+        }
+        ui.onNodeWithText("읽는 법 숨기기").performClick()
+        ui.onNodeWithContentDescription("きょう").assertDoesNotExist()
+        ui.onNodeWithText("읽는 법").performClick()
+        ui.onNodeWithText(first.surface).performClick()
+        ui.onNodeWithText(first.meaning).assertExists()
+        ui.onNodeWithText("좋음").performClick()
+        ui.runOnIdle {
+            assertEquals(listOf(practice.id), library.lookups)
+            assertEquals(listOf(first.sense), grades)
+            library.collection.value = listOf(word(second))
+        }
+        ui.onNodeWithText(second.surface).assertExists()
+        ui.onNodeWithContentDescription("あした").assertDoesNotExist()
+        ui.onNodeWithText("정답 보기").performClick()
+        ui.onNodeWithContentDescription("あした").assertExists()
+        ui.onNodeWithText(second.meaning).assertExists()
+    }
+
+    @Test
     fun revealAndSourceLeaveMemoryAloneAndCompletionWaitsForPersistence() {
         val usage = Usage(0, 3, "急いで", "急ぐ", "hurry", "서두르다")
         val line = Line(true, "急いで駅に向かってるよ。", "서둘러 역으로 가고 있어.", listOf(usage))
@@ -216,6 +270,7 @@ class ReviewScreenTest {
         }
 
         ui.onNodeWithText(usage.surface).assertExists()
+        ui.onNodeWithText("읽는 법").assertDoesNotExist()
         ui.onNodeWithText("기본형 · 急ぐ").assertDoesNotExist()
         ui.onNodeWithText(word.meaning).assertDoesNotExist()
         ui.onNodeWithText("좋음").assertDoesNotExist()
