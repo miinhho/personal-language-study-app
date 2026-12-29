@@ -116,14 +116,28 @@ fun BooksEmptyPreview() {
 
 @Preview(widthDp = 380, heightDp = 724)
 @Composable
-fun FolderPreview() {
-    StudyTheme("ja") {
-        val sample = bookSample()
-        val folder = sample.folders.first()
-        val rows = sample.words.filter { it.id in folder.wordIds }.map { it.label() }
+fun FolderPreview() = FolderPreviewContent(bookSample(), all = false)
+
+@Preview(widthDp = 320, heightDp = 615, fontScale = 1.3f)
+@Composable
+fun AllWordsPreview() = FolderPreviewContent(bookSample("en"), all = true)
+
+@Composable
+private fun FolderPreviewContent(sample: BookSample, all: Boolean) {
+    StudyTheme(sample.lang) {
+        val folder = if (all) null else sample.folders.first()
+        val rows = sample.words.filter { folder == null || it.id in folder.wordIds }.map { it.label() }
         FolderScreen(
-            FolderUiState(folder, rows, due = rows.size),
-            folder.id, {}, {}, {}, { _, _ -> }, {}, {}, {}, {},
+            state = FolderUiState(folder, rows, due = rows.size),
+            folderId = folder?.id,
+            back = {},
+            word = {},
+            review = {},
+            toggle = { _, _ -> },
+            delete = {},
+            search = {},
+            sort = {},
+            choosing = {},
         )
     }
 }
