@@ -1,9 +1,13 @@
 package io.github.miinhho.study.ui
 
 import android.app.Application
+import android.net.Uri
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import com.google.firebase.appdistribution.FirebaseAppDistribution
+import io.github.miinhho.study.openStudyFeedback
+import java.lang.reflect.Proxy
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -18,10 +22,17 @@ class FeedbackButtonTest {
 
     @Test
     fun homeKeepsSearchAndSettingsAndDoesNotCaptureUntilRequested() {
-        val requests = mutableListOf<Boolean>()
+        // Observe which SDK overload the UI actually selects without an account.
+        val requests = mutableListOf<List<Any?>>()
+        val api = FirebaseAppDistribution::class.java
+        val sdk = Proxy.newProxyInstance(api.classLoader, arrayOf(api)) { _, method, args ->
+            check(method.name == "startFeedback")
+            requests.add(requireNotNull(args).drop(1))
+            null
+        } as FirebaseAppDistribution
         ui.setContent {
             StudyTheme("ja") {
-                CompositionLocalProvider(LocalFeedback provides { requests.add(it) }) {
+                CompositionLocalProvider(LocalFeedback provides { sdk.openStudyFeedback(it) }) {
                     HomeFrame("ja", false) {}
                 }
             }
@@ -39,7 +50,9 @@ class FeedbackButtonTest {
         feedback.performClick()
         attach.performClick().assertIsOn()
         ui.onNodeWithText("작성하기").performClick()
-        ui.runOnIdle { assertEquals(listOf(false, true), requests) }
+        ui.runOnIdle {
+            assertEquals(listOf(listOf(Uri.parse("file:///dev/null")), emptyList()), requests)
+        }
     }
 
     @Test
