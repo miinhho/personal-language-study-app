@@ -10,8 +10,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BookmarkBorder
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
@@ -103,7 +103,11 @@ internal fun PlaybackControls(
             IconButton({ action(ChatAction.Seek(playback.line - 1)) }, enabled = playback.line > 0) {
                 Icon(Icons.Default.SkipPrevious, "이전 문장")
             }
-            FilledIconButton({ action(ChatAction.Toggle) }, Modifier.size(54.dp), shape = CircleShape) {
+            FilledIconButton(
+                { action(if (playback.playing) ChatAction.Pause else ChatAction.Play) },
+                Modifier.size(54.dp),
+                shape = CircleShape,
+            ) {
                 if (playback.playing) Icon(Icons.Default.Pause, "일시정지")
                 else Icon(Icons.Default.PlayArrow, "재생")
             }
@@ -112,7 +116,7 @@ internal fun PlaybackControls(
                 enabled = playback.line < lines.lastIndex,
             ) { Icon(Icons.Default.SkipNext, "다음 문장") }
             IconToggleButton(checked = bookmarked, onCheckedChange = { action(ChatAction.Bookmark) }) {
-                Icon(if (bookmarked) Icons.Default.Check else Icons.Default.BookmarkBorder, "실습 저장")
+                Icon(if (bookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, "실습 저장")
             }
         }
     }
