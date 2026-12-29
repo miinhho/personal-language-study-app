@@ -2,10 +2,42 @@ package wire
 
 import (
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"os"
 	"strings"
 	"testing"
 )
+
+func TestGenerationEventStream(t *testing.T) {
+	var event Event
+	fixture(t, "generation", &event)
+	check := func(valid bool) {
+		t.Helper()
+		b, err := jsonv2.Marshal(event)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := DecodeEvent(b)
+		if err == nil {
+			err = got.Validate()
+		}
+		if valid != (err == nil) {
+			t.Fatalf("event %s: %v", b, err)
+		}
+	}
+	check(true)
+	event.Sequence = new(int64(1))
+	check(false)
+	event.Stream = new(strings.Repeat("d", 32))
+	check(true)
+	event.Sequence = new(int64(0))
+	check(false)
+	event.Sequence = nil
+	check(false)
+	event.Stream = new("bad")
+	event.Sequence = new(int64(1))
+	check(false)
+}
 
 func fixture(t *testing.T, name string, dst any) {
 	t.Helper()

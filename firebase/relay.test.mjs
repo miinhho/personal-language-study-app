@@ -6,7 +6,9 @@ import { readFile } from "node:fs/promises";
 // Never use SDK credentials or send test data outside the local suite.
 assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST, "127.0.0.1:9099");
 assert.equal(process.env.FIRESTORE_EMULATOR_HOST, "127.0.0.1:8080");
-const store = "http://127.0.0.1:8080/v1/projects/demo-study/databases/(default)/documents/users/";
+const documents = "projects/demo-study/databases/(default)/documents";
+const endpoint = "http://127.0.0.1:8080/v1/" + documents;
+const store = endpoint + "/users/";
 const auth = "http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=demo";
 
 async function signIn(uid) {
@@ -133,5 +135,95 @@ test("unknown or malformed practice envelopes cannot be acknowledged", async () 
         const path = "study-owner/practices/" + randomUUID();
         await check(200, "owner", path, invalid);
         await check(403, owner, path, { ...invalid, acked: ack.acked });
+    }
+});
+
+const restorePath = () => "study-owner/restores/" + randomUUID().replaceAll("-", "");
+const requested = { version: { integerValue: "1" }, status: { stringValue: "requested" } };
+
+// REST equivalent of FieldValue.serverTimestamp() on the Android client.
+async function requestRestore(status, token, path, fields = requested) {
+    const response = await fetch(endpoint + ":commit", {
+        method: "POST",
+        headers: {
+            ...token && { authorization: "Bearer " + token },
+            "content-type": "application/json",
+        },
+        body: JSON.stringify({ writes: [{
+            update: { name: documents + "/users/" + path, fields },
+            updateTransforms: [{ fieldPath: "requestedAt", setToServerValue: "REQUEST_TIME" }],
+        }] }),
+    });
+    assert.equal(response.status, status, await response.text());
+}
+
+function setStatus(token, path, value, expected = 403) {
+    return check(expected, token, path + "?updateMask.fieldPaths=status", { status: { stringValue: value } });
+}
+
+test("only the owner can request a restore and only the PC can publish it", async () => {
+    const owner = await signIn("study-owner");
+    const other = await signIn("stranger");
+    const path = restorePath();
+    await requestRestore(403, undefined, path);
+    await requestRestore(403, other, path);
+    await requestRestore(403, other, path.replace("study-owner", "stranger"));
+    await requestRestore(403, owner, path + "0");
+    await requestRestore(403, owner, path.slice(0, -1) + "Z");
+    for (const change of [
+        { version: { integerValue: "2" } },
+        { version: { doubleValue: 1 } },
+        { status: { stringValue: "ready" } },
+        { count: { integerValue: "1" } },
+    ]) await requestRestore(403, owner, path, { ...requested, ...change });
+    await check(403, owner, path, requested);
+    await check(403, owner, path, { ...requested, requestedAt: { timestampValue: "2020-01-01T00:00:00Z" } });
+    await requestRestore(200, owner, path);
+    await check(200, owner, path);
+    await check(403, owner, "study-owner/restores");
+    await check(403, owner, path, undefined, "DELETE");
+    await setStatus(owner, path, "ready");
+    await setStatus(owner, path, "done");
+    await setStatus(owner, path, "cancelled", 200);
+    await requestRestore(403, owner, path);
+});
+
+test("restore parts are read-only and available only while the manifest is ready", async () => {
+    const owner = await signIn("study-owner");
+    const other = await signIn("stranger");
+    for (const terminal of ["done", "cancelled"]) {
+        const path = restorePath();
+        const part = path + "/parts/0";
+        const data = { data: { bytesValue: "YQ==" } };
+        await requestRestore(200, owner, path);
+        await check(403, owner, part, data);
+        await check(200, "owner", part, data);
+        await check(403, owner, part);
+        const ready = {
+            ...requested, requestedAt: { timestampValue: "2026-01-01T00:00:00Z" },
+            status: { stringValue: "ready" }, count: { integerValue: "1" },
+            sha256: { stringValue: "a".repeat(64) },
+        };
+        await check(200, "owner", path, ready);
+        for (const token of [undefined, other]) {
+            await check(403, token, path);
+            await check(403, token, part);
+            await setStatus(token, path, terminal);
+        }
+        await check(200, owner, part);
+        await check(403, owner, path + "/parts");
+        await check(403, owner, path + "/parts/1");
+        await check(403, owner, path + "/parts/-1");
+        await check(403, owner, part, data);
+        await check(403, owner, part, undefined, "DELETE");
+        for (const change of [
+            { count: { integerValue: "2" } },
+            { count: { doubleValue: 1 } },
+            { version: { doubleValue: 1 } },
+        ]) await check(403, owner, path, { ...ready, status: { stringValue: terminal }, ...change });
+        await setStatus(owner, path, terminal, 200);
+        await check(403, owner, part);
+        await setStatus(owner, path, "ready");
+        await check(403, owner, path, undefined, "DELETE");
     }
 });

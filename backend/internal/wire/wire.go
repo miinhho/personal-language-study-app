@@ -94,6 +94,8 @@ type Generation struct {
 
 type Event struct {
 	ID         string      `json:"id"`
+	Stream     *string     `json:"stream,omitzero"`
+	Sequence   *int64      `json:"sequence,omitzero"`
 	Lang       string      `json:"lang"`
 	Kind       string      `json:"kind"`
 	At         int64       `json:"at"`
@@ -106,13 +108,14 @@ type Event struct {
 	FolderID   string      `json:"folderId,omitempty"`
 	Memory     *Memory     `json:"memory,omitempty"`
 	Generation *Generation `json:"generation,omitempty"`
-	Rating     int         `json:"rating,omitempty"`
+	Rating     int         `json:"rating,omitzero"`
 	Direction  string      `json:"direction,omitempty"`
 	Algorithm  string      `json:"algorithm,omitempty"`
 	Parameters string      `json:"parameters,omitempty"`
 }
 
 var idPattern = regexp.MustCompile("^[A-Za-z0-9_-]{1,128}$")
+var streamPattern = regexp.MustCompile("^[0-9a-f]{32}$")
 var reservedID = regexp.MustCompile("^__.*__$")
 
 func validDocumentID(id string) bool {
@@ -227,11 +230,13 @@ func DecodeEvent(data []byte) (Event, error) {
 		// Zero daily means paused, so distinguish a missing value from zero.
 		// Decode the exact shape to reject unrelated fields even when empty.
 		var required struct {
-			ID         string `json:"id"`
-			Lang       string `json:"lang"`
-			Kind       string `json:"kind"`
-			At         int64  `json:"at"`
-			Day        string `json:"day"`
+			ID         string  `json:"id"`
+			Stream     *string `json:"stream"`
+			Sequence   *int64  `json:"sequence"`
+			Lang       string  `json:"lang"`
+			Kind       string  `json:"kind"`
+			At         int64   `json:"at"`
+			Day        string  `json:"day"`
 			Generation *struct {
 				Daily       *int `json:"daily"`
 				UnreadLimit *int `json:"unreadLimit"`
@@ -295,6 +300,9 @@ func (p *Progress) validFor(e Event) bool {
 }
 
 func (e Event) Validate() error {
+	if (e.Stream == nil) != (e.Sequence == nil) || e.Stream != nil && (!streamPattern.MatchString(*e.Stream) || *e.Sequence < 1) {
+		return errors.New("invalid event stream or sequence")
+	}
 	_, err := time.Parse(time.DateOnly, e.Day)
 	if err != nil || !validDocumentID(e.ID) || !validLanguage(e.Lang) || e.At <= 0 {
 		return errors.New("invalid event metadata")

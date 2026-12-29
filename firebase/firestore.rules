@@ -26,5 +26,35 @@ service cloud.firestore {
         && request.resource.data.payload is string && request.resource.data.payload.size() > 0
         && request.resource.data.acked == false;
     }
+
+    match /users/{uid}/restores/{id} {
+      function requester() {
+        return owner(uid) && id.matches('[a-f0-9]{32}');
+      }
+
+      allow get: if requester();
+      allow create: if requester()
+        && request.resource.data.keys().hasOnly(['version', 'status', 'requestedAt'])
+        && request.resource.data.version is int && request.resource.data.version == 1
+        && request.resource.data.status == 'requested'
+        && request.resource.data.requestedAt == request.time;
+
+      // Only the PC may publish a snapshot. Its manifest stays immutable on the phone.
+      allow update: if requester()
+        && request.resource.data.version is int && request.resource.data.version == 1
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && ((resource.data.status == 'requested' && request.resource.data.status == 'cancelled')
+          || (resource.data.status == 'ready' && request.resource.data.count is int
+            && request.resource.data.status in ['done', 'cancelled']));
+
+      match /parts/{index} {
+        function published() {
+          let manifest = get(/databases/$(database)/documents/users/$(uid)/restores/$(id)).data;
+          return manifest.status == 'ready' && int(index) < manifest.count;
+        }
+
+        allow get: if requester() && index.matches('0|[1-9][0-9]*') && published();
+      }
+    }
   }
 }

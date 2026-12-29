@@ -30,6 +30,8 @@ func TestEmulator(t *testing.T) {
 	t.Run("refresh", testRefresh)
 	t.Run("redelivery", testRedelivery)
 	t.Run("practiceVersions", testPracticeVersions)
+	t.Run("restore", testRestore)
+	t.Run("liveRestore", testLiveRestore)
 }
 
 // Publication must observe offline settings before a new plan is frozen,
