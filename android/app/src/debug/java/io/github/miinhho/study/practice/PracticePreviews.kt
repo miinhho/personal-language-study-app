@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -15,6 +16,7 @@ import io.github.miinhho.study.model.Usage
 import java.time.Instant
 import java.time.ZoneId
 import io.github.miinhho.study.ui.HomeFrame
+import io.github.miinhho.study.ui.LocalFeedback
 import io.github.miinhho.study.ui.StudyTheme
 import io.github.miinhho.study.ui.TopBar
 
@@ -59,7 +61,10 @@ private fun practiceSample(lang: String): SampleCatalog {
     val ticket = train.copy(id = "ticket", title = "기차표를 예매할 때")
     return SampleCatalog(
         lang = lang, practices = listOf(train, home, coffee, airport, ticket),
-        progress = mapOf("ticket" to Progress("ticket", firstAt = now, lastAt = now, savedAt = now)),
+        progress = mapOf(
+            "ticket" to Progress("ticket", firstAt = now, lastAt = now, savedAt = now, completedAt = now),
+            "train" to Progress("train", firstAt = now, lastAt = now),
+        ),
         now = now,
     )
 }
@@ -68,6 +73,14 @@ private fun practiceSample(lang: String): SampleCatalog {
 private fun PracticeSample(state: SampleCatalog) {
     StudyTheme(state.lang) {
         HomeFrame(state.lang, false) { PracticeScreen(state.catalog().home(), {}, {}) { _, _ -> } }
+    }
+}
+
+@Preview(widthDp = 320, heightDp = 640, fontScale = 1.3f)
+@Composable
+fun FeedbackHomePreview() {
+    CompositionLocalProvider(LocalFeedback provides {}) {
+        PracticeSample(practiceSample("ja"))
     }
 }
 
@@ -112,9 +125,10 @@ private fun BrowsePractice() {
     StudyTheme("ja") { BrowseScreen(page, selection, {}, {}, {}, {}, {}, {}) }
 }
 
-@Preview(name = "본 실습", widthDp = 380, heightDp = 724)
+@Preview(name = "완료한 실습", widthDp = 380, heightDp = 724)
+@Preview(name = "완료한 실습 · 큰 글씨", widthDp = 320, heightDp = 724, fontScale = 2f)
 @Composable
-private fun SeenPractice() {
+private fun CompletedPractice() {
     val selection = BrowseSelection("여행·이동", 1)
     val page = practiceSample("en").catalog().display(selection, emptyList())
     StudyTheme("en") { BrowseScreen(page, selection, {}, {}, {}, {}, {}, {}) }

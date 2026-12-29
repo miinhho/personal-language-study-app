@@ -40,10 +40,16 @@ internal data class PracticeListItem(
     val excerpt: String,
     val unread: Boolean,
     val saved: Boolean,
+    val completed: Boolean,
 )
 
 internal fun Practice.listItem(progress: Progress?, excerpt: String = lines.first().text) =
-    PracticeListItem(id, title, lang, excerpt, progress?.firstAt == null, progress?.savedAt != null)
+    PracticeListItem(
+        id, title, lang, excerpt,
+        unread = progress?.firstAt == null && progress?.completedAt == null,
+        saved = progress?.savedAt != null,
+        completed = progress?.completedAt != null,
+    )
 
 internal class BrowsePage(
     val entries: List<Practice>,
@@ -60,15 +66,23 @@ internal class PracticeCatalog(
 ) {
     val waiting = ready.isEmpty()
     val all = if (category == null) ready else ready.filter { it.category == category }
-    private val opened = all.partition { progress[it.id]?.firstAt != null }
-    val seen = opened.first
-    val fresh = opened.second
+    private val byCompletion = all.partition { progress[it.id]?.completedAt != null }
+    private val completed = byCompletion.first
+    val pending = byCompletion.second
+    private val byStart by lazy { pending.partition { progress[it.id]?.firstAt != null } }
+    private val ongoing by lazy {
+        byStart.first.sortedWith(compareByDescending<Practice> {
+            val record = progress.getValue(it.id)
+            record.lastAt ?: record.firstAt
+        }.then(latest))
+    }
+    private val unread get() = byStart.second
     val saved = all.filter { progress[it.id]?.savedAt != null }
 
-    private val counts get() = PracticeCounts(waiting, fresh.size, seen.size, saved.size)
+    private val counts get() = PracticeCounts(waiting, pending.size, completed.size, saved.size)
 
     fun home() = PracticeUiState(
-        highlights.map { PracticeCard(it.id, it.title, it.category, it.coverScene()) },
+        highlights.map { PracticeCard(it.id, it.title, it.category, it.coverScene(), resume = progress[it.id]?.firstAt != null) },
         categoryRows,
         counts,
     )
@@ -82,7 +96,7 @@ internal class PracticeCatalog(
         val entries = page.entries.mapIndexed { index, practice ->
             val day = page.history?.lastDay(practice)
             val section = when {
-                index == 1 && spotlight != null -> "다른 새 실습"
+                index == 1 && spotlight != null -> "다른 실습"
                 day == null || day == previousDay -> null
                 day == date.toString() -> "오늘"
                 day == date.minusDays(1).toString() -> "어제"
@@ -97,7 +111,7 @@ internal class PracticeCatalog(
     private val categoryRows by lazy {
         val counts = linkedMapOf<String, Int>()
         for (practice in all) counts.putIfAbsent(practice.category, 0)
-        for (practice in fresh) counts[practice.category] = counts.getValue(practice.category) + 1
+        for (practice in pending) counts[practice.category] = counts.getValue(practice.category) + 1
         counts.toList().chunked(2)
     }
 
@@ -112,7 +126,7 @@ internal class PracticeCatalog(
             }
         }
         buildSet {
-            for (practice in fresh) {
+            for (practice in unread) {
                 if (practice.category in topics || practice.tags.any { it in topics }) add(practice.id)
             }
         }
@@ -130,12 +144,15 @@ internal class PracticeCatalog(
     private val byDay by lazy {
         val start = date.atStartOfDay(zone).toInstant().toEpochMilli()
         val end = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-        fresh.partition { it.createdAt in start until end }
+        unread.partition { it.createdAt in start until end }
     }
 
     val today by lazy { recommend(byDay.first) }
     private val earlier by lazy { recommend(byDay.second) }
-    val highlights by lazy { today.ifEmpty { earlier }.take(4) }
+    val highlights by lazy { withResume(today.ifEmpty { earlier }).take(4).toList() }
+
+    private fun withResume(recommendations: List<Practice>) =
+        ongoing.asSequence().take(1) + recommendations.asSequence() + ongoing.asSequence().drop(1)
 
     // Keep interest and recency order within each round of distinct categories.
     private fun recommend(pool: List<Practice>): List<Practice> {
@@ -163,15 +180,15 @@ internal class PracticeCatalog(
 
     fun list(filter: Int, order: PracticeOrder = PracticeOrder.DEFAULT): List<Practice> {
         val pool = when (filter) {
-            1 -> seen
+            1 -> completed
             2 -> saved
-            else -> fresh
+            else -> pending
         }
         val comparator = when (order) {
             PracticeOrder.DEFAULT -> when (filter) {
-                1 -> compareByDescending<Practice> { progress[it.id]?.lastAt }
+                1 -> compareByDescending<Practice> { progress[it.id]?.completedAt }
                 2 -> compareByDescending<Practice> { progress[it.id]?.savedAt }
-                else -> return today + earlier
+                else -> return withResume(today + earlier).toList()
             }
             PracticeOrder.NAME -> compareBy<Practice, String>(Collator.getInstance(Locale.KOREAN)) { it.title }
             PracticeOrder.NEWEST -> latest
@@ -188,13 +205,13 @@ internal class PracticeHistory(
     private val days = buildMap {
         for (event in events) {
             val id = event.practiceId ?: continue
-            if (event.kind == "open" && event.at == progress[id]?.lastAt) put(id, event.day)
+            if (event.kind == "completion" && event.at == progress[id]?.completedAt) put(id, event.day)
         }
     }
 
     fun lastDay(practice: Practice): String {
         val record = progress.getValue(practice.id)
-        return days[practice.id] ?: Instant.ofEpochMilli(requireNotNull(record.lastAt ?: record.firstAt))
+        return days[practice.id] ?: Instant.ofEpochMilli(requireNotNull(record.completedAt))
             .atZone(zone).toLocalDate().toString()
     }
 }

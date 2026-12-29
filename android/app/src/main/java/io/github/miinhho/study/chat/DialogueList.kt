@@ -2,16 +2,23 @@ package io.github.miinhho.study.chat
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -28,6 +35,7 @@ internal fun DialogueList(
     settings: Settings,
     playback: PlayingLine,
     selected: Source?,
+    completed: Boolean,
     modifier: Modifier,
     action: (ChatAction) -> Unit,
 ) {
@@ -83,5 +91,27 @@ internal fun DialogueList(
                 action = action,
             )
         }
+        item(key = "completion", contentType = "completion") {
+            PracticeCompletion(completed) { action(ChatAction.SetCompleted(it)) }
+        }
+    }
+}
+
+@Composable
+private fun PracticeCompletion(completed: Boolean, setCompleted: (Boolean) -> Unit) {
+    if (!completed) {
+        Button(onClick = { setCompleted(true) }, modifier = Modifier.fillMaxWidth()) {
+            Text("실습 완료")
+        }
+        return
+    }
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.CheckCircle, null, tint = MaterialTheme.colorScheme.primary)
+        Text("완료한 실습", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+        TextButton(onClick = { setCompleted(false) }) { Text("완료 취소") }
     }
 }

@@ -26,6 +26,7 @@ private fun <T : Any> Flow<T>.readResults(): Flow<Result<T>> =
         .catch { cause ->
             if (cause !is Exception || cause is kotlinx.coroutines.CancellationException) throw cause
             android.util.Log.e("StudyRead", "Read failed: ${cause.javaClass.name}")
+            diagnostics.report(Incident.READ, cause)
             emit(Result.failure(cause))
         }
         .flowOn(Dispatchers.Default)

@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconToggleButton
@@ -72,6 +73,9 @@ internal fun PracticeItem(
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
+        if (practice.completed) {
+            Icon(Icons.Outlined.CheckCircle, "학습 완료", Modifier.size(18.dp), palette.primary)
+        }
         BookmarkAction(practice.saved) { bookmark(practice.id) }
     }
     HorizontalDivider()
@@ -98,7 +102,11 @@ internal fun Spotlight(
                     null, Modifier.size(16.dp), palette.primary,
                 )
                 Text(
-                    if (suggestion.related) "관심 있는 주제의 대화" else "가장 최근에 만든 새 실습",
+                    when {
+                        !practice.unread -> "이어서 학습하기"
+                        suggestion.related -> "관심 있는 주제의 대화"
+                        else -> "가장 최근에 만든 새 실습"
+                    },
                     Modifier.weight(1f).padding(start = 6.dp), color = palette.primary,
                     fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
                 )

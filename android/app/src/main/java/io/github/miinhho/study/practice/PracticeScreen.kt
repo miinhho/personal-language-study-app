@@ -13,7 +13,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -65,7 +65,7 @@ internal fun PracticeScreen(
         }
         item(key = "shortcuts", contentType = "shortcuts") {
             Column(Modifier.padding(horizontal = 21.dp).padding(top = 14.dp)) {
-                Shortcut("학습 기록", Icons.Outlined.History) { browse(null, 1) }
+                Shortcut("완료한 실습", Icons.Outlined.CheckCircle) { browse(null, 1) }
                 HorizontalDivider()
                 Shortcut("저장한 실습", Icons.Outlined.BookmarkBorder, state.counts.saved) { browse(null, 2) }
             }

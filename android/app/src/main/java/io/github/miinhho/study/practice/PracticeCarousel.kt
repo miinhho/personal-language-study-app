@@ -27,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,7 +71,9 @@ private object CarouselLayout : PageSize, SnapPosition {
 @Composable
 internal fun PracticeCarousel(picks: List<PracticeCard>, open: (String) -> Unit) {
     val palette = MaterialTheme.colorScheme
-    val pager = rememberPagerState { picks.size }
+    // A newly resumed dialogue moves to the front. Keep the settled page for unrelated updates.
+    val resumeId = picks.firstOrNull()?.takeIf { it.resume }?.id
+    val pager = key(resumeId) { rememberPagerState { picks.size } }
     HorizontalPager(
         state = pager,
         contentPadding = PaddingValues(horizontal = 21.dp),
@@ -124,7 +127,8 @@ internal fun Cover(practice: PracticeCard, open: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Spacer(Modifier.size(6.dp).background(ink, CircleShape))
                     Text(
-                        practice.category, Modifier.padding(start = 6.dp), fontSize = 11.sp, lineHeight = 15.sp,
+                        if (practice.resume) "이어서 · ${practice.category}" else practice.category,
+                        Modifier.padding(start = 6.dp), fontSize = 11.sp, lineHeight = 15.sp,
                         fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
                 }

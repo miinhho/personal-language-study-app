@@ -34,6 +34,7 @@ internal fun ChatContent(
     selected: Source? = null,
     collectionAction: CollectionAction = CollectionAction.Save,
     saving: Boolean = false,
+    completed: Boolean = false,
     snackbar: SnackbarHostState = remember { SnackbarHostState() },
     action: (ChatAction) -> Unit,
 ) {
@@ -54,7 +55,7 @@ internal fun ChatContent(
             Column {
                 // A collection confirmation must not intercept taps on the next line.
                 Column(Modifier.weight(1f)) {
-                    DialogueList(practice, settings, current, selected, Modifier.weight(1f), send)
+                    DialogueList(practice, settings, current, selected, completed, Modifier.weight(1f), send)
                     SnackbarHost(snackbar, Modifier.align(Alignment.CenterHorizontally))
                 }
                 if (selected == null) {

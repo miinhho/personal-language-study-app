@@ -28,6 +28,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Progress
 import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Usage
@@ -63,6 +64,8 @@ class ChatScreenTest {
     private val lookups = mutableListOf<Source>()
     private val folders = mutableListOf<String>()
     private val opened = mutableListOf<String>()
+    private val completionRequests = mutableListOf<Boolean>()
+    private val progress = mutableStateOf<Progress?>(null)
 
     private fun show(
         words: List<Word> = emptyList(),
@@ -72,13 +75,13 @@ class ChatScreenTest {
             flowOf(words.find { it.lemma == source.usage.lemma && it.sense == source.usage.sense })
         },
     ) {
-        val state = ChatUiState(sample, null, Settings(mask = true, reduceMotion = true))
         ui.setContent {
+            val state = ChatUiState(sample, progress.value, Settings(mask = true, reduceMotion = true))
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale ?: density.fontScale)) {
                 StudyTheme("ja") {
                     ChatScreen(
-                        state, sample.id, null, {}, {}, { _, _ -> },
+                        state, sample.id, null, {}, {}, { completionRequests.add(it) }, { _, _ -> },
                         log = { kind, _, source -> if (kind == "lookup") lookups.add(requireNotNull(source)) },
                         collect = { saved.add(it); "item" },
                         word = { opened.add(it) },
@@ -90,6 +93,28 @@ class ChatScreenTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun finishingIsExplicitAndUndoPreservesTheBookmark() {
+        val atEnd = Progress(practice.id, line = 1, offset = practice.lines.last().text.length, savedAt = 10L)
+        progress.value = atEnd
+        show(fontScale = 1.3f)
+        ui.onNode(hasScrollToIndexAction()).performScrollToKey("completion")
+        ui.runOnIdle { assertEquals(emptyList<Boolean>(), completionRequests) }
+        ui.onNodeWithText("실습 완료").performScrollTo().performClick()
+        ui.runOnIdle {
+            assertEquals(listOf(true), completionRequests)
+            progress.value = atEnd.copy(completedAt = 20L)
+        }
+        ui.onNodeWithText("완료한 실습").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("완료 취소").performClick()
+        ui.runOnIdle {
+            assertEquals(listOf(true, false), completionRequests)
+            progress.value = atEnd
+        }
+        ui.onNodeWithText("실습 완료").assertExists()
+        ui.onNodeWithContentDescription("실습 저장").assertIsOn()
     }
 
     @Test
@@ -153,6 +178,25 @@ class ChatScreenTest {
             assertEquals(2, attempts)
             assertEquals(listOf(Source(practice.id, 0, hurry)), saved)
             assertEquals(saved, lookups)
+        }
+    }
+
+    @Test
+    fun bubbleSpeakerRequestsOnlyThatLineAndBottomPlayRequestsTheDialogue() {
+        val actions = mutableListOf<ChatAction>()
+        val playback = mutableStateOf(Playback())
+        ui.setContent {
+            StudyTheme("ja") {
+                ChatContent(practice, Settings(reduceMotion = true), false, playback) { actions.add(it) }
+            }
+        }
+        ui.onAllNodesWithContentDescription("문장 재생")[0].performClick()
+        ui.onNodeWithContentDescription("재생").performClick()
+        ui.runOnIdle { playback.value = Playback(playing = true) }
+        ui.onNodeWithContentDescription("문장 일시정지").performClick()
+        ui.onNodeWithContentDescription("일시정지").performClick()
+        ui.runOnIdle {
+            assertEquals(listOf(ChatAction.PlayLine(0), ChatAction.Play, ChatAction.Pause, ChatAction.Pause), actions)
         }
     }
 

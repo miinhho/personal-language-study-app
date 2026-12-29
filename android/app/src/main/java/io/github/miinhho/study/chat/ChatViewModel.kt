@@ -29,5 +29,5 @@ internal class ChatViewModel(
         ::ChatUiState,
     )
 
-    fun observeWord(source: Source): Flow<Word?> = data.word(lang, source.usage.lemma, source.usage.sense)
+    fun observeWord(source: Source): Flow<Word?> = data.word(lang, source)
 }

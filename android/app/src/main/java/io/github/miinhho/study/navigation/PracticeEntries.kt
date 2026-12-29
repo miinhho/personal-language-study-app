@@ -42,6 +42,7 @@ internal fun EntryProviderScope<NavKey>.practiceEntries(
             ScreenState(vm.state) { state ->
                 ChatScreen(
                     state, id, route.line, { nav.leave(route) }, { writes.bookmark(id) },
+                    { completed -> writes.setCompleted(id, completed) },
                     { line, offset -> writes.position(id, line, offset) },
                     { kind, line, source -> writes.log(id, kind, line, source) },
                     writes::collect, showWord, pickFolder,

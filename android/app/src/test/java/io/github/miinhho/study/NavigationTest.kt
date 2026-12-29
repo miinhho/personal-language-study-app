@@ -149,7 +149,7 @@ class NavigationTest {
         restore.setContent { StudyTheme("en") { StudyApp("en", false, model) {} } }
         awaitText("전체 탐색")
         ui.onNodeWithText("전체 탐색").performClick()
-        awaitText("본 실습")
+        awaitText("할 실습")
         ui.onNodeWithContentDescription("검색").performClick()
         ui.onNode(hasSetTextAction()).performTextInput("hello")
         restore.emulateSavedInstanceStateRestore()
@@ -158,7 +158,7 @@ class NavigationTest {
             ui.onNodeWithContentDescription("뒤로").fetchSemanticsNode().config[SemanticsActions.OnClick].action,
         )
         ui.runOnIdle { back(); back() }
-        awaitText("본 실습")
+        awaitText("할 실습")
         ui.onNodeWithContentDescription("뒤로").performClick()
         awaitText("전체 탐색")
     }
@@ -223,26 +223,27 @@ class NavigationTest {
                 awaitText("이 기기의 새 실습 11편")
                 assertTrue(reads.toString(), reads.none { it.contains("FROM progress p JOIN") })
                 ui.onNodeWithContentDescription("뒤로").performClick()
-                ui.waitUntil(10_000) { ui.onAllNodesWithText("외출 11").fetchSemanticsNodes().isEmpty() }
-                awaitText("외출 10")
+                awaitText("이어서 · 일상")
+                ui.onNodeWithText("외출 11").assertIsDisplayed()
+                ui.onNodeWithContentDescription("할 실습 12").assertExists()
                 assertEquals(reads.toString(), 1, reads.count { it.contains("FROM progress p JOIN") })
             }
         }
     }
 
     @Test
-    fun historyShortcutAlwaysStartsOnSeenTab() = withLibrary {
+    fun completionShortcutAlwaysStartsOnCompletedTab() = withLibrary {
         start(model)
-        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("학습 기록"))
-        ui.onNodeWithText("학습 기록").performScrollTo().performClick()
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("완료한 실습"))
+        ui.onNodeWithText("완료한 실습").performScrollTo().performClick()
         awaitText("저장함")
         ui.onNodeWithText("저장함").performClick().assertIsSelected()
         ui.onNodeWithContentDescription("뒤로").performClick()
         awaitText("전체 탐색")
-        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("학습 기록"))
-        ui.onNodeWithText("학습 기록").performScrollTo().performClick()
-        awaitText("본 실습")
-        ui.onNodeWithText("본 실습").assertIsSelected()
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("완료한 실습"))
+        ui.onNodeWithText("완료한 실습").performScrollTo().performClick()
+        awaitText("할 실습")
+        ui.onNodeWithText("완료한 실습").assertIsSelected()
     }
 
     @Test
