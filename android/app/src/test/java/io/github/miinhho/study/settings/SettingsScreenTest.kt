@@ -15,6 +15,8 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.Density
 import io.github.miinhho.study.model.GenerationSettings
 import io.github.miinhho.study.ui.StudyTheme
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -32,6 +34,34 @@ class SettingsScreenTest {
         english = GenerationPlan(unread = 5),
         japanese = GenerationPlan(unread = 17),
     ))
+
+    @Test
+    fun backRemainsAvailableAcrossLoadingContentAndReadFailure() {
+        val updates = Channel<SettingsUiState>(Channel.UNLIMITED)
+        val states = updates.receiveAsFlow()
+        var backCount = 0
+        ui.setContent {
+            StudyTheme("en") {
+                SettingsRoute(states, { backCount++ }) {
+                    SettingsContent(it, "동기화 완료", {}, { _, _ -> }, {}, null, true, {}, false)
+                }
+            }
+        }
+        val back = ui.onNodeWithContentDescription("뒤로")
+        val buttonId = back.assertIsDisplayed().fetchSemanticsNode().id
+        back.performClick()
+        updates.trySend(SettingsUiState()).getOrThrow()
+        ui.waitUntil(5_000) { ui.onAllNodesWithText("시스템").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(buttonId, back.fetchSemanticsNode().id)
+        back.performClick()
+        updates.close(IllegalStateException("read failed"))
+        ui.waitUntil(5_000) {
+            ui.onAllNodesWithText("저장된 학습 기록을 열지 못했어요", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(buttonId, back.fetchSemanticsNode().id)
+        back.assertIsDisplayed().performClick()
+        ui.runOnIdle { assertEquals(3, backCount) }
+    }
 
     private fun showSettings() {
         ui.setContent {

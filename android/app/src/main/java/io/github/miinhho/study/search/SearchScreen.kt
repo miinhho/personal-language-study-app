@@ -19,18 +19,19 @@ import io.github.miinhho.study.ui.TopBar
 internal fun SearchScreen(
     books: Boolean,
     back: () -> Unit,
-    content: @Composable (query: String) -> Unit,
+    content: @Composable (query: State<String>) -> Unit,
 ) {
-    var query by rememberSaveable(books) { mutableStateOf("") }
+    val query = rememberSaveable(books) { mutableStateOf("") }
     Column(Modifier.fillMaxSize()) {
         TopBar("검색", back)
-        SearchField(query, books) { query = it }
+        SearchField(query, books) { query.value = it }
         content(query)
     }
 }
 
 @Composable
-private fun SearchField(query: String, books: Boolean, change: (String) -> Unit) {
+private fun SearchField(input: State<String>, books: Boolean, change: (String) -> Unit) {
+    val query = input.value
     val focus = LocalFocusManager.current
     val colors = MaterialTheme.colorScheme
     OutlinedTextField(

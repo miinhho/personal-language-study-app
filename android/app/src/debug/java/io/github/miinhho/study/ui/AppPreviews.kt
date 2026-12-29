@@ -72,7 +72,7 @@ fun PracticeSearchPreview() {
     val trip = Practice("train", "en", "약속 장소로 가는 길", "여행·이동", "지하철", 1L, lines)
     StudyTheme("en") {
         val state = PracticeSearchUiState("", PracticeSearchIndex(listOf(trip)).all, false, emptyMap())
-        SearchScreen(false, {}) { query -> PracticeSearch(state, query, { _, _ -> }, {}) }
+        SearchScreen(false, {}) { query -> PracticeSearch(state, query.value, { _, _ -> }, {}) }
     }
 }
 
@@ -80,7 +80,7 @@ fun PracticeSearchPreview() {
 @Composable
 fun BookSearchPreview() {
     StudyTheme("ja") {
-        SearchScreen(true, {}) { query -> BookSearch(BookSearchUiState("ja"), query, {}, {}) }
+        SearchScreen(true, {}) { query -> BookSearch(BookSearchUiState("ja"), query.value, {}, {}) }
     }
 }
 

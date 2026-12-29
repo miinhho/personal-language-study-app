@@ -40,11 +40,9 @@ internal fun PracticeSearch(
     bookmark: (String) -> Unit,
 ) {
     val term = query.trim()
-    key(term) {
-        // The text field can have a new value before the matching flow emission arrives.
-        val matches = if (term == state.term) state.matches else null
-        SearchResults(matches, state.waiting, state.progress, open, bookmark)
-    }
+    // The text field can have a new value before the matching flow emission arrives.
+    val matches = if (term == state.term) state.matches else null
+    SearchResults(matches, state.waiting, state.progress, open, bookmark, term)
 }
 
 @Composable
@@ -54,8 +52,9 @@ internal fun SearchResults(
     progress: Map<String, Progress>,
     open: (String, Int?) -> Unit,
     bookmark: (String) -> Unit,
+    term: String = "",
 ) {
-    val scroll = rememberLazyListState()
+    val scroll = key(term) { rememberLazyListState() }
     if (results == null) {
         PendingList("검색 중…")
         return

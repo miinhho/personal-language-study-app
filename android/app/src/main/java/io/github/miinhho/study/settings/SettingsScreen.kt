@@ -12,10 +12,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.miinhho.study.ScreenState
 import io.github.miinhho.study.model.GenerationSettings
 import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.ThemeMode
 import io.github.miinhho.study.ui.TopBar
+import kotlinx.coroutines.flow.Flow
 
 private enum class SettingsSection { Theme, Generation, Language, Sync, Sources }
 
@@ -32,19 +34,52 @@ internal fun SettingsScreen(
     changeTheme: (ThemeMode) -> Unit = {},
     openSync: Boolean = false,
 ) {
-    val start = if (openSync) SettingsSection.Sync else SettingsSection.Theme
-    val scroll = rememberLazyListState(initialFirstVisibleItemIndex = start.ordinal)
+    SettingsLayout(back) {
+        SettingsContent(state, status, change, submitGeneration, connect, setupUid, canConnect, changeTheme, openSync)
+    }
+}
+
+@Composable
+private fun SettingsLayout(back: () -> Unit, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         TopBar("학습 설정", back)
-        LazyColumn(state = scroll, contentPadding = PaddingValues(start = 21.dp, end = 21.dp, bottom = 24.dp)) {
-            items(SettingsSection.entries, key = { it.name }) { section ->
-                when (section) {
-                    SettingsSection.Theme -> ThemePicker(state.theme, changeTheme)
-                    SettingsSection.Generation -> GenerationOptions(state.english, state.japanese, submitGeneration)
-                    SettingsSection.Language -> LanguageOptions(state.lang, state.settings, change)
-                    SettingsSection.Sync -> SyncOptions(status, setupUid, canConnect, connect)
-                    SettingsSection.Sources -> DictionarySources()
-                }
+        content()
+    }
+}
+
+@Composable
+internal fun SettingsRoute(
+    states: Flow<SettingsUiState>,
+    back: () -> Unit,
+    content: @Composable (SettingsUiState) -> Unit,
+) {
+    SettingsLayout(back) {
+        ScreenState(states, content = content)
+    }
+}
+
+@Composable
+internal fun SettingsContent(
+    state: SettingsUiState,
+    status: String,
+    change: (Settings.() -> Settings) -> Unit,
+    submitGeneration: (String, GenerationSettings) -> Unit,
+    connect: () -> Unit,
+    setupUid: String?,
+    canConnect: Boolean,
+    changeTheme: (ThemeMode) -> Unit,
+    openSync: Boolean,
+) {
+    val start = if (openSync) SettingsSection.Sync else SettingsSection.Theme
+    val scroll = rememberLazyListState(initialFirstVisibleItemIndex = start.ordinal)
+    LazyColumn(state = scroll, contentPadding = PaddingValues(start = 21.dp, end = 21.dp, bottom = 24.dp)) {
+        items(SettingsSection.entries, key = { it.name }) { section ->
+            when (section) {
+                SettingsSection.Theme -> ThemePicker(state.theme, changeTheme)
+                SettingsSection.Generation -> GenerationOptions(state.english, state.japanese, submitGeneration)
+                SettingsSection.Language -> LanguageOptions(state.lang, state.settings, change)
+                SettingsSection.Sync -> SyncOptions(status, setupUid, canConnect, connect)
+                SettingsSection.Sources -> DictionarySources()
             }
         }
     }
