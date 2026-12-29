@@ -19,7 +19,6 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalDate
@@ -110,7 +109,6 @@ private fun MonthDay(
             date.dayOfMonth.toString(), fontSize = 13.sp,
             color = if (fill.luminance() < .18f) Color.White else Color.Black,
             fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
-            textDecoration = if (isToday) TextDecoration.Underline else null,
         )
         if (studied && count == 0) {
             Box(

@@ -43,18 +43,37 @@ internal fun BrowseScreen(
     select: (Int) -> Unit,
     sort: (PracticeOrder) -> Unit,
 ) {
+    BrowseLayout(selection.category, back, search) {
+        BrowseContent(state, selection, open, bookmark, select, sort)
+    }
+}
+
+@Composable
+internal fun BrowseLayout(category: String?, back: () -> Unit, search: () -> Unit, content: @Composable () -> Unit) {
     Column {
-        TopBar(selection.category ?: "전체 실습", back) {
+        TopBar(category ?: "전체 실습", back) {
             IconButton(onClick = search) { Icon(Icons.Default.Search, "검색") }
         }
-        BrowseTabs(state.counts, selection.tab, select)
-        key(selection.category, selection.tab, selection.order) {
-            // Never expose the previous tab's actions under a new selection.
-            if (selection == state.selection) {
-                BrowseResults(state, open, bookmark, select, sort)
-            } else {
-                PendingList("실습을 불러오는 중…")
-            }
+        content()
+    }
+}
+
+@Composable
+internal fun BrowseContent(
+    state: BrowseUiState,
+    selection: BrowseSelection,
+    open: (String) -> Unit,
+    bookmark: (String) -> Unit,
+    select: (Int) -> Unit,
+    sort: (PracticeOrder) -> Unit,
+) {
+    BrowseTabs(state.counts, selection.tab, select)
+    key(selection.category, selection.tab, selection.order) {
+        // Never expose the previous tab's actions under a new selection.
+        if (selection == state.selection) {
+            BrowseResults(state, open, bookmark, select, sort)
+        } else {
+            PendingList("실습을 불러오는 중…")
         }
     }
 }

@@ -5,6 +5,7 @@ import io.github.miinhho.study.data.SearchEntry
 import io.github.miinhho.study.data.StudyQueries
 import io.github.miinhho.study.data.WordLabel
 import io.github.miinhho.study.data.FolderSummary
+import io.github.miinhho.study.search.searchTerms
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
@@ -47,7 +48,8 @@ internal class BookSearchViewModel(
                 }
             } else {
                 val index = combine(folders, entries, ::BookSearchIndex)
-                combine(index, query.filter { it.isNotBlank() }) { entries, text -> entries to text.trim() }
+                val terms = query.searchTerms().filter { it.isNotEmpty() }
+                combine(index, terms) { entries, text -> entries to text }
                     .mapLatest { (entries, text) -> entries.search(lang, text, currentCoroutineContext()) }
             }
         }

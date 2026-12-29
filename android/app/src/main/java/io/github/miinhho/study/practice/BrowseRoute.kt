@@ -10,7 +10,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import io.github.miinhho.study.ScreenState
-import io.github.miinhho.study.ui.TopBar
 
 @Composable
 internal fun BrowseRoute(
@@ -26,10 +25,12 @@ internal fun BrowseRoute(
     var order by rememberSaveable(tab) { mutableStateOf(PracticeOrder.DEFAULT) }
     val selection by rememberUpdatedState(BrowseSelection(category, tab, order))
     val pages = remember(model) { model.pages(snapshotFlow { selection }) }
-    ScreenState(pages, loading = { TopBar(category ?: "전체 실습", back) }) { state ->
-        BrowseScreen(
-            state, selection, back, open, bookmark, search,
-            select = { tab = it }, sort = { order = it },
-        )
+    BrowseLayout(category, back, search) {
+        ScreenState(pages) { state ->
+            BrowseContent(
+                state, selection, open, bookmark,
+                select = { tab = it }, sort = { order = it },
+            )
+        }
     }
 }
