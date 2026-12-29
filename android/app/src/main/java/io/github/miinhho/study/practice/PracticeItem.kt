@@ -40,7 +40,7 @@ private fun BookmarkAction(saved: Boolean, bookmark: () -> Unit) {
     IconToggleButton(checked = saved, onCheckedChange = { bookmark() }) {
         Icon(
             if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-            if (saved) "실습 저장 해제" else "실습 저장",
+            "실습 저장",
             Modifier.size(20.dp),
             if (saved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
         )

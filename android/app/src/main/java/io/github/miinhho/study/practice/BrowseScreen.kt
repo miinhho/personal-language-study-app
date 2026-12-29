@@ -2,7 +2,6 @@ package io.github.miinhho.study.practice
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -72,10 +71,11 @@ private fun BrowseTabs(totals: PracticeCounts, tab: Int, select: (Int) -> Unit) 
                 unselectedContentColor = palette.onSurfaceVariant,
                 modifier = Modifier.heightIn(min = 48.dp),
             ) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)) {
-                    Text(title, fontSize = 13.sp, fontWeight = if (tab == index) FontWeight.Bold else FontWeight.Medium)
-                    Text(counts[index].toString(), fontSize = 11.sp)
-                }
+                Text(
+                    title, Modifier.padding(top = 6.dp), fontSize = 13.sp, lineHeight = 18.sp,
+                    fontWeight = if (tab == index) FontWeight.Bold else FontWeight.Medium,
+                )
+                Text(counts[index].toString(), Modifier.padding(bottom = 6.dp), fontSize = 12.sp, lineHeight = 17.sp)
             }
         }
     }

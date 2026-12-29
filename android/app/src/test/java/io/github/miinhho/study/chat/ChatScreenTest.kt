@@ -168,11 +168,13 @@ class ChatScreenTest {
         }
         ui.onNodeWithContentDescription("실습 저장").assertIsOff().performClick()
         ui.runOnIdle { bookmarked.value = true }
-        ui.onNodeWithContentDescription("실습 저장 해제").assertIsOn()
-        ui.onAllNodesWithContentDescription("한 문장 반복")[0].performScrollTo().assertIsOff().performClick()
-        ui.runOnIdle { playback.value = Playback(playing = true, repeating = true) }
-        ui.onNodeWithContentDescription("반복 해제").assertIsOn().performClick()
-        ui.runOnIdle { assertEquals(listOf(ChatAction.Bookmark, ChatAction.Loop(0), ChatAction.Loop(0)), actions) }
+        ui.onNodeWithContentDescription("실습 저장").assertIsOn()
+        val repeats = ui.onAllNodesWithContentDescription("한 문장 반복")
+        repeats[1].performScrollTo().assertIsOff().performClick()
+        ui.runOnIdle { playback.value = Playback(line = 1, playing = true, repeating = true) }
+        repeats[0].assertIsOff()
+        repeats[1].assertIsOn().performClick()
+        ui.runOnIdle { assertEquals(listOf(ChatAction.Bookmark, ChatAction.Loop(1), ChatAction.Loop(1)), actions) }
     }
 
     @Test

@@ -112,8 +112,7 @@ internal fun PlaybackControls(
                 enabled = playback.line < lines.lastIndex,
             ) { Icon(Icons.Default.SkipNext, "다음 문장") }
             IconToggleButton(checked = bookmarked, onCheckedChange = { action(ChatAction.Bookmark) }) {
-                if (bookmarked) Icon(Icons.Default.Check, "실습 저장 해제", tint = colors.primary)
-                else Icon(Icons.Default.BookmarkBorder, "실습 저장")
+                Icon(if (bookmarked) Icons.Default.Check else Icons.Default.BookmarkBorder, "실습 저장")
             }
         }
     }
