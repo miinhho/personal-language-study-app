@@ -47,9 +47,9 @@ PC를 예전 백업으로 복원하면 이미 전송이 끝난 설정이 사라�
 
 GitHub에서 현재 `main` 커밋으로 `v0.1.0` 같은 새 태그를 만들고 Release를 발행한다. [배포 작업](../.github/workflows/distribute.yml)은 테스트와 lint, Release 빌드 후 APK를 서명한다. 패키지와 버전, Firebase Android OAuth에 등록된 서명 지문을 대조한 뒤 지정한 테스터 한 명에게만 전달한다. 공개 릴리스에 APK를 첨부하지 않는다. 일반 푸시나 PR 머지만으로는 배포되지 않는다.
 
-1. 소유자 UID를 모를 때만 GitHub 환경의 `STUDY_OWNER_UID`에 `setup:v0.1.0`처럼 첫 태그를 정확히 지정한다. 초대받은 Google 계정으로 Firebase App Distribution에서 설치하고 **학습 설정 → 동기화**에서 로그인한다. 이 빌드는 UID를 표시하고 로그아웃한다. 개발용 앱과 데이터는 분리된다.
-2. Firebase Authentication 사용자 목록에서 본인 계정과 UID를 대조한다. 환경의 `STUDY_OWNER_UID`를 실제 UID로 교체하고 [운영 규칙과 PC 서비스](../firebase/README.md#운영-pc-연결)에도 같은 UID를 적용한다.
-3. 다음 버전(예: `v0.1.1`)을 발행한다. 새 빌드 안내에서 업데이트하고 본인 계정으로 다시 로그인한다. 이후에도 같은 서명 키를 유지한다.
+1. Firebase Console의 **Authentication → 사용자**에서 소유자 계정을 확인한다. GitHub 환경의 `STUDY_OWNER_UID`와 [운영 규칙 및 PC 서비스](../firebase/README.md#운영-pc-연결)에 같은 UID를 지정한다. 소유자가 지정되지 않은 빌드는 배포하지 않는다.
+2. 새 버전의 릴리스를 발행하고 초대받은 Google 계정으로 Firebase App Distribution에서 설치한다. 업데이트에는 같은 서명 키를 유지한다.
+3. **학습 설정 → 자료와 학습 기록 → Google 로그인**을 누른다. 소유자 인증에 성공하면 실습과 학습 기록을 동기화한다. 이후 **동기화**를 눌러 다시 요청할 수 있다.
 
 태그는 `v주.부.패치` 형식으로 각 숫자는 0~999이고 앞에 0을 덧붙이지 않는다. `versionCode`는 주 × 1,000,000 + 부 × 1,000 + 패치다. 더 높은 버전이 태그로 존재하거나 현재 main과 커밋이 다르면 배포하지 않는다. 실패한 릴리스를 재시도할 때는 해당 실행의 실패한 작업을 다시 실행한다.
 
@@ -63,10 +63,7 @@ Google 인증은 [Workload Identity Federation](https://docs.cloud.google.com/ia
 
 릴리스 앱은 설정이 비어 있으면 로컬 학습만 제공한다. [Google 로그인 설정](https://firebase.google.com/docs/auth/android/google-signin)에 따라 패키지 `io.github.miinhho.study`와 출시용 서명 인증서 지문을 등록하고 Google 로그인을 활성화한다. 갱신한 Android 설정을 `firebase/google-services.json`에 저장한다. 설정 파일과 생성된 `android/app/src/release/res/values/firebase.xml`은 Git에서 제외된다. Android 앱에는 서비스 계정 키를 넣지 않는다.
 
-1. 소유자 UID를 모른다면 저장소 루트에서 `.\android\configure-firebase.ps1`을 실행하고 서명한 릴리스 앱을 빌드해 설치한다. UID를 이미 안다면 3단계로 이동한다.
-2. 학습 설정에서 동기화를 눌러 개인 Google 계정으로 로그인한다. 앱이 표시한 UID를 복사하고 Firebase Authentication의 사용자 목록에서 계정과 UID를 대조한다. 이 단계에서는 UID를 확인한 뒤 로그아웃하며 앱을 종료하면 화면에 표시한 UID는 사라진다. 소유자를 자동으로 지정하거나 학습 기록을 전송하지 않는다.
-3. 저장소 루트에서 `.\android\configure-firebase.ps1 -OwnerUid '확인한 UID'`를 실행한다. [운영 규칙과 PC 서비스](../firebase/README.md#운영-pc-연결)의 소유자도 같은 UID로 제한한다.
-4. 같은 키로 릴리스 앱을 다시 빌드해 설치하고 설정에서 소유자 계정으로 로그인한다. 다른 계정으로 로그인하면 동기화하지 않는다.
+로컬에서 운영용 앱을 빌드할 때는 저장소 루트에서 `.\android\configure-firebase.ps1 -OwnerUid '확인한 UID'`를 실행한 후 등록한 키로 서명한다. 앱은 로그인한 계정과 등록한 소유자가 일치할 때만 동기화한다.
 
 [릴리스 설정](app/src/main/res/values/sync.xml)에 사용하는 값은 다음과 같다.
 

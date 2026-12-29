@@ -65,10 +65,7 @@ internal fun FolderScreen(
         LazyColumn(contentPadding = PaddingValues(horizontal = 21.dp, vertical = 10.dp)) {
             item(key = "actions", contentType = "actions") {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = sort, contentPadding = PaddingValues(0.dp)) {
-                        Icon(Icons.Default.SwapVert, null, Modifier.size(18.dp))
-                        Text(if (state.byName) "이름순" else "최신순")
-                    }
+                    BookAction(Icons.Default.SwapVert, if (state.byName) "이름순" else "최신순", sort)
                     if (folder != null) {
                         Spacer(Modifier.weight(1f))
                         ReviewClock(state.due) { review(folder.id) }

@@ -179,26 +179,27 @@ class ExchangeTest {
         val messages = mutableListOf(sample.copy(version = 2))
         val relay = FakeRelay(messages)
         val status = SyncStatus()
-        val warning = "일부 자료의 형식이나 버전을 확인하세요"
 
         status.transfer(local, relay, onlyNew = false)
-        assertEquals(warning, status.text.value)
+        assertEquals(SyncState(SyncPhase.INVALID, true), status.state.value)
         assertTrue(relay.acks.isEmpty())
 
         local.changeGeneration("ja") { copy(daily = 1) }
-        status.show("동기화 대기 중")
-        assertTrue(status.text.value.contains(warning))
+        status.show(SyncPhase.SYNCING)
+        status.queued()
+        assertEquals(SyncPhase.SYNCING, status.state.value.phase)
+        assertTrue(status.state.value.invalidDocument)
         status.transfer(local, relay, onlyNew = true)
         assertEquals(1, relay.events.size)
         assertTrue(relay.acks.isEmpty())
-        assertEquals("$warning\nPC 확인 대기 중", status.text.value)
+        assertEquals(SyncState(SyncPhase.WAITING_FOR_PC, true), status.state.value)
 
         messages[0] = sample
         relay.events.replaceAll { _, event -> event.copy(acked = true) }
         status.transfer(local, relay, onlyNew = false)
         assertEquals(setOf(sample.id), relay.acks)
         assertTrue(local.pending().isEmpty())
-        assertEquals("동기화 완료", status.text.value)
+        assertEquals(SyncState(SyncPhase.SYNCED), status.state.value)
     }
 
     @Test fun newActivitySkipsPublishedEventsButFullSyncRestoresMissingDocumentsAndAcceptsAcks() = runBlocking {

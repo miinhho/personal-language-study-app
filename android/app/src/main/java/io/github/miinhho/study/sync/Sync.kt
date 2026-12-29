@@ -24,6 +24,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -56,31 +57,40 @@ internal suspend fun observeSyncChanges(repository: StudyRepository, schedule: s
     }
 }
 
+internal enum class SyncPhase {
+    DISABLED, CONFIG_ERROR, SIGN_IN, SIGNING_IN, NO_ACCOUNT, LOGIN_FAILED,
+    QUEUED, SYNCING, INVALID, WAITING_FOR_PC, SENT, SYNCED,
+    READ_FAILED, TIMEOUT, WRONG_TARGET, OVERSIZED, DENIED, RETRY,
+}
+
+internal data class SyncState(val phase: SyncPhase, val invalidDocument: Boolean = false)
+
 internal class SyncStatus {
-    private val message = MutableStateFlow("동기화 설정 없음")
-    val text = message.asStateFlow()
-    private var invalid = false
+    private val current = MutableStateFlow(SyncState(SyncPhase.DISABLED))
+    val state = current.asStateFlow()
+
+    @Synchronized
+    fun queued() {
+        if (current.value.phase != SyncPhase.SYNCING) show(SyncPhase.QUEUED)
+    }
 
     // Scheduling and transient failures can change the activity while an
     // unresolved document still needs a successful full check.
     @Synchronized
-    fun show(activity: String, fullCheckValid: Boolean? = null) {
-        if (fullCheckValid != null) invalid = !fullCheckValid
-        message.value = if (invalid) {
-            listOf("일부 자료의 형식이나 버전을 확인하세요", activity).filter { it.isNotEmpty() }.joinToString("\n")
-        } else activity
+    fun show(phase: SyncPhase, fullCheckValid: Boolean? = null) {
+        current.value = SyncState(phase, fullCheckValid?.not() ?: current.value.invalidDocument)
     }
 
     suspend fun transfer(repository: StudyRepository, relay: Relay, onlyNew: Boolean) {
         val valid = if (onlyNew) publishPending(repository, relay, onlyNew = true) else exchange(repository, relay)
         if (!valid) {
-            show("", fullCheckValid = false)
+            show(SyncPhase.INVALID, fullCheckValid = false)
             return
         }
         val activity = when {
-            repository.pending(limit = 1).isNotEmpty() -> "PC 확인 대기 중"
-            onlyNew -> "전송 완료"
-            else -> "동기화 완료"
+            repository.pending(limit = 1).isNotEmpty() -> SyncPhase.WAITING_FOR_PC
+            onlyNew -> SyncPhase.SENT
+            else -> SyncPhase.SYNCED
         }
         show(activity, fullCheckValid = if (onlyNew) null else true)
     }
@@ -89,41 +99,45 @@ internal class SyncStatus {
 object Sync {
     private const val NOW = "sync-now"
     private const val OUTBOX = "sync-outbox"
-    private const val LOGIN = "개인 Google 계정으로 로그인"
-    private const val IDENTIFY = "Google 로그인으로 UID 확인"
     private val state = SyncStatus()
-    val status = state.text
-    private val identifiedUid = MutableStateFlow<String?>(null)
-    val setupUid = identifiedUid.asStateFlow()
+    internal val status = state.state
     private var session: FirebaseSession? = null
-    val canConnect get() = session != null
     private val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
     private val lock = Mutex()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val wakeups = SyncWakeups()
+    private val signIn = Mutex()
+    private var outboxObserver: Job? = null
 
     internal fun start(context: StudyApplication) {
         session = try {
             FirebaseSession.create(context) ?: return
         } catch (_: IllegalStateException) {
-            state.show("Firebase 초기화에 실패했습니다")
+            state.show(SyncPhase.CONFIG_ERROR)
             return
         } catch (_: IllegalArgumentException) {
-            state.show("Firebase 설정을 확인하세요")
+            state.show(SyncPhase.CONFIG_ERROR)
             return
         }
+        if (readySession() == null) return
+        startSync(context)
+    }
+
+    @Synchronized
+    private fun startSync(context: StudyApplication) {
+        if (outboxObserver?.isActive == true) return
         // Observe committed events, including writes made while a sync is
         // already running. A successor keeps that race from losing a wake-up.
-        scope.launch {
+        outboxObserver = scope.launch {
             try {
                 observeSyncChanges(context.repository.get()) { scheduleChanges(context) }
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                state.show("기기의 전송 대기 기록을 읽지 못했어요.")
+                state.show(SyncPhase.READ_FAILED)
             }
         }
-        if (readySession() != null) schedulePeriodic(context)
+        schedulePeriodic(context)
     }
 
     private fun schedulePeriodic(context: Context) {
@@ -137,24 +151,35 @@ object Sync {
     }
 
     suspend fun connect(activity: Activity) {
+        if (!signIn.tryLock()) return
+        try {
+            connectOnce(activity)
+        } finally {
+            signIn.unlock()
+        }
+    }
+
+    private suspend fun connectOnce(activity: Activity) {
         val current = session ?: return
+        if (status.value.phase == SyncPhase.SYNCING) return
         if (!BuildConfig.DEBUG && current.access != SyncAccess.OWNER) {
-            identifiedUid.value = null
+            state.show(SyncPhase.SIGNING_IN)
             try {
-                identifiedUid.value = current.signIn(activity)
+                current.signIn(activity)
             } catch (_: GetCredentialCancellationException) {
-                state.show(if (current.access == SyncAccess.SETUP) IDENTIFY else LOGIN)
+                state.show(SyncPhase.SIGN_IN)
                 return
             } catch (_: NoCredentialException) {
-                state.show("기기에 Google 계정을 추가하세요")
+                state.show(SyncPhase.NO_ACCOUNT)
                 return
             } catch (error: CancellationException) {
+                state.show(SyncPhase.SIGN_IN)
                 throw error
             } catch (_: Exception) {
-                state.show("로그인 실패 · 소유자 계정을 확인하세요")
+                state.show(SyncPhase.LOGIN_FAILED)
                 return
             }
-            if (current.access == SyncAccess.OWNER) schedulePeriodic(activity)
+            startSync(activity.application as StudyApplication)
         }
         schedule(activity, ExistingWorkPolicy.REPLACE)
     }
@@ -166,9 +191,9 @@ object Sync {
             SyncAccess.SIGN_IN -> {
                 // Local workers obtain a new token from the emulator in relay().
                 if (BuildConfig.DEBUG) return current
-                state.show(LOGIN)
+                if (!signIn.isLocked) state.show(SyncPhase.SIGN_IN)
             }
-            SyncAccess.SETUP -> state.show(if (identifiedUid.value == null) IDENTIFY else "소유자 UID 등록 필요")
+            SyncAccess.DISABLED -> return null
         }
         return null
     }
@@ -179,7 +204,7 @@ object Sync {
 
     internal fun schedule(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP) {
         if (readySession() == null) return
-        state.show("동기화 대기 중")
+        state.queued()
         WorkManager.getInstance(context).enqueueUniqueWork(NOW, policy, request())
     }
 
@@ -203,7 +228,7 @@ object Sync {
                             manager.getWorkInfos(waiting).get().isNotEmpty()
                         },
                         enqueue = {
-                            state.show("동기화 대기 중")
+                            state.queued()
                             manager.enqueueUniqueWork(OUTBOX, ExistingWorkPolicy.APPEND_OR_REPLACE, request(onlyNew = true))
                                 .result.get()
                         },
@@ -220,27 +245,27 @@ object Sync {
 
     internal suspend fun run(app: StudyApplication, onlyNew: Boolean): Boolean = lock.withLock {
         val current = readySession() ?: return true
-        state.show("동기화 중")
+        state.show(SyncPhase.SYNCING)
         try {
             val repository = app.repository.get()
             val completed = withTimeoutOrNull(8 * 60_000L) {
                 state.transfer(repository, current.relay(repository), onlyNew)
             }
-            if (completed == null) state.show("연결 지연 · 자동 재시도 예정")
+            if (completed == null) state.show(SyncPhase.TIMEOUT)
             completed != null
         } catch (error: CancellationException) {
-            state.show("동기화 대기 중")
+            state.show(SyncPhase.QUEUED)
             throw error
         } catch (_: SyncTargetMismatch) {
-            state.show("동기화 대상 불일치 · 기존 프로젝트와 소유자 설정을 확인하세요")
+            state.show(SyncPhase.WRONG_TARGET)
             true
         } catch (_: OversizedEvent) {
-            state.show("전송 한도를 넘은 기록은 이 기기에 보관했어요.")
+            state.show(SyncPhase.OVERSIZED)
             true
         } catch (error: Exception) {
             val denied = error is FirebaseFirestoreException &&
                 error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
-            state.show(if (denied) "동기화 권한을 확인하세요" else "연결 실패 · 자동 재시도 예정")
+            state.show(if (denied) SyncPhase.DENIED else SyncPhase.RETRY)
             denied
         }
     }

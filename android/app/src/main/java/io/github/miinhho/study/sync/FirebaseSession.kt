@@ -18,14 +18,16 @@ import io.github.miinhho.study.BuildConfig
 import io.github.miinhho.study.R
 import io.github.miinhho.study.data.StudyRepository
 import java.util.Base64
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 
 internal enum class SyncAccess {
-    SETUP, SIGN_IN, OWNER;
+    DISABLED, SIGN_IN, OWNER;
 
     companion object {
         fun resolve(owner: String, authenticatedUid: String?) = when {
-            owner.isBlank() -> SETUP
+            owner.isBlank() -> DISABLED
             owner == authenticatedUid -> OWNER
             else -> SIGN_IN
         }
@@ -51,14 +53,18 @@ internal class FirebaseSession private constructor(
     }
 
     init {
-        if (BuildConfig.DEBUG) auth.useEmulator("127.0.0.1", 9099)
+        if (BuildConfig.DEBUG) {
+            auth.useEmulator("127.0.0.1", 9099)
+        } else if (auth.currentUser != null && access != SyncAccess.OWNER) {
+            auth.signOut()
+        }
     }
 
     val access get() = SyncAccess.resolve(owner, auth.currentUser?.uid)
     @Volatile private var messagingStarted = false
     @Volatile private var targetVerified = false
 
-    suspend fun signIn(activity: Activity): String? {
+    suspend fun signIn(activity: Activity) {
         val option = GetGoogleIdOption.Builder()
             .setFilterByAuthorizedAccounts(false)
             .setServerClientId(activity.getString(R.string.study_web_client_id))
@@ -66,16 +72,16 @@ internal class FirebaseSession private constructor(
         val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
         val result = CredentialManager.create(activity).getCredential(activity, request)
         val token = GoogleIdTokenCredential.createFrom(result.credential.data).idToken
-        val login = auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
-        val uid = checkNotNull(login.user).uid
-        val granted = SyncAccess.resolve(owner, uid)
-        if (granted != SyncAccess.OWNER) {
-            auth.signOut()
-            // Identification only. Never enroll the first account as the owner.
-            if (granted == SyncAccess.SETUP) return uid
-            throw IllegalArgumentException("Unexpected owner")
+        // The Firebase task outlives the activity. Finish the access check even
+        // when the caller is cancelled after choosing the Google account.
+        withContext(NonCancellable) {
+            val login = auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+            val granted = SyncAccess.resolve(owner, login.user?.uid)
+            if (granted != SyncAccess.OWNER) {
+                auth.signOut()
+                throw IllegalArgumentException("Unexpected owner")
+            }
         }
-        return null
     }
 
     suspend fun relay(repository: StudyRepository): FirestoreRelay {
@@ -117,7 +123,7 @@ internal class FirebaseSession private constructor(
                 val key = context.getString(R.string.study_api_key)
                 val sender = context.getString(R.string.study_sender_id)
                 val client = context.getString(R.string.study_web_client_id)
-                if (listOf(project, app, key, sender, client).any { it.isBlank() }) return null
+                if (listOf(project, app, key, sender, client, uid).any { it.isBlank() }) return null
                 options.setApplicationId(app).setProjectId(project).setApiKey(key).setGcmSenderId(sender)
             }
             return FirebaseSession(FirebaseApp.initializeApp(context, options.build()), uid)

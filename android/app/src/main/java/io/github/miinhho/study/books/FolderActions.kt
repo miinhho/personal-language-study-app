@@ -8,6 +8,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -39,8 +40,18 @@ internal fun NewFolderDialog(existingNames: List<String>, dismiss: () -> Unit, c
 
 @Composable
 internal fun AddBookAction(label: String, click: () -> Unit) {
-    TextButton(onClick = click, contentPadding = PaddingValues(0.dp)) {
-        Icon(Icons.Default.Add, null, Modifier.size(18.dp))
+    BookAction(Icons.Default.Add, label, click)
+}
+
+@Composable
+internal fun BookAction(icon: ImageVector, label: String, click: () -> Unit) {
+    TextButton(
+        onClick = click,
+        shape = RoundedCornerShape(12.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Icon(icon, null, Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
         Text(label)
     }
 }

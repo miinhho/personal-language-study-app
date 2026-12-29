@@ -1,6 +1,7 @@
 # Generate release-only Android resources. Never import service account credentials.
 [CmdletBinding()]
 param(
+    [Parameter(Mandatory)]
     [ValidatePattern('^[A-Za-z0-9_-]{1,128}$')]
     [string] $OwnerUid,
     [string] $ConfigPath = (Join-Path $PSScriptRoot '../firebase/google-services.json')
@@ -31,11 +32,6 @@ foreach ($name in $values.Keys) {
     if ($values[$name] -notmatch '^[A-Za-z0-9._:-]+$' -or !$values[$name]) {
         throw "Missing or invalid Firebase value for $name."
     }
-}
-if (Test-Path -LiteralPath $output) {
-    [xml]$previous = Get-Content -LiteralPath $output -Raw
-    $existing = $previous.SelectSingleNode('/resources/string[@name="study_owner_uid"]').InnerText
-    if ($existing -and !$OwnerUid) { throw 'Specify -OwnerUid to replace an existing owner configuration.' }
 }
 $values.study_owner_uid = [string]$OwnerUid
 [xml]$xml = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'app/src/main/res/values/sync.xml') -Raw

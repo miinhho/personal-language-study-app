@@ -56,7 +56,7 @@ PC가 받은 이벤트와 ACK를 확인한 실습은 Firestore 문서 갱신 후
 
 ## 운영 PC 연결
 
-[운영 앱에서 확인한 UID](../android/SYNC.md#운영-연결을-준비할-때)를 사용하는 운영 전용 [규칙](firestore.rules) 사본을 준비한다. 데모 규칙의 `study-owner`는 로컬 테스트용으로 유지한다. 운영 규칙은 개인 계정만 허용하고, 규칙을 거치지 않는 서버 SDK는 전용 서비스 계정의 IAM 권한을 제한한다.
+[Firebase Authentication에서 확인한 UID](../android/SYNC.md#운영-연결을-준비할-때)를 사용하는 운영 전용 [규칙](firestore.rules) 사본을 준비한다. 데모 규칙의 `study-owner`는 로컬 테스트용으로 유지한다. 운영 규칙은 개인 계정만 허용하고, 규칙을 거치지 않는 서버 SDK는 전용 서비스 계정의 IAM 권한을 제한한다.
 
 새 PowerShell에서 Google Application Default Credentials를 설정하고 `backend` 폴더에서 실행한다. 테스트 DB와 운영 DB는 분리한다. 아래 명령은 PC의 기본 개인 DB를 사용한다.
 

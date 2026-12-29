@@ -61,13 +61,8 @@ jobs:
           [IO.File]::WriteAllBytes($file, [Convert]::FromBase64String($env:ANDROID_CONFIG))
           $config = Get-Content -Raw -LiteralPath $file | ConvertFrom-Json
           $client = $config.client | Where-Object { $_.client_info.android_client_info.package_name -ceq 'io.github.miinhho.study' }
-          if ($env:OWNER -ceq "setup:$env:GITHUB_REF_NAME") {
-              ./android/configure-firebase.ps1
-          } elseif ($env:OWNER) {
-              ./android/configure-firebase.ps1 -OwnerUid $env:OWNER
-          } else {
-              throw 'Set the owner UID or explicitly designate a single setup tag.'
-          }
+          if (!$env:OWNER) { throw 'Missing owner configuration.' }
+          ./android/configure-firebase.ps1 -OwnerUid $env:OWNER
           "APP_ID=$($client.client_info.mobilesdk_app_id)" >> $env:GITHUB_ENV
           "PROJECT_ID=$($config.project_info.project_id)" >> $env:GITHUB_ENV
           "PROJECT_NUMBER=$($config.project_info.project_number)" >> $env:GITHUB_ENV
@@ -102,10 +97,12 @@ jobs:
         env:
           TESTER: ${{ secrets.TESTER_EMAIL }}
         run: |
+          jq -r '.release | [.body, .name, .tag_name] | map(select(. != null and . != "")) | first' \
+            "$GITHUB_EVENT_PATH" > "$RUNNER_TEMP/notes.txt"
           # The CLI prints a temporary private download URL. Never log its raw response.
           if ! firebase/node_modules/.bin/firebase appdistribution:distribute "$RUNNER_TEMP/study.apk" \
               --json --non-interactive --project "$PROJECT_ID" --app "$APP_ID" --testers "$TESTER" \
-              --release-notes "Study $GITHUB_REF_NAME" > "$RUNNER_TEMP/result.json" 2>&1; then
+              --release-notes-file "$RUNNER_TEMP/notes.txt" > "$RUNNER_TEMP/result.json" 2>&1; then
             case "$(cat "$RUNNER_TEMP/result.json")" in
               *403*|*PERMISSION_DENIED*) echo 'Firebase denied access. Check the distribution IAM role.' ;;
               *401*|*authenticate*) echo 'Check the GitHub identity provider and service account.' ;;

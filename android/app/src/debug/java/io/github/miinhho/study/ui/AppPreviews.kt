@@ -20,15 +20,27 @@ import io.github.miinhho.study.settings.GenerationPlan
 import io.github.miinhho.study.settings.LanguageOptions
 import io.github.miinhho.study.settings.SettingsScreen
 import io.github.miinhho.study.settings.SettingsUiState
+import io.github.miinhho.study.sync.SyncPhase
+import io.github.miinhho.study.sync.SyncState
+
+@Composable
+private fun SettingsPreview(state: SettingsUiState, phase: SyncPhase, openSync: Boolean = false) {
+    SettingsScreen(
+        state = state,
+        status = SyncState(phase),
+        back = {},
+        change = {},
+        submitGeneration = { _, _ -> },
+        connect = {},
+        openSync = openSync,
+    )
+}
 
 @Preview(widthDp = 360, heightDp = 800)
 @Composable
-fun OwnerSetupPreview() {
+fun SignInPreview() {
     StudyTheme("en") {
-        SettingsScreen(
-            SettingsUiState(), "소유자 UID 등록 필요", {}, {}, { _, _ -> }, {},
-            setupUid = "sampleOwnerForLocalPreview", openSync = true,
-        )
+        SettingsPreview(SettingsUiState(), SyncPhase.SIGN_IN, openSync = true)
     }
 }
 
@@ -36,7 +48,7 @@ fun OwnerSetupPreview() {
 @Composable
 fun OfflineSettingsPreview() {
     StudyTheme("en") {
-        SettingsScreen(SettingsUiState(), "동기화 설정 없음", {}, {}, { _, _ -> }, {}, canConnect = false, openSync = true)
+        SettingsPreview(SettingsUiState(), SyncPhase.DISABLED, openSync = true)
     }
 }
 
@@ -45,7 +57,7 @@ fun OfflineSettingsPreview() {
 fun EnglishSettings() {
     StudyTheme("en") {
         val state = SettingsUiState(english = GenerationPlan(unread = 6), japanese = GenerationPlan(unread = 21))
-        SettingsScreen(state, "동기화 완료", {}, {}, { _, _ -> }, {})
+        SettingsPreview(state, SyncPhase.SYNCED)
     }
 }
 
@@ -58,7 +70,7 @@ fun JapaneseSettings() {
             english = GenerationPlan(GenerationSettings(daily = 0)),
             japanese = GenerationPlan(GenerationSettings(10, 100), unread = 99),
         )
-        SettingsScreen(state, "연결 실패 · 자동 재시도 예정", {}, {}, { _, _ -> }, {})
+        SettingsPreview(state, SyncPhase.RETRY)
     }
 }
 

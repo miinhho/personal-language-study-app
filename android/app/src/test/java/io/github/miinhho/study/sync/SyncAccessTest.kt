@@ -4,10 +4,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class SyncAccessTest {
-    @Test fun discoveringAnAccountDoesNotGrantSync() {
-        assertEquals(SyncAccess.SETUP, SyncAccess.resolve("", null))
-        assertEquals(SyncAccess.SETUP, SyncAccess.resolve("", "first-login"))
-        assertEquals(SyncAccess.SETUP, SyncAccess.resolve(" ", " "))
+    @Test fun missingOwnerDisablesSignInEvenForAnExistingSession() {
+        assertEquals(SyncAccess.DISABLED, SyncAccess.resolve("", null))
+        assertEquals(SyncAccess.DISABLED, SyncAccess.resolve("", "first-login"))
+        assertEquals(SyncAccess.DISABLED, SyncAccess.resolve(" ", " "))
     }
 
     @Test fun onlyTheConfiguredAccountMaySync() {

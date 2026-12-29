@@ -10,22 +10,50 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.miinhho.study.sync.SyncPhase
+import io.github.miinhho.study.sync.SyncState
 
 @Composable
-internal fun SyncOptions(status: String, setupUid: String?, canConnect: Boolean, connect: () -> Unit) {
+internal fun SyncOptions(status: SyncState, connect: () -> Unit) {
     Section("자료와 학습 기록")
+    val phase = status.phase
+    val message = when (phase) {
+        SyncPhase.DISABLED -> "동기화 설정 없음"
+        SyncPhase.CONFIG_ERROR -> "Firebase 설정을 확인하세요"
+        SyncPhase.SIGN_IN -> "실습과 학습 기록을 동기화하려면 로그인하세요."
+        SyncPhase.SIGNING_IN -> "로그인 중"
+        SyncPhase.NO_ACCOUNT -> "기기에 Google 계정을 추가하세요"
+        SyncPhase.LOGIN_FAILED -> "로그인 실패\n소유자 계정을 확인하세요"
+        SyncPhase.QUEUED -> "동기화 대기 중"
+        SyncPhase.SYNCING -> "동기화 중"
+        SyncPhase.INVALID -> ""
+        SyncPhase.WAITING_FOR_PC -> "PC 확인 대기 중"
+        SyncPhase.SENT -> "전송 완료"
+        SyncPhase.SYNCED -> "동기화 완료"
+        SyncPhase.READ_FAILED -> "기기의 전송 대기 기록을 읽지 못했어요."
+        SyncPhase.TIMEOUT -> "연결 지연\n자동 재시도 예정"
+        SyncPhase.WRONG_TARGET -> "동기화 대상 불일치\n기존 프로젝트와 소유자 설정을 확인하세요"
+        SyncPhase.OVERSIZED -> "전송 한도를 넘은 기록은 이 기기에 보관했어요."
+        SyncPhase.DENIED -> "동기화 권한을 확인하세요"
+        SyncPhase.RETRY -> "연결 실패\n자동 재시도 예정"
+    }
+    val label = when (phase) {
+        SyncPhase.SIGN_IN, SyncPhase.SIGNING_IN, SyncPhase.NO_ACCOUNT, SyncPhase.LOGIN_FAILED -> "Google 로그인"
+        else -> "동기화"
+    }
+    val enabled = when (phase) {
+        SyncPhase.DISABLED, SyncPhase.CONFIG_ERROR, SyncPhase.SIGNING_IN, SyncPhase.SYNCING -> false
+        else -> true
+    }
+    val description = if (status.invalidDocument) {
+        "일부 자료의 형식이나 버전을 확인하세요\n$message".trimEnd()
+    } else message
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
-            status.replace(" · ", "\n"), Modifier.weight(1f), fontSize = 13.sp, lineHeight = 20.sp,
+            description, Modifier.weight(1f), fontSize = 13.sp, lineHeight = 20.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        TextButton(connect, enabled = canConnect) { Text("동기화") }
-    }
-    if (setupUid != null) {
-        Text("동기화하려면 아래 UID를 소유자로 등록하세요.", fontSize = 14.sp)
-        SelectionContainer {
-            Text(setupUid, Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.primary)
-        }
+        TextButton(connect, enabled = enabled) { Text(label) }
     }
 }
 
