@@ -75,6 +75,7 @@ private fun BrowseTabs(totals: PracticeCounts, tab: Int, select: (Int) -> Unit) 
                 Text(
                     title, Modifier.fillMaxWidth().padding(top = 6.dp),
                     fontSize = 13.sp, lineHeight = 18.sp, textAlign = TextAlign.Center,
+                    style = PracticeHeading,
                     fontWeight = if (tab == index) FontWeight.Bold else FontWeight.Medium,
                 )
                 Text(counts[index].toString(), Modifier.padding(bottom = 6.dp), fontSize = 12.sp, lineHeight = 17.sp)
