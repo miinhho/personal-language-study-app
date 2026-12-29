@@ -48,7 +48,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.miinhho.study.books.WordExample
 import io.github.miinhho.study.model.Fsrs
+import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Memory
+import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.StudyState
 import io.github.miinhho.study.model.Word
 import io.github.miinhho.study.model.dueWords
@@ -116,60 +118,14 @@ internal fun ReviewCard(
             Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(4.dp)).background(colors.outlineVariant)) {
                 Box(Modifier.fillMaxWidth(completed.toFloat() / total).height(4.dp).background(colors.primary))
             }
-            val flip = if (revealed) Modifier else Modifier.clickable(
-                role = Role.Button, onClickLabel = "정답 보기", onClick = reveal,
-            )
-            Column(
-                Modifier.weight(1f).fillMaxWidth().then(flip).verticalScroll(rememberScrollState())
-                    .padding(vertical = 20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                val source = word.original
-                Text(
-                    source?.usage?.surface ?: word.lemma,
-                    style = TextStyle(
-                        localeList = LocaleList(word.lang),
-                        fontSize = 34.sp,
-                        lineHeight = 51.sp,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center,
-                    ),
-                )
-                if (revealed) {
-                    if (!word.isManual) {
-                        val showBase = source != null && source.usage.surface != word.lemma
-                        Text(
-                            source?.usage?.meaning ?: word.meaning, Modifier.padding(top = if (showBase) 8.dp else 16.dp),
-                            color = colors.primary, fontSize = 20.sp, lineHeight = 30.sp,
-                            textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold,
-                        )
-                        BaseForm(word.lang, source?.usage)
-                        Spacer(Modifier.height(if (showBase) 16.dp else 32.dp))
-                    }
-                    val line = source?.let { ref ->
-                        state.practices.find { it.id == ref.practiceId }?.lines?.getOrNull(ref.line)
-                    }
-                    if (source != null && line != null) {
-                        WordExample(word.lang, line, source.usage)
-                    }
-                    val learnerExample = state.learnerExample(word, listOfNotNull(source))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
-                        if (source != null && line != null) {
-                            TextButton(onClick = { open(source.practiceId, source.line) }) {
-                                Text("원문 보기", fontSize = 13.sp)
-                                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(18.dp))
-                            }
-                        }
-                        if (learnerExample != null) {
-                            TextButton(onClick = { open(learnerExample.practiceId, learnerExample.line) }) {
-                                Text("내 대사 보기", fontSize = 13.sp)
-                                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(18.dp))
-                            }
-                        }
-                    }
-                }
-            }
+            val source = word.original
+            val line = if (revealed && source != null) remember(state.practices, source.practiceId, source.line) {
+                state.practices.find { it.id == source.practiceId }?.lines?.getOrNull(source.line)
+            } else null
+            val learnerExample = if (revealed) remember(state.lang, state.practices, state.progress, word) {
+                state.learnerExample(word, listOfNotNull(source))
+            } else null
+            ReviewPrompt(word, revealed, line, learnerExample, reveal, open, Modifier.weight(1f))
             if (revealed) {
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                     val narrow = maxWidth < 248.dp * LocalDensity.current.fontScale
@@ -183,6 +139,71 @@ internal fun ReviewCard(
 }
 
 @Composable
+private fun ReviewPrompt(
+    word: Word,
+    revealed: Boolean,
+    line: Line?,
+    learnerExample: Source?,
+    reveal: () -> Unit,
+    open: (String, Int) -> Unit,
+    modifier: Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val flip = if (revealed) Modifier else Modifier.clickable(
+        role = Role.Button, onClickLabel = "정답 보기", onClick = reveal,
+    )
+    Column(
+        modifier.fillMaxWidth().then(flip).verticalScroll(rememberScrollState())
+            .padding(vertical = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        val source = word.original
+        Text(
+            source?.usage?.surface ?: word.lemma,
+            style = TextStyle(
+                localeList = LocaleList(word.lang),
+                fontSize = 34.sp,
+                lineHeight = 51.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+            ),
+        )
+        if (revealed) {
+            if (!word.isManual) {
+                val showBase = source != null && source.usage.surface != word.lemma
+                Text(
+                    source?.usage?.meaning ?: word.meaning, Modifier.padding(top = if (showBase) 8.dp else 16.dp),
+                    color = colors.primary, fontSize = 20.sp, lineHeight = 30.sp,
+                    textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold,
+                )
+                BaseForm(word.lang, source?.usage)
+                Spacer(Modifier.height(20.dp))
+            }
+            if (source != null && line != null) {
+                WordExample(word.lang, line, source.usage)
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+                if (source != null && line != null) {
+                    TextButton(onClick = { open(source.practiceId, source.line) }) {
+                        Text("원문 보기", fontSize = 13.sp)
+                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(18.dp))
+                    }
+                }
+                if (learnerExample != null) {
+                    TextButton(onClick = { open(learnerExample.practiceId, learnerExample.line) }) {
+                        Text("내 대사 보기", fontSize = 13.sp)
+                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val ratings = listOf("다시", "어려움", "좋음", "쉬움")
+
+@Composable
 private fun Grades(memory: Memory, now: Long, columns: Int, grade: (Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
     FlowRow(
@@ -191,10 +212,12 @@ private fun Grades(memory: Memory, now: Long, columns: Int, grade: (Int) -> Unit
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        listOf("다시", "어려움", "좋음", "쉬움").forEachIndexed { index, label ->
+        ratings.forEachIndexed { index, label ->
             val rating = index + 1
-            val interval = Fsrs.grade(memory, rating, now).due - now
-            val duration = if (interval < 86_400_000L) "${interval / 60_000}분" else "${interval / 86_400_000}일"
+            val duration = remember(memory, rating, now) {
+                val interval = Fsrs.grade(memory, rating, now).due - now
+                if (interval < 86_400_000L) "${interval / 60_000}분" else "${interval / 86_400_000}일"
+            }
             val good = rating == 3
             Surface(
                 onClick = { grade(rating) },

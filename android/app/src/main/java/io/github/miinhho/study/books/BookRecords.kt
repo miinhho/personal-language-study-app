@@ -74,6 +74,21 @@ internal fun StudyState.folderWords(folder: Folder?, byName: Boolean): List<Word
     return items.sortedWith { a, b -> collator.compare(a.lemma, b.lemma) }
 }
 
+internal class BookSearchIndex(
+    private val folders: List<Folder>,
+    private val words: List<Word>,
+    practices: List<Practice>,
+) {
+    private val practicesById by lazy { practices.associateBy { it.id } }
+
+    fun search(term: String): BookMatches = BookMatches(
+        folders.withIndex().filter { it.value.name.contains(term, ignoreCase = true) },
+        if (words.isEmpty()) emptyList() else words.searchWords(term, practicesById),
+    )
+}
+
+internal class BookMatches(val folders: List<IndexedValue<Folder>>, val words: List<WordMatch>)
+
 internal data class WordMatch(val word: Word, val usage: Usage?)
 
 internal fun List<Word>.searchWords(query: String, practices: Map<String, Practice>): List<WordMatch> {

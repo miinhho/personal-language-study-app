@@ -41,8 +41,8 @@ class ReviewScreenTest {
         val original = Practice("original", "en", "원문", "일상", "기다리기", 1L, listOf(line.copy(mine = false)))
         val other = original.copy(id = "other", lines = listOf(line.copy(mine = false), line))
         val word = Word("w", "en", "wait", "pause", "기다리다", 1L, "1970-01-01", listOf(Source("original", 0, usage)))
-        val state = StudyState(
-            "en", listOf(original, other), mapOf("other" to Progress("other", firstAt = 2L)), listOf(word), now = 100L,
+        var state by mutableStateOf(
+            StudyState("en", listOf(original, other), words = listOf(word), now = 100L),
         )
         val actions = mutableListOf<String>()
         ui.setContent {
@@ -52,6 +52,8 @@ class ReviewScreenTest {
         }
         ui.onNodeWithText("내 대사 보기").assertDoesNotExist()
         ui.onNodeWithText("정답 보기").performClick()
+        ui.onNodeWithText("내 대사 보기").assertDoesNotExist()
+        ui.runOnIdle { state = state.copy(progress = mapOf("other" to Progress("other", firstAt = 2L))) }
         ui.onNodeWithText("내 대사 보기").performScrollTo().performClick()
         ui.runOnIdle { assertEquals(listOf("open other 1"), actions) }
     }

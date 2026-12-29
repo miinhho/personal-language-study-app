@@ -4,7 +4,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
@@ -25,6 +24,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -38,12 +38,14 @@ import io.github.miinhho.study.model.Folder
 import io.github.miinhho.study.model.StudyState
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
-import io.github.miinhho.study.model.dueWords
+import io.github.miinhho.study.model.dueCount
 import io.github.miinhho.study.model.isManual
 import io.github.miinhho.study.ui.BaseForm
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal fun StudyState.today(): LocalDate =
     Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate()
@@ -56,8 +58,25 @@ fun BooksScreen(
     review: (String?) -> Unit,
     create: (String, String?) -> Unit,
 ) {
-    var creating by rememberSaveable { mutableStateOf(false) }
     val counts = remember(state.words) { collectionCounts(state.words) }
+    val due = remember(state.words, state.lang, state.now) { state.dueCount() }
+    BooksContent(state.lang, state.today(), state.words.size, due, counts, state.folders, folder, calendar, review, create)
+}
+
+@Composable
+private fun BooksContent(
+    lang: String,
+    today: LocalDate,
+    total: Int,
+    due: Int,
+    counts: Map<String, Int>,
+    folders: List<Folder>,
+    folder: (String?) -> Unit,
+    calendar: () -> Unit,
+    review: (String?) -> Unit,
+    create: (String, String?) -> Unit,
+) {
+    var creating by rememberSaveable(lang) { mutableStateOf(false) }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 21.dp, end = 21.dp, bottom = 18.dp),
@@ -71,7 +90,7 @@ fun BooksScreen(
                     "단어장", Modifier.weight(1f).semantics { heading() },
                     style = MaterialTheme.typography.headlineLarge,
                 )
-                ReviewClock(state.dueWords().size) { review(null) }
+                ReviewClock(due) { review(null) }
             }
             Surface(
                 onClick = { folder(null) },
@@ -86,7 +105,7 @@ fun BooksScreen(
                     Icon(Icons.Outlined.Layers, null, tint = MaterialTheme.colorScheme.primary)
                     Text("전체 표현", Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     Text(
-                        state.words.size.toString(), color = MaterialTheme.colorScheme.primary,
+                        total.toString(), color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
                     )
                     NextArrow()
@@ -99,7 +118,7 @@ fun BooksScreen(
                     Icon(Icons.Outlined.CalendarMonth, "수집 기록", tint = MaterialTheme.colorScheme.primary)
                 }
             }
-            RecentHeatmap(state.lang, state.today(), counts, calendar)
+            RecentHeatmap(lang, today, counts, calendar)
         }
         item(key = "folders", contentType = "heading") {
             BookHeading("내 단어장") {
@@ -108,12 +127,13 @@ fun BooksScreen(
                 }
             }
         }
-        itemsIndexed(state.folders, key = { _, item -> item.id }, contentType = { _, _ -> "folder" }) { index, item ->
-            FolderRow(state.lang, item, index) { folder(item.id) }
+        itemsIndexed(folders, key = { _, item -> item.id }, contentType = { _, _ -> "folder" }) { index, item ->
+            if (index > 0) HorizontalDivider()
+            FolderRow(lang, item, index) { folder(item.id) }
         }
     }
     if (creating) {
-        NewFolderDialog(state.folders, dismiss = { creating = false }) {
+        NewFolderDialog(folders, dismiss = { creating = false }) {
             create(it, null)
             creating = false
         }
@@ -128,7 +148,7 @@ private fun BookHeading(title: String, action: @Composable () -> Unit) {
     ) {
         Text(
             title, Modifier.weight(1f).semantics { heading() },
-            fontSize = 17.sp, fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
         )
         action()
     }
@@ -221,8 +241,8 @@ internal fun WordRow(word: Word, checked: Boolean? = null, usage: Usage? = word.
             if (meaning.isNotBlank()) {
                 Text(
                     if (word.isManual) "문장 뜻 · $meaning" else meaning,
-                    Modifier.padding(top = 4.dp), fontSize = 13.sp,
-                    lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    Modifier.padding(top = 4.dp), fontSize = 14.sp,
+                    lineHeight = 21.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             BaseForm(word.lang, usage)
@@ -252,31 +272,66 @@ private fun BookRow(
             tint = MaterialTheme.colorScheme.primary,
         )
     }
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 }
 
 @Composable
 fun BookSearch(state: StudyState, query: String, folder: (String?) -> Unit, word: (String) -> Unit) {
-    val text = query.trim()
-    val folders = remember(state.folders, text) {
-        state.folders.withIndex().filter { it.value.name.contains(text, ignoreCase = true) }
+    if (state.words.isEmpty() && state.folders.isEmpty()) {
+        EmptyBook("대화에서 담은 표현이 여기에 표시돼요.")
+        return
     }
-    val practices = remember(state.practices) { state.practices.associateBy { it.id } }
-    val words = remember(state.words, practices, text) { state.words.searchWords(text, practices) }
-    val scroll = key(text) { rememberLazyListState() }
+    val lang = state.lang
+    val text = query.trim()
+    val words = state.words
+    val folders = state.folders
+    val scroll = key(lang, text) { rememberLazyListState() }
+    // Keep the scroll state while a refreshed collection is being searched.
+    // A different query or snapshot must never show the previous result.
+    val matches = if (text.isEmpty()) null else {
+        val index = remember(folders, words, state.practices) { BookSearchIndex(folders, words, state.practices) }
+        val result = key(lang, text, index) {
+            if (LocalInspectionMode.current) remember { index.search(text) } else {
+                val found by produceState<BookMatches?>(null, index, text) {
+                    value = withContext(Dispatchers.Default) { index.search(text) }
+                }
+                found
+            }
+        }
+        if (result == null) {
+            EmptyBook("검색 중…")
+            return
+        }
+        result
+    }
+    val folderCount = matches?.folders?.size ?: folders.size
+    val wordCount = matches?.words?.size ?: words.size
     LazyColumn(
         state = scroll,
         modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(horizontal = 21.dp),
     ) {
-        items(folders, key = { "folder:${it.value.id}" }, contentType = { "folder" }) { (index, item) ->
-            FolderRow(state.lang, item, index) { folder(item.id) }
+        items(
+            count = folderCount,
+            key = { "folder:${(matches?.folders?.get(it)?.value ?: folders[it]).id}" },
+            contentType = { "folder" },
+        ) { row ->
+            if (row > 0) HorizontalDivider()
+            val match = matches?.folders?.get(row)
+            val item = match?.value ?: folders[row]
+            FolderRow(lang, item, match?.index ?: row) { folder(item.id) }
         }
-        items(words, key = { "word:${it.word.id}" }, contentType = { "word" }) { match ->
-            WordRow(match.word, usage = match.usage) { word(match.word.id) }
+        items(
+            count = wordCount,
+            key = { "word:${(matches?.words?.get(it)?.word ?: words[it]).id}" },
+            contentType = { "word" },
+        ) { index ->
+            if (index > 0 || folderCount > 0) HorizontalDivider()
+            val match = matches?.words?.get(index)
+            val entry = match?.word ?: words[index]
+            WordRow(entry, usage = match?.usage ?: entry.original?.usage) { word(entry.id) }
         }
-        if (folders.isEmpty() && words.isEmpty()) item(key = "empty", contentType = "empty") {
-            EmptyBook(if (query.isBlank()) "대화에서 담은 표현이 여기에 표시돼요." else "검색 결과가 없어요.")
+        if (folderCount == 0 && wordCount == 0) item(key = "empty", contentType = "empty") {
+            EmptyBook("검색 결과가 없어요.")
         }
     }
 }

@@ -14,6 +14,9 @@ class ReviewQueueTest {
 
     @Test
     fun sharedWordAppearsOnceAndOneGradeUpdatesBothFolders() {
+        assertEquals(2, initial.dueCount())
+        assertEquals(1, initial.dueCount("1"))
+        assertEquals(0, initial.dueCount("deleted"))
         assertEquals(listOf("a", "b"), initial.dueWords().map { it.id })
         assertEquals(listOf(shared), initial.dueWords("1"))
         assertEquals(listOf(shared), initial.dueWords("2"))
@@ -23,6 +26,7 @@ class ReviewQueueTest {
             words = listOf(shared.copy(memory = again), shared.copy(id = "new", collectedAt = 3L)),
             now = again.due - 1,
         )
+        assertEquals(0, graded.dueCount("1"))
         assertTrue(graded.dueWords("1").isEmpty())
         assertTrue(graded.dueWords("2").isEmpty())
         val later = graded.copy(now = again.due)

@@ -6,7 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -108,6 +108,7 @@ internal fun RecentHeatmap(lang: String, today: LocalDate, counts: Map<String, I
 
 @Composable
 fun CalendarScreen(state: StudyState, back: () -> Unit, word: (String) -> Unit, open: (String, Int?) -> Unit) {
+    val lang = state.lang
     val today = state.today()
     val scroll = rememberLazyListState()
     var selected by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -115,6 +116,7 @@ fun CalendarScreen(state: StudyState, back: () -> Unit, word: (String) -> Unit, 
     val history = remember(state.words, state.practices, state.events) {
         BookHistory(state.words, state.practices, state.events)
     }
+    val selectDay: (LocalDate) -> Unit = { selected = if (it == today) null else it.toEpochDay() }
     val records = remember(history, day) { history.records(day.toString()) }
     Column(Modifier.fillMaxSize()) {
         TopBar("수집 기록", back) {
@@ -125,9 +127,7 @@ fun CalendarScreen(state: StudyState, back: () -> Unit, word: (String) -> Unit, 
         }
         LazyColumn(state = scroll, contentPadding = PaddingValues(start = 21.dp, end = 21.dp, bottom = 24.dp)) {
             item(key = "month", contentType = "month") {
-                MonthGrid(state.lang, today, day, history.counts, history.studyDays) {
-                    selected = if (it == today) null else it.toEpochDay()
-                }
+                MonthGrid(lang, today, day, history.counts, history.studyDays, selectDay)
                 HorizontalDivider(Modifier.padding(top = 25.dp, bottom = 19.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("${day.monthValue}월 ${day.dayOfMonth}일", fontSize = 17.sp, fontWeight = FontWeight.Bold)
@@ -140,11 +140,17 @@ fun CalendarScreen(state: StudyState, back: () -> Unit, word: (String) -> Unit, 
                 }
                 if (records.empty) EmptyBook("이날은 학습 기록이 없어요.")
             }
-            items(records.collected, key = { "collected:${it.id}" }, contentType = { "word" }) { item ->
+            itemsIndexed(
+                records.collected, key = { _, entry -> "collected:${entry.id}" }, contentType = { _, _ -> "word" },
+            ) { index, item ->
+                if (index > 0) HorizontalDivider()
                 WordRow(item) { word(item.id) }
             }
             if (records.opened.isNotEmpty()) item(key = "opened", contentType = "label") { GroupLabel("열어 본 실습") }
-            items(records.opened, key = { it.eventId }, contentType = { "practice" }) { (_, practice) ->
+            itemsIndexed(
+                records.opened, key = { _, entry -> entry.eventId }, contentType = { _, _ -> "practice" },
+            ) { index, (_, practice) ->
+                if (index > 0) HorizontalDivider()
                 Column(Modifier.fillMaxWidth().clickable { open(practice.id, null) }.padding(vertical = 14.dp)) {
                     Text(practice.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     practice.lines.firstOrNull()?.let {
@@ -158,10 +164,12 @@ fun CalendarScreen(state: StudyState, back: () -> Unit, word: (String) -> Unit, 
                         )
                     }
                 }
-                HorizontalDivider()
             }
             if (records.graded.isNotEmpty()) item(key = "graded", contentType = "label") { GroupLabel("복습한 표현") }
-            items(records.graded, key = { it.eventId }, contentType = { "word" }) { (_, item) ->
+            itemsIndexed(
+                records.graded, key = { _, entry -> entry.eventId }, contentType = { _, _ -> "word" },
+            ) { index, (_, item) ->
+                if (index > 0) HorizontalDivider()
                 WordRow(item) { word(item.id) }
             }
         }
@@ -226,38 +234,56 @@ private fun MonthGrid(
                     if (date == null) {
                         Spacer(Modifier.weight(1f))
                     } else {
-                        val count = counts[date.toString()] ?: 0
-                        val fill = colors[count.coerceAtMost(4)]
-                        val studied = date.toString() in studyDays
-                        val description = "${date.format(dateLabel)} 수집 ${count}개" +
-                            if (studied) ", 학습 기록 있음" else ""
-                        val shape = RoundedCornerShape(9.dp)
-                        val outline = if (day == date) {
-                            Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape).padding(3.dp)
-                        } else Modifier.padding(3.dp)
-                        Box(
-                            Modifier.weight(1f).alpha(if (date > today) .28f else 1f)
-                                .selectable(day == date, enabled = date <= today, role = Role.Button) { select(date) }
-                                .semantics { contentDescription = description }
-                                .then(outline).heightIn(min = 36.dp).background(fill, shape),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                date.dayOfMonth.toString(), fontSize = 13.sp,
-                                color = if (fill.luminance() < .18f) Color.White else Color.Black,
-                                fontWeight = if (date == today) FontWeight.Bold else FontWeight.Medium,
-                                textDecoration = if (date == today) TextDecoration.Underline else null,
-                            )
-                            if (studied && count == 0) {
-                                Box(
-                                    Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp)
-                                        .size(4.dp).background(MaterialTheme.colorScheme.primary, CircleShape),
-                                )
-                            }
-                        }
+                        val id = date.toString()
+                        val count = counts[id] ?: 0
+                        MonthDay(
+                            date, count, colors[count.coerceAtMost(4)], id in studyDays,
+                            selected = date == day, isToday = date == today, future = date > today,
+                            select = select, modifier = Modifier.weight(1f),
+                        )
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MonthDay(
+    date: LocalDate,
+    count: Int,
+    fill: Color,
+    studied: Boolean,
+    selected: Boolean,
+    isToday: Boolean,
+    future: Boolean,
+    select: (LocalDate) -> Unit,
+    modifier: Modifier,
+) {
+    val description = "${date.format(dateLabel)} 수집 ${count}개" +
+        if (studied) ", 학습 기록 있음" else ""
+    val shape = RoundedCornerShape(9.dp)
+    val outline = if (selected) {
+        Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape).padding(3.dp)
+    } else Modifier.padding(3.dp)
+    Box(
+        modifier.alpha(if (future) .28f else 1f)
+            .selectable(selected, enabled = !future, role = Role.Button) { select(date) }
+            .semantics { contentDescription = description }
+            .then(outline).heightIn(min = 36.dp).background(fill, shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            date.dayOfMonth.toString(), fontSize = 13.sp,
+            color = if (fill.luminance() < .18f) Color.White else Color.Black,
+            fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
+            textDecoration = if (isToday) TextDecoration.Underline else null,
+        )
+        if (studied && count == 0) {
+            Box(
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp)
+                    .size(4.dp).background(MaterialTheme.colorScheme.primary, CircleShape),
+            )
         }
     }
 }

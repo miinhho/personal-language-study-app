@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -44,7 +45,44 @@ class BooksUiTest {
     @get:Rule
     val ui = createComposeRule()
 
+    private fun awaitResult(label: String) {
+        ui.waitUntil(5_000) { ui.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText(label).assertIsDisplayed()
+    }
+
     private val word = Word("w", "ja", "向かう", "towards", "향하다", 1, "2026-12-20", emptyList())
+
+    @Test
+    fun folderBadgeTracksTimeAndMembershipWithoutReopeningTheFolder() {
+        val folder = Folder("f", "여행", setOf(word.id))
+        var state by mutableStateOf(StudyState("ja", words = listOf(word), folders = listOf(folder), now = 0L))
+        var reviewed: String? = null
+        ui.setContent {
+            StudyTheme("ja") {
+                FolderScreen(state, folder.id, {}, {}, { reviewed = it }, { _, _ -> }, {}, {})
+            }
+        }
+        ui.onNodeWithContentDescription("복습 완료").assertIsDisplayed()
+        ui.runOnIdle { state = state.copy(now = word.collectedAt) }
+        ui.onNodeWithContentDescription("복습 1개").performClick()
+        ui.runOnIdle {
+            assertEquals(folder.id, reviewed)
+            state = state.copy(folders = listOf(folder.copy(wordIds = emptySet())))
+        }
+        ui.onNodeWithContentDescription("복습 완료").assertIsDisplayed()
+        ui.onNodeWithText(word.lemma).assertDoesNotExist()
+    }
+
+    @Test
+    fun unmatchedQueryShowsCollectionHintOnlyWhileThereIsNothingToSearch() {
+        var state by mutableStateOf(StudyState("ja"))
+        ui.setContent { StudyTheme("ja") { BookSearch(state, "乗る", {}, {}) } }
+        ui.onNodeWithText("대화에서 담은 표현이 여기에 표시돼요.").assertIsDisplayed()
+        ui.onNodeWithText("검색 결과가 없어요.").assertDoesNotExist()
+        ui.runOnIdle { state = state.copy(words = listOf(word)) }
+        awaitResult("검색 결과가 없어요.")
+        ui.onNodeWithText("대화에서 담은 표현이 여기에 표시돼요.").assertDoesNotExist()
+    }
 
     @Test
     fun searchingALaterFormShowsItsOwnGlossAndOpensTheSharedCollection() {
@@ -70,12 +108,12 @@ class BooksUiTest {
                 else WordContent(state, entry, false, {}, { _, _ -> }, { _, _ -> }, { _, _ -> })
             }
         }
-        ui.onNodeWithText("乗りたい").assertIsDisplayed()
+        awaitResult("乗りたい")
         ui.onNodeWithText("타고 싶다").assertIsDisplayed()
         ui.onNodeWithText("기본형 · 乗る").assertIsDisplayed()
         for (term in listOf("乗った", "탔다", "탔어")) {
             ui.runOnIdle { query = term }
-            ui.onNodeWithText("乗った").assertIsDisplayed()
+            awaitResult("乗った")
             ui.onNodeWithText("탔다").assertIsDisplayed()
             ui.onNodeWithText("타고 싶다").assertDoesNotExist()
         }
@@ -118,7 +156,29 @@ class BooksUiTest {
         ui.onNode(hasScrollToIndexAction()).performScrollToIndex(30)
         ui.onNodeWithText("向かう 30").assertIsDisplayed()
         ui.runOnIdle { query = "向かう" }
-        ui.onNodeWithText("向かう 0").assertIsDisplayed()
+        awaitResult("向かう 0")
+    }
+
+    @Test
+    fun updatingResultsPreservesScrollButReplacingTheQueryDropsEarlierMatches() {
+        val words = List(60) { word.copy(id = "w$it", lemma = "向かう $it") }
+        var state by mutableStateOf(StudyState("ja", words = words))
+        var query by mutableStateOf("向かう")
+        ui.setContent { StudyTheme("ja") { BookSearch(state, query, {}, {}) } }
+        awaitResult("向かう 0")
+        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(30)
+        ui.onNodeWithText("向かう 30").assertIsDisplayed()
+        ui.runOnIdle {
+            state = state.copy(words = words.mapIndexed { i, item ->
+                if (i == 30) item.copy(lemma = "駅へ向かう") else item
+            })
+        }
+        awaitResult("駅へ向かう")
+        ui.runOnIdle { query = "向かう 1" }
+        ui.onNodeWithText("駅へ向かう").assertDoesNotExist()
+        ui.runOnIdle { query = "向かう 2" }
+        awaitResult("向かう 2")
+        ui.onNodeWithText("向かう 1").assertDoesNotExist()
     }
 
     @Test

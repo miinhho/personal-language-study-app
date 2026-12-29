@@ -3,7 +3,6 @@ package io.github.miinhho.study.books
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -31,7 +30,7 @@ import io.github.miinhho.study.model.StudyState
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
 import io.github.miinhho.study.model.learnerExample
-import io.github.miinhho.study.model.dueWords
+import io.github.miinhho.study.model.dueCount
 import io.github.miinhho.study.model.isManual
 import io.github.miinhho.study.ui.BaseForm
 import io.github.miinhho.study.ui.TopBar
@@ -51,12 +50,15 @@ fun FolderScreen(
     var byName by rememberSaveable(folderId) { mutableStateOf(false) }
     var choose by rememberSaveable(folderId) { mutableStateOf(false) }
     var confirm by rememberSaveable(folderId) { mutableStateOf(false) }
-    val folder = state.folders.find { it.id == folderId }
+    val folder = remember(state.folders, folderId) { state.folders.find { it.id == folderId } }
     if (folderId != null && folder == null) {
         TopBar("단어장", back)
         return
     }
     val words = remember(state.words, state.lang, folder, byName) { state.folderWords(folder, byName) }
+    val due = remember(state.words, state.lang, state.now, folder) {
+        folder?.let { state.dueCount(it.id) } ?: 0
+    }
     Column(Modifier.fillMaxSize()) {
         TopBar(folder?.name ?: "전체 표현", back) {
             IconButton(onClick = search) { Icon(Icons.Default.Search, "검색") }
@@ -70,7 +72,7 @@ fun FolderScreen(
                     }
                     if (folder != null) {
                         Spacer(Modifier.weight(1f))
-                        ReviewClock(state.dueWords(folder.id).size) { review(folder.id) }
+                        ReviewClock(due) { review(folder.id) }
                     }
                 }
                 if (folder != null) {
@@ -83,7 +85,10 @@ fun FolderScreen(
                     }
                 }
             }
-            items(words, key = { it.id }, contentType = { "word" }) { item -> WordRow(item) { word(item.id) } }
+            itemsIndexed(words, key = { _, item -> item.id }, contentType = { _, _ -> "word" }) { index, item ->
+                if (index > 0) HorizontalDivider()
+                WordRow(item) { word(item.id) }
+            }
             if (words.isEmpty()) item(key = "empty", contentType = "empty") { EmptyBook("아직 저장한 표현이 없어요.") }
         }
     }
@@ -97,7 +102,8 @@ fun FolderScreen(
             Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp)) {
                 Text("표현 추가", fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 LazyColumn(Modifier.weight(1f, fill = false)) {
-                    items(state.words, key = { it.id }, contentType = { "selection" }) { item ->
+                    itemsIndexed(state.words, key = { _, item -> item.id }, contentType = { _, _ -> "selection" }) { index, item ->
+                        if (index > 0) HorizontalDivider()
                         WordRow(item, item.id in folder.wordIds) { toggle(folder.id, item.id) }
                     }
                     if (state.words.isEmpty()) item(key = "empty", contentType = "empty") {
@@ -183,7 +189,7 @@ fun WordSheet(
     toggle: (String, String) -> Unit,
     create: (String, String?) -> Unit,
 ) {
-    val word = state.words.find { it.id == wordId } ?: return
+    val word = remember(state.words, wordId) { state.words.find { it.id == wordId } } ?: return
     ModalBottomSheet(
         onDismissRequest = close,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -222,6 +228,7 @@ internal fun WordContent(
                 itemsIndexed(
                     state.folders, key = { _, item -> item.id }, contentType = { _, _ -> "folder" },
                 ) { index, folder ->
+                    if (index > 0) HorizontalDivider()
                     FolderRow(state.lang, folder, index, word.id in folder.wordIds) {
                         toggle(folder.id, word.id)
                     }
@@ -230,6 +237,9 @@ internal fun WordContent(
             }
             FinishSelection(close)
         } else {
+            val learnerExample = remember(state.lang, state.practices, state.progress, word) {
+                state.learnerExample(word, word.sources)
+            }
             val practices = remember(state.practices) { state.practices.associateBy { it.id } }
             LazyColumn(Modifier.weight(1f, fill = false)) {
                 item(key = "detail", contentType = "detail") {
@@ -271,7 +281,6 @@ internal fun WordContent(
                         }
                     }
                 }
-                val learnerExample = state.learnerExample(word, word.sources)
                 if (learnerExample != null) {
                     item(key = "learnerExample", contentType = "action") {
                         TextButton(
