@@ -13,6 +13,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
@@ -113,6 +114,23 @@ class PracticeScreenTest {
         val last = ui.onNodeWithText(cards.last().title).fetchSemanticsNode().boundsInRoot
         assertEquals(end, last.right)
         assertEquals(first.width, last.width)
+    }
+
+    @Test
+    fun newRecommendationCentersTheCardThatMovedFromFirstToMiddle() {
+        val items = listOf(
+            train.copy(id = "new", title = "새 실습"),
+            train,
+            train.copy(id = "later", title = "다음 실습"),
+        )
+        val cards = items.map { PracticeCard(it.id, it.title, it.category, it.coverScene()) }
+        var picks by mutableStateOf(cards.drop(1))
+        ui.setContent { StudyTheme("ja") { PracticeCarousel(picks) {} } }
+        ui.onNodeWithText(train.title).assertIsDisplayed()
+        ui.runOnIdle { picks = cards }
+        val current = ui.onNodeWithText(train.title).fetchSemanticsNode().boundsInRoot
+        val viewport = ui.onRoot().fetchSemanticsNode().boundsInRoot
+        assertEquals(viewport.center.x, current.center.x, 1f)
     }
 
     @Test

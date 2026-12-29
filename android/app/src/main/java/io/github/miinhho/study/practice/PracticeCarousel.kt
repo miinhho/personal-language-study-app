@@ -44,9 +44,26 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private object PreviewAdjacentCards : PageSize {
+private object CarouselLayout : PageSize, SnapPosition {
     override fun Density.calculateMainAxisPageSize(availableSpace: Int, pageSpacing: Int): Int =
         (availableSpace - 27.dp.roundToPx()).coerceAtLeast(1)
+
+    // Keep the settled offset at zero even when a new recommendation moves the current card.
+    override fun position(
+        layoutSize: Int,
+        itemSize: Int,
+        beforeContentPadding: Int,
+        afterContentPadding: Int,
+        itemIndex: Int,
+        itemCount: Int,
+    ): Int {
+        val alignment = when (itemIndex) {
+            0 -> SnapPosition.Start
+            itemCount - 1 -> SnapPosition.End
+            else -> SnapPosition.Center
+        }
+        return alignment.position(layoutSize, itemSize, beforeContentPadding, afterContentPadding, itemIndex, itemCount)
+    }
 }
 
 @Composable
@@ -56,8 +73,8 @@ internal fun PracticeCarousel(picks: List<PracticeCard>, open: (String) -> Unit)
     HorizontalPager(
         state = pager,
         contentPadding = PaddingValues(horizontal = 21.dp),
-        pageSize = if (picks.size == 1) PageSize.Fill else PreviewAdjacentCards,
-        snapPosition = SnapPosition.Center,
+        pageSize = if (picks.size == 1) PageSize.Fill else CarouselLayout,
+        snapPosition = CarouselLayout,
         pageSpacing = 12.dp,
         key = { picks[it].id },
     ) { index ->
