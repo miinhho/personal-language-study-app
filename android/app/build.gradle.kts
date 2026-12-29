@@ -1,3 +1,6 @@
+import java.net.URI
+import java.security.MessageDigest
+
 plugins {
     alias(libs.plugins.android)
     alias(libs.plugins.compose)
@@ -65,6 +68,76 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 }
+
+// The APK needs only single-character glosses. Keep both the pinned sources
+// and the generated dictionary outside version control.
+abstract class PrepareKanji : DefaultTask() {
+    @get:OutputDirectory abstract val assets: DirectoryProperty
+    @get:LocalState abstract val cache: DirectoryProperty
+    @get:Internal abstract val offline: Property<Boolean>
+
+    private fun source(path: String, sha: String): String {
+        val file = cache.file(sha).get().asFile
+        fun valid(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02X".format(it) } == sha
+        if (file.isFile && valid(file.readBytes())) return file.readText()
+        check(!offline.get()) { "Build once online to cache $path" }
+        val connection = URI("https://raw.githubusercontent.com/$path").toURL().openConnection()
+        connection.connectTimeout = 15_000
+        connection.readTimeout = 60_000
+        val bytes = connection.getInputStream().use { it.readBytes() }
+        check(valid(bytes)) { "Unexpected dictionary content at $path" }
+        file.parentFile.mkdirs()
+        file.writeBytes(bytes)
+        return bytes.toString(Charsets.UTF_8)
+    }
+
+    @TaskAction fun generate() {
+        val hanja = source("libhangul/libhangul/7aa71a1477093f8e26598e702bb74a08d880bf51/data/hanja/hanja.txt",
+            "B1004034589F1357DAAEA3534A6136F6B5EF825AFA8779886B20F0B7908BBE3B")
+        val opencc = "BYVoid/OpenCC/85cd9bb77114a9457f16e9cfddc2cb2cce7d96d9"
+        val variants = source("$opencc/data/dictionary/JPShinjitaiCharacters.txt",
+            "12CEC7250B873EF52B36D8F92218D4F92C0AAF5D8CD7C58FE42D9785BDCDC43A")
+        val license = source("$opencc/LICENSE",
+            "B534E465949558EEC2597B04F5092B5E161236A68DFBFD04D547592AC3964308")
+        val glosses = sortedMapOf<String, MutableSet<String>>()
+        for (line in hanja.lineSequence()) {
+            val fields = line.split(':', limit = 3)
+            if (fields.size != 3 || fields[2].isBlank() || fields[1].codePointCount(0, fields[1].length) != 1) continue
+            glosses.getOrPut(fields[1]) { linkedSetOf() }.add(fields[2])
+        }
+        val originals = glosses.toMap()
+        for (line in variants.lineSequence()) {
+            if ('\t' !in line || line.startsWith('#')) continue
+            val glyph = line.substringBefore('\t')
+            // A shinjitai may collapse several characters or coincide with another hanja.
+            val readings = linkedSetOf<String>()
+            for (original in line.substringAfter('\t').split(' ')) {
+                originals[original]?.forEach { readings.add(if (original == glyph) it else "$original $it") }
+            }
+            if (readings.isNotEmpty()) {
+                originals[glyph]?.let { readings.addAll(it) }
+                glosses[glyph] = readings
+            }
+        }
+        val dir = assets.get().asFile.apply { mkdirs() }
+        dir.resolve("kanji.tsv").bufferedWriter().use { out ->
+            glosses.forEach { (glyph, meanings) -> out.write("$glyph\t${meanings.joinToString(" · ")}\n") }
+        }
+        val notice = hanja.lineSequence().takeWhile { it.startsWith('#') }.joinToString("\n") { it.removePrefix("# ") }
+        dir.resolve("kanji-notices.txt").writeText(
+            "libhangul hanja.txt · single characters extracted\n$notice\n\n" +
+                "OpenCC JPShinjitaiCharacters.txt · mapped Japanese variants to Korean glosses\n$license",
+        )
+    }
+}
+
+val prepareKanji = tasks.register<PrepareKanji>("prepareKanji") {
+    assets.set(layout.buildDirectory.dir("generated/kanji"))
+    cache.set(rootProject.layout.projectDirectory.dir(".gradle/kanji"))
+    offline.set(gradle.startParameter.isOffline)
+}
+androidComponents.onVariants { it.sources.assets?.addGeneratedSourceDirectory(prepareKanji, PrepareKanji::assets) }
 
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 

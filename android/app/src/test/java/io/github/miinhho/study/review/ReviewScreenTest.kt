@@ -13,6 +13,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.SavedStateHandle
 import io.github.miinhho.study.chat.rangeSource
@@ -24,6 +25,7 @@ import io.github.miinhho.study.model.Memory
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Progress
 import io.github.miinhho.study.model.Ruby
+import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
@@ -82,7 +84,7 @@ class ReviewScreenTest {
                     folders = groups,
                     examples = examples,
                     clock = ticks,
-                    reduceMotion = flowOf(true),
+                    settings = flowOf(Settings(reduceMotion = true)),
                 )
             }
             val state by cards.collectAsState(initial = null)
@@ -251,6 +253,11 @@ class ReviewScreenTest {
         ui.onNodeWithContentDescription("きょう").assertDoesNotExist()
         ui.onNodeWithText("읽는 법").performClick()
         ui.onNodeWithText(first.surface).performClick()
+        ui.onNodeWithText("한자 뜻").assertExists()
+        ui.onNodeWithText("닫기").performClick()
+        ui.onNodeWithText(first.meaning).assertDoesNotExist()
+        ui.onNodeWithText("정답 보기").performClick()
+        ui.onNodeWithContentDescription(line.reading).assertExists()
         ui.onNodeWithText(first.meaning).assertExists()
         ui.onNodeWithText("좋음").performClick()
         ui.runOnIdle {
@@ -296,7 +303,7 @@ class ReviewScreenTest {
         ui.onNodeWithText("기본형 · 急ぐ").assertExists()
         ui.onNodeWithText(line.text).assertExists()
         ui.onNodeWithText(line.translation).assertExists()
-        ui.onNodeWithText("원문 보기").performClick()
+        ui.onNodeWithText("원문 보기").performScrollTo().assertIsDisplayed().performClick()
         ui.runOnIdle { assertEquals(listOf("open p 0"), actions) }
 
         ui.onNodeWithText("10분").assertExists()

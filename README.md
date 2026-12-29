@@ -19,6 +19,8 @@ Set-Location android
 
 APK는 `android/app/build/outputs/apk/`에 생긴다. 통합 전에는 같은 폴더에서 `.\gradlew.bat testDebugUnitTest lintDebug assembleRelease`를 실행한다. 로컬 Release APK는 서명하지 않는다. 개인 기기에는 [Firebase App Distribution으로 배포](android/SYNC.md#개인-기기에-배포하기)한다. 같은 폴더에서 여러 Gradle 빌드를 동시에 실행하면 생성 파일이 충돌할 수 있다.
 
+첫 Android 빌드는 [libhangul의 한자 훈음](https://github.com/libhangul/libhangul/tree/7aa71a1477093f8e26598e702bb74a08d880bf51/data/hanja)과 [OpenCC의 일본 신자체 대응표](https://github.com/BYVoid/OpenCC/tree/85cd9bb77114a9457f16e9cfddc2cb2cce7d96d9/data/dictionary)를 받아 SHA-256을 확인하고 `android/.gradle/kanji`에 캐시한다. 이후 오프라인 빌드와 앱 내 조회가 가능하다. 일본어 복습에서 한자가 있는 표현을 누르면 **자료 출처**에서 라이선스를 볼 수 있다.
+
 Android Studio에서 `android/`를 열고 Debug 변형을 선택한다. [미리보기와 화면별 상태](android/app/src/debug/java/io/github/miinhho/study)는 Compose Preview 또는 Prevue에서 [시안 03.5](docs/wireframes/preview.html)와 비교할 수 있다. 미리보기 데이터는 사용자 DB에 넣지 않는다.
 
 ### 첫 대화 받기
