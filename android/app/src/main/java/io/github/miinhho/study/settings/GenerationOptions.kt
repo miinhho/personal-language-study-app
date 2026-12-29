@@ -30,7 +30,8 @@ internal fun GenerationOptions(
     Section("새 실습")
     Text(
         "새 실습이 한도에 가까우면 하루 목표보다 적게 만들어요. $generationTiming",
-        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     GenerationOption("영어", english) { submit("en", it) }
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -49,10 +50,11 @@ private fun GenerationOption(name: String, plan: GenerationPlan, save: (Generati
         Column(Modifier.weight(1f)) {
             val daily = if (config.daily == 0) "생성 일시정지" else "하루 목표 ${config.daily}편"
             Text("$name · $daily", fontWeight = FontWeight.Medium)
-            Text(
-                "이 기기의 새 실습 ${unread}편 · 한도 ${config.unreadLimit}편",
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                val color = MaterialTheme.colorScheme.onSurfaceVariant
+                Text("이 기기의 새 실습 ${unread}편", style = MaterialTheme.typography.bodyMedium, color = color)
+                Text("한도 ${config.unreadLimit}편", style = MaterialTheme.typography.bodyMedium, color = color)
+            }
         }
         Icon(Icons.Outlined.Edit, "$name 새 실습 설정", tint = MaterialTheme.colorScheme.primary)
     }

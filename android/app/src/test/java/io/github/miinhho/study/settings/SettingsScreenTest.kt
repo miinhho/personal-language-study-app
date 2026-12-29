@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -92,12 +93,12 @@ class SettingsScreenTest {
         ui.onNodeWithText("새 실습 한도").performScrollTo().assertIsDisplayed().performTextReplacement("100")
         ui.onNodeWithText("저장").performClick()
         ui.onNodeWithText("일본어 · 생성 일시정지").assertExists()
-        ui.onNodeWithText("이 기기의 새 실습 17편 · 한도 100편").assertExists()
+        ui.onNode(hasText("이 기기의 새 실습 17편") and hasText("한도 100편")).assertExists()
         ui.onNodeWithText("영어 · 하루 목표 3편").performScrollTo().performClick()
         ui.onNodeWithText("하루 생성 목표").performTextReplacement("10")
         ui.onNodeWithText("새 실습 한도").performTextReplacement("1")
         ui.onNodeWithText("저장").performClick()
-        ui.onNodeWithText("이 기기의 새 실습 5편 · 한도 1편").assertExists()
+        ui.onNode(hasText("이 기기의 새 실습 5편") and hasText("한도 1편")).assertExists()
         ui.runOnIdle {
             assertEquals(GenerationSettings(10, 1), state.english.config)
             assertEquals(GenerationSettings(0, 100), state.japanese.config)
@@ -119,7 +120,7 @@ class SettingsScreenTest {
         restore.emulateSavedInstanceStateRestore()
         ui.onNodeWithText("하루 생성 목표").assertTextContains("7")
         ui.onNodeWithText("저장").performClick()
-        ui.onNodeWithText("이 기기의 새 실습 18편 · 한도 21편").assertExists()
+        ui.onNode(hasText("이 기기의 새 실습 18편") and hasText("한도 21편")).assertExists()
         ui.runOnIdle { assertEquals(listOf("ja" to GenerationSettings(daily = 7)), saves) }
     }
 
