@@ -12,18 +12,25 @@ import (
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
-func TestParseRejectsInconsistentJapaneseReading(t *testing.T) {
+func TestLegacyJapaneseReadingOnImportAndEnrichment(t *testing.T) {
 	db := lessontest.Lexicon(t)
 	if _, err := db.Exec(`INSERT INTO senses VALUES('week','ja','来週','next week','らいしゅう');
 		INSERT INTO forms(lemma,reading,sense,ordinal) VALUES ('来週','らいしゅう','week',1)`); err != nil {
 		t.Fatal(err)
 	}
-	const data = `{"lang":"ja","title":"다음 주","category":"약속","situation":"날짜 확인","lines":[
+	const data = `{"lang":"ja","title":"다음 주","category":"일상","situation":"날짜 확인","lines":[
 		{"mine":true,"text":"来週です。","reading":"らいしゅうです。","translation":"다음 주예요.","uses":[{"start":0,"end":2,"surface":"来週","lemma":"来週","sense":"week","meaning":"다음 주"}]},
 		{"mine":false,"text":"はい。","reading":"はい。","translation":"네.","uses":[]}
 	]}`
-	if _, err := Parse(t.Context(), db, strings.NewReader(data)); err != nil {
+	p, err := Parse(t.Context(), db, strings.NewReader(data))
+	if err != nil {
 		t.Fatal(err)
+	}
+	edit := lesson.FromPractice(p)
+	edit.Lines[0].Chunks = []lesson.Chunk{{Surface: "来週です", Meaning: "다음 주예요"}}
+	next, err := enrichedPractice(t.Context(), db, p, edit)
+	if err != nil || next.Version() != wire.Version || next.Lines[0].Reading != "らいしゅうです。" {
+		t.Fatalf("legacy reading changed: %+v, %v", next, err)
 	}
 	bad := strings.Replace(data, "らいしゅう", "らいげつ", 1)
 	if _, err := Parse(t.Context(), db, strings.NewReader(bad)); err == nil || !strings.Contains(err.Error(), "lines[0].reading") {

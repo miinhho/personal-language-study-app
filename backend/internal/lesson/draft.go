@@ -31,6 +31,7 @@ type Line struct {
 	Text        string  `json:"text"`
 	Translation string  `json:"translation"`
 	Reading     string  `json:"reading,omitempty"`
+	Annotated   string  `json:"annotated,omitempty"`
 	Uses        []Use   `json:"uses"`
 	Chunks      []Chunk `json:"chunks"`
 }
@@ -69,6 +70,7 @@ func (l *Line) UnmarshalJSON(data []byte) error {
 		Text        string  `json:"text"`
 		Translation string  `json:"translation"`
 		Reading     string  `json:"reading,omitempty"`
+		Annotated   string  `json:"annotated,omitempty"`
 		Uses        []Use   `json:"uses"`
 		Chunks      []Chunk `json:"chunks"`
 	}
@@ -78,7 +80,7 @@ func (l *Line) UnmarshalJSON(data []byte) error {
 	if raw.Mine == nil || raw.Uses == nil || raw.Chunks == nil {
 		return errors.New("mine, uses and chunks must be specified")
 	}
-	*l = Line{*raw.Mine, raw.Text, raw.Translation, raw.Reading, raw.Uses, raw.Chunks}
+	*l = Line{*raw.Mine, raw.Text, raw.Translation, raw.Reading, raw.Annotated, raw.Uses, raw.Chunks}
 	return nil
 }
 
@@ -99,6 +101,9 @@ func FromPractice(p wire.Practice) Draft {
 	for _, line := range p.Lines {
 		l := Line{Mine: line.Mine, Text: line.Text, Translation: line.Translation, Reading: line.Reading,
 			Uses: []Use{}, Chunks: []Chunk{}}
+		if line.Ruby != nil {
+			l.Reading, l.Annotated = "", annotate(line)
+		}
 		for _, u := range line.Uses {
 			l.Uses = append(l.Uses, Use{Surface: u.Surface, Lemma: u.Lemma, Sense: u.Sense, Meaning: u.Meaning, Start: new(u.Start)})
 		}

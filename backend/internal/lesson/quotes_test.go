@@ -5,13 +5,13 @@ import (
 )
 
 func TestPhraseCaseAndCoordinates(t *testing.T) {
-	if _, _, _, err := phraseRange("en", "Go go", "GO", nil); err == nil {
+	if _, _, _, err := PhraseRange("en", "Go go", "GO", nil); err == nil {
 		t.Fatal("ambiguous quote")
 	}
-	if _, _, _, err := phraseRange("en", "Go", "go", new(0)); err == nil {
+	if _, _, _, err := PhraseRange("en", "Go", "go", new(0)); err == nil {
 		t.Fatal("explicit coordinates must match")
 	}
-	if lo, hi, q, err := phraseRange("en", "🚆 go home", "Go home", nil); err != nil || lo != 3 || hi != 10 || q != "go home" {
+	if lo, hi, q, err := PhraseRange("en", "🚆 go home", "Go home", nil); err != nil || lo != 3 || hi != 10 || q != "go home" {
 		t.Fatal(lo, hi, q, err)
 	}
 }

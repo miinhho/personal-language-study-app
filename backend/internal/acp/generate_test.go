@@ -15,6 +15,8 @@ import (
 	"time"
 )
 
+const reviewFixture = `{"lang":"ja","draft":{"title":"약속 잡기"}}`
+
 // The helper speaks raw JSON-RPC on the test binary's stdio. Check what the
 // agent actually receives, independently of the SDK's Go types.
 func TestAgentProcess(t *testing.T) {
@@ -73,8 +75,20 @@ func TestAgentProcess(t *testing.T) {
 				t.Fatal("missing workspace or MCP server")
 			}
 			s := p.MCPServers[0]
+			wantArgs := []string{"tools", "-lexicon", path}
+			if mode == "end_turn" || mode == "denied" {
+				input := filepath.Join(p.Cwd, "review.json")
+				wantArgs = append(wantArgs, "-review-input", input)
+				data, err := os.ReadFile(input)
+				if err != nil || string(data) != reviewFixture {
+					t.Fatalf("incorrect review input: %v", err)
+				}
+				if err := os.WriteFile(path+".cwd", []byte(p.Cwd), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if s.Name != "study" || !filepath.IsAbs(s.Command) || s.Env == nil ||
-				!slices.Equal(s.Args, []string{"tools", "-lexicon", path}) {
+				!slices.Equal(s.Args, wantArgs) {
 				t.Fatalf("unexpected MCP config: %+v", s)
 			}
 			requested := make(map[string]string)
@@ -127,13 +141,13 @@ func TestGenerateRequiresModelBeforeLaunch(t *testing.T) {
 }
 
 func TestGenerate(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "개인 사전.sqlite")
 	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "private-test-value")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "private-test-value")
 	t.Setenv("OPENAI_API_KEY", "private-test-value")
 	t.Setenv("CODEX_HOME", "test-codex-home")
 	for _, mode := range []string{"end_turn", "messages", "max_tokens", "denied", "fallback", "missing", "hang"} {
 		t.Run(mode, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "개인 사전.sqlite")
 			cmd := []string{os.Args[0], "-test.run=^TestAgentProcess$", "--", mode, path}
 			timeout := 10 * time.Second
 			if mode == "hang" {
@@ -141,7 +155,20 @@ func TestGenerate(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), timeout)
 			defer cancel()
-			got, err := (Adapter{Command: cmd, Lexicon: path, Model: "test-model"}).Generate(ctx, "일상")
+			adapter := Adapter{Command: cmd, Lexicon: path, Model: "test-model"}
+			if mode == "end_turn" || mode == "denied" {
+				adapter.ReviewInput = []byte(reviewFixture)
+			}
+			got, err := adapter.Generate(ctx, "일상")
+			if len(adapter.ReviewInput) > 0 {
+				dir, readErr := os.ReadFile(path + ".cwd")
+				if readErr != nil {
+					t.Fatal(readErr)
+				}
+				if _, statErr := os.Stat(string(dir)); !errors.Is(statErr, os.ErrNotExist) {
+					t.Fatalf("review workspace left behind after %s: %s (%v)", mode, dir, statErr)
+				}
+			}
 			if mode == "messages" {
 				if err != nil || got != "[{}]" {
 					t.Fatalf("message boundaries lost: %q: %v", got, err)

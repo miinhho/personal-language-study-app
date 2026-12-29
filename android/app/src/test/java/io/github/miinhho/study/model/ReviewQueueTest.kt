@@ -48,7 +48,7 @@ class ReviewQueueTest {
             )
             suspend fun ReviewViewModel.current() = withTimeout(10_000) { state.first() }
             val session = review(null, word.collectedAt)
-            val card = ReviewUiState.Card(word, 0, 1)
+            val card = ReviewUiState.Card(word, 0, 1, listOf(Ruby(0, 1, "ま"), Ruby(2, 3, "あ")))
             assertEquals(card, session.current())
             assertEquals(ReviewUiState.Complete(0, false), review("missing", word.collectedAt).current())
             for (folder in folders) assertEquals(card, review(folder.id, word.collectedAt).current())
@@ -61,7 +61,7 @@ class ReviewQueueTest {
             assertEquals(ReviewUiState.Complete(1, false), session.current())
             for (folder in folders) {
                 assertEquals(ReviewUiState.Complete(0, false), review(folder.id, due - 1).current())
-                assertEquals(ReviewUiState.Card(again, 0, 1), review(folder.id, due).current())
+                assertEquals(card.copy(word = again), review(folder.id, due).current())
             }
         } finally {
             foreground.cancelAndJoin()

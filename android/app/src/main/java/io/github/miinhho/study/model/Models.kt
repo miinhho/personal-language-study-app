@@ -22,6 +22,8 @@ data class Line(
     val uses: List<Usage>,
     val reading: String = "",
     val chunks: List<Usage> = emptyList(),
+    // Legacy practices have no alignment. In v2 even a kana-only line has an empty list.
+    val ruby: List<Ruby>? = null,
 )
 
 internal val Line.expressions: List<Usage> get() = uses + chunks

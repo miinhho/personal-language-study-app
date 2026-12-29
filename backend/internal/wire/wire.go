@@ -1,4 +1,4 @@
-// Package wire defines the immutable v1 transfer records.
+// Package wire defines immutable practice and event transfer records.
 package wire
 
 import (
@@ -34,6 +34,7 @@ type Line struct {
 	Uses        []Usage `json:"uses"`
 	Chunks      []Usage `json:"chunks,omitempty"`
 	Reading     string  `json:"reading,omitempty"`
+	Ruby        Rubies  `json:"ruby,omitzero"`
 }
 
 type Usage struct {
@@ -157,9 +158,22 @@ func (p Practice) Validate() error {
 		return errors.New("invalid practice metadata")
 	}
 	var mine, other, used bool
+	aligned := p.Version() == AlignedVersion
 	for i, l := range p.Lines {
 		if !filled(l.Text, l.Translation) || l.Uses == nil {
-			return fmt.Errorf("line %d: missing original, translation or uses", i)
+			return fmt.Errorf("line %d: missing original, translation or uses", i+1)
+		}
+		if aligned {
+			if p.Lang != "ja" || l.Ruby == nil {
+				return fmt.Errorf("line %d: aligned Japanese requires ruby on every line", i+1)
+			}
+			reading, err := l.AlignedReading()
+			if err != nil {
+				return fmt.Errorf("line %d: %w", i+1, err)
+			}
+			if reading != l.Reading {
+				return fmt.Errorf("line %d: reading disagrees with ruby", i+1)
+			}
 		}
 		mine = mine || l.Mine
 		other = other || !l.Mine
@@ -168,29 +182,29 @@ func (p Practice) Validate() error {
 		for _, u := range l.Uses {
 			if !u.valid() || strings.HasPrefix(u.Sense, "chunk:") || strings.HasPrefix(u.Sense, "manual:") ||
 				u.Start < cursor || !u.Matches(units) {
-				return fmt.Errorf("line %d: incorrect or overlapping UTF-16 range [%d,%d)", i, u.Start, u.End)
+				return fmt.Errorf("line %d: incorrect or overlapping UTF-16 range [%d,%d)", i+1, u.Start, u.End)
 			}
 			cursor = u.End
 			used = true
 		}
 		if len(l.Chunks) > 8 {
-			return fmt.Errorf("line %d: too many chunks", i)
+			return fmt.Errorf("line %d: too many chunks", i+1)
 		}
 		for j, c := range l.Chunks {
 			if !c.valid() || !c.Matches(units) || c.Lemma != c.Surface ||
 				c.Sense != ChunkSense(p.ID, i, c.Start, c.End) ||
 				!strings.ContainsFunc(c.Meaning, func(r rune) bool { return unicode.Is(unicode.Hangul, r) }) {
-				return fmt.Errorf("line %d: invalid chunk [%d,%d)", i, c.Start, c.End)
+				return fmt.Errorf("line %d: invalid chunk [%d,%d)", i+1, c.Start, c.End)
 			}
 			if j > 0 {
 				previous := l.Chunks[j-1]
 				if c.Start < previous.Start || (c.Start == previous.Start && c.End >= previous.End) {
-					return fmt.Errorf("line %d: chunks must be ordered by start ascending, end descending", i)
+					return fmt.Errorf("line %d: chunks must be ordered by start ascending, end descending", i+1)
 				}
 			}
 			for _, u := range l.Uses {
 				if c.Start == u.Start && c.End == u.End {
-					return fmt.Errorf("line %d: chunk duplicates usage range", i)
+					return fmt.Errorf("line %d: chunk duplicates usage range", i+1)
 				}
 			}
 		}

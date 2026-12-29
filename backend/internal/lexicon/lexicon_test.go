@@ -2,6 +2,7 @@ package lexicon_test
 
 import (
 	"bytes"
+	"database/sql"
 	"os"
 	"testing"
 
@@ -61,6 +62,62 @@ func TestValidSurface(t *testing.T) {
 		if err != nil || got != tc.want {
 			t.Errorf("%+v: %v, %v", tc, got, err)
 		}
+	}
+}
+
+func TestResolveGlossUsesOnlyEvidenceForTheQuotedForm(t *testing.T) {
+	db := lessontest.NewLexicon(t, ":memory:")
+	_, err := db.Exec(`INSERT INTO senses VALUES
+		('leave','en','take off','depart',''),('remove','en','take off','remove',''),
+		('hurry','ja','急ぐ','hurry','いそぐ'),('other','en','急いで','hurry',''),
+		('noun','ja','預け','deposit','あずけ'),('verb','ja','預ける','deposit','あずける');
+		INSERT INTO forms VALUES ('take off','','leave',1),('took off','','leave',0),
+		('急いで','','hurry',0),('預け','','verb',-2);`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ lang, surface, gloss, id, lemma string }{
+		{"en", "TAKE  OFF", "depart", "leave", "take off"},
+		{"en", "Took off", "depart", "leave", "take off"},
+		{"en", "Took off", "remove", "", ""},
+		{"en", "Took off", "Depart", "", ""},
+		{"en", "leave", "depart", "", ""}, // ID lookup is not surface evidence.
+		{"ja", "急いて\u3099", "hurry", "hurry", "急ぐ"},
+		{"ja", "預け", "deposit", "", ""}, // Stem and noun share the gloss.
+	} {
+		got, err := lexicon.ResolveGloss(t.Context(), db, tc.lang, tc.surface, tc.gloss)
+		if tc.id == "" {
+			if err != sql.ErrNoRows {
+				t.Errorf("%+v: unexpected match or failure: %+v, %v", tc, got, err)
+			}
+		} else if err != nil || got.ID != tc.id || got.Lemma != tc.lemma {
+			t.Errorf("%+v: %+v, %v", tc, got, err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lexicon.ResolveGloss(t.Context(), db, "en", "take off", "depart"); err == nil || err == sql.ErrNoRows {
+		t.Fatalf("lost dictionary failure: %v", err)
+	}
+}
+
+func TestResolveGlossChecksAmbiguityBeyondLookupPage(t *testing.T) {
+	db := lessontest.NewLexicon(t, ":memory:")
+	_, err := db.Exec(`WITH RECURSIVE seq(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM seq WHERE i<51)
+		INSERT INTO senses SELECT printf('id%02d',i),'en','run',printf('definition %d',i),'' FROM seq;`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := lexicon.ResolveGloss(t.Context(), db, "en", "run", "definition 51")
+	if err != nil || got.ID != "id51" {
+		t.Fatal(got, err)
+	}
+	if _, err := db.Exec("UPDATE senses SET gloss='definition 1' WHERE id='id51'"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lexicon.ResolveGloss(t.Context(), db, "en", "run", "definition 1"); err != sql.ErrNoRows {
+		t.Fatalf("ambiguous across two pages: %v", err)
 	}
 }
 

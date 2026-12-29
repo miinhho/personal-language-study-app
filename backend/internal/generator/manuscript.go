@@ -84,6 +84,11 @@ func (m *manuscript) run(ctx context.Context) error {
 			return err
 		}
 	}
+	// The daily plan owns the category. The editor judges whether the
+	// conversation fits it, including drafts resumed from older checkpoints.
+	if !j.Approved {
+		j.Draft.Category = j.Assignment.Category
+	}
 	original, defects, err := m.validate(ctx, *j.Draft)
 	if err != nil {
 		return err
@@ -96,12 +101,13 @@ func (m *manuscript) run(ctx context.Context) error {
 		}
 		return m.finish(ctx, &original)
 	}
-	prompt, err := review.Prompt(ctx, m.db, m.lex, m.lang, j.Assignment.Category, *j.Draft, defects, original.Lines)
-	if err != nil {
-		return err
-	}
 	for j.Calls < maxManuscriptCalls {
-		raw, err := m.call(ctx, "reviewer", prompt)
+		prompt, err := review.Prompt(ctx, m.db, m.lex, m.lang, j.Assignment.Category, *j.Draft, defects, j.FailedEdit, original.Lines)
+		if err != nil {
+			return err
+		}
+		editor := review.WithInput(ctx, review.Input{Lang: m.lang, Draft: *j.Draft})
+		raw, err := m.call(editor, "reviewer", prompt)
 		if err != nil {
 			return err
 		}
@@ -123,10 +129,17 @@ func (m *manuscript) run(ctx context.Context) error {
 			j.Draft = v.Draft
 		case review.Approve:
 		default:
-			// A malformed review does not invalidate the original draft.
+			// Preserve the original draft and distinguish errors in discarded edits.
+			if j.Calls < maxManuscriptCalls {
+				j.FailedEdit = v.Reason
+				if err := m.checkpoint(ctx); err != nil {
+					return err
+				}
+			}
 			continue
 		}
 		j.Approved = true
+		j.FailedEdit = ""
 		if err := m.checkpoint(ctx); err != nil {
 			return err
 		}
@@ -139,7 +152,11 @@ func (m *manuscript) run(ctx context.Context) error {
 // stop this pass, leaving the checkpoint intact.
 func (m *manuscript) assess(ctx context.Context, raw string, original wire.Practice, defects string) (review.Verdict, wire.Practice, error) {
 	var err error
-	v, parseErr := review.Parse(raw)
+	v, parseErr := review.Resolve(ctx, m.lex, m.lang, *m.job.Draft, raw)
+	var defect *lesson.Defect
+	if parseErr != nil && !errors.As(parseErr, &defect) {
+		return review.Verdict{}, wire.Practice{}, parseErr
+	}
 	final := original
 	if parseErr == nil && v.Decision == review.Correct {
 		final, defects, err = m.validate(ctx, *v.Draft)
@@ -159,7 +176,7 @@ func (m *manuscript) assess(ctx context.Context, raw string, original wire.Pract
 		if err := m.record(ctx, "reviewer", string(record)); err != nil {
 			return review.Verdict{}, wire.Practice{}, err
 		}
-		return review.Verdict{}, wire.Practice{}, nil
+		return review.Verdict{Reason: reason}, wire.Practice{}, nil
 	}
 	return v, final, m.record(ctx, "reviewer", raw)
 }
@@ -192,10 +209,15 @@ func (m *manuscript) record(ctx context.Context, stage, output string) error {
 // dictionary must leave the draft pending.
 func (m *manuscript) validate(ctx context.Context, draft lesson.Draft) (wire.Practice, string, error) {
 	j := m.job
-	p, err := draft.Practice(ctx, m.lex, m.lang, j.ID, j.CreatedAt, j.Assignment.Category)
+	build := draft.Practice
+	if j.Approved && m.lang == "ja" && len(draft.Lines) > 0 && draft.Lines[0].Annotated == "" {
+		// An already reviewed v1 checkpoint must be retried without another model call.
+		build = draft.ExistingPractice
+	}
+	p, err := build(ctx, m.lex, m.lang, j.ID, j.CreatedAt, j.Assignment.Category)
 	var defect *lesson.Defect
 	if errors.As(err, &defect) {
-		return wire.Practice{}, err.Error(), nil
+		return p, err.Error(), nil
 	}
 	return p, "", err
 }

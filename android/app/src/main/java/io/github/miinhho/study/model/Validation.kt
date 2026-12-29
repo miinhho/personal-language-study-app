@@ -2,11 +2,15 @@ package io.github.miinhho.study.model
 
 private val documentId = Regex("(?!__.*__$)[A-Za-z0-9_-]{1,128}")
 
+internal val Practice.payloadVersion: Long get() = if (lines.any { it.ruby != null }) 2L else 1L
+
 fun Practice.validate() {
     require(id.matches(documentId) && lang in listOf("en", "ja"))
     require(title.isNotBlank() && category.isNotBlank() && situation.isNotBlank() && createdAt > 0)
     require(tags.none(String::isBlank) && tags.size == tags.toSet().size)
     require(lines.any { it.mine } && lines.any { !it.mine } && lines.any { it.uses.isNotEmpty() })
+    val aligned = payloadVersion == 2L
+    require(!aligned || lang == "ja")
     lines.forEachIndexed { index, line ->
         require(line.text.isNotBlank() && line.translation.isNotBlank())
         var cursor = 0
@@ -33,5 +37,6 @@ fun Practice.validate() {
             require(ranges.add(chunk.start to chunk.end))
             previous = chunk
         }
+        if (aligned) line.validateRuby()
     }
 }

@@ -10,7 +10,8 @@ service cloud.firestore {
     match /users/{uid}/practices/{id} {
       allow read: if owner(uid);
       allow update: if owner(uid)
-        && resource.data.version is int && resource.data.version == 1
+        && resource.data.keys().hasOnly(['version', 'payload', 'acked'])
+        && resource.data.version is int && resource.data.version in [1, 2]
         && request.resource.data.version is int
         && resource.data.payload is string && resource.data.payload.size() > 0
         && resource.data.acked == false && request.resource.data.acked == true

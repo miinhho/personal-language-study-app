@@ -17,6 +17,8 @@ import (
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/acp"
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
+	"github.com/miinhho/personal-language-study-app/backend/internal/generator"
+	"github.com/miinhho/personal-language-study-app/backend/internal/generator/review"
 	"github.com/miinhho/personal-language-study-app/backend/internal/importer"
 	"github.com/miinhho/personal-language-study-app/backend/internal/learner"
 	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
@@ -34,8 +36,18 @@ func main() {
 	}
 }
 
-func lessonAdapter(command []string, lexicon string) acp.Adapter {
-	return acp.Adapter{Command: command, Lexicon: lexicon, Model: "gpt-6-luna"}
+func lessonAdapter(command []string, lexicon string) generator.Generate {
+	return func(ctx context.Context, prompt string) (string, error) {
+		adapter := acp.Adapter{Command: command, Lexicon: lexicon, Model: "gpt-6-luna"}
+		if input, ok := review.FromContext(ctx); ok {
+			data, err := json.Marshal(input)
+			if err != nil {
+				return "", err
+			}
+			adapter.ReviewInput = data
+		}
+		return adapter.Generate(ctx, prompt)
+	}
 }
 
 func run(ctx context.Context, args []string) (result error) {
@@ -48,6 +60,10 @@ func run(ctx context.Context, args []string) (result error) {
 		args = args[1:]
 	}
 	flags := flag.NewFlagSet("server", flag.ContinueOnError)
+	var reviewPath string
+	if tools {
+		flags.StringVar(&reviewPath, "review-input", "", "temporary draft for the read-only daily review tool")
+	}
 	path := flags.String("db", filepath.Join(dir, "language-study", "study.sqlite"), "local SQLite file")
 	lexicon := flags.String("lexicon", "../pipeline/data/lexicon.sqlite", "read-only dictionary")
 	check := flags.Bool("check", false, "report recovery status, generation settings, plans and unread stock")
@@ -186,7 +202,18 @@ func run(ctx context.Context, args []string) (result error) {
 		}
 		defer lex.Close()
 		if tools {
-			return studytools.ServeTools(ctx, lex)
+			var input *review.Input
+			if reviewPath != "" {
+				data, err := os.ReadFile(reviewPath)
+				if err != nil {
+					return err
+				}
+				input = &review.Input{}
+				if err = json.Unmarshal(data, input); err != nil {
+					return err
+				}
+			}
+			return studytools.ServeTools(ctx, lex, input)
 		}
 		if *lemma != "" || *related != "" {
 			senses, err := studytools.Search(ctx, lex, studytools.Lookup{
@@ -234,7 +261,7 @@ func run(ctx context.Context, args []string) (result error) {
 		fmt.Printf("Generation confirmed. Fresh plans may start after %s.\n", after)
 		return nil
 	case *daily || *maintain:
-		generate := lessonAdapter(flags.Args(), *lexicon).Generate
+		generate := lessonAdapter(flags.Args(), *lexicon)
 		if *maintain {
 			return maintainStock(ctx, db, *lexicon, *lang, *dailyCalls, generate)
 		}
@@ -270,7 +297,7 @@ func run(ctx context.Context, args []string) (result error) {
 		defer src.Close()
 		var request func(context.Context, string) (string, error)
 		if flags.NArg() > 0 {
-			request = lessonAdapter(flags.Args(), *lexicon).Generate
+			request = lessonAdapter(flags.Args(), *lexicon)
 		}
 		if *enrich {
 			return importer.Enrich(ctx, db, lex, src, request)

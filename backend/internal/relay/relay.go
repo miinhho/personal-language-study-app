@@ -134,8 +134,11 @@ func (r relay) prunePage(ctx context.Context, name string, before time.Time, aft
 		if err != nil {
 			return after, err
 		}
-		msg, ok := readEnvelope(doc.Data())
-		if doc.UpdateTime.Before(before) && ok && msg.Acked {
+		if !doc.UpdateTime.Before(before) {
+			after = doc.Ref.ID
+			continue
+		}
+		if msg, ok := readACK(name, doc.Ref.ID, doc.Data()); ok {
 			// Never remove the sole ACK while this PC was offline.
 			known, err := knownLocally(ctx, r.db, doc.Ref.ID, msg.Payload)
 			if err != nil {

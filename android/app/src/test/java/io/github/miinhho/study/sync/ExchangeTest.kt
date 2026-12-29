@@ -4,13 +4,17 @@ import android.app.Application
 import androidx.room.Room
 import io.github.miinhho.study.data.EventRow
 import io.github.miinhho.study.data.OutboxRow
+import io.github.miinhho.study.data.PracticeRow
 import io.github.miinhho.study.data.StudyDatabase
 import io.github.miinhho.study.data.StudyRepository
 import io.github.miinhho.study.model.Event
 import io.github.miinhho.study.model.Practice
-import io.github.miinhho.study.model.validate
+import io.github.miinhho.study.model.Ruby
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Usage
+import io.github.miinhho.study.model.displayRuby
+import io.github.miinhho.study.model.rubyFor
+import io.github.miinhho.study.model.validate
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.flow.first
@@ -36,6 +40,62 @@ class ExchangeTest {
     private val sample = Envelope("en-train", 1, File("../../contracts/practice.json").readText(), false)
 
     @After fun close() = db.close()
+
+    @Test fun alignedAndLegacyJapaneseReplayFromRoomAndCollectionsStayV1() = runBlocking {
+        val old = File("../../contracts/practice-ja.json").readText()
+        val legacy = Json.decodeFromString<Practice>(old)
+        db.study().insert(PracticeRow(legacy.id, legacy.lang, legacy.createdAt, old))
+        val payload = File("../../contracts/practice-ja-v2.json").readText()
+        val practice = Json.decodeFromString<Practice>(payload)
+        val messages = listOf(Envelope(legacy.id, 1, old, false), Envelope(practice.id, 2, payload, false))
+        val relay = FakeRelay(messages)
+        assertTrue(exchange(local, relay))
+        assertEquals(setOf(legacy.id, practice.id), relay.acks)
+        val stored = local.queries.practices("ja").first().associateBy { it.id }
+        assertEquals(legacy, stored[legacy.id])
+        assertEquals(practice, stored[practice.id])
+        val line = stored.getValue(practice.id).lines.first()
+        assertEquals(listOf(Ruby(3, 4, "いま"), Ruby(4, 5, "おく")), line.displayRuby())
+        assertEquals(emptyList<Ruby>(), stored.getValue(practice.id).lines.last().ruby)
+        assertEquals(listOf(Ruby(0, 1, "いま"), Ruby(1, 2, "おく")), line.rubyFor(line.chunks.single()))
+
+        val wordId = local.collect(Source(practice.id, 0, line.uses.single()))
+        val replay = FakeRelay(messages)
+        assertTrue(exchange(local, replay))
+        assertEquals(relay.acks, replay.acks)
+        val source = requireNotNull(local.queries.wordById("ja", wordId).first()?.original)
+        val original = requireNotNull(local.queries.practice("ja", source.practiceId).first())
+        assertEquals(listOf(Ruby(0, 1, "おく")), original.lines[source.line].rubyFor(source.usage))
+        val event = replay.events.values.single()
+        assertEquals(1L, event.version)
+        assertEquals(source, Json.decodeFromString<Event>(requireNotNull(event.payload)).source)
+    }
+
+    @Test fun invalidAlignmentAndEnvelopeVersionsAreNotStoredOrAcknowledged() = runBlocking {
+        val aligned = Json.decodeFromString<Practice>(File("../../contracts/practice-ja-v2.json").readText())
+        val first = aligned.lines.first()
+        val last = aligned.lines.last()
+        val spans = requireNotNull(first.ruby)
+        fun message(id: String, practice: Practice, version: Long = 2L) =
+            Envelope(id, version, Json.encodeToString(practice.withTestId(id)), false)
+        val legacy = Json.decodeFromString<Practice>(File("../../contracts/practice-ja.json").readText())
+        val explicitNull = Json.encodeToString(legacy).replaceFirst("\"mine\":", "\"ruby\":null,\"mine\":")
+        val relay = FakeRelay(listOf(
+            message("old-version", aligned, 1),
+            message("unknown-version", aligned, 3),
+            message("missing", legacy),
+            Envelope(legacy.id, 1, explicitNull, false),
+            message("english", aligned.copy(lang = "en")),
+            message("missing-empty-list", aligned.copy(lines = listOf(first, last.copy(ruby = null)))),
+            message("overlap", aligned.copy(lines = listOf(first.copy(ruby = spans + spans.last()), last))),
+            message("reading", aligned.copy(lines = listOf(first.copy(reading = first.reading.dropLast(1)), last))),
+            sample,
+        ))
+        assertFalse(exchange(local, relay))
+        assertEquals(setOf(sample.id), relay.acks)
+        assertTrue(local.queries.practices("ja").first().isEmpty())
+        assertEquals(listOf(sample.id), local.queries.practices("en").first().map { it.id })
+    }
 
     @Test fun changingFixtureIdRekeysEveryChunk() {
         val original = Json.decodeFromString<Practice>(requireNotNull(sample.payload))

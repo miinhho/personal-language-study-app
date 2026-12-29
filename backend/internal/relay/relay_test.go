@@ -76,7 +76,7 @@ func TestDemoRequiresLoopback(t *testing.T) {
 
 func TestReadEnvelope(t *testing.T) {
 	for _, acked := range []bool{false, true} {
-		got, ok := readEnvelope(map[string]any{"version": int64(1), "acked": acked, "payload": "{}"})
+		got, ok := readEnvelope(map[string]any{"version": int64(1), "acked": acked, "payload": "{}"}, wire.Version)
 		if !ok || got != (envelope{Version: 1, Acked: acked, Payload: "{}"}) {
 			t.Fatalf("valid envelope changed: %+v, accepted=%v", got, ok)
 		}
@@ -88,9 +88,42 @@ func TestReadEnvelope(t *testing.T) {
 		{"version": int64(1), "acked": false, "payload": 42},
 		{"version": int64(1), "acked": false, "payload": "{}", "extra": true},
 	} {
-		if _, ok := readEnvelope(fields); ok {
+		if _, ok := readEnvelope(fields, wire.Version); ok {
 			t.Errorf("accepted malformed envelope: %v", fields)
 		}
+	}
+}
+
+func TestPracticeEnvelopeVersion(t *testing.T) {
+	for file, version := range map[string]int{
+		"practice.json":       1,
+		"practice-ja.json":    1,
+		"practice-ja-v2.json": 2,
+	} {
+		t.Run(file, func(t *testing.T) {
+			raw, err := os.ReadFile(filepath.Join("../../../contracts", file))
+			check(t, err)
+			var p wire.Practice
+			check(t, jsonv2.Unmarshal(raw, &p))
+			msg, err := practiceEnvelope(p.ID, string(raw))
+			check(t, err)
+			if msg != (envelope{Version: version, Payload: string(raw)}) {
+				t.Fatalf("wrong version or changed payload: %+v", msg)
+			}
+			fields := map[string]any{"version": int64(version), "acked": true, "payload": msg.Payload}
+			if _, ok := readACK("practices", p.ID, fields); !ok {
+				t.Fatal("rejected matching ACK")
+			}
+			for _, other := range []int{1, 2, 3} {
+				if other == version {
+					continue
+				}
+				fields["version"] = int64(other)
+				if _, ok := readACK("practices", p.ID, fields); ok {
+					t.Errorf("accepted v%d ACK for v%d payload", other, version)
+				}
+			}
+		})
 	}
 }
 

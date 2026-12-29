@@ -27,7 +27,7 @@ func runService(ctx context.Context, db *sql.DB, path, project, owner, lexicon s
 			defer close(done)
 			database.RunBackups(ctx, path)
 		}()
-		source := maintenanceSource(0, lessonAdapter(command, lexicon).Generate, time.Now)
+		source := maintenanceSource(0, lessonAdapter(command, lexicon), time.Now)
 		stock := serviceStock{adapter: command}
 		for ctx.Err() == nil {
 			delay := stock.update(ctx, db, lexicon, source, refresh)

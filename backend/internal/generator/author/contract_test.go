@@ -8,6 +8,7 @@ import (
 	"github.com/miinhho/personal-language-study-app/backend/internal/generator/plan"
 	"github.com/miinhho/personal-language-study-app/backend/internal/learner"
 	"github.com/miinhho/personal-language-study-app/backend/internal/lesson"
+	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
 func TestOnlyNudgeRepeatedOpeningRoles(t *testing.T) {
@@ -31,7 +32,10 @@ func TestProductionExampleMatchesLanguage(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, body, ok := strings.Cut(prompt, lessonFormat)
+		instructions, body, ok := strings.Cut(prompt, lessonFormat)
+		if !strings.Contains(instructions, lesson.LineInstructions(lang)) {
+			t.Fatal("missing line instructions", lang)
+		}
 		shape, requestJSON, end := strings.Cut(body, productionData)
 		var actual request
 		if !end || json.Unmarshal([]byte(requestJSON), &actual) != nil || actual.Assignment.Category != "업무" || actual.Lang != lang {
@@ -50,8 +54,9 @@ func TestProductionExampleMatchesLanguage(t *testing.T) {
 		if len(first.Chunks) < 2 || strings.ContainsAny(strings.TrimRight(first.Text, ".?!。！？"), ".?!。！？") {
 			t.Fatal("expected multiple selections inside the opening sentence", first)
 		}
-		for _, l := range c.Lines {
+		for i, l := range c.Lines {
 			var spans [][2]int
+			var cards []wire.Usage
 			check := func(surface, meaning string, start *int) {
 				t.Helper()
 				lo, hi, err := lesson.CardRange(lang, l.Text, surface, start)
@@ -64,6 +69,7 @@ func TestProductionExampleMatchesLanguage(t *testing.T) {
 					}
 				}
 				spans = append(spans, [2]int{lo, hi})
+				cards = append(cards, wire.Usage{Start: lo, End: hi})
 			}
 			for _, chunk := range l.Chunks {
 				check(chunk.Surface, chunk.Meaning, chunk.Start)
@@ -88,8 +94,15 @@ func TestProductionExampleMatchesLanguage(t *testing.T) {
 			if len(l.Uses) < 2 || !nested {
 				t.Fatal("missing independent word lookups inside phrases", l)
 			}
-			if (lang == "ja") != (l.Reading != "") {
+			if l.Reading != "" || (lang == "ja") != (l.Annotated != "") {
 				t.Fatal(lang, shape)
+			}
+			if lang == "ja" {
+				want := []string{"かえりにえきまでむかえにきてくれない？", "いいよ。でるときにれんらくするね。"}
+				line := wire.Line{Text: l.Text, Uses: cards}
+				if err := lesson.Align(&line, l.Annotated); err != nil || line.Reading != want[i] {
+					t.Fatal(l.Annotated, line.Reading, err)
+				}
 			}
 		}
 	}

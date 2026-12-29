@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 
 // Never use SDK credentials or send test data outside the local suite.
 assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST, "127.0.0.1:9099");
@@ -91,31 +92,43 @@ test("generation settings use the same immutable owner-only event envelope", asy
     await check(403, owner, path, undefined, "DELETE");
 });
 
-test("practice updates are limited to one forward ACK", async () => {
-    const owner = await signIn("study-owner");
-    const other = await signIn("stranger");
-    const path = "study-owner/practices/" + randomUUID();
-    await check(403, owner, path, pending);
-    await check(200, "owner", path, pending); // emulator admin, like the Go SDK
-    await check(200, owner, "study-owner/practices");
-    await check(403, other, "study-owner/practices");
-    await check(403, undefined, path);
-    await check(403, other, path, ack);
-    await check(403, owner, path, { ...ack, version: { doubleValue: 1 } });
-    await check(403, owner, path, { ...ack, payload: { stringValue: "changed" } });
-    await check(403, owner, path, { ...ack, unknown: { integerValue: "0" } });
-    await check(200, owner, path, ack);
-    await check(403, owner, path, ack);
-    await check(403, owner, path, pending);
-    await check(403, owner, path, undefined, "DELETE");
-});
+for (const [version, file] of [[1, "practice.json"], [2, "practice-ja-v2.json"]]) {
+    test(`v${version} practice updates are limited to one forward ACK`, async () => {
+        const owner = await signIn("study-owner");
+        const other = await signIn("stranger");
+        const payload = await readFile(new URL("../contracts/" + file, import.meta.url), "utf8");
+        const path = "study-owner/practices/" + JSON.parse(payload).id;
+        const fields = {
+            version: { integerValue: String(version) },
+            payload: { stringValue: payload },
+            acked: pending.acked,
+        };
+        const confirmed = { ...fields, acked: ack.acked };
+        await check(403, owner, path, fields);
+        await check(200, "owner", path, fields); // emulator admin, like the Go SDK
+        await check(200, owner, "study-owner/practices");
+        await check(403, other, "study-owner/practices");
+        await check(403, undefined, path);
+        await check(403, undefined, path, confirmed);
+        await check(403, other, path, confirmed);
+        await check(403, owner, path, { ...confirmed, version: { doubleValue: version } });
+        await check(403, owner, path, { ...confirmed, version: { integerValue: version === 1 ? "2" : "1" } });
+        await check(403, owner, path, { ...confirmed, payload: { stringValue: "changed" } });
+        await check(403, owner, path, { ...confirmed, unknown: { integerValue: "0" } });
+        await check(200, owner, path, confirmed);
+        await check(403, owner, path, confirmed);
+        await check(403, owner, path, fields);
+        await check(403, owner, path, undefined, "DELETE");
+    });
+}
 
 test("unknown or malformed practice envelopes cannot be acknowledged", async () => {
     const owner = await signIn("study-owner");
     for (const invalid of [
-        { ...pending, version: { integerValue: "2" } },
+        { ...pending, version: { integerValue: "3" } },
         { ...pending, version: { doubleValue: 1 } },
         { ...pending, payload: { stringValue: "" } },
+        { ...pending, extra: { stringValue: "field" } },
     ]) {
         const path = "study-owner/practices/" + randomUUID();
         await check(200, "owner", path, invalid);

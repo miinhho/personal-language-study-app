@@ -21,31 +21,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.miinhho.study.ui.WordExample
-import io.github.miinhho.study.model.Line
-import io.github.miinhho.study.model.Source
-import io.github.miinhho.study.model.Word
 import io.github.miinhho.study.model.isManual
 import io.github.miinhho.study.ui.BaseForm
+import io.github.miinhho.study.ui.WordExample
 
 @Composable
 internal fun ReviewPrompt(
-    word: Word,
-    revealed: Boolean,
-    line: Line?,
-    learnerExample: Source?,
+    card: ReviewUiState.Card,
     reveal: () -> Unit,
     open: (String, Int) -> Unit,
     modifier: Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val flip = if (revealed) Modifier else Modifier.clickable(
+    val word = card.word
+    val answer = card.answer
+    val flip = if (answer != null) Modifier else Modifier.clickable(
         role = Role.Button, onClickLabel = "정답 보기", onClick = reveal,
     )
     Column(
@@ -55,17 +49,10 @@ internal fun ReviewPrompt(
         verticalArrangement = Arrangement.Center,
     ) {
         val source = word.original
-        Text(
-            source?.usage?.surface ?: word.lemma,
-            style = TextStyle(
-                localeList = LocaleList(word.lang),
-                fontSize = 34.sp,
-                lineHeight = 51.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-            ),
-        )
-        if (revealed) {
+        ReviewExpression(word.lang, source?.usage?.surface ?: word.lemma, card.ruby, answer != null)
+        if (answer != null) {
+            val line = answer.line
+            val learnerExample = answer.learnerExample
             if (!word.isManual) {
                 val showBase = source != null && source.usage.surface != word.lemma
                 Text(

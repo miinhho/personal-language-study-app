@@ -8,9 +8,12 @@ import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Memory
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Progress
+import io.github.miinhho.study.model.Ruby
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Word
+import io.github.miinhho.study.model.hasRubyBase
 import io.github.miinhho.study.model.learnerExample
+import io.github.miinhho.study.model.rubyFor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -28,6 +31,7 @@ internal sealed interface ReviewUiState {
         val word: Word,
         val completed: Int,
         val total: Int,
+        val ruby: List<Ruby>,
         val answer: ReviewAnswer? = null,
     ) : ReviewUiState
 }
@@ -58,6 +62,13 @@ private fun intervals(word: Word, now: Long): List<String> {
 
 private data class Turn(val wordId: String?, val completed: Int, val total: Int)
 
+private suspend fun Word.promptRuby(practiceById: suspend (String) -> Practice?): List<Ruby> {
+    val source = original ?: return emptyList()
+    if (lang != "ja" || !source.usage.surface.hasRubyBase()) return emptyList()
+    val practice = practiceById(source.practiceId) ?: return emptyList()
+    return practice.lines.getOrNull(source.line)?.rubyFor(source.usage).orEmpty()
+}
+
 internal class ReviewSession(
     private val folderId: String?,
     private val saved: SavedStateHandle,
@@ -73,6 +84,7 @@ internal class ReviewSession(
     fun observe(
         summaries: Flow<List<WordSummary>>,
         wordById: (String) -> Flow<Word?>,
+        practiceById: suspend (String) -> Practice?,
         folders: Flow<List<Folder>>,
         examples: Flow<ReviewExamples>,
         clock: Flow<Long>,
@@ -97,8 +109,11 @@ internal class ReviewSession(
             if (id == null) {
                 reduceMotion.map { ReviewUiState.Complete(turn.completed, it) }
             } else {
-                combine(wordById(id).filterNotNull(), revealed) { word, shown ->
-                    ReviewUiState.Card(word, turn.completed, turn.total) to (shown == word.id)
+                val prompt = wordById(id).filterNotNull().map { word ->
+                    ReviewUiState.Card(word, turn.completed, turn.total, word.promptRuby(practiceById))
+                }
+                combine(prompt, revealed) { front, shown ->
+                    front to (shown == front.word.id)
                 }.flatMapLatest { (front, shown) ->
                     if (!shown) flowOf(front)
                     else examples.flatMapLatest { it.answer(front.word, clock) }.map { front.copy(answer = it) }

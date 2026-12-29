@@ -13,9 +13,9 @@ import (
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
-// These are prompts to check a particular occurrence, never automatic
-// translations. A morphological base form alone does not establish a sense.
-type missingWord struct {
+// WordHint suggests an occurrence to check. A morphological base form
+// alone does not establish a sense.
+type WordHint struct {
 	Line    int    `json:"line"`
 	Start   int    `json:"start"`
 	Surface string `json:"surface"`
@@ -27,8 +27,8 @@ var japanese = sync.OnceValues(func() (*tokenizer.Tokenizer, error) {
 })
 var englishWord = regexp.MustCompile(`[\p{Latin}]+(?:['’][\p{Latin}]+)*`)
 
-func missingWords(ctx context.Context, db *sql.DB, lang string, lines []wire.Line) ([]missingWord, error) {
-	var missing []missingWord
+func missingWords(ctx context.Context, db *sql.DB, lang string, lines []wire.Line) ([]WordHint, error) {
+	var missing []WordHint
 	for i, l := range lines {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -59,16 +59,36 @@ func missingWords(ctx context.Context, db *sql.DB, lang string, lines []wire.Lin
 			if err != nil {
 				return nil, err
 			}
+			// A selectable word must end at both a token boundary and a
+			// reading boundary. Do not suggest fragments of one ruby group.
+			start, ruby := -1, 0
+			content := false
 			for _, tok := range t.Tokenize(l.Text) {
+				if start < 0 {
+					start = tok.Position
+				}
 				pos := tok.POS()
-				if len(pos) == 0 || covered(tok.Position, tok.Position+len(tok.Surface)) {
+				if len(pos) != 0 {
+					switch pos[0] {
+					case "名詞", "動詞", "形容詞", "副詞":
+						content = true
+					}
+				}
+				end := tok.Position + len(tok.Surface)
+				for ruby < len(l.Ruby) && l.Ruby[ruby].End <= offsets[end] {
+					ruby++
+				}
+				if ruby < len(l.Ruby) && l.Ruby[ruby].Start < offsets[end] {
 					continue
 				}
-				switch pos[0] {
-				case "名詞", "動詞", "形容詞", "副詞":
-					base, _ := tok.BaseForm()
-					missing = append(missing, missingWord{i + 1, offsets[tok.Position], tok.Surface, base})
+				if content && !covered(start, end) {
+					var base string
+					if start == tok.Position {
+						base, _ = tok.BaseForm()
+					}
+					missing = append(missing, WordHint{i + 1, offsets[start], l.Text[start:end], base})
 				}
+				start, content = -1, false
 			}
 			continue
 		}
@@ -91,7 +111,7 @@ func missingWords(ctx context.Context, db *sql.DB, lang string, lines []wire.Lin
 					break
 				}
 			}
-			missing = append(missing, missingWord{i + 1, offsets[m[0]], surface, lemma})
+			missing = append(missing, WordHint{i + 1, offsets[m[0]], surface, lemma})
 		}
 	}
 	return missing, nil

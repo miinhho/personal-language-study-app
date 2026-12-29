@@ -66,6 +66,16 @@ func sortUses(usages []wire.Usage) {
 }
 
 func (c Draft) Practice(ctx context.Context, lex *sql.DB, lang, id string, createdAt int64, category string) (wire.Practice, error) {
+	return c.practice(ctx, lex, lang, id, createdAt, category, false)
+}
+
+// ExistingPractice keeps v1 content intact for enrichment and approved checkpoints.
+// Newly written or corrected Japanese manuscripts always use Practice.
+func (c Draft) ExistingPractice(ctx context.Context, lex *sql.DB, lang, id string, createdAt int64, category string) (wire.Practice, error) {
+	return c.practice(ctx, lex, lang, id, createdAt, category, true)
+}
+
+func (c Draft) practice(ctx context.Context, lex *sql.DB, lang, id string, createdAt int64, category string, legacy bool) (wire.Practice, error) {
 	p := wire.Practice{ID: id, Lang: lang, Tags: c.Tags, Title: c.Title, Category: c.Category, Situation: c.Situation, CreatedAt: createdAt}
 	if lang != "en" && lang != "ja" {
 		return p, Invalid("lang", "expected en or ja")
@@ -92,28 +102,20 @@ func (c Draft) Practice(ctx context.Context, lex *sql.DB, lang, id string, creat
 	}
 	var learnerUse, learnerChunk bool
 	for i, l := range c.Lines {
-		path := fmt.Sprintf("lines[%d]", i)
+		path := fmt.Sprintf("line %d", i+1)
 		if !Korean(l.Translation) {
 			issues = append(issues, Invalid(path+".translation", "provide a Korean translation"))
-		}
-		if (lang == "ja" && !Kana(l.Reading)) || (lang == "en" && l.Reading != "") {
-			issues = append(issues, Invalid(path+".reading", "provide a kana reading for Japanese and no reading for English"))
-		} else if lang == "ja" {
-			if err := CheckReading(ctx, lex, path+".reading", l.Text, l.Reading); err != nil {
-				var defect *Defect
-				if !errors.As(err, &defect) {
-					return wire.Practice{}, err
-				}
-				issues = append(issues, err)
-			}
 		}
 		learnerUse = learnerUse || l.Mine && len(l.Uses) > 0
 		learnerChunk = learnerChunk || l.Mine && len(l.Chunks) > 0
 		if strings.TrimSpace(l.Text) == "" || !utf8.ValidString(l.Text) {
 			issues = append(issues, Invalid(path+".text", "provide the original utterance"))
+			p.Lines = append(p.Lines, wire.Line{})
 			continue
 		}
 		line := wire.Line{Mine: l.Mine, Text: l.Text, Translation: l.Translation, Reading: l.Reading, Uses: []wire.Usage{}}
+		type span struct{ start, end int }
+		seen := make(map[span]string)
 		for j, u := range l.Uses {
 			up := fmt.Sprintf("%s.uses[%d]", path, j)
 			start, end, err := CardRange(lang, l.Text, u.Surface, u.Start)
@@ -121,6 +123,8 @@ func (c Draft) Practice(ctx context.Context, lex *sql.DB, lang, id string, creat
 				issues = append(issues, quoteError(up, l.Text, u.Surface, err))
 				continue
 			}
+			// Report a duplicate quote even if the dictionary link also needs repair.
+			seen[span{start, end}] = up
 			use := wire.Usage{Start: start, End: end, Surface: u.Surface, Lemma: u.Lemma, Sense: u.Sense, Meaning: u.Meaning}
 			if err := CheckDictionary(ctx, lex, lang, up, use); err != nil {
 				var defect *Defect
@@ -133,13 +137,10 @@ func (c Draft) Practice(ctx context.Context, lex *sql.DB, lang, id string, creat
 			line.Uses = append(line.Uses, use)
 		}
 		sortUses(line.Uses)
-		type span struct{ start, end int }
-		seen := make(map[span]bool)
 		for j, u := range line.Uses {
 			if j > 0 && u.Start < line.Uses[j-1].End {
 				issues = append(issues, Invalid(path+".uses", "%q overlaps %q. Choose one dictionary entry for the same text", u.Surface, line.Uses[j-1].Surface))
 			}
-			seen[span{u.Start, u.End}] = true
 		}
 		if len(l.Chunks) > 8 {
 			issues = append(issues, Invalid(path+".chunks", "keep at most eight distinct phrases"))
@@ -149,27 +150,35 @@ func (c Draft) Practice(ctx context.Context, lex *sql.DB, lang, id string, creat
 			if !Korean(chunk.Meaning) {
 				issues = append(issues, Invalid(cp+".meaning", "provide a Korean contextual meaning"))
 			}
-			start, end, quoted, err := phraseRange(lang, l.Text, chunk.Surface, chunk.Start)
+			start, end, quoted, err := PhraseRange(lang, l.Text, chunk.Surface, chunk.Start)
 			if err != nil {
 				issues = append(issues, quoteError(cp, l.Text, chunk.Surface, err))
 				continue
 			}
-			if seen[span{start, end}] {
-				issues = append(issues, Invalid(cp+".surface", "%q duplicates another card. Choose a different complete phrase from %q", quoted, l.Text))
+			if other := seen[span{start, end}]; other != "" {
+				issues = append(issues, Invalid(cp+".surface", "%q duplicates %s. Keep one card for this exact range. Preserve a correct existing card over an unsupported addition", quoted, other))
 				continue
 			}
-			seen[span{start, end}] = true
+			seen[span{start, end}] = cp
 			line.Chunks = append(line.Chunks, wire.Usage{Start: start, End: end, Surface: quoted, Lemma: quoted,
 				Sense: wire.ChunkSense(id, i, start, end), Meaning: chunk.Meaning})
 		}
 		sortUses(line.Chunks)
+		if err := l.resolveReading(ctx, lex, lang, path, legacy, &line); err != nil {
+			var defect *Defect
+			if !errors.As(err, &defect) {
+				return wire.Practice{}, err
+			}
+			issues = append(issues, err)
+		}
 		p.Lines = append(p.Lines, line)
 	}
 	if !learnerUse || !learnerChunk {
 		issues = append(issues, Invalid("lines", "include at least one dictionary use and one contextual chunk on learner turns"))
 	}
 	if len(issues) != 0 {
-		return wire.Practice{}, errors.Join(issues...)
+		// Keep the resolved evidence for the editor. An error always blocks publication.
+		return p, errors.Join(issues...)
 	}
 	if err := p.Validate(); err != nil {
 		return p, &Defect{Path: "practice", Err: err}

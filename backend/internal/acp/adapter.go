@@ -14,12 +14,13 @@ import (
 	"github.com/ironpark/acp-go/acp1"
 )
 
-// Adapter holds launch configuration only. Every Generate starts a new
-// process and ephemeral workspace, including revisions and independent reviews.
+// Every Generate starts a new process and ephemeral workspace. ReviewInput
+// contains only the draft context for this call's read-only review tool.
 type Adapter struct {
-	Command []string
-	Lexicon string
-	Model   string
+	Command     []string
+	Lexicon     string
+	Model       string
+	ReviewInput []byte
 }
 
 // adapterEnv keeps the runtime and login locations needed by the adapter.
@@ -73,6 +74,18 @@ func (a Adapter) Generate(ctx context.Context, prompt string) (string, error) {
 		return "", err
 	}
 	defer os.RemoveAll(dir)
+	dir, err = filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	toolArgs := []string{"tools", "-lexicon", path}
+	if len(a.ReviewInput) > 0 {
+		input := filepath.Join(dir, "review.json")
+		if err := os.WriteFile(input, a.ReviewInput, 0600); err != nil {
+			return "", fmt.Errorf("prepare review input: %w", err)
+		}
+		toolArgs = append(toolArgs, "-review-input", input)
+	}
 
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
@@ -85,7 +98,7 @@ func (a Adapter) Generate(ctx context.Context, prompt string) (string, error) {
 	}
 	defer agent.Close()
 
-	session, err := a.newSession(ctx, agent, dir, executable, path)
+	session, err := a.newSession(ctx, agent, dir, executable, toolArgs)
 	if err != nil {
 		return "", err
 	}
