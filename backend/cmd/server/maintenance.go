@@ -53,36 +53,40 @@ func runDaily(ctx context.Context, db *sql.DB, lexicon, lang string, source gene
 		now = source.Now
 	}
 	day := now().Format(time.DateOnly)
+	return day, runDailyForDay(ctx, db, lexicon, lang, source, day)
+}
+
+func runDailyForDay(ctx context.Context, db *sql.DB, lexicon, lang string, source generator.Publisher, day string) error {
 	if err := publication.GenerationReady(ctx, db, day); err != nil {
-		return day, err
+		return err
 	}
 	err := publishDay(ctx, db, lexicon, lang, source, day)
 	if ctx.Err() != nil {
-		return day, ctx.Err()
+		return ctx.Err()
 	}
 	// Running out of capacity, crossing midnight or exhausting a call budget
 	// cannot turn an incomplete publication target into a successful command.
 	plan, readErr := publication.DailyPlan(ctx, db, lang, day)
 	if readErr != nil {
-		return day, errors.Join(err, readErr)
+		return errors.Join(err, readErr)
 	}
 	if plan == nil {
 		if err != nil {
-			return day, err
+			return err
 		}
-		return day, fmt.Errorf("%s %s: %w: no plan", day, lang, errIncomplete)
+		return fmt.Errorf("%s %s: %w: no plan", day, lang, errIncomplete)
 	}
 	if plan.Published == len(plan.Assignments) {
-		return day, err
+		return err
 	}
 	if err == nil {
 		err = errIncomplete
 	}
 	progress, readErr := dailyProgress(ctx, db, lang, plan, source.DailyCalls)
 	if readErr != nil {
-		return day, errors.Join(err, readErr)
+		return errors.Join(err, readErr)
 	}
-	return day, fmt.Errorf("%s: %w", progress, err)
+	return fmt.Errorf("%s: %w", progress, err)
 }
 
 // Completed days, paused settings and full unread stock need no dictionary

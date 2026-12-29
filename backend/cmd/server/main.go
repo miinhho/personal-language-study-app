@@ -38,7 +38,7 @@ func lessonAdapter(command []string, lexicon string) acp.Adapter {
 	return acp.Adapter{Command: command, Lexicon: lexicon, Model: "gpt-6-luna"}
 }
 
-func run(ctx context.Context, args []string) error {
+func run(ctx context.Context, args []string) (result error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return err
@@ -63,6 +63,8 @@ func run(ctx context.Context, args []string) error {
 	sync := flags.Bool("sync", false, "reconcile Firestore once")
 	redeliver := flags.Bool("redeliver-unread", false, "requeue acknowledged unread practices once; stop the PC service first and specify -db, -project and -owner")
 	serve := flags.Bool("serve", false, "listen for events and retry outgoing deliveries")
+	service := flags.Bool("run", false, "sync and back up an existing database. Add -- and an ACP command for daily English and Japanese lessons")
+	stop := flags.Bool("stop", false, "request a graceful shutdown of the service for -db")
 	lang := flags.String("lang", "en", "en or ja for lookup or generation")
 	lemma := flags.String("lookup", "", "search the dictionary for a lemma")
 	related := flags.String("related", "", "list related expressions by sense ID")
@@ -77,21 +79,35 @@ func run(ctx context.Context, args []string) error {
 		return err
 	}
 	actions := 0
-	for _, selected := range []bool{tools, *check, *resume, *qualityStats, *backup != "", *restore != "", *serve, *sync, *redeliver, *lemma != "", *related != "", *file != "", *daily, *maintain} {
+	for _, selected := range []bool{tools, *check, *resume, *qualityStats, *backup != "", *restore != "", *serve, *service, *stop, *sync, *redeliver, *lemma != "", *related != "", *file != "", *daily, *maintain} {
 		if selected {
 			actions++
 		}
 	}
 	if actions != 1 || *path == "" || (*lang != "en" && *lang != "ja") ||
-		((*daily || *maintain) && flags.NArg() == 0) || (flags.NArg() > 0 && !*daily && !*maintain && *file == "") {
+		((*daily || *maintain) && flags.NArg() == 0) || (flags.NArg() > 0 && !*daily && !*maintain && !*service && *file == "") {
 		flags.Usage()
-		return errors.New("select exactly one operation, with an adapter command only for -daily, -maintain or -import")
+		return errors.New("select exactly one operation, with an adapter command only for -daily, -maintain, -run or -import")
 	}
 	if *cue != "" && *lemma == "" {
 		return errors.New("-cue requires -lookup")
 	}
 	explicit := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
+	if *service {
+		if !explicit["db"] || !explicit["project"] || !explicit["owner"] || strings.TrimSpace(*project) == "" || strings.TrimSpace(*owner) == "" {
+			return errors.New("-run requires explicit -db, -project and -owner")
+		}
+		if explicit["lang"] {
+			return errors.New("-run manages both languages. Omit -lang")
+		}
+		if flags.NArg() > 0 && args[len(args)-flags.NArg()-1] != "--" {
+			return errors.New("-run requires -- before the ACP command")
+		}
+	}
+	if *stop && !explicit["db"] {
+		return errors.New("-stop requires explicit -db")
+	}
 	if *enrich && (*file == "" || !explicit["db"] || flags.NArg() == 0) {
 		return errors.New("-enrich requires -import, explicit -db and an ACP command")
 	}
@@ -113,13 +129,19 @@ func run(ctx context.Context, args []string) error {
 	if *redeliver && (!explicit["db"] || !explicit["project"] || !explicit["owner"] || strings.TrimSpace(*owner) == "") {
 		return errors.New("-redeliver-unread requires explicit -db, -project and -owner; stop the PC service first")
 	}
-	if *redeliver || *resume {
+	if *stop {
+		return stopService(ctx, *path)
+	}
+	if *redeliver || *resume || *service {
 		info, err := os.Stat(*path)
 		if err != nil {
-			return fmt.Errorf("existing -db required for recovery: %w", err)
+			return fmt.Errorf("existing -db required: %w", err)
 		}
 		if !info.Mode().IsRegular() {
 			return errors.New("-db must be an existing SQLite file")
+		}
+		if *service && info.Size() == 0 {
+			return errors.New("-run requires an initialized study database")
 		}
 	}
 	if (*sync || *serve) && strings.HasPrefix(*project, "demo-") && !explicit["db"] {
@@ -164,6 +186,28 @@ func run(ctx context.Context, args []string) error {
 			return json.NewEncoder(os.Stdout).Encode(senses)
 		}
 	}
+	if *service {
+		serviceCtx, closeService, err := startService(ctx, *path)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			if result != nil && !errors.Is(result, context.Canceled) {
+				slog.Error("study service stopped", "error", result)
+				result = errors.New("study service stopped; check the service log")
+			}
+			closeService()
+		}()
+		ctx = serviceCtx
+	} else if !*check && !*qualityStats {
+		// Manual sync and generation can run together, but neither may
+		// bypass the integrated service's fresh-settings requirement.
+		lock, err := lockDatabase(*path, false)
+		if err != nil {
+			return err
+		}
+		defer lock.Close()
+	}
 	db, err := database.Open(ctx, *path)
 	if err != nil {
 		return err
@@ -196,6 +240,8 @@ func run(ctx context.Context, args []string) error {
 		}
 		fmt.Println(status)
 		return nil
+	case *service:
+		return runService(ctx, db, *path, *project, *owner, *lexicon, flags.Args())
 	case *serve:
 		return relay.Run(ctx, db, *project, *owner)
 	case *sync:
