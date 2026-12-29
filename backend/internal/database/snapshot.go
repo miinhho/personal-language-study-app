@@ -137,6 +137,10 @@ func prepareSnapshot(ctx context.Context, path string, restore bool) error {
 			return err
 		}
 	}
+	return checkSnapshot(ctx, db)
+}
+
+func checkSnapshot(ctx context.Context, db *sql.DB) error {
 	var result string
 	if err := db.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&result); err != nil {
 		return err
@@ -145,7 +149,7 @@ func prepareSnapshot(ctx context.Context, path string, restore bool) error {
 		return fmt.Errorf("SQLite integrity check: %s", result)
 	}
 	var table string
-	err = db.QueryRowContext(ctx, "SELECT \"table\" FROM pragma_foreign_key_check LIMIT 1").Scan(&table)
+	err := db.QueryRowContext(ctx, "SELECT \"table\" FROM pragma_foreign_key_check LIMIT 1").Scan(&table)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
