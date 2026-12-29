@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -225,7 +226,8 @@ class NavigationTest {
                 ui.onNodeWithContentDescription("뒤로").performClick()
                 awaitText("이어서 · 일상")
                 ui.onNodeWithText("외출 11").assertIsDisplayed()
-                ui.onNodeWithContentDescription("할 실습 12").assertExists()
+                ui.onAllNodes(hasScrollToIndexAction())[0].performScrollToNode(hasContentDescription("할 실습 12"))
+                ui.onNodeWithContentDescription("할 실습 12").assertIsDisplayed()
                 assertEquals(reads.toString(), 1, reads.count { it.contains("FROM progress p JOIN") })
             }
         }

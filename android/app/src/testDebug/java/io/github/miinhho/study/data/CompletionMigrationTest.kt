@@ -33,7 +33,7 @@ class CompletionMigrationTest {
         val opening = File("../../contracts/event.json").readText()
         val opened = Json.decodeFromString<Event>(opening)
         val expected = Json.decodeFromString<Event>(File("../../contracts/completion.json").readText())
-        migration.createDatabase("study.db", 1).use { old ->
+        migration.createDatabase(RuntimeEnvironment.getApplication().getDatabasePath("study.db").absolutePath, 1).use { old ->
             old.execSQL(
                 "INSERT INTO practices (id, lang, createdAt, payload) VALUES (?, ?, ?, ?)",
                 arrayOf<Any>(practice.id, practice.lang, practice.createdAt, payload),
