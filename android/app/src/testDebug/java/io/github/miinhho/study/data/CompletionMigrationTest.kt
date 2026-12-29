@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -64,9 +66,11 @@ class CompletionMigrationTest {
         try {
             val repository = StudyRepository(restarted)
             val sent = repository.pending().single { it.kind == "completion" }
+            assertTrue(requireNotNull(sent.stream).matches(Regex("[a-f0-9]{32}")))
             assertEquals(
                 expected.copy(
                     id = sent.id, at = sent.at, day = sent.day,
+                    stream = sent.stream, sequence = 1L,
                     progress = requireNotNull(expected.progress).copy(completedAt = sent.at),
                 ),
                 sent,
@@ -80,6 +84,34 @@ class CompletionMigrationTest {
             assertEquals(sent.day, PracticeHistory(mapOf(practice.id to progress), history, otherZone).lastDay(practice))
         } finally {
             restarted.close()
+        }
+    }
+
+    @Test
+    fun upgradingV2KeepsCompletedProgressAndRejectsAReplacement() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val payload = File("../../contracts/practice.json").readText()
+        val practice = Json.decodeFromString<Practice>(payload)
+        val progress = requireNotNull(Json.decodeFromString<Event>(File("../../contracts/completion.json").readText()).progress)
+        migration.createDatabase(context.getDatabasePath("study.db").absolutePath, 2).use { old ->
+            old.execSQL(
+                "INSERT INTO practices (id, lang, createdAt, payload) VALUES (?, ?, ?, ?)",
+                arrayOf<Any>(practice.id, practice.lang, practice.createdAt, payload),
+            )
+            old.execSQL(
+                "INSERT INTO progress (practiceId, firstAt, lastAt, line, offset, completedAt) VALUES (?, ?, ?, 0, 0, ?)",
+                arrayOf<Any?>(practice.id, progress.firstAt, progress.lastAt, progress.completedAt),
+            )
+        }
+        val upgraded = DatabaseModule.database(context)
+        try {
+            val repository = StudyRepository(upgraded)
+            assertFalse(repository.requestRestore())
+            assertEquals(progress, repository.queries.progressForPractice(practice.lang, practice.id).first())
+            repository.setCompleted(practice.id, false)
+            assertEquals(1L, repository.pending().single().sequence)
+        } finally {
+            upgraded.close()
         }
     }
 }

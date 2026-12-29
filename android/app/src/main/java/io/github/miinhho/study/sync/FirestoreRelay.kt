@@ -11,6 +11,7 @@ internal class FirestoreRelay(
     uid: String,
 ) : Relay {
     private val user = db.collection("users").document(uid)
+    val restores = FirestoreRestore(db, user)
     private val practices = user.collection("practices")
     private val events = user.collection("events")
 

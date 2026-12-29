@@ -90,6 +90,22 @@ internal data class EventRow(
     val payload: String,
 )
 
+// Only local writes advance this cursor. A restored installation starts a
+// separate stream even if the previous phone still has undelivered writes.
+@Entity(tableName = "event_cursor")
+internal data class StreamCursor(
+    val stream: String,
+    val sequence: Long,
+    @PrimaryKey val singleton: Int = 1,
+)
+
+@Entity(tableName = "restore_request")
+internal data class RestoreState(
+    val id: String,
+    val status: String,
+    @PrimaryKey val singleton: Int = 1,
+)
+
 @Entity(
     tableName = "outbox",
     foreignKeys = [ForeignKey(EventRow::class, ["id"], ["id"], onDelete = CASCADE)],

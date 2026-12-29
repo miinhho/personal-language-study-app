@@ -9,11 +9,17 @@ import io.github.miinhho.study.sync.Sync
 
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     companion object {
+        const val RESTORE_POLL = "restore-poll"
         const val ONLY_NEW = "only-new-events"
     }
 
     override suspend fun doWork(): Result =
-        if (Sync.run(applicationContext as StudyApplication, inputData.getBoolean(ONLY_NEW, false))) {
+        if (Sync.run(
+                applicationContext as StudyApplication,
+                onlyNew = inputData.getBoolean(ONLY_NEW, false),
+                poll = inputData.getBoolean(RESTORE_POLL, false),
+            )
+        ) {
             Result.success()
         } else {
             Result.retry()

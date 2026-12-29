@@ -46,6 +46,14 @@ internal data class CollectedWord(
 
 internal data class FolderSummary(val id: String, val name: String, val count: Int)
 
+private const val EMPTY_LEARNER = """
+    SELECT NOT EXISTS(SELECT 1 FROM events)
+       AND NOT EXISTS(SELECT 1 FROM progress)
+       AND NOT EXISTS(SELECT 1 FROM words)
+       AND NOT EXISTS(SELECT 1 FROM folders)
+       AND NOT EXISTS(SELECT 1 FROM generation_settings)
+"""
+
 internal data class FolderWithWords(
     @Embedded val folder: FolderRow,
     @Relation(
@@ -256,6 +264,36 @@ internal interface StudyDao {
 
     @Query("SELECT IFNULL(MAX(rowid), 0) FROM events")
     fun latestEventRow(): Flow<Long>
+
+    @Query("SELECT * FROM event_cursor WHERE singleton = 1")
+    suspend fun lastCursor(): StreamCursor?
+
+    @Upsert
+    suspend fun save(row: StreamCursor)
+
+    @Query(EMPTY_LEARNER)
+    suspend fun emptyLearner(): Boolean
+
+    @Query(EMPTY_LEARNER)
+    fun watchEmptyLearner(): Flow<Boolean>
+
+    @Query("SELECT * FROM restore_request WHERE singleton = 1")
+    fun watchRestore(): Flow<RestoreState?>
+
+    @Query("SELECT * FROM restore_request WHERE singleton = 1")
+    suspend fun restoreRequest(): RestoreState?
+
+    @Upsert
+    suspend fun save(row: RestoreState)
+
+    @Query("UPDATE restore_request SET status='cancelled' WHERE status='requested'")
+    suspend fun cancelRestore()
+
+    @Query("DELETE FROM restore_request WHERE id = :id AND status='cancelled'")
+    suspend fun forgetCancelled(id: String)
+
+    @Query("SELECT * FROM words WHERE id = :id")
+    suspend fun restoredWord(id: String): WordRow?
 
     @Query(
         """

@@ -89,6 +89,8 @@ data class Event(
     val algorithm: String? = null,
     val parameters: String? = null,
     val generation: GenerationSettings? = null,
+    val stream: String? = null,
+    val sequence: Long? = null,
 )
 
 @Serializable

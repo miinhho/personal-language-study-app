@@ -62,7 +62,7 @@ internal suspend fun observeSyncChanges(repository: StudyRepository, schedule: s
 
 internal enum class SyncPhase {
     DISABLED, CONFIG_ERROR, SIGN_IN, SIGNING_IN, NO_ACCOUNT, LOGIN_FAILED,
-    QUEUED, SYNCING, INVALID, WAITING_FOR_PC, SENT, SYNCED,
+    QUEUED, SYNCING, INVALID, RESTORE_APPLYING, RESTORE_INCOMPLETE, WAITING_FOR_PC, SENT, SYNCED,
     READ_FAILED, TIMEOUT, WRONG_TARGET, OVERSIZED, DENIED, RETRY,
 }
 
@@ -74,7 +74,7 @@ internal class SyncStatus(private val reporter: Diagnostics = diagnostics) {
 
     @Synchronized
     fun queued() {
-        if (current.value.phase != SyncPhase.SYNCING) show(SyncPhase.QUEUED)
+        if (current.value.phase !in setOf(SyncPhase.SYNCING, SyncPhase.RESTORE_APPLYING)) show(SyncPhase.QUEUED)
     }
 
     // Scheduling and transient failures can change the activity while an
@@ -91,6 +91,10 @@ internal class SyncStatus(private val reporter: Diagnostics = diagnostics) {
             show(SyncPhase.INVALID, fullCheckValid = false)
             return
         }
+        finish(repository, onlyNew)
+    }
+
+    suspend fun finish(repository: StudyRepository, onlyNew: Boolean) {
         val activity = when {
             repository.pending(limit = 1).isNotEmpty() -> SyncPhase.WAITING_FOR_PC
             onlyNew -> SyncPhase.SENT
@@ -166,7 +170,7 @@ object Sync {
 
     private suspend fun connectOnce(activity: Activity) {
         val current = session ?: return
-        if (status.value.phase == SyncPhase.SYNCING) return
+        if (status.value.phase in setOf(SyncPhase.SYNCING, SyncPhase.RESTORE_APPLYING)) return
         if (!BuildConfig.DEBUG && current.access != SyncAccess.OWNER) {
             state.show(SyncPhase.SIGNING_IN)
             try {
@@ -213,8 +217,11 @@ object Sync {
         WorkManager.getInstance(context).enqueueUniqueWork(NOW, policy, request())
     }
 
-    private fun request(onlyNew: Boolean = false) = OneTimeWorkRequestBuilder<SyncWorker>()
-            .setInputData(workDataOf(SyncWorker.ONLY_NEW to onlyNew))
+    internal fun scheduleRestore(context: Context) = schedule(context, ExistingWorkPolicy.REPLACE)
+
+    private fun request(onlyNew: Boolean = false, poll: Boolean = false) = OneTimeWorkRequestBuilder<SyncWorker>()
+            .setInputData(workDataOf(SyncWorker.ONLY_NEW to onlyNew, SyncWorker.RESTORE_POLL to poll))
+            .apply { if (poll) setInitialDelay(30, TimeUnit.SECONDS) }
             .setConstraints(constraints)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .build()
@@ -248,16 +255,48 @@ object Sync {
         }
     }
 
-    internal suspend fun run(app: StudyApplication, onlyNew: Boolean): Boolean = lock.withLock {
+    internal suspend fun run(app: StudyApplication, onlyNew: Boolean, poll: Boolean): Boolean = lock.withLock {
         val current = readySession() ?: return true
-        state.show(SyncPhase.SYNCING)
         try {
             val repository = app.repository.get()
+            val restoring = !onlyNew && repository.restoreRequest()?.status in
+                setOf("requested", "cancelled", "applied", "appliedEmpty")
+            if (poll && !restoring) return true
+            state.show(SyncPhase.SYNCING)
             val completed = withTimeoutOrNull(8 * 60_000L) {
-                state.transfer(repository, current.relay(repository), onlyNew)
+                val relay = current.relay(repository)
+                if (!restoring) {
+                    state.transfer(repository, relay, onlyNew)
+                    return@withTimeoutOrNull true
+                }
+                // A full exchange is still required when a local edit cancelled a restore.
+                val valid = exchange(repository, relay)
+                val result = restore(repository, relay.restores, app.cacheDir) { state.show(SyncPhase.RESTORE_APPLYING) }
+                when (result) {
+                    RestoreResult.COMPLETE -> {
+                        if (valid) state.finish(repository, onlyNew = false)
+                        else state.show(SyncPhase.INVALID, fullCheckValid = false)
+                        true
+                    }
+                    RestoreResult.WAITING, RestoreResult.INCOMPLETE -> {
+                        state.show(if (result == RestoreResult.INCOMPLETE) SyncPhase.RESTORE_INCOMPLETE else SyncPhase.WAITING_FOR_PC)
+                        // A sleeping PC must not put app starts or FCM wakeups into backoff.
+                        if (!poll) {
+                            WorkManager.getInstance(app).enqueueUniqueWork(
+                                SyncWorker.RESTORE_POLL, ExistingWorkPolicy.KEEP, request(poll = true),
+                            )
+                        }
+                        !poll
+                    }
+                    RestoreResult.INVALID -> {
+                        diagnostics.report(Incident.INVALID_DELIVERY)
+                        state.show(SyncPhase.INVALID, fullCheckValid = false)
+                        true
+                    }
+                }
             }
             if (completed == null) state.show(SyncPhase.TIMEOUT)
-            completed != null
+            completed == true
         } catch (error: CancellationException) {
             state.show(SyncPhase.QUEUED)
             throw error

@@ -67,7 +67,8 @@ class SyncTargetTest {
         fun open() = Room.databaseBuilder(context, StudyDatabase::class.java, name).build()
         val old = open()
         StudyRepository(old).changeGeneration("ja") { copy(daily = 0) }
-        old.openHelper.writableDatabase.version = 3
+        val newerVersion = old.openHelper.writableDatabase.version + 1
+        old.openHelper.writableDatabase.version = newerVersion
         old.close()
         val fresh = open()
         try {
@@ -77,7 +78,7 @@ class SyncTargetTest {
         }
         try {
             SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READONLY).use { raw ->
-                assertEquals(3, raw.version)
+                assertEquals(newerVersion, raw.version)
                 raw.rawQuery("SELECT count(*) FROM outbox", null).use { cursor ->
                     assertTrue(cursor.moveToFirst())
                     assertEquals(1, cursor.getInt(0))

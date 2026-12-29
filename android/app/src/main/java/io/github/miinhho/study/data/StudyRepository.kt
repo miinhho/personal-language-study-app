@@ -1,5 +1,6 @@
 package io.github.miinhho.study.data
 
+import android.database.sqlite.SQLiteConstraintException
 import androidx.room.withTransaction
 import io.github.miinhho.study.model.Event
 import io.github.miinhho.study.model.Folder
@@ -13,6 +14,7 @@ import io.github.miinhho.study.model.expressions
 import io.github.miinhho.study.model.validate
 import java.time.Instant
 import java.time.ZoneId
+import java.time.format.DateTimeParseException
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -28,6 +30,57 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
     private val json = Json { encodeDefaults = true }
     private val generationChanges = Mutex()
     internal val queries by lazy { StudyQueries(dao, json) }
+    internal val restoreState: Flow<RestoreState?> = dao.watchRestore().distinctUntilChanged()
+    internal val restoreEligible: Flow<Boolean> = dao.watchEmptyLearner().distinctUntilChanged()
+
+    internal suspend fun requestRestore(): Boolean = db.withTransaction {
+        val previous = dao.restoreRequest()
+        if (!dao.emptyLearner() || (previous != null && previous.status != "empty")) {
+            return@withTransaction false
+        }
+        dao.save(RestoreState(newToken(), "requested"))
+        true
+    }
+
+    internal suspend fun restoreRequest(): RestoreState? = dao.restoreRequest()
+
+    internal suspend fun cancelRestore() = dao.cancelRestore()
+
+    internal suspend fun applyRestore(id: String, records: Sequence<String>) {
+        try {
+            db.withTransaction {
+                val request = requireNotNull(dao.restoreRequest())
+                require(request.id == id)
+                if (request.status != "requested") return@withTransaction
+                if (!dao.emptyLearner()) {
+                    dao.cancelRestore()
+                    return@withTransaction
+                }
+                RestoreReplay(dao, json).apply(records)
+                // Capture this result before any post-restore study action can
+                // change it, even if sending the receipt takes another session.
+                dao.save(request.copy(status = if (dao.emptyLearner()) "appliedEmpty" else "applied"))
+            }
+        } catch (e: SQLiteConstraintException) {
+            // Conflicting identities from independent installations cannot be
+            // merged without deciding whose review history to keep.
+            throw IllegalArgumentException("Conflicting restore records", e)
+        } catch (e: DateTimeParseException) {
+            throw IllegalArgumentException("Invalid activity day", e)
+        }
+    }
+
+    internal suspend fun finishRestore(id: String) {
+        db.withTransaction {
+            val request = dao.restoreRequest() ?: return@withTransaction
+            if (request.id != id) return@withTransaction
+            when (request.status) {
+                "applied" -> dao.save(request.copy(status = "finished"))
+                "appliedEmpty" -> dao.save(request.copy(status = "empty"))
+                "cancelled" -> dao.forgetCancelled(id)
+            }
+        }
+    }
 
     internal fun screenQueries(scope: kotlinx.coroutines.CoroutineScope) =
         StudyQueries(dao, json, ForegroundReads(scope, db.invalidationTracker))
@@ -44,16 +97,7 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
     }
 
     suspend fun receive(practice: Practice) {
-        practice.validate()
-        db.withTransaction {
-            val payload = dao.practice(practice.id)
-            if (payload != null) {
-                require(json.decodeFromString<Practice>(payload) == practice) { "Reused practice ID" }
-                return@withTransaction
-            }
-            // Omit absent optional fields so newly stored v1 lessons stay readable by v1 apps.
-            dao.insert(PracticeRow(practice.id, practice.lang, practice.createdAt, Json.encodeToString(practice)))
-        }
+        db.withTransaction { dao.receivePractice(practice) }
     }
 
     suspend fun pending(limit: Int = 100, after: String = "", onlyNew: Boolean = false): List<Event> {
@@ -77,8 +121,15 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
         return Event(UUID.randomUUID().toString(), lang, kind, at.toEpochMilli(), day.toString())
     }
 
+    private fun newToken() = UUID.randomUUID().toString().replace("-", "")
+
     private suspend fun record(event: Event) {
-        dao.insert(EventRow(event.id, event.lang, event.kind, event.at, json.encodeToString(event)))
+        // Serialize with the user mutation and outbox, independent of device clock or ACK order.
+        val previous = dao.lastCursor()
+        if (previous == null) dao.cancelRestore()
+        val cursor = StreamCursor(previous?.stream ?: newToken(), Math.addExact(previous?.sequence ?: 0L, 1L))
+        dao.save(cursor)
+        dao.storeEvent(event.copy(stream = cursor.stream, sequence = cursor.sequence), json)
         dao.insert(OutboxRow(event.id))
     }
 
@@ -176,20 +227,6 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
         }
     }
 
-    private fun Practice.checkSource(source: Source) {
-        require(source.practiceId == id && source.line in lines.indices)
-        val line = lines[source.line]
-        val usage = source.usage
-        if (usage in line.expressions) return
-        with(usage) {
-            require(sense == "manual:$id:${source.line}:$start:$end")
-            require(start >= 0 && start < end && end <= line.text.length)
-            require(surface.isNotBlank() && line.text.substring(start, end) == surface)
-            require(lemma == surface && meaning == line.translation)
-            require(!surface.first().isLowSurrogate() && !surface.last().isHighSurrogate())
-        }
-    }
-
     suspend fun collect(source: Source): String = db.withTransaction {
         val practice = practice(source.practiceId)
         practice.checkSource(source)
@@ -253,5 +290,34 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
                 parameters = memory.parameters,
             ),
         )
+    }
+}
+
+internal suspend fun StudyDao.receivePractice(practice: Practice) {
+    practice.validate()
+    val payload = this.practice(practice.id)
+    if (payload != null) {
+        require(Json.decodeFromString<Practice>(payload) == practice) { "Reused practice ID" }
+        return
+    }
+    // Omit absent optional fields so newly stored v1 lessons stay readable by v1 apps.
+    insert(PracticeRow(practice.id, practice.lang, practice.createdAt, Json.encodeToString(practice)))
+}
+
+internal suspend fun StudyDao.storeEvent(event: Event, json: Json) {
+    insert(EventRow(event.id, event.lang, event.kind, event.at, json.encodeToString(event)))
+}
+
+internal fun Practice.checkSource(source: Source) {
+    require(source.practiceId == id && source.line in lines.indices)
+    val line = lines[source.line]
+    val usage = source.usage
+    if (usage in line.expressions) return
+    with(usage) {
+        require(sense == "manual:$id:${source.line}:$start:$end")
+        require(start >= 0 && start < end && end <= line.text.length)
+        require(surface.isNotBlank() && line.text.substring(start, end) == surface)
+        require(lemma == surface && meaning == line.translation)
+        require(!surface.first().isLowSurrogate() && !surface.last().isHighSurrogate())
     }
 }
