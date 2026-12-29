@@ -52,6 +52,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -69,6 +71,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
@@ -90,11 +93,53 @@ internal fun ChatContent(
     practice: Practice,
     settings: Settings,
     bookmarked: Boolean,
-    playback: Playback,
+    playback: State<Playback>,
     selected: Source? = null,
     collectionAction: CollectionAction = CollectionAction.Save,
     saving: Boolean = false,
     snackbar: SnackbarHostState = remember { SnackbarHostState() },
+    action: (ChatAction) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    // Only the progress indicator needs the UTF-16 offsets emitted during a sentence.
+    val current by remember(playback) {
+        derivedStateOf { playback.value.run { PlayingLine(line, playing, repeating) } }
+    }
+    Column(Modifier.fillMaxSize().background(colors.background)) {
+        TopBar(practice.title, { action(ChatAction.Back) }) {
+            IconButton({ action(ChatAction.Settings) }) { Icon(Icons.Default.SettingsIcon, "학습 설정") }
+        }
+        BoxWithConstraints(Modifier.weight(1f)) {
+            val sheetLimit = maxHeight * 0.78f
+            Column {
+                // A collection confirmation must not intercept taps on the next line.
+                Column(Modifier.weight(1f)) {
+                    DialogueList(practice, settings, current, selected, Modifier.weight(1f), action)
+                    SnackbarHost(snackbar, Modifier.align(Alignment.CenterHorizontally))
+                }
+                if (selected == null) {
+                    Controls(practice, settings.speed, current, playback, bookmarked, action)
+                } else {
+                    ExpressionSheet(
+                        practice.lang, selected.usage,
+                        remember(practice, selected) { practice.alternatives(selected) },
+                        collectionAction, saving, Modifier.heightIn(max = sheetLimit), action,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private data class PlayingLine(val line: Int, val playing: Boolean, val repeating: Boolean)
+
+@Composable
+private fun DialogueList(
+    practice: Practice,
+    settings: Settings,
+    playback: PlayingLine,
+    selected: Source?,
+    modifier: Modifier,
     action: (ChatAction) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -114,59 +159,37 @@ internal fun ChatContent(
             else list.animateScrollToItem(target, inset)
         }
     }
-    Column(Modifier.fillMaxSize().background(colors.background)) {
-        TopBar(practice.title, { action(ChatAction.Back) }) {
-            IconButton({ action(ChatAction.Settings) }) { Icon(Icons.Default.SettingsIcon, "학습 설정") }
+    LazyColumn(
+        state = list,
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 17.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item(key = "situation", contentType = "situation") {
+            Text(
+                practice.situation,
+                Modifier.fillMaxWidth().padding(bottom = 13.dp),
+                color = colors.onSurfaceVariant,
+                fontSize = 12.sp,
+                lineHeight = 20.sp,
+                textAlign = TextAlign.Center,
+            )
         }
-        BoxWithConstraints(Modifier.weight(1f)) {
-            val sheetLimit = maxHeight * 0.78f
-            Column {
-                // A collection confirmation must not intercept taps on the next line.
-                Column(Modifier.weight(1f)) {
-                    LazyColumn(
-                        state = list,
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                        contentPadding = PaddingValues(horizontal = 17.dp, vertical = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        item(key = "situation", contentType = "situation") {
-                            Text(
-                                practice.situation,
-                                Modifier.fillMaxWidth().padding(bottom = 13.dp),
-                                color = colors.onSurfaceVariant,
-                                fontSize = 12.sp,
-                                lineHeight = 20.sp,
-                                textAlign = TextAlign.Center,
-                            )
-                        }
-                        itemsIndexed(
-                            practice.lines,
-                            // Line numbers are immutable within a practice in the transfer contract.
-                            key = { index, _ -> "${practice.id}:$index" },
-                            contentType = { _, line -> if (line.mine) "mine" else "partner" },
-                        ) { index, line ->
-                            val active = playback.line == index
-                            Bubble(
-                                practice, index, line, settings,
-                                active = active,
-                                speaking = active && playback.playing,
-                                looping = active && playback.repeating,
-                                selected = selected?.takeIf { it.line == index }?.usage,
-                                action = action,
-                            )
-                        }
-                    }
-                    SnackbarHost(snackbar, Modifier.align(Alignment.CenterHorizontally))
-                }
-                if (selected == null) {
-                    Controls(practice, settings.speed, playback, bookmarked, action)
-                } else {
-                    ExpressionSheet(
-                        practice.lang, selected.usage, practice.alternatives(selected),
-                        collectionAction, saving, Modifier.heightIn(max = sheetLimit), action,
-                    )
-                }
-            }
+        itemsIndexed(
+            practice.lines,
+            // Line numbers are immutable within a practice in the transfer contract.
+            key = { index, _ -> "${practice.id}:$index" },
+            contentType = { _, line -> if (line.mine) "mine" else "partner" },
+        ) { index, line ->
+            val active = playback.line == index
+            Bubble(
+                practice, index, line, settings,
+                active = active,
+                speaking = active && playback.playing,
+                looping = active && playback.repeating,
+                selected = selected?.takeIf { it.line == index }?.usage,
+                action = action,
+            )
         }
     }
 }
@@ -300,50 +323,64 @@ private fun Avatar() {
 }
 
 @Composable
+private fun PlaybackProgress(practice: Practice, position: State<Playback>) {
+    val colors = MaterialTheme.colorScheme
+    val count = practice.lines.size
+    fun fraction(playback: Playback) =
+        (playback.offset.toFloat() / practice.lines[playback.line].text.length).coerceIn(0f, 1f)
+    Canvas(
+        Modifier.fillMaxWidth().height(5.dp).semantics {
+            val playback = position.value
+            contentDescription = "전체 ${count}문장 중 ${playback.line + 1}번째 문장"
+            progressBarRangeInfo = ProgressBarRangeInfo((playback.line + fraction(playback)) / count, 0f..1f)
+        },
+    ) {
+        val playback = position.value
+        val gap = minOf(4.dp.toPx(), size.width / count / 4)
+        val segment = (size.width + gap) / count
+        val width = segment - gap
+        val stroke = minOf(size.height, width)
+        repeat(count) { index ->
+            val start = index * segment + stroke / 2
+            fun bar(color: Color, fill: Float) {
+                drawLine(color, Offset(start, center.y), Offset(start + (width - stroke) * fill, center.y), stroke, StrokeCap.Round)
+            }
+            when {
+                index < playback.line -> bar(colors.primary, 1f)
+                index == playback.line -> {
+                    bar(colors.secondaryContainer, 1f)
+                    bar(colors.primary, fraction(playback))
+                }
+                else -> bar(colors.outlineVariant, 1f)
+            }
+        }
+    }
+}
+
+@Composable
 private fun Controls(
     practice: Practice,
     speed: Float,
-    playback: Playback,
+    playback: PlayingLine,
+    position: State<Playback>,
     bookmarked: Boolean,
     action: (ChatAction) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     HorizontalDivider(color = colors.outlineVariant)
     Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 8.dp)) {
-        val count = practice.lines.size
-        val fraction = (playback.offset.toFloat() / practice.lines[playback.line].text.length).coerceIn(0f, 1f)
-        Canvas(
-            Modifier.fillMaxWidth().height(5.dp).semantics {
-                contentDescription = "전체 ${count}문장 중 ${playback.line + 1}번째 문장"
-                progressBarRangeInfo = ProgressBarRangeInfo((playback.line + fraction) / count, 0f..1f)
-            },
-        ) {
-            val gap = minOf(4.dp.toPx(), size.width / count / 4)
-            val segment = (size.width + gap) / count
-            val width = segment - gap
-            val stroke = minOf(size.height, width)
-            repeat(count) { index ->
-                val start = index * segment + stroke / 2
-                fun bar(color: Color, fill: Float) {
-                    drawLine(color, Offset(start, center.y), Offset(start + (width - stroke) * fill, center.y), stroke, StrokeCap.Round)
-                }
-                when {
-                    index < playback.line -> bar(colors.primary, 1f)
-                    index == playback.line -> {
-                        bar(colors.secondaryContainer, 1f)
-                        bar(colors.primary, fraction)
-                    }
-                    else -> bar(colors.outlineVariant, 1f)
-                }
-            }
-        }
+        PlaybackProgress(practice, position)
         Row(
             Modifier.fillMaxWidth().padding(top = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton({ action(ChatAction.Speed) }) {
-                Text("${speed}×", color = colors.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "${speed}×",
+                    Modifier.clearAndSetSemantics { contentDescription = "재생 속도 ${speed}배" },
+                    color = colors.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                )
             }
             IconButton({ action(ChatAction.Seek(playback.line - 1)) }, enabled = playback.line > 0) {
                 Icon(Icons.Default.SkipPrevious, "이전 문장")
@@ -402,7 +439,8 @@ private fun ExpressionSheet(
                 Spacer(Modifier.height(12.dp))
                 if (alternatives.isNotEmpty()) {
                     Text("겹치는 표현", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                    alternatives.forEach { source ->
+                    alternatives.forEachIndexed { index, source ->
+                        if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         Column(
                             Modifier.fillMaxWidth().clickable(role = Role.Button) { action(ChatAction.Select(source)) }
                                 .heightIn(min = 48.dp).padding(vertical = 8.dp),
@@ -410,7 +448,6 @@ private fun ExpressionSheet(
                             Text(source.usage.surface, style = original, fontSize = 16.sp, lineHeight = 23.sp)
                             Text(source.usage.meaning, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                         }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
                 }
             }

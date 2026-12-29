@@ -59,7 +59,9 @@ fun ChatScreen(
     settings: (Settings) -> Unit,
     openSettings: () -> Unit,
 ) {
-    val practice = state.practices.find { it.id == practiceId } ?: return
+    val practice = remember(state.practices, practiceId) {
+        state.practices.find { it.id == practiceId }
+    } ?: return
     val progress = state.progress[practiceId]
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
@@ -101,13 +103,16 @@ fun ChatScreen(
             player.close()
         }
     }
-    val playback by player.state.collectAsStateWithLifecycle()
+    val playback = player.state.collectAsStateWithLifecycle()
     var selected by remember(practiceId) { mutableStateOf<Source?>(null) }
     var saving by remember(practiceId) { mutableStateOf(false) }
-    val speed = state.settings.speed
-    val existing = selected?.let { source ->
-        state.words.find {
-            it.lang == practice.lang && it.sense == source.usage.sense && it.lemma == source.usage.lemma
+    val preferences = state.settings
+    val speed = preferences.speed
+    val existing = remember(state.words, practice.lang, selected) {
+        selected?.let { source ->
+            state.words.find {
+                it.lang == practice.lang && it.sense == source.usage.sense && it.lemma == source.usage.lemma
+            }
         }
     }
     val collectionAction = when {
@@ -132,7 +137,7 @@ fun ChatScreen(
     }
     ChatContent(
         practice = practice,
-        settings = state.settings,
+        settings = preferences,
         bookmarked = progress?.savedAt != null,
         playback = playback,
         selected = selected,
@@ -152,8 +157,8 @@ fun ChatScreen(
             }
             ChatAction.Bookmark -> bookmark()
             ChatAction.Speed -> {
-                val next = state.settings.nextSpeed()
-                settings(state.settings.copy(speed = next))
+                val next = preferences.nextSpeed()
+                settings(preferences.copy(speed = next))
                 player.changeSpeed(next)
             }
             ChatAction.Toggle -> player.toggle(speed)

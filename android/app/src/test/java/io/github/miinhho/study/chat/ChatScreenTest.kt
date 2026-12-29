@@ -2,16 +2,19 @@ package io.github.miinhho.study.chat
 
 import android.app.Application
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
@@ -77,6 +80,26 @@ class ChatScreenTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun wordOffsetsUpdateAccessibleProgressWithoutAdvancingSentenceControls() {
+        val playback = mutableStateOf(Playback(playing = true))
+        ui.setContent {
+            StudyTheme("ja") {
+                ChatContent(practice, Settings(reduceMotion = true), false, playback) {}
+            }
+        }
+        fun progress(line: Int) = ui.onNodeWithContentDescription("전체 2문장 중 ${line}번째 문장")
+            .fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
+
+        assertEquals(0f, progress(1))
+        ui.runOnIdle { playback.value = playback.value.copy(offset = 2) }
+        assertEquals(0.25f, progress(1))
+        ui.onNodeWithContentDescription("이전 문장").assertIsNotEnabled()
+        ui.runOnIdle { playback.value = Playback(line = 1, playing = true) }
+        assertEquals(0.5f, progress(2))
+        ui.onNodeWithContentDescription("다음 문장").assertIsNotEnabled()
     }
 
     @Test
