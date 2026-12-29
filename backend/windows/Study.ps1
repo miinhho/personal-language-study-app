@@ -1,11 +1,12 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory, Position=0)]
-    [ValidateSet('Install', 'Start', 'Stop', 'Status', 'Update', 'Uninstall', 'Watch')]
+    [ValidateSet('Install', 'Start', 'Stop', 'Status', 'Update', 'Uninstall', 'Watch', 'SendHint')]
     [string] $Action,
     [ValidatePattern('^[a-z][a-z0-9-]{4,61}[a-z0-9]$')] [string] $Project,
     [ValidatePattern('^[A-Za-z0-9_-]{1,128}$')] [string] $Owner,
     [switch] $Generate,
+    [switch] $Fcm,
     [string] $Database,
     [string] $StartupFolder = [Environment]::GetFolderPath('Startup')
 )
@@ -20,6 +21,7 @@ $shell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.e
 $arguments = '-NoProfile -NonInteractive -WindowStyle Hidden -File "' + $launcher + '" Watch'
 $shortcut = Join-Path $StartupFolder 'Language Study.lnk'
 $source = Join-Path $PSScriptRoot '..\bin\study.exe'
+$setFcm = $PSBoundParameters.ContainsKey('Fcm')
 
 function Assert-StudyDatabase($path) {
     if (!(Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -eq 0) {
@@ -74,10 +76,28 @@ function Test-StudyWatcher {
     return $true
 }
 
+function Test-StudyFcm {
+    return ($config.fcm -is [bool] -and $config.fcm -and !$config.project.StartsWith('demo-'))
+}
+
+function Send-StudyHint {
+    if (!(Test-StudyFcm)) { throw 'Enable FCM on a production install first.' }
+    $before = $env:GOOGLE_APPLICATION_CREDENTIALS, $env:STUDY_FCM
+    try {
+        $env:GOOGLE_APPLICATION_CREDENTIALS = Get-StudyCredentials $config.project
+        $env:STUDY_FCM = '1'
+        & $exe -send-hint -project $config.project
+        if ($LASTEXITCODE) { throw 'FCM did not confirm acceptance.' }
+    } finally {
+        $env:GOOGLE_APPLICATION_CREDENTIALS, $env:STUDY_FCM = $before
+    }
+}
+
 function Watch-Study {
     # One manual-reset event per installation. A stop also interrupts retry sleep.
     $created = $false
     $stop = [Threading.EventWaitHandle]::new($false, 'ManualReset', $config.signal, [ref]$created)
+    $before = $env:GOOGLE_APPLICATION_CREDENTIALS, $env:STUDY_FCM, $env:CODEX_PATH
     try {
         if (!$created) { return }
         $delay = 5
@@ -85,7 +105,7 @@ function Watch-Study {
             if (Test-StudyLock $config.database) { throw 'The DB is already in use outside this launcher.' }
             Assert-StudyDatabase $config.database
             $env:GOOGLE_APPLICATION_CREDENTIALS = Get-StudyCredentials $config.project
-            $env:STUDY_FCM = '0'
+            $env:STUDY_FCM = if (Test-StudyFcm) { '1' } else { '0' }
             $cli = "-run -db `"$($config.database)`" -project $($config.project) -owner $($config.owner)"
             $mode = 'sync only'
             if ($config.generate) {
@@ -125,7 +145,10 @@ function Watch-Study {
     } catch {
         Set-Content -LiteralPath $state -Value "$(Get-Date -Format s) launcher failed, verify DB, credentials and executable"
         throw
-    } finally { $stop.Dispose() }
+    } finally {
+        $stop.Dispose()
+        $env:GOOGLE_APPLICATION_CREDENTIALS, $env:STUDY_FCM, $env:CODEX_PATH = $before
+    }
 }
 
 function Start-Study {
@@ -177,6 +200,7 @@ function Get-StudyLink {
 
 function Install-Study {
     if (!$Project -or !$Owner) { throw 'Install requires -Project and -Owner.' }
+    if ($Fcm -and $Project.StartsWith('demo-')) { throw 'FCM requires a production project.' }
     $link = Get-StudyLink
     if ($config) {
         if ((Test-StudyWatcher) -or (Test-StudyLock $config.database)) {
@@ -201,6 +225,7 @@ function Install-Study {
         owner = $Owner
         database = $path
         generate = $Generate.IsPresent
+        fcm = if ($setFcm) { $Fcm.IsPresent } else { Test-StudyFcm }
         signal = "Local\LanguageStudy-$([guid]::NewGuid())"
     }
     if ($Generate) {
@@ -251,7 +276,7 @@ function Update-Study {
 function Show-Study {
     $db = $config.database
     Write-Output "Autostart: $(Test-Path -LiteralPath $shortcut)  Supervisor: $(Test-StudyWatcher)  DB locked: $(Test-StudyLock $db)"
-    Write-Output "DB: $db  Generation enabled: $($config.generate)"
+    Write-Output "DB: $db  Generation enabled: $($config.generate)  FCM enabled: $(Test-StudyFcm)"
     if (Test-Path -LiteralPath $state) { Get-Content -LiteralPath $state }
     $latest = Get-ChildItem -LiteralPath "$db.backups" -Filter 'study-auto-????-??-??.sqlite' -File -ErrorAction SilentlyContinue |
         Sort-Object Name -Descending | Select-Object -First 1
@@ -265,7 +290,7 @@ function Show-Study {
     }
 }
 
-if ($Action -ne 'Install' -and ($Project -or $Owner -or $Database -or $Generate)) {
+if ($Action -ne 'Install' -and ($Project -or $Owner -or $Database -or $Generate -or $setFcm)) {
     throw 'Settings can only be changed with Install.'
 }
 if ($Action -eq 'Install') { $null = [IO.Directory]::CreateDirectory($root) }
@@ -286,6 +311,7 @@ try {
         'Watch'     { Watch-Study }
         'Stop'      { Stop-Study }
         'Status'    { Show-Study }
+        'SendHint'  { Send-StudyHint }
         'Update'    { Update-Study }
         'Uninstall' {
             $null = Get-StudyLink

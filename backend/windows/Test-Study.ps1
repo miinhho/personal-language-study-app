@@ -49,21 +49,25 @@ try {
     if (Test-Path -LiteralPath $db) { throw 'Missing ADC created a production DB.' }
     $env:FIRESTORE_EMULATOR_HOST = '127.0.0.1:1'
     $install = @{ StartupFolder=$startup; Project='demo-test'; Owner='study-owner' }
+    Assert-Refused { & $program Install @install -Fcm } '*production project*'
     $null = [IO.Directory]::CreateDirectory((Split-Path $db))
     [IO.File]::WriteAllText($db, 'unrelated')
     Assert-Refused { & $program Install @install } '*already exists*'
     Move-Item -LiteralPath $db -Destination "$db.unrelated"
     & $program Install @install
     & $program Install @install
+    Assert-Refused { Invoke-TestStudy SendHint } '*Enable FCM*'
     if (!(Test-Path -LiteralPath $link) -or !(Test-Path -LiteralPath $db)) { throw 'Missing sign-in link or DB.' }
     if ((Get-Content -LiteralPath "$runtime\settings.json" -Raw | ConvertFrom-Json).generate) {
         throw 'Generation must be opt-in.'
     }
     if ($PreviousBinary) {
+        $willReplace = (Get-FileHash $build).Hash -ne (Get-FileHash $Binary).Hash
         Copy-Item -LiteralPath $Binary -Destination $build -Force
         Invoke-TestStudy Update
-        if (!(Get-ChildItem -LiteralPath (Split-Path $db) -Filter '*.before-*.sqlite')) {
-            throw 'No pre-update backup.'
+        $backups = @(Get-ChildItem -LiteralPath (Split-Path $db) -Filter '*.before-*.sqlite')
+        if ($backups.Count -ne [int]$willReplace) {
+            throw 'Update should back up the database only when replacing the binary.'
         }
     }
     # Multiple installations must resolve to one executable, never a joined
@@ -128,6 +132,22 @@ try {
     if ((Test-Path -LiteralPath $link) -or (Test-Path -LiteralPath $exe) -or !(Test-Path -LiteralPath $db)) {
         throw 'Uninstall must remove the login shortcut and program, preserving all study data.'
     }
+    # Check configuration only. Never start a service or send to this placeholder project.
+    $env:LOCALAPPDATA = $env:APPDATA = Join-Path $profileRoot 'offline-settings'
+    $isolated = Join-Path $env:LOCALAPPDATA 'LanguageStudy'
+    $null = [IO.Directory]::CreateDirectory("$isolated\gcloud")
+    @{
+        type = 'impersonated_service_account'
+        service_account_impersonation_url = 'https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/study-pc-sync@testing-only.iam.gserviceaccount.com:generateAccessToken'
+    } | ConvertTo-Json | Set-Content "$isolated\gcloud\application_default_credentials.json" -Encoding UTF8
+    $install.Project = 'testing-only'
+    $env:FIRESTORE_EMULATOR_HOST = $null
+    & $program Install @install -Fcm
+    & $program Install @install
+    if (!(Get-Content "$isolated\settings.json" -Raw | ConvertFrom-Json).fcm) { throw 'Reconfiguration lost FCM.' }
+    & $program Install @install -Fcm:$false
+    Assert-Refused { Invoke-TestStudy SendHint } '*Enable FCM*'
+    Invoke-TestStudy Uninstall
     Write-Output 'Windows study lifecycle passed.'
 } finally {
     try {

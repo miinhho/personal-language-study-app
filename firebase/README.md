@@ -74,6 +74,14 @@ if ($LASTEXITCODE) { throw 'Google 로그인 실패' }
 
 이 폴더에 저장되는 인증 정보에는 사용자 갱신 토큰이 포함된다. 공유하거나 저장소에 복사하지 않는다. [Windows 자동 실행](../backend/README.md#windows-자동-실행)은 이 폴더의 인증 대상이 해당 프로젝트 전용 계정인지 확인하고 자식 서비스에만 인증 경로를 지정한다. 만료되면 서비스를 중지하고 위 로그인 단계를 다시 실행한 후 시작한다. 사용을 끝내면 서비스를 제거하고 같은 PowerShell 설정으로 `& $cli auth application-default revoke`를 실행한다.
 
-Windows 자동 실행에서는 FCM 발송을 끈다. 앱 실행과 주기 동기화로 새 실습을 받는다. 별도 발송 권한을 구성한 수동 운영에서만 `$env:STUDY_FCM = '1'`로 [FCM 신호](https://firebase.google.com/docs/cloud-messaging/send/v1-api)를 켤 수 있다. 새 실습 전송 후 공개 `sync` 주제에 동기화 신호만 보낸다. 본문과 사용자 식별자는 포함하지 않는다. 에뮬레이터에서는 이 설정을 무시한다.
+## 새 실습 동기화 신호
+
+운영 프로젝트의 Firebase Cloud Messaging API를 켠다. 프로젝트에 [`cloudmessaging.messages.create`](https://cloud.google.com/iam/docs/roles-permissions/firebasecloudmessaging)만 포함한 맞춤 역할을 만들고 PC 전용 서비스 계정에 부여한다. 권한은 프로젝트에 적용된다. PC는 공개 `sync` 주제에 `{"sync":"1"}`만 전송한다. 실습 본문과 사용자 식별자는 포함하지 않는다.
+
+[Windows 자동 실행](../backend/README.md#windows-자동-실행)의 `Install`에 `-Fcm`을 지정한다. 수동으로 Go 명령을 실행할 때는 해당 PowerShell 세션에 `$env:GOOGLE_APPLICATION_CREDENTIALS = "$env:LOCALAPPDATA\LanguageStudy\gcloud\application_default_credentials.json"`과 `$env:STUDY_FCM = '1'`을 설정한다. 데모 프로젝트와 에뮬레이터에서는 발송할 수 없다.
+
+PC는 Firestore에 새 실습을 하나 이상 만든 전송 작업당 신호를 한 번 보낸다. Android 앱은 소유자와 동기화 대상을 확인한 뒤 주제를 구독한다. 신호를 받으면 화면 알림 없이 WorkManager에 동기화를 요청한다. 신호 전송이 실패해도 실습은 유지되고 앱 실행과 주기 동기화로 받을 수 있다.
+
+**실제 발송을 확인할 때만** `backend`에서 `.\windows\Study.ps1 SendHint`를 실행한다. 새 실습을 만들거나 재전송하지 않고 구독자에게 신호 한 건을 보낸다. [FCM 응답의 메시지 ID](https://firebase.google.com/docs/cloud-messaging/send-topic-messages)는 발송 접수를 확인한다. 실습 수신 여부는 Firestore의 해당 문서에서 `acked`로 별도 확인한다. 이미 수신한 실습에서는 이 값이 바뀌지 않는다.
 
 참고 자료는 [Auth 에뮬레이터](https://firebase.google.com/docs/emulator-suite/connect_auth)와 [Firestore 필드 제한](https://firebase.google.com/docs/firestore/security/rules-fields)에서 확인할 수 있다.
