@@ -14,6 +14,8 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.Density
 import io.github.miinhho.study.model.GenerationSettings
+import io.github.miinhho.study.sync.SyncPhase
+import io.github.miinhho.study.sync.SyncState
 import io.github.miinhho.study.ui.StudyTheme
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -43,7 +45,7 @@ class SettingsScreenTest {
         ui.setContent {
             StudyTheme("en") {
                 SettingsRoute(states, { backCount++ }) {
-                    SettingsContent(it, "동기화 완료", {}, { _, _ -> }, {}, true, {}, false)
+                    SettingsContent(it, SyncState(SyncPhase.SYNCED), {}, { _, _ -> }, {}, {}, false)
                 }
             }
         }
@@ -63,11 +65,31 @@ class SettingsScreenTest {
         ui.runOnIdle { assertEquals(3, backCount) }
     }
 
+    @Test
+    fun signInAndSyncHaveDistinctActions() {
+        var phase by mutableStateOf(SyncPhase.SIGN_IN)
+        ui.setContent {
+            StudyTheme("en") {
+                SyncOptions(SyncState(phase)) { phase = SyncPhase.SIGNING_IN }
+            }
+        }
+        ui.onNodeWithText("동기화").assertDoesNotExist()
+        ui.onNodeWithText("Google 로그인").performClick()
+        ui.onNodeWithText("Google 로그인").assertIsNotEnabled()
+        ui.runOnIdle { phase = SyncPhase.SYNCING }
+        ui.onNodeWithText("Google 로그인").assertDoesNotExist()
+        ui.onNodeWithText("동기화 중").assertIsDisplayed()
+        ui.onNodeWithText("동기화").assertIsNotEnabled()
+        ui.runOnIdle { phase = SyncPhase.SYNCED }
+        ui.onNodeWithText("동기화 완료").assertIsDisplayed()
+        ui.onNodeWithText("동기화").assertIsEnabled()
+    }
+
     private fun showSettings() {
         ui.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 1.3f)) {
                 StudyTheme(state.lang) {
-                    SettingsScreen(state, "동기화 완료", {}, {}, { lang, updated ->
+                    SettingsScreen(state, SyncState(SyncPhase.SYNCED), {}, {}, { lang, updated ->
                         state = when (lang) {
                             "en" -> state.copy(english = state.english.copy(config = updated))
                             "ja" -> state.copy(japanese = state.japanese.copy(config = updated))
@@ -87,7 +109,7 @@ class SettingsScreenTest {
         ui.setContent {
             CompositionLocalProvider(LocalUriHandler provides unavailable) {
                 StudyTheme("en") {
-                    SettingsScreen(state, "동기화 설정 없음", {}, {}, { _, _ -> }, {}, canConnect = false, openSync = true)
+                    SettingsScreen(state, SyncState(SyncPhase.DISABLED), {}, {}, { _, _ -> }, {}, openSync = true)
                 }
             }
         }
@@ -103,7 +125,7 @@ class SettingsScreenTest {
         state = SettingsUiState(lang = "ja")
         ui.setContent {
             StudyTheme(state.lang) {
-                SettingsScreen(state, "동기화 완료", {}, { update ->
+                SettingsScreen(state, SyncState(SyncPhase.SYNCED), {}, { update ->
                     state = state.copy(settings = update(state.settings))
                 }, { _, _ -> }, {})
             }
@@ -141,7 +163,7 @@ class SettingsScreenTest {
         val saves = mutableListOf<Pair<String, GenerationSettings>>()
         restore.setContent {
             StudyTheme(state.lang) {
-                SettingsScreen(state, "동기화 완료", {}, {}, { lang, config -> saves.add(lang to config) }, {})
+                SettingsScreen(state, SyncState(SyncPhase.SYNCED), {}, {}, { lang, config -> saves.add(lang to config) }, {})
             }
         }
         ui.onNodeWithText("일본어 · 하루 목표 3편").performScrollTo().performClick()

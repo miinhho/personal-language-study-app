@@ -61,13 +61,8 @@ jobs:
           [IO.File]::WriteAllBytes($file, [Convert]::FromBase64String($env:ANDROID_CONFIG))
           $config = Get-Content -Raw -LiteralPath $file | ConvertFrom-Json
           $client = $config.client | Where-Object { $_.client_info.android_client_info.package_name -ceq 'io.github.miinhho.study' }
-          if ($env:OWNER -ceq "setup:$env:GITHUB_REF_NAME") {
-              ./android/configure-firebase.ps1
-          } elseif ($env:OWNER) {
-              ./android/configure-firebase.ps1 -OwnerUid $env:OWNER
-          } else {
-              throw 'Set the owner UID or explicitly designate a single setup tag.'
-          }
+          if (!$env:OWNER) { throw 'Missing owner configuration.' }
+          ./android/configure-firebase.ps1 -OwnerUid $env:OWNER
           "APP_ID=$($client.client_info.mobilesdk_app_id)" >> $env:GITHUB_ENV
           "PROJECT_ID=$($config.project_info.project_id)" >> $env:GITHUB_ENV
           "PROJECT_NUMBER=$($config.project_info.project_number)" >> $env:GITHUB_ENV

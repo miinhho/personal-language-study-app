@@ -23,11 +23,11 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
 internal enum class SyncAccess {
-    SETUP, SIGN_IN, OWNER;
+    DISABLED, SIGN_IN, OWNER;
 
     companion object {
         fun resolve(owner: String, authenticatedUid: String?) = when {
-            owner.isBlank() -> SETUP
+            owner.isBlank() -> DISABLED
             owner == authenticatedUid -> OWNER
             else -> SIGN_IN
         }
@@ -79,9 +79,7 @@ internal class FirebaseSession private constructor(
             val granted = SyncAccess.resolve(owner, login.user?.uid)
             if (granted != SyncAccess.OWNER) {
                 auth.signOut()
-                if (granted != SyncAccess.SETUP || login.user == null) {
-                    throw IllegalArgumentException("Unexpected owner")
-                }
+                throw IllegalArgumentException("Unexpected owner")
             }
         }
     }
@@ -125,7 +123,7 @@ internal class FirebaseSession private constructor(
                 val key = context.getString(R.string.study_api_key)
                 val sender = context.getString(R.string.study_sender_id)
                 val client = context.getString(R.string.study_web_client_id)
-                if (listOf(project, app, key, sender, client).any { it.isBlank() }) return null
+                if (listOf(project, app, key, sender, client, uid).any { it.isBlank() }) return null
                 options.setApplicationId(app).setProjectId(project).setApiKey(key).setGcmSenderId(sender)
             }
             return FirebaseSession(FirebaseApp.initializeApp(context, options.build()), uid)

@@ -16,6 +16,7 @@ import io.github.miinhho.study.ScreenState
 import io.github.miinhho.study.model.GenerationSettings
 import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.ThemeMode
+import io.github.miinhho.study.sync.SyncState
 import io.github.miinhho.study.ui.TopBar
 import kotlinx.coroutines.flow.Flow
 
@@ -24,17 +25,16 @@ private enum class SettingsSection { Theme, Generation, Language, Sync, Sources 
 @Composable
 internal fun SettingsScreen(
     state: SettingsUiState,
-    status: String,
+    status: SyncState,
     back: () -> Unit,
     change: (Settings.() -> Settings) -> Unit,
     submitGeneration: (String, GenerationSettings) -> Unit,
     connect: () -> Unit,
-    canConnect: Boolean = true,
     changeTheme: (ThemeMode) -> Unit = {},
     openSync: Boolean = false,
 ) {
     SettingsLayout(back) {
-        SettingsContent(state, status, change, submitGeneration, connect, canConnect, changeTheme, openSync)
+        SettingsContent(state, status, change, submitGeneration, connect, changeTheme, openSync)
     }
 }
 
@@ -60,11 +60,10 @@ internal fun SettingsRoute(
 @Composable
 internal fun SettingsContent(
     state: SettingsUiState,
-    status: String,
+    status: SyncState,
     change: (Settings.() -> Settings) -> Unit,
     submitGeneration: (String, GenerationSettings) -> Unit,
     connect: () -> Unit,
-    canConnect: Boolean,
     changeTheme: (ThemeMode) -> Unit,
     openSync: Boolean,
 ) {
@@ -76,7 +75,7 @@ internal fun SettingsContent(
                 SettingsSection.Theme -> ThemePicker(state.theme, changeTheme)
                 SettingsSection.Generation -> GenerationOptions(state.english, state.japanese, submitGeneration)
                 SettingsSection.Language -> LanguageOptions(state.lang, state.settings, change)
-                SettingsSection.Sync -> SyncOptions(status, canConnect, connect)
+                SettingsSection.Sync -> SyncOptions(status, connect)
                 SettingsSection.Sources -> DictionarySources()
             }
         }
