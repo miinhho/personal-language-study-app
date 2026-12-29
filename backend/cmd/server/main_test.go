@@ -71,7 +71,7 @@ func TestImportReviewBeforeSave(t *testing.T) {
 				review = func(_ context.Context, prompt string) (string, error) {
 					calls++
 					transcript, details, ok := strings.Cut(prompt, "Review data: ")
-					if !ok || !strings.Contains(transcript, "1. B: 🚆 Can we make it?\n2. A: If we hurry.") || !strings.Contains(details, "arrive in time") {
+					if !ok || !strings.Contains(transcript, "1. partner: 🚆 Can we make it?\n2. learner: If we hurry.") || !strings.Contains(details, "arrive in time") {
 						t.Fatal("review missing raw dialogue before dictionary evidence")
 					}
 					if tc.failure {

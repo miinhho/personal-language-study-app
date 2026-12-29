@@ -62,6 +62,10 @@ func TestCheckReviewBeforeSubmitting(t *testing.T) {
 	if good := check(valid); !good.Valid || good.Problem != "" || len(input.Draft.Lines[1].Uses) != 0 {
 		t.Fatal(good, input.Draft.Lines[1])
 	}
+	rewrite := check(`{"decision":"correct","reason":"specify first trains","changes":{"lines":[{"line":2,"text":"First trains?","translation":"첫 기차들 말이야?","cards":[{"surface":"First trains","meaning":"첫 기차들"}]}]}}`)
+	if !rewrite.Valid || len(rewrite.Missing) != 1 || rewrite.Missing[0] != (review.WordHint{Line: 2, Start: 6, Surface: "trains", Lemma: "train"}) {
+		t.Fatal(rewrite)
+	}
 	if err := lex.Close(); err != nil {
 		t.Fatal(err)
 	}

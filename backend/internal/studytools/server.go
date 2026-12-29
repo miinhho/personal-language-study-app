@@ -25,8 +25,9 @@ type reviewRequest struct {
 }
 
 type reviewResult struct {
-	Valid   bool   `json:"valid"`
-	Problem string `json:"problem,omitempty"`
+	Valid   bool              `json:"valid"`
+	Problem string            `json:"problem,omitempty"`
+	Missing []review.WordHint `json:"missingWords,omitempty"`
 }
 
 func server(db *sql.DB, input *review.Input) *mcp.Server {
@@ -47,9 +48,9 @@ func server(db *sql.DB, input *review.Input) *mcp.Server {
 			Name: "check_review", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 			Description: "Check the exact final review JSON against the original draft and dictionary without publishing. Correct any reported problem before submitting.",
 		}, func(ctx context.Context, _ *mcp.CallToolRequest, q reviewRequest) (*mcp.CallToolResult, reviewResult, error) {
-			err := input.Check(ctx, db, q.Verdict)
+			hints, err := input.Check(ctx, db, q.Verdict)
 			slog.Info("check_review", "valid", err == nil)
-			result := reviewResult{Valid: err == nil}
+			result := reviewResult{Valid: err == nil, Missing: hints}
 			if err != nil {
 				var defect *lesson.Defect
 				if errors.As(err, &defect) {
