@@ -18,6 +18,7 @@ import io.github.miinhho.study.sync.SyncPhase
 import io.github.miinhho.study.sync.SyncState
 import io.github.miinhho.study.ui.StudyTheme
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -85,6 +86,69 @@ class SettingsScreenTest {
         ui.onNodeWithText("동기화").assertIsEnabled()
     }
 
+    @Test
+    fun restoreNeedsConfirmationAndStaysCancellableWhileOffline() {
+        val modes = MutableStateFlow(RestoreMode.AVAILABLE)
+        var phase by mutableStateOf(SyncPhase.SIGN_IN)
+        var requests = 0
+        var cancellations = 0
+        var syncs = 0
+        ui.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 1.3f)) {
+                StudyTheme("en") {
+                    val status = SyncState(phase)
+                    SettingsScreen(state, status, {}, {}, { _, _ -> }, { syncs++ }, openSync = true) {
+                        RestoreRoute(modes, status, {
+                            requests++
+                            modes.value = RestoreMode.REQUESTED
+                        }, { cancellations++ })
+                    }
+                }
+            }
+        }
+        fun awaitLabel(label: String) = ui.waitUntil(5_000) {
+            ui.onAllNodesWithText(label, substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        val restore = ui.onNodeWithText("PC에서 복원")
+        restore.assertDoesNotExist()
+        ui.runOnIdle { phase = SyncPhase.DENIED }
+        awaitLabel("PC에서 복원")
+        restore.assertIsNotEnabled()
+        ui.runOnIdle { phase = SyncPhase.SYNCED }
+        restore.performScrollTo().performClick()
+        ui.onNodeWithText("취소").performClick()
+        ui.runOnIdle { assertEquals(0, requests) }
+        restore.performClick()
+        ui.onNodeWithText("복원 요청").assertIsDisplayed().performClick()
+        awaitLabel("복원 요청 취소")
+        ui.runOnIdle { phase = SyncPhase.RESTORE_INCOMPLETE }
+        awaitLabel("이전 기기에서 먼저 동기화")
+        ui.onNodeWithText("동기화").performScrollTo().performClick()
+        ui.runOnIdle {
+            assertEquals(1, syncs)
+            assertEquals(1, requests)
+            phase = SyncPhase.RESTORE_APPLYING
+        }
+        ui.onNodeWithText("동기화").assertIsNotEnabled()
+        ui.onNodeWithText("복원 요청 취소").performScrollTo().assertIsNotEnabled()
+        ui.runOnIdle {
+            assertEquals(0, cancellations)
+            phase = SyncPhase.RETRY
+        }
+        ui.onNodeWithText("복원 요청 취소").performScrollTo().performClick()
+        ui.runOnIdle {
+            assertEquals(1, cancellations)
+            modes.value = RestoreMode.IN_USE
+            phase = SyncPhase.SYNCED
+        }
+        ui.waitUntil(5_000) { ui.onAllNodesWithText("복원 요청 취소").fetchSemanticsNodes().isEmpty() }
+        restore.assertDoesNotExist()
+        ui.onNodeWithText("PC 학습 기록을 복원했어요.").assertDoesNotExist()
+        ui.runOnIdle { modes.value = RestoreMode.FINISHED }
+        awaitLabel("PC 학습 기록을 복원했어요.")
+        ui.onNodeWithText("복원 요청 취소").assertDoesNotExist()
+    }
+
     private fun showSettings() {
         ui.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 1.3f)) {
@@ -130,10 +194,13 @@ class SettingsScreenTest {
                 }, { _, _ -> }, {})
             }
         }
-        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("후리가나"))
+        val list = ui.onNode(hasScrollToIndexAction())
+        list.performScrollToNode(hasText("후리가나"))
         ui.onNodeWithText("후리가나").performScrollTo().performClick().assertIsOff()
+        list.performScrollToNode(hasText("재생 속도"))
         ui.onNodeWithText("재생 속도").performScrollTo().performClick()
         ui.onNodeWithText("1.2×").assertIsDisplayed()
+        list.performScrollToNode(hasText("후리가나"))
         ui.onNodeWithText("후리가나").performScrollTo().assertIsOff()
     }
 
@@ -174,6 +241,19 @@ class SettingsScreenTest {
         ui.onNodeWithText("저장").performClick()
         ui.onNode(hasText("이 기기의 새 실습 18편") and hasText("한도 21편")).assertExists()
         ui.runOnIdle { assertEquals(listOf("ja" to GenerationSettings(daily = 7)), saves) }
+    }
+
+    @Test
+    fun restoredGenerationPlanClosesAnOutdatedEditorWithoutResendingDefaults() {
+        showSettings()
+        ui.onNodeWithText("영어 · 하루 목표 3편").performScrollTo().performClick()
+        ui.onNodeWithText("하루 생성 목표").performTextReplacement("9")
+        ui.runOnIdle { state = state.copy(english = GenerationPlan(GenerationSettings(5, 8))) }
+        ui.onNodeWithText("하루 생성 목표").assertDoesNotExist()
+        ui.onNodeWithText("영어 · 하루 목표 5편").performScrollTo().performClick()
+        ui.onNodeWithText("하루 생성 목표").assertTextContains("5")
+        ui.onNodeWithText("새 실습 한도").assertTextContains("8")
+        ui.onNodeWithText("다시 보내기").assertExists()
     }
 
     @Test

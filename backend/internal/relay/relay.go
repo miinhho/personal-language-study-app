@@ -23,6 +23,7 @@ const ackRetention = 7 * 24 * time.Hour
 
 type relay struct {
 	db            *sql.DB
+	client        *firestore.Client
 	user          *firestore.DocumentRef
 	notifyProject string
 }
@@ -46,7 +47,7 @@ func connect(ctx context.Context, db *sql.DB, project, uid string) (relay, func(
 	if err != nil {
 		return relay{}, nil, err
 	}
-	r := relay{db: db, user: client.Collection("users").Doc(uid)}
+	r := relay{db: db, client: client, user: client.Collection("users").Doc(uid)}
 	if hintsEnabled(project) {
 		r.notifyProject = project
 		slog.Info("FCM sync hints enabled")
@@ -91,7 +92,16 @@ func Sync(ctx context.Context, db *sql.DB, project, uid string) error {
 	}
 	defer closeClient()
 	incoming := make(chan error, 1)
-	go func() { incoming <- r.pull(ctx) }()
+	go func() {
+		// Read requests before draining events, so a later request cannot
+		// receive an earlier snapshot.
+		requests, err := r.user.Collection("restores").Documents(ctx).GetAll()
+		pullErr := r.pull(ctx)
+		for _, doc := range requests {
+			err = errors.Join(err, r.restore(ctx, doc, func() error { return pullErr }))
+		}
+		incoming <- errors.Join(pullErr, err)
+	}()
 	outgoing := r.send(ctx, true)
 	return errors.Join(<-incoming, outgoing, r.prune(ctx, time.Now().Add(-ackRetention)))
 }
@@ -217,14 +227,14 @@ func (r relay) subscribe(ctx context.Context, requests <-chan chan error) {
 		pass, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		err := r.pull(pass)
 		cancel()
+		if reply != nil {
+			reply <- err
+			reply = nil
+		}
 		if errors.Is(err, delivery.ErrInvalidEvent) {
 			// The complete stream was drained. The live listener reports
 			// rejected records and leaves those documents unacknowledged.
 			err = nil
-		}
-		if reply != nil {
-			reply <- err
-			reply = nil
 		}
 		if err == nil {
 			if !connected {
@@ -281,22 +291,32 @@ func RunWithWorker(ctx context.Context, db *sql.DB, project, uid string, worker 
 	defer group.Wait()
 	requests := make(chan chan error)
 	group.Go(func() { r.subscribe(ctx, requests) })
-	if worker != nil {
-		refresh := func() error {
-			reply := make(chan error, 1)
-			select {
-			case requests <- reply:
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-			select {
-			case err := <-reply:
-				return err
-			case <-ctx.Done():
-				return ctx.Err()
-			}
+	refresh := func() error {
+		reply := make(chan error, 1)
+		select {
+		case requests <- reply:
+		case <-ctx.Done():
+			return ctx.Err()
 		}
-		group.Go(func() { worker(ctx, refresh) })
+		select {
+		case err := <-reply:
+			return err
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	group.Go(func() { r.watchRestores(ctx, refresh) })
+	if worker != nil {
+		group.Go(func() {
+			worker(ctx, func() error {
+				// A malformed event cannot block daily generation, but a
+				// restore must not advertise an incomplete history.
+				if err := refresh(); !errors.Is(err, delivery.ErrInvalidEvent) {
+					return err
+				}
+				return nil
+			})
+		})
 	}
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()

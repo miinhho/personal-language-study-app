@@ -20,7 +20,7 @@ internal fun SyncOptions(status: SyncState, connect: () -> Unit) {
     val message = when (phase) {
         SyncPhase.DISABLED -> "동기화 설정 없음"
         SyncPhase.CONFIG_ERROR -> "Firebase 설정을 확인하세요"
-        SyncPhase.SIGN_IN -> "실습과 학습 기록을 동기화하려면 로그인하세요."
+        SyncPhase.SIGN_IN -> "로그인하면 동기화하거나 이전 학습 기록을 PC에서 복원할 수 있어요."
         SyncPhase.SIGNING_IN -> "로그인 중"
         SyncPhase.NO_ACCOUNT -> "기기에 Google 계정을 추가하세요"
         SyncPhase.LOGIN_FAILED -> "로그인 실패\n소유자 계정을 확인하세요"
@@ -28,6 +28,8 @@ internal fun SyncOptions(status: SyncState, connect: () -> Unit) {
         SyncPhase.SYNCING -> "동기화 중"
         SyncPhase.INVALID -> ""
         SyncPhase.WAITING_FOR_PC -> "PC 확인 대기 중"
+        SyncPhase.RESTORE_INCOMPLETE -> "PC의 학습 기록이 불완전해 복원을 보류했어요."
+        SyncPhase.RESTORE_APPLYING -> "PC 학습 기록을 기기에 저장하고 있어요."
         SyncPhase.SENT -> "전송 완료"
         SyncPhase.SYNCED -> "동기화 완료"
         SyncPhase.READ_FAILED -> "기기의 전송 대기 기록을 읽지 못했어요."
@@ -42,7 +44,8 @@ internal fun SyncOptions(status: SyncState, connect: () -> Unit) {
         else -> "동기화"
     }
     val enabled = when (phase) {
-        SyncPhase.DISABLED, SyncPhase.CONFIG_ERROR, SyncPhase.SIGNING_IN, SyncPhase.SYNCING -> false
+        SyncPhase.DISABLED, SyncPhase.CONFIG_ERROR, SyncPhase.SIGNING_IN, SyncPhase.SYNCING,
+        SyncPhase.RESTORE_APPLYING -> false
         else -> true
     }
     val description = if (status.invalidDocument) {

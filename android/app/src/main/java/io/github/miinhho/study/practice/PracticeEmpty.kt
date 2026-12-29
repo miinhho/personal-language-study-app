@@ -50,6 +50,8 @@ internal fun PracticeEmpty(counts: PracticeCounts, filter: Int, settings: (() ->
 internal fun WaitingForPractices(settings: (() -> Unit)? = null) {
     PracticeMessage("아직 받은 실습이 없어요.", settings != null, Icons.Outlined.CloudDownload) {
         if (settings != null) {
+            Text("앱을 다시 설치했다면 학습을 시작하기 전에 동기화 설정에서 PC 기록을 복원하세요.",
+                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             androidx.compose.material3.Button(onClick = settings) { Text("동기화 설정 열기") }
         } else {
             Text("설정에서 동기화 상태를 확인해 주세요.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)

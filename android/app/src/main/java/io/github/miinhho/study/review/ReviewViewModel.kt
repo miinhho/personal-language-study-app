@@ -8,7 +8,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 
 internal class ReviewViewModel(
     lang: String,
@@ -29,7 +28,7 @@ internal class ReviewViewModel(
             ReviewExamples(practices, progress)
         },
         clock = clock,
-        reduceMotion = settings.map { it.reduceMotion },
+        settings = settings,
     )
 
     fun reveal(id: String) = session.reveal(id)

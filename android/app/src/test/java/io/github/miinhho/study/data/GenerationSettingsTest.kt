@@ -178,10 +178,13 @@ class GenerationSettingsTest {
         assertTrue(exchange(repository, relay))
         assertEquals(2, repository.pending().size)
         val documents = remote.values.map { Json.parseToJsonElement(it.payload!!).jsonObject }
-        assertTrue(documents.all { it.keys == setOf("id", "lang", "kind", "at", "day", "generation") })
-        val settings = documents.map { it.getValue("generation").jsonObject }
+        assertTrue(documents.all { it.keys == setOf("id", "lang", "kind", "at", "day", "generation", "stream", "sequence") })
+        assertEquals(1, documents.map { it.getValue("stream") }.distinct().size)
+        val bySequence = documents.sortedBy { it.getValue("sequence").jsonPrimitive.content.toLong() }
+        assertEquals(listOf("1", "2"), bySequence.map { it.getValue("sequence").jsonPrimitive.content })
+        val settings = bySequence.map { it.getValue("generation").jsonObject }
         assertTrue(settings.all { it.keys == setOf("daily", "unreadLimit") })
-        assertEquals(setOf("0", "3"), settings.map { it.getValue("daily").jsonPrimitive.content }.toSet())
+        assertEquals(listOf("0", "3"), settings.map { it.getValue("daily").jsonPrimitive.content })
         assertTrue(settings.all { it.getValue("unreadLimit").jsonPrimitive.content == "21" })
         remote.replaceAll { _, value -> value.copy(acked = true) }
         assertTrue(exchange(repository, relay))

@@ -3,6 +3,7 @@ package io.github.miinhho.study
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.core.net.toUri
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -42,15 +43,24 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startFeedback(attachScreen: Boolean) {
-        val notice = "불편한 점이나 개선 의견을 적어 주세요. 개인 정보는 제외해 주세요."
         try {
             // App Distribution handles tester sign-in independently of study sync.
-            val distribution = FirebaseAppDistribution.getInstance()
-            if (attachScreen) distribution.startFeedback(notice)
-            else distribution.startFeedback(notice, null)
+            FirebaseAppDistribution.getInstance().openStudyFeedback(attachScreen)
         } catch (_: RuntimeException) {
             Toast.makeText(this, "의견 작성 화면을 열 수 없어요. 잠시 후 다시 시도해 주세요.", Toast.LENGTH_LONG).show()
         }
+    }
+}
+
+internal fun FirebaseAppDistribution.openStudyFeedback(attachScreen: Boolean) {
+    val notice = "불편한 점이나 개선 의견을 적어 주세요. 개인 정보는 제외해 주세요."
+    if (attachScreen) {
+        startFeedback(notice)
+    } else {
+        // beta21 dereferences screenshotUri.scheme before its null check.
+        // An empty file stream opens the editor with no image. Never fall
+        // back to the single-argument overload: that captures the screen.
+        startFeedback(notice, "file:///dev/null".toUri())
     }
 }
 

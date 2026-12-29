@@ -9,6 +9,7 @@ import io.github.miinhho.study.model.Memory
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Progress
 import io.github.miinhho.study.model.Ruby
+import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Word
 import io.github.miinhho.study.model.hasRubyBase
@@ -33,6 +34,7 @@ internal sealed interface ReviewUiState {
         val total: Int,
         val ruby: List<Ruby>,
         val answer: ReviewAnswer? = null,
+        val speed: Float = 1f,
     ) : ReviewUiState
 }
 
@@ -88,7 +90,7 @@ internal class ReviewSession(
         folders: Flow<List<Folder>>,
         examples: Flow<ReviewExamples>,
         clock: Flow<Long>,
-        reduceMotion: Flow<Boolean>,
+        settings: Flow<Settings>,
     ): Flow<ReviewUiState> {
         val cards = combine(summaries, folders) { collection, groups ->
             val due = collection.filter { it.reviewAt <= cutoff }
@@ -107,7 +109,7 @@ internal class ReviewSession(
         return cards.flatMapLatest { turn ->
             val id = turn.wordId
             if (id == null) {
-                reduceMotion.map { ReviewUiState.Complete(turn.completed, it) }
+                settings.map { ReviewUiState.Complete(turn.completed, it.reduceMotion) }
             } else {
                 val prompt = wordById(id).filterNotNull().map { word ->
                     ReviewUiState.Card(word, turn.completed, turn.total, word.promptRuby(practiceById))
@@ -117,6 +119,8 @@ internal class ReviewSession(
                 }.flatMapLatest { (front, shown) ->
                     if (!shown) flowOf(front)
                     else examples.flatMapLatest { it.answer(front.word, clock) }.map { front.copy(answer = it) }
+                }.combine(settings) { card, preferences ->
+                    card.copy(speed = preferences.speed)
                 }
             }
         }.distinctUntilChanged()

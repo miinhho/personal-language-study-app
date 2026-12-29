@@ -181,6 +181,47 @@ class FirebaseEmulatorTest {
     private suspend fun read(path: String) = FirebaseFirestore.getInstance()
         .document("users/study-owner/$path").get(FirestoreSource.SERVER).await()
 
+    private suspend fun restoreOnFreshInstall(session: FirebaseSession, original: StudyRepository) {
+        val context = RuntimeEnvironment.getApplication()
+        val fresh = Room.inMemoryDatabaseBuilder(context, StudyDatabase::class.java).build()
+        try {
+            val device = StudyRepository(fresh)
+            val relay = session.relay(device)
+            // Previously acknowledged practices aren't returned by ordinary sync.
+            assertTrue(exchange(device, relay))
+            assertTrue(device.queries.practices("en").first().isEmpty())
+            assertTrue(device.requestRestore())
+            val id = requireNotNull(device.restoreRequest()).id
+            assertEquals(RestoreResult.WAITING, restore(device, relay.restores, temp.root))
+            pc("-sync")
+            assertEquals(RestoreResult.COMPLETE, restore(device, relay.restores, temp.root))
+            assertEquals("done", read("restores/$id").getString("status"))
+            assertEquals("finished", device.restoreRequest()?.status)
+            assertTrue(device.pending().isEmpty())
+            val before = original.queries
+            val after = device.queries
+            for (lang in listOf("en", "ja")) {
+                assertEquals(before.practices(lang).first().toSet(), after.practices(lang).first().toSet())
+                assertEquals(before.progress(lang).first(), after.progress(lang).first())
+                assertEquals(before.words(lang).first().toSet(), after.words(lang).first().toSet())
+                assertEquals(before.folders(lang).first(), after.folders(lang).first())
+                assertEquals(before.events(lang).first(), after.events(lang).first())
+            }
+            assertEquals(before.generationSettings().first(), after.generationSettings().first())
+            assertFalse(device.requestRestore())
+            // A new install starts its own ordered event stream. No historical events are resent.
+            device.changeGeneration("en") { copy(daily = 2) }
+            assertEquals(1L, device.pending().single().sequence)
+            assertTrue(exchange(device, relay))
+            pc("-sync")
+            assertFalse(device.pending().isEmpty())
+            assertTrue(exchange(device, relay))
+            assertTrue(device.pending().isEmpty())
+        } finally {
+            fresh.close()
+        }
+    }
+
     @Test
     fun exchangeWithAndroidSdk() = runBlocking {
         check(BuildConfig.DEBUG) { "Requires the debug emulator configuration" }
@@ -278,6 +319,16 @@ class FirebaseEmulatorTest {
                 assertPcState(allOpened, expectedPolicies)
                 assertTrue(exchange(local, relay))
                 assertTrue(local.pending().isEmpty())
+
+                if (!live) {
+                    local.bookmark(first.id)
+                    local.createFolder("en", "복원 확인", member)
+                    assertTrue(exchange(local, relay))
+                    pc("-sync")
+                    assertTrue(exchange(local, relay))
+                    assertTrue(local.pending().isEmpty())
+                    restoreOnFreshInstall(session, local)
+                }
 
                 // Leave both languages enabled for the next round with this DB.
                 if (live) {

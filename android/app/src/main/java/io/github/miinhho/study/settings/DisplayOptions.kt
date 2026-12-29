@@ -48,6 +48,11 @@ internal fun LanguageOptions(lang: String, config: Settings, change: (Settings.(
     }
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     Option("내 대사 가리기", config.mask) { change { copy(mask = it) } }
+}
+
+@Composable
+internal fun PlaybackOptions(lang: String, config: Settings, change: (Settings.() -> Settings) -> Unit) {
+    val language = if (lang == "ja") "일본어" else "영어"
     Section("$language 음성 및 화면")
     Row(
         Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "재생 속도 변경") {

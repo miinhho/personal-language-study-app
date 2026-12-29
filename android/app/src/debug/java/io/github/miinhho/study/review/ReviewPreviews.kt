@@ -43,6 +43,26 @@ internal fun JapanesePhraseAnswer() {
     }
 }
 
+@Preview(name = "복습 · 복합어 일부", widthDp = 360, heightDp = 720)
+@Composable
+internal fun JapaneseCompoundAnswer() {
+    val usage = Usage(5, 7, "発表", "発表", "presentation", "발표")
+    val line = Line(
+        false, "今度の研究発表、誰がするの？", "이번 연구 발표는 누가 해?", listOf(usage),
+        "こんどのけんきゅうはっぴょう、だれがするの？",
+    )
+    val word = Word(
+        "talk", "ja", usage.lemma, usage.sense, usage.meaning, 1L, "2026-12-25",
+        listOf(Source("seminar", 0, usage)),
+    )
+    StudyTheme("ja") {
+        ReviewCard(
+            ReviewUiState.Card(word, 0, 2, line.rubyFor(usage), ReviewAnswer(line, null, listOf("10분", "1일", "3일", "7일"))),
+            back = {}, reveal = {}, open = { _, _ -> }, grade = {},
+        )
+    }
+}
+
 @Preview(name = "복습 · 큰 글자", widthDp = 320, heightDp = 600, fontScale = 1.4f)
 @Composable
 private fun ReviewLargeText() = PreviewReview("en", true)

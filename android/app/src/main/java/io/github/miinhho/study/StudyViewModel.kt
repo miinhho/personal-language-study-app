@@ -13,6 +13,8 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.miinhho.study.data.StudyRepository
 import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.ThemeMode
+import io.github.miinhho.study.settings.restoreModes
+import io.github.miinhho.study.sync.Sync
 import java.io.IOException
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -47,7 +49,8 @@ class StudyViewModel @Inject constructor(
     private val themeKey = stringPreferencesKey("theme")
     private val json = Json { ignoreUnknownKeys = true }
     internal val queries = repository.screenQueries(viewModelScope)
-    internal val writes = StudyWrites(repository, viewModelScope)
+    internal val writes = StudyWrites(repository, viewModelScope) { Sync.scheduleRestore(context) }
+    internal val restore = repository.restoreModes()
     // Keep the last successful read across stops so a retry cannot reset the language.
     private val preferences = store.data.retryReads()
         .shareIn(viewModelScope, SharingStarted.Lazily, replay = 1)

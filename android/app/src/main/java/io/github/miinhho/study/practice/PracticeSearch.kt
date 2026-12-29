@@ -56,7 +56,7 @@ internal fun SearchResults(
 ) {
     val scroll = key(term) { rememberLazyListState() }
     if (results == null) {
-        PendingList("검색 중…")
+        Text("검색 중…", Modifier.padding(horizontal = 21.dp, vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
     LazyColumn(state = scroll, contentPadding = PaddingValues(horizontal = 21.dp, vertical = 12.dp)) {

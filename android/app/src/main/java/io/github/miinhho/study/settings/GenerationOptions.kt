@@ -33,9 +33,15 @@ internal fun GenerationOptions(
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    GenerationOption("영어", english) { submit("en", it) }
+    // A PC restore can replace a plan while the editor is open or off screen.
+    // Inventory changes alone must preserve the draft.
+    key("en", english.config.daily, english.config.unreadLimit) {
+        GenerationOption("영어", english) { submit("en", it) }
+    }
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-    GenerationOption("일본어", japanese) { submit("ja", it) }
+    key("ja", japanese.config.daily, japanese.config.unreadLimit) {
+        GenerationOption("일본어", japanese) { submit("ja", it) }
+    }
 }
 
 @Composable
@@ -92,7 +98,7 @@ private fun GenerationDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
                     isError = cap == null,
                 )
-                if (unchanged) Text("PC 복원이나 앱 재설치 후에는 이 기기의 설정을 다시 보낼 수 있어요.")
+                if (unchanged) Text("PC를 백업에서 복구했다면 이 기기의 설정을 다시 보낼 수 있어요.")
                 Text(generationTiming)
             }
         },

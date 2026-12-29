@@ -33,6 +33,14 @@ internal class StudyNavigator(
         if (active(key)) back()
     }
 
+    suspend fun setCompleted(route: Chat, completed: Boolean) {
+        val origin = stack.lastOrNull()
+        if (origin != route) return
+        val saved = writes.setCompleted(route.id, completed)
+        // Reopening the same practice creates an equal key for a different visit.
+        if (saved && completed && stack.lastOrNull() === origin) back()
+    }
+
     fun openChat(id: String, line: Int? = null) {
         val previous = stack.lastOrNull { it is Chat && it.id == id } as? Chat
         val sameScreen = previous == stack.last()

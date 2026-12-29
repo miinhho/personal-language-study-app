@@ -266,12 +266,12 @@ class PracticeCatalogTest {
         val model = PracticeSearchViewModel(flowOf(index), records)
         val rendered = Channel<PracticeSearchUiState>(Channel.UNLIMITED)
         val job = launch {
-            model.results(input).collect { if (it.matches != null) rendered.send(it) }
+            model.results(input).collect { rendered.send(it) }
         }
         try {
             withTimeout(5_000) {
                 val matched = rendered.receive()
-                assertEquals(1, matched.matches?.single()?.lineIndex)
+                assertEquals(1, matched.matches.single().lineIndex)
                 records.value = mapOf(morning.id to Progress(morning.id, savedAt = 55))
                 val saved = rendered.receive()
                 assertSame(matched.matches, saved.matches)
@@ -279,7 +279,7 @@ class PracticeCatalogTest {
                 input.value = " "
                 val all = rendered.receive()
                 assertSame(index.all, all.matches)
-                assertEquals(null, all.matches?.first()?.lineIndex)
+                assertEquals(null, all.matches.first().lineIndex)
             }
         } finally {
             job.cancelAndJoin()

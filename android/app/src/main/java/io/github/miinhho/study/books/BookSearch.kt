@@ -9,7 +9,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.miinhho.study.ScreenState
-import kotlinx.coroutines.delay
 
 @Composable
 internal fun BookSearchRoute(
@@ -24,20 +23,10 @@ internal fun BookSearchRoute(
 }
 
 @Composable
-private fun SearchPending() {
-    var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        delay(180)
-        visible = true
-    }
-    if (visible) EmptyBook("검색 중…")
-}
-
-@Composable
 internal fun BookSearch(state: BookSearchUiState, query: String, folder: (String?) -> Unit, word: (String) -> Unit) {
     val scroll = key(state.lang, query) { rememberLazyListState() }
     if (state.query != query) {
-        SearchPending()
+        EmptyBook("검색 중…")
         return
     }
     if (state.collectionEmpty) {

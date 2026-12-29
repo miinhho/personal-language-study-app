@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.miinhho.study.chat.Speech
 import io.github.miinhho.study.model.isManual
 import io.github.miinhho.study.ui.BaseForm
 import io.github.miinhho.study.ui.WordExample
@@ -34,6 +35,7 @@ internal fun ReviewPrompt(
     card: ReviewUiState.Card,
     reveal: () -> Unit,
     open: (String, Int) -> Unit,
+    speech: Speech,
     modifier: Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -49,7 +51,7 @@ internal fun ReviewPrompt(
         verticalArrangement = Arrangement.Center,
     ) {
         val source = word.original
-        ReviewExpression(word.lang, source?.usage?.surface ?: word.lemma, card.ruby, answer != null)
+        ReviewExpression(word.lang, source?.usage?.surface ?: word.lemma, card.ruby, answer != null, speech, card.speed)
         if (answer != null) {
             val line = answer.line
             val learnerExample = answer.learnerExample

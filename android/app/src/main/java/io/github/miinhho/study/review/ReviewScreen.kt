@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.miinhho.study.chat.Speech
 import io.github.miinhho.study.ui.TopBar
 
 @Composable
@@ -34,8 +35,11 @@ internal fun ReviewScreen(
 ) {
     when (state) {
         is ReviewUiState.Complete -> ReviewComplete(state.completed, state.reduceMotion, books)
-        is ReviewUiState.Card -> key(state.word.id) {
-            ReviewCard(state, back, { reveal(state.word.id) }, open, { grade(state.word.id, it) })
+        is ReviewUiState.Card -> {
+            val speech = rememberReviewSpeech(state.word.lang)
+            key(state.word.id) {
+                ReviewCard(state, back, { reveal(state.word.id) }, open, { grade(state.word.id, it) }, speech)
+            }
         }
     }
 }
@@ -47,6 +51,7 @@ internal fun ReviewCard(
     reveal: () -> Unit,
     open: (String, Int) -> Unit,
     grade: (Int) -> Unit,
+    speech: Speech = rememberReviewSpeech(card.word.lang),
 ) {
     val completed = card.completed
     val total = card.total
@@ -71,7 +76,7 @@ internal fun ReviewCard(
                 drawStopIndicator = {},
             )
             val answer = card.answer
-            ReviewPrompt(card, reveal, open, Modifier.weight(1f))
+            ReviewPrompt(card, reveal, open, speech, Modifier.weight(1f))
             if (answer == null) {
                 ReviewButton("정답 보기", reveal)
             } else {

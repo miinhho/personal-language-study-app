@@ -19,13 +19,22 @@ import io.github.miinhho.study.practice.PracticeSearchUiState
 import io.github.miinhho.study.search.SearchScreen
 import io.github.miinhho.study.settings.GenerationPlan
 import io.github.miinhho.study.settings.LanguageOptions
+import io.github.miinhho.study.settings.PlaybackOptions
+import io.github.miinhho.study.settings.RestoreConfirmation
+import io.github.miinhho.study.settings.RestoreMode
+import io.github.miinhho.study.settings.RestoreOptions
 import io.github.miinhho.study.settings.SettingsScreen
 import io.github.miinhho.study.settings.SettingsUiState
 import io.github.miinhho.study.sync.SyncPhase
 import io.github.miinhho.study.sync.SyncState
 
 @Composable
-private fun SettingsPreview(state: SettingsUiState, phase: SyncPhase, openSync: Boolean = false) {
+private fun SettingsPreview(
+    state: SettingsUiState,
+    phase: SyncPhase,
+    openSync: Boolean = false,
+    restore: RestoreMode? = null,
+) {
     SettingsScreen(
         state = state,
         status = SyncState(phase),
@@ -34,7 +43,38 @@ private fun SettingsPreview(state: SettingsUiState, phase: SyncPhase, openSync: 
         submitGeneration = { _, _ -> },
         connect = {},
         openSync = openSync,
+        restore = { restore?.let { RestoreOptions(it, SyncState(phase), {}, {}) } },
     )
+}
+
+@Preview(widthDp = 380, heightDp = 724)
+@Composable
+fun RestoreAvailablePreview() {
+    StudyTheme("en") {
+        SettingsPreview(SettingsUiState(), SyncPhase.SYNCED, openSync = true, restore = RestoreMode.AVAILABLE)
+    }
+}
+
+@Preview(widthDp = 320, heightDp = 640, fontScale = 1.3f)
+@Composable
+fun RestoreWaitingPreview() {
+    StudyTheme("ja", dark = true) {
+        SettingsPreview(SettingsUiState(lang = "ja"), SyncPhase.WAITING_FOR_PC, openSync = true, restore = RestoreMode.REQUESTED)
+    }
+}
+
+@Preview(widthDp = 320, heightDp = 580, fontScale = 1.3f)
+@Composable
+fun RestoreConfirmationPreview() {
+    StudyTheme("en") { RestoreConfirmation(true, {}, {}) }
+}
+
+@Preview(widthDp = 320, heightDp = 640, fontScale = 1.3f)
+@Composable
+fun RestoreIncompletePreview() {
+    StudyTheme("en") {
+        SettingsPreview(SettingsUiState(), SyncPhase.RESTORE_INCOMPLETE, openSync = true, restore = RestoreMode.REQUESTED)
+    }
 }
 
 @Preview(widthDp = 360, heightDp = 800)
@@ -118,7 +158,9 @@ fun BookSearchPreview() {
 fun JapaneseDisplayOptions() {
     StudyTheme("ja", dark = true) {
         Column(Modifier.padding(horizontal = 21.dp)) {
-            LanguageOptions("ja", Settings(mask = true, speed = 1.2f), {})
+            val settings = Settings(mask = true, speed = 1.2f)
+            LanguageOptions("ja", settings, {})
+            PlaybackOptions("ja", settings, {})
         }
     }
 }
