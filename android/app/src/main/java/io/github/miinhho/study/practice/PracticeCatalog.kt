@@ -139,6 +139,7 @@ internal class PracticeCatalog(
 
     // Keep interest and recency order within each round of distinct categories.
     private fun recommend(pool: List<Practice>): List<Practice> {
+        if (pool.isEmpty()) return emptyList()
         val ranked = pool.sortedWith(compareByDescending<Practice> { it.id in relatedIds }.then(latest))
         val rounds = mutableListOf<MutableList<Practice>>()
         val counts = mutableMapOf<String, Int>()
@@ -202,6 +203,9 @@ internal class PracticeHistory(
 internal class PracticeSearchIndex(private val newest: List<Practice>) {
     val waiting get() = newest.isEmpty()
 
+    private class Completed(val term: String, val matches: List<PracticeMatch>)
+    @Volatile private var previous: Completed? = null
+
     val all = object : AbstractList<PracticeMatch>() {
         override val size get() = newest.size
         override fun get(index: Int): PracticeMatch {
@@ -213,10 +217,17 @@ internal class PracticeSearchIndex(private val newest: List<Practice>) {
     suspend fun search(query: String): List<PracticeMatch> {
         val key = query.trim()
         if (key.isEmpty()) return all
+        // Extending a substring cannot introduce new dialogues. Check all lines of
+        // each remaining dialogue, since the matching line may change as we type.
+        val prior = previous
+        if (prior != null && key.equals(prior.term, ignoreCase = true)) return prior.matches
+        val candidates = if (prior != null && key.contains(prior.term, ignoreCase = true)) {
+            prior.matches.asSequence().map { it.practice }
+        } else newest.asSequence()
         val context = currentCoroutineContext()
         fun String.matchesQuery() = contains(key, ignoreCase = true)
         fun Usage.matchesQuery() = lemma.matchesQuery() || meaning.matchesQuery()
-        return newest.mapNotNull { p ->
+        val results = candidates.mapNotNull { p ->
             context.ensureActive()
             val match = p.lines.indexOfFirst { line ->
                 line.text.matchesQuery() || line.translation.matchesQuery() || line.reading.matchesQuery() ||
@@ -228,6 +239,8 @@ internal class PracticeSearchIndex(private val newest: List<Practice>) {
                     p.tags.any { it.matchesQuery() } -> PracticeMatch(p, p.lines.first())
                 else -> null
             }
-        }
+        }.toList()
+        previous = Completed(key, results)
+        return results
     }
 }

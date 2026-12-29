@@ -49,6 +49,40 @@ class PracticeCatalogTest {
     }
 
     @Test
+    fun homeReusesResultsOnlyForTheSamePracticesProgressAndLocalDay() {
+        val home = HomeRecommendations("en")
+        val day = LocalDate.ofEpochDay(0) to ZoneId.of("UTC")
+        val tomorrow = day.first.plusDays(1) to day.second
+        val items = listOf(morning, train.copy(createdAt = 86_400_000))
+        val initial = home.resolve(items, state.progress, day)
+        assertSame(initial, home.resolve(items, state.progress, day))
+        assertEquals("morning", initial.highlights.single().id)
+        assertEquals("train", home.resolve(items, state.progress, tomorrow).highlights.single().id)
+        val seen = mapOf(train.id to Progress(train.id, firstAt = 100))
+        val remaining = home.resolve(items, seen, tomorrow)
+        assertEquals("morning", remaining.highlights.single().id)
+        val resumed = mapOf(train.id to Progress(train.id, firstAt = 100, lastAt = 200, offset = 3))
+        assertSame(remaining, home.resolve(items, resumed, tomorrow))
+        val saved = mapOf(train.id to Progress(train.id, firstAt = 100, savedAt = 300))
+        assertEquals(1, home.resolve(items, saved, tomorrow).counts.saved)
+        assertEquals(0, home.resolve(items.drop(1), seen, tomorrow).counts.fresh)
+        val pacific = tomorrow.first to ZoneId.of("America/Los_Angeles")
+        assertEquals(2, home.resolve(items, state.progress, pacific).highlights.size)
+    }
+
+    @Test
+    fun extendingAQueryCanMoveTheMatchToAnotherLineAndShorteningRestoresOtherDialogues() = runBlocking {
+        val question = Line(false, "The train?", "기차?", emptyList())
+        val index = PracticeSearchIndex(listOf(morning.copy(lines = listOf(question, reply)), train))
+        assertEquals(2, index.search("t").size)
+        assertEquals(0, index.search("t").first().lineIndex)
+        assertEquals(1, index.search("got").single().lineIndex)
+        assertEquals(2, index.search("t").size)
+        assertTrue(index.search("absent").isEmpty())
+        assertEquals(2, index.search("").size)
+    }
+
+    @Test
     fun generatorCategoriesHaveDistinctCoversAndIcons() {
         val covers = Json.decodeFromString<Map<String, String>>(File("../../contracts/category-covers.json").readText())
         assertEquals(11, covers.size)
