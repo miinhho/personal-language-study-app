@@ -79,7 +79,7 @@ func (a Adapter) Generate(ctx context.Context, prompt string) (string, error) {
 	cmd := exec.Command(command[0], command[1:]...)
 	cmd.Dir = dir
 	cmd.Env = adapterEnv(cmd.Environ())
-	agent, err := acp1.SpawnAgent(ctx, cmd, func(*acp1.ClientSideConnection) acp1.Client { return client{} })
+	agent, err := startAdapter(ctx, cmd)
 	if err != nil {
 		return "", fmt.Errorf("start ACP adapter: %w", err)
 	}
@@ -94,4 +94,8 @@ func (a Adapter) Generate(ctx context.Context, prompt string) (string, error) {
 		return "", fmt.Errorf("send ACP prompt: %w", err)
 	}
 	return readTurn(ctx, turn)
+}
+
+func spawn(ctx context.Context, cmd *exec.Cmd) (*acp1.RemoteAgent, error) {
+	return acp1.SpawnAgent(ctx, cmd, func(*acp1.ClientSideConnection) acp1.Client { return client{} })
 }

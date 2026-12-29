@@ -1,0 +1,142 @@
+# Run after go build -o bin/study.exe ./cmd/server from backend on Windows.
+# Both the Startup shortcut and the user profile are isolated. No Firebase
+# server, account, credentials or model adapter is required.
+[CmdletBinding()]
+param(
+    [string] $Binary,
+    [string] $PreviousBinary
+)
+$ErrorActionPreference = 'Stop'
+if (!$Binary) { $Binary = Join-Path $PSScriptRoot '..\bin\study.exe' }
+$temp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
+$folder = Join-Path $temp "Study lifecycle $([guid]::NewGuid())"
+$profileRoot = Join-Path $folder 'profile'
+$startup = Join-Path $folder 'startup'
+$program = Join-Path $folder 'backend\windows\Study.ps1'
+$build = Join-Path $folder 'backend\bin\study.exe'
+$db = Join-Path $profileRoot 'language-study\study.sqlite'
+$runtime = Join-Path $profileRoot 'LanguageStudy'
+$exe = Join-Path $runtime 'study.exe'
+$link = Join-Path $startup 'Language Study.lnk'
+$envBefore = $env:LOCALAPPDATA, $env:APPDATA, $env:FIRESTORE_EMULATOR_HOST, $env:Path, $env:CODEX_PATH
+
+function Invoke-TestStudy($action) {
+    & $program $action -StartupFolder $startup @args
+}
+
+function Assert-Refused([scriptblock] $attempt, [string] $match) {
+    try { & $attempt } catch {
+        if ($_.Exception.Message -like $match) { return }
+        throw
+    }
+    throw "Expected failure: $match"
+}
+
+function Get-TestService {
+    Get-Process -Name study -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }
+}
+
+try {
+    foreach ($dir in 'backend\bin', 'backend\windows', 'profile', 'startup') {
+        $null = [IO.Directory]::CreateDirectory((Join-Path $folder $dir))
+    }
+    Copy-Item -LiteralPath "$PSScriptRoot\Study.ps1" -Destination $program
+    if ($PreviousBinary) { Copy-Item -LiteralPath $PreviousBinary -Destination $build }
+    else { Copy-Item -LiteralPath $Binary -Destination $build }
+    $env:LOCALAPPDATA = $env:APPDATA = $profileRoot
+    $env:FIRESTORE_EMULATOR_HOST = $null
+    Assert-Refused { & $program Install -StartupFolder $startup -Project testing-only -Owner test } '*ADC*'
+    if (Test-Path -LiteralPath $db) { throw 'Missing ADC created a production DB.' }
+    $env:FIRESTORE_EMULATOR_HOST = '127.0.0.1:1'
+    $install = @{ StartupFolder=$startup; Project='demo-test'; Owner='study-owner' }
+    $null = [IO.Directory]::CreateDirectory((Split-Path $db))
+    [IO.File]::WriteAllText($db, 'unrelated')
+    Assert-Refused { & $program Install @install } '*already exists*'
+    Move-Item -LiteralPath $db -Destination "$db.unrelated"
+    & $program Install @install
+    & $program Install @install
+    if (!(Test-Path -LiteralPath $link) -or !(Test-Path -LiteralPath $db)) { throw 'Missing sign-in link or DB.' }
+    if ((Get-Content -LiteralPath "$runtime\settings.json" -Raw | ConvertFrom-Json).generate) {
+        throw 'Generation must be opt-in.'
+    }
+    if ($PreviousBinary) {
+        Copy-Item -LiteralPath $Binary -Destination $build -Force
+        Invoke-TestStudy Update
+        if (!(Get-ChildItem -LiteralPath (Split-Path $db) -Filter '*.before-*.sqlite')) {
+            throw 'No pre-update backup.'
+        }
+    }
+    # Multiple installations must resolve to one executable, never a joined
+    # command line. Do not launch any of these placeholder dependencies.
+    foreach ($name in 'first\node.exe','second\node.exe','first\codex.exe','second\codex.exe',
+        'pipeline\data\lexicon.sqlite','data\tools\acp6\node_modules\@agentclientprotocol\codex-acp\dist\index.js') {
+        $null = New-Item -ItemType File -Path (Join-Path $folder $name) -Force
+    }
+    $env:Path = "$folder\first;$folder\second;$env:Path"
+    $env:CODEX_PATH = $null
+    & $program Install @install -Generate
+    $paths = Get-Content -LiteralPath "$runtime\settings.json" -Raw | ConvertFrom-Json
+    if ($paths.node -isnot [string] -or $paths.node -ne "$folder\first\node.exe" -or
+        $paths.codex -isnot [string] -or $paths.codex -ne "$folder\first\codex.exe") {
+        throw 'Expected a single Node and Codex executable in PATH order.'
+    }
+    & $program Install @install
+    Invoke-TestStudy Start
+    Invoke-TestStudy Start
+    $service = @(Get-TestService)
+    if ($service.Count -ne 1) { throw 'Start should run exactly one service.' }
+    # Only interrupt the child from this temporary installation.
+    $service[0].Kill()
+    for ($i = 0; $i -lt 100; $i++) {
+        Start-Sleep -Milliseconds 150
+        $replacement = @(Get-TestService)
+        if ($replacement.Count -eq 1 -and $replacement[0].Id -ne $service[0].Id) { break }
+    }
+    if ($replacement.Count -ne 1 -or $replacement[0].Id -eq $service[0].Id) { throw 'No crash recovery.' }
+    Invoke-TestStudy Update
+    if (@(Get-TestService).Count -ne 1) { throw 'Update left the service stopped.' }
+    Invoke-TestStudy Status
+    Invoke-TestStudy Stop
+    Invoke-TestStudy Stop
+    if (Get-TestService) { throw 'Stop left a process running.' }
+    Move-Item -LiteralPath $db -Destination "$db.saved"
+    Assert-Refused { Invoke-TestStudy Status } '*missing or empty*'
+    Assert-Refused { Invoke-TestStudy Start } '*missing or empty*'
+    Assert-Refused { & $program Install @install } '*missing or empty*'
+    if (Test-Path -LiteralPath $db) { throw 'Silently recreated a missing DB.' }
+    Move-Item -LiteralPath "$db.saved" -Destination $db
+    $backup = (Get-ChildItem -LiteralPath "$db.backups" -Filter 'study-auto-*.sqlite' | Select-Object -First 1).FullName
+    Assert-Refused { & $program Install @install -Database $backup } '*snapshot directly*'
+    $copy = "$db.copy"
+    Copy-Item -LiteralPath $backup -Destination $copy
+    Assert-Refused { & $program Install @install -Database $copy } '*requires a new -restore*'
+    $recovered = "$db.recovered"
+    & $exe -restore $backup -db $recovered
+    if ($LASTEXITCODE) { throw 'Restore failed.' }
+    $lock = [IO.File]::Open("$db.lock", 'Open', 'ReadWrite', 'ReadWrite')
+    try {
+        $lock.Lock(0, 1)
+        Assert-Refused { Invoke-TestStudy Stop } '*still locked*'
+        Assert-Refused { & $program Install @install -Database $recovered } '*before reconfiguring*'
+    } finally { $lock.Dispose() }
+    & $program Install @install -Database $recovered
+    if ((Get-Content -LiteralPath "$runtime\settings.json" -Raw | ConvertFrom-Json).database -ne $recovered) {
+        throw 'Recovery did not switch to the restored DB.'
+    }
+    Invoke-TestStudy Uninstall
+    Invoke-TestStudy Uninstall
+    if ((Test-Path -LiteralPath $link) -or (Test-Path -LiteralPath $exe) -or !(Test-Path -LiteralPath $db)) {
+        throw 'Uninstall must remove the login shortcut and program, preserving all study data.'
+    }
+    Write-Output 'Windows study lifecycle passed.'
+} finally {
+    try {
+        if ((Test-Path -LiteralPath $program) -and $env:LOCALAPPDATA -eq $profileRoot) { Invoke-TestStudy Stop }
+    } finally {
+        $env:LOCALAPPDATA, $env:APPDATA, $env:FIRESTORE_EMULATOR_HOST, $env:Path, $env:CODEX_PATH = $envBefore
+        if ((Test-Path -LiteralPath $folder) -and (Resolve-Path -LiteralPath $folder).Path -eq $folder -and
+            $folder.StartsWith($temp) -and !(Get-TestService)) {
+            Remove-Item -LiteralPath $folder -Force -Recurse
+        }
+    }
+}

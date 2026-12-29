@@ -26,7 +26,70 @@ func TestEmulator(t *testing.T) {
 	}
 	t.Setenv("STUDY_FCM", "1")
 	t.Run("backlog", testBacklog)
+	t.Run("refresh", testRefresh)
 	t.Run("redelivery", testRedelivery)
+}
+
+// Publication must observe offline settings before a new plan is frozen,
+// even when an event first arrived while SQLite was refusing writes.
+func testRefresh(t *testing.T) {
+	uid := fmt.Sprintf("refresh-%d", time.Now().UnixNano())
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	db := testDB(t)
+	r, closeClient, err := connect(ctx, db, project, uid)
+	check(t, err)
+	defer closeClient()
+	_, err = db.Exec("CREATE TRIGGER fail_event BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT, 'cannot commit'); END")
+	check(t, err)
+	payload, err := os.ReadFile("../../../contracts/generation.json")
+	check(t, err)
+	e, err := wire.DecodeEvent(payload)
+	check(t, err)
+	ref := r.user.Collection("events").Doc(e.ID)
+	_, err = ref.Create(ctx, envelope{Version: wire.Version, Payload: string(payload)})
+	check(t, err)
+
+	ready := make(chan func() error, 1)
+	done := make(chan error, 1)
+	go func() {
+		done <- RunWithWorker(ctx, db, project, uid, func(ctx context.Context, refresh func() error) {
+			ready <- refresh
+			<-ctx.Done()
+		})
+	}()
+	var refresh func() error
+	select {
+	case refresh = <-ready:
+	case err := <-done:
+		t.Fatal(err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	defer func() {
+		cancel()
+		select {
+		case err := <-done:
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("shutdown: %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Error("reader or worker did not stop")
+		}
+	}()
+	if err := refresh(); err == nil {
+		t.Fatal("failed event commit unblocked planning")
+	}
+	_, err = db.Exec("DROP TRIGGER fail_event")
+	check(t, err)
+	check(t, refresh())
+	today, _, _, err := publication.Settings(ctx, db, e.Lang, "2026-12-26")
+	check(t, err)
+	doc, err := ref.Get(ctx)
+	check(t, err)
+	if today != *e.Generation || doc.Data()["acked"] != true {
+		t.Fatalf("planning unblocked before durable settings and ACK: %+v", today)
+	}
 }
 
 func practiceWithID(p wire.Practice, id string) wire.Practice {

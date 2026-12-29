@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"cloud.google.com/go/firestore"
@@ -199,11 +200,6 @@ func (r relay) maintain(ctx context.Context, cursors map[string]cleanup, now tim
 }
 
 func (r relay) listen(ctx context.Context) error {
-	// A snapshot materializes the entire initial result. Stream any offline
-	// backlog first. The snapshot then covers writes racing with that drain.
-	if err := r.pull(ctx); err != nil && !errors.Is(err, delivery.ErrInvalidEvent) {
-		return err
-	}
 	snapshots := r.pending().Snapshots(ctx)
 	defer snapshots.Stop()
 	for {
@@ -230,32 +226,98 @@ func (r relay) listen(ctx context.Context) error {
 	}
 }
 
+// The listener is the only writer of incoming ACKs. Interrupt its live watch
+// for a requested refresh, wait for any in-flight commit, then stream the
+// current backlog before allowing the caller to freeze a new daily plan.
+func (r relay) subscribe(ctx context.Context, requests <-chan chan error) {
+	var reply chan error
+	connected := false
+	for delay := time.Second; ctx.Err() == nil; delay = min(delay*2, time.Minute) {
+		start := time.Now()
+		pass, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		err := r.pull(pass)
+		cancel()
+		if errors.Is(err, delivery.ErrInvalidEvent) {
+			// The complete stream was drained. The live listener reports
+			// rejected records and leaves those documents unacknowledged.
+			err = nil
+		}
+		if reply != nil {
+			reply <- err
+			reply = nil
+		}
+		if err == nil {
+			if !connected {
+				slog.Info("Firestore event sync ready")
+				connected = true
+			}
+			// A snapshot materializes the entire initial result. Subscribe
+			// after the drain so it only has to cover writes racing with it.
+			watch, stop := context.WithCancel(ctx)
+			done := make(chan error, 1)
+			go func() { done <- r.listen(watch) }()
+			select {
+			case reply = <-requests:
+				stop()
+				<-done
+				delay = time.Second
+				continue
+			case err = <-done:
+				stop()
+			}
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		connected = false
+		slog.Warn("reconnecting event subscription", "error", err)
+		if time.Since(start) > time.Minute {
+			delay = time.Second
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case reply = <-requests:
+		case <-time.After(delay):
+		}
+	}
+}
+
 // Run listens for incoming mobile events while independently flushing the
 // SQLite outbox, so an interruption in one direction cannot block the other.
 func Run(ctx context.Context, db *sql.DB, project, uid string) error {
+	return RunWithWorker(ctx, db, project, uid, nil)
+}
+
+// RunWithWorker lets one local worker request a fresh read of pending events
+// on the same connection. The worker must stop when its context is canceled.
+func RunWithWorker(ctx context.Context, db *sql.DB, project, uid string, worker func(ctx context.Context, refresh func() error)) error {
 	r, closeClient, err := connect(ctx, db, project, uid)
 	if err != nil {
 		return err
 	}
 	defer closeClient()
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		for delay := time.Second; ctx.Err() == nil; delay = min(delay*2, time.Minute) {
-			start := time.Now()
-			if err := r.listen(ctx); err != nil && ctx.Err() == nil {
-				slog.Warn("reconnecting event subscription", "error", err)
-			}
-			if time.Since(start) > time.Minute {
-				delay = time.Second
+	var group sync.WaitGroup
+	defer group.Wait()
+	requests := make(chan chan error)
+	group.Go(func() { r.subscribe(ctx, requests) })
+	if worker != nil {
+		refresh := func() error {
+			reply := make(chan error, 1)
+			select {
+			case requests <- reply:
+			case <-ctx.Done():
+				return ctx.Err()
 			}
 			select {
+			case err := <-reply:
+				return err
 			case <-ctx.Done():
-				return
-			case <-time.After(delay):
+				return ctx.Err()
 			}
 		}
-	}()
+		group.Go(func() { worker(ctx, refresh) })
+	}
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
 	cursors := make(map[string]cleanup)
@@ -270,7 +332,6 @@ func Run(ctx context.Context, db *sql.DB, project, uid string) error {
 		stop()
 		select {
 		case <-ctx.Done():
-			<-done
 			return ctx.Err()
 		case <-ticker.C:
 		}
