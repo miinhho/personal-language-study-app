@@ -14,6 +14,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ShortNavigationBar
+import androidx.compose.material3.ShortNavigationBarItem
+import androidx.compose.material3.ShortNavigationBarItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -48,7 +51,7 @@ fun HomeFrame(
             IconButton(settings) { Icon(Icons.Outlined.Settings, "설정") }
         }
         Box(Modifier.weight(1f)) { content() }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        HorizontalDivider()
         HomeTabs(books, switchTab)
     }
 }
@@ -78,28 +81,21 @@ private fun LanguageSelector(lang: String, language: (String) -> Unit) {
 
 @Composable
 private fun HomeTabs(books: Boolean, switchTab: (Boolean) -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().selectableGroup()) {
+    val palette = MaterialTheme.colorScheme
+    val colors = ShortNavigationBarItemDefaults.colors(
+        selectedIconColor = palette.primary,
+        selectedTextColor = palette.primary,
+        selectedIndicatorColor = palette.primaryContainer,
+    )
+    ShortNavigationBar(containerColor = palette.background) {
         for (tab in listOf(false, true)) {
-            val active = books == tab
-            Column(
-                Modifier.weight(1f).selectable(active, role = Role.Tab) { switchTab(tab) }
-                    .padding(vertical = 7.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                val tint = if (active) colors.primary else colors.onSurfaceVariant
-                Box(
-                    Modifier.size(68.dp, 32.dp)
-                        .background(if (active) colors.primaryContainer else Color.Transparent, RoundedCornerShape(22.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(if (tab) Icons.AutoMirrored.Outlined.MenuBook else Icons.Outlined.ChatBubbleOutline, null, tint = tint)
-                }
-                Text(
-                    if (tab) "단어장" else "실습", color = tint, fontSize = 12.sp,
-                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                )
-            }
+            ShortNavigationBarItem(
+                selected = books == tab,
+                onClick = { switchTab(tab) },
+                icon = { Icon(if (tab) Icons.AutoMirrored.Outlined.MenuBook else Icons.Outlined.ChatBubbleOutline, null) },
+                label = { Text(if (tab) "단어장" else "실습") },
+                colors = colors,
+            )
         }
     }
 }

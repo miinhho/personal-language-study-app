@@ -1,10 +1,14 @@
 package io.github.miinhho.study.practice
 
 import android.app.Application
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasScrollToIndexAction
@@ -21,6 +25,7 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.unit.Density
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Progress
@@ -116,6 +121,24 @@ class PracticeScreenTest {
         val last = ui.onNodeWithText(cards.last().title).fetchSemanticsNode().boundsInRoot
         assertEquals(end, last.right)
         assertEquals(first.width, last.width)
+        ui.onNodeWithText(cards[cards.lastIndex - 1].title).assertIsDisplayed()
+        ui.onNodeWithText(cards.first().title).assertIsNotDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h720dp-mdpi")
+    fun savedShortcutShowsAllTabsAndCountsAtLargeFontScale() {
+        val selection = BrowseSelection(null, 2)
+        val page = BrowseUiState(selection, PracticeCounts(false, 12, 345, 128), emptyList(), null)
+        ui.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, fontScale = 2f)) {
+                StudyTheme("en") { BrowseScreen(page, selection, {}, {}, {}, {}, {}, {}) }
+            }
+        }
+        ui.onNodeWithText("저장함").assertIsSelected()
+        for (text in listOf("새 실습", "12", "본 실습", "345", "저장함", "128")) {
+            ui.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed()
+        }
     }
 
     @Test
