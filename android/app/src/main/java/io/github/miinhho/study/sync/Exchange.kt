@@ -4,6 +4,7 @@ import android.util.JsonReader
 import android.util.JsonToken
 import io.github.miinhho.study.data.StudyRepository
 import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.payloadVersion
 import java.io.IOException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -48,6 +49,7 @@ private fun JsonReader.checkPracticeJson(depth: Int = 0) {
                 require(names.add(name))
                 when (name) {
                     "mine" -> require(peek() == JsonToken.BOOLEAN)
+                    "ruby" -> require(peek() == JsonToken.BEGIN_ARRAY)
                     "createdAt", "start", "end" -> require(peek() == JsonToken.NUMBER)
                 }
                 checkPracticeJson(depth + 1)
@@ -87,9 +89,9 @@ internal suspend fun exchange(repository: StudyRepository, relay: Relay): Boolea
         val incoming = relay.practices(after)
         for (message in incoming) {
             try {
-                require(message.version == 1L && message.acked == false)
+                require(message.acked == false)
                 val practice = decodePractice(requireNotNull(message.payload))
-                require(practice.id == message.id)
+                require(practice.id == message.id && practice.payloadVersion == message.version)
                 repository.receive(practice)
             } catch (_: IllegalArgumentException) {
                 valid = false

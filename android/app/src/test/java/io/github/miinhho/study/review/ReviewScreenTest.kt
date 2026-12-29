@@ -23,6 +23,7 @@ import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Memory
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Progress
+import io.github.miinhho.study.model.Ruby
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
@@ -202,6 +203,22 @@ class ReviewScreenTest {
         ui.onNodeWithText("문장 뜻 · ${line.translation}").assertExists()
         ui.onNodeWithText(line.translation).assertDoesNotExist()
         ui.onNodeWithText(line.text).assertExists()
+    }
+
+    @Test
+    fun alignedAbbreviationOffersItsOwnHintBeforeReveal() {
+        val usage = Usage(0, 2, "QR", "QR", "qr", "큐알")
+        val line = Line(
+            false, "QRコードです。", "큐알 코드입니다.", listOf(usage),
+            "きゅーあーるコードです。", ruby = listOf(Ruby(0, 2, "きゅーあーる")),
+        )
+        val practice = Practice("code", "ja", "코드", "일상", "결제", 1L, listOf(line))
+        val word = Word("qr", "ja", "QR", "qr", "큐알", 1L, "2026-12-25", listOf(Source(practice.id, 0, usage)))
+        val library = Library("ja", 100L, listOf(word), practices = listOf(practice))
+        ui.setContent { StudyTheme("ja") { library.Screen() } }
+        ui.onNodeWithText("읽는 법").performClick()
+        ui.onNodeWithContentDescription("きゅーあーる").assertExists()
+        ui.onNodeWithText(usage.meaning).assertDoesNotExist()
     }
 
     @Test

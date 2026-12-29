@@ -34,8 +34,8 @@ import androidx.compose.ui.unit.sp
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Usage
+import io.github.miinhho.study.model.displayRuby
 import io.github.miinhho.study.model.expressions
-import io.github.miinhho.study.model.rubySpans
 import io.github.miinhho.study.ui.GroupWrap
 import io.github.miinhho.study.ui.rubyLabels
 
@@ -55,7 +55,7 @@ internal fun OriginalText(
     val colors = MaterialTheme.colorScheme
     val ink = if (line.mine) colors.onPrimaryContainer else colors.onSurface
     val ruby = remember(line, furigana, practice.lang) {
-        if (furigana && practice.lang == "ja") rubySpans(line.text, line.reading) else emptyList()
+        if (furigana && practice.lang == "ja") line.displayRuby() else emptyList()
     }
     val wrap = remember(line.text, ruby) { GroupWrap(line.text, ruby) }
     val select by rememberUpdatedState(onSelect)

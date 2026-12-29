@@ -1,4 +1,4 @@
-// Package wire defines the immutable v1 transfer records.
+// Package wire defines immutable practice and event transfer records.
 package wire
 
 import (
@@ -34,6 +34,7 @@ type Line struct {
 	Uses        []Usage `json:"uses"`
 	Chunks      []Usage `json:"chunks,omitempty"`
 	Reading     string  `json:"reading,omitempty"`
+	Ruby        Rubies  `json:"ruby,omitzero"`
 }
 
 type Usage struct {
@@ -157,9 +158,22 @@ func (p Practice) Validate() error {
 		return errors.New("invalid practice metadata")
 	}
 	var mine, other, used bool
+	aligned := p.Version() == AlignedVersion
 	for i, l := range p.Lines {
 		if !filled(l.Text, l.Translation) || l.Uses == nil {
 			return fmt.Errorf("line %d: missing original, translation or uses", i)
+		}
+		if aligned {
+			if p.Lang != "ja" || l.Ruby == nil {
+				return fmt.Errorf("line %d: aligned Japanese requires ruby on every line", i)
+			}
+			reading, err := l.AlignedReading()
+			if err != nil {
+				return fmt.Errorf("line %d: %w", i, err)
+			}
+			if reading != l.Reading {
+				return fmt.Errorf("line %d: reading disagrees with ruby", i)
+			}
 		}
 		mine = mine || l.Mine
 		other = other || !l.Mine

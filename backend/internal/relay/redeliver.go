@@ -9,7 +9,6 @@ import (
 
 	"cloud.google.com/go/firestore"
 	"github.com/miinhho/personal-language-study-app/backend/internal/delivery"
-	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -44,12 +43,13 @@ func (r relay) redeliverUnread(ctx context.Context) (RedeliveryResult, error) {
 			return result, errors.Join(failures...)
 		}
 		after = p.ID
-		if err := validatePractice(p.ID, p.Payload); err != nil {
+		expected, err := practiceEnvelope(p.ID, p.Payload)
+		if err != nil {
 			failures = append(failures, fmt.Errorf("%s: %w", p.ID, err))
 			continue
 		}
 		call, cancel := context.WithTimeout(ctx, 15*time.Second)
-		state, err := r.releaseForRedelivery(call, p.ID, p.Payload)
+		state, err := r.releaseForRedelivery(call, p.ID, expected)
 		cancel()
 		if err != nil {
 			failures = append(failures, fmt.Errorf("%s: %w", p.ID, err))
@@ -80,19 +80,18 @@ func (r relay) redeliverUnread(ctx context.Context) (RedeliveryResult, error) {
 
 // releaseForRedelivery never overwrites a different payload or an invalid
 // envelope. Preconditions protect against a concurrent ACK or deletion.
-func (r relay) releaseForRedelivery(ctx context.Context, id, payload string) (deliveryState, error) {
+func (r relay) releaseForRedelivery(ctx context.Context, id string, expected envelope) (deliveryState, error) {
 	ref := r.user.Collection("practices").Doc(id)
 	doc, err := ref.Get(ctx)
 	if status.Code(err) == codes.NotFound {
-		_, err = ref.Create(ctx, envelope{Version: wire.Version, Payload: payload})
+		_, err = ref.Create(ctx, expected)
 		return created, err
 	}
 	if err != nil {
 		return waiting, err
 	}
-	fields := doc.Data()
-	msg, ok := readEnvelope(fields)
-	if !ok || msg.Payload != payload {
+	msg, ok := readEnvelope(doc.Data(), expected.Version)
+	if !ok || msg.Payload != expected.Payload {
 		return waiting, errors.New("remote practice envelope or payload differs")
 	}
 	if !msg.Acked {

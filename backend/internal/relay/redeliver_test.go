@@ -13,7 +13,62 @@ import (
 	"github.com/miinhho/personal-language-study-app/backend/internal/delivery"
 	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
+
+func testPracticeVersions(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	db := testDB(t)
+	r, closeClient, err := connect(ctx, db, project, fmt.Sprintf("versions-%d", time.Now().UnixNano()))
+	check(t, err)
+	defer closeClient()
+	var p wire.Practice
+	fixture(t, "contracts/practice-ja-v2.json", &p)
+	check(t, publication.Save(ctx, db, p))
+	pending, err := delivery.NextPendingPractice(ctx, db, "")
+	check(t, err)
+	check(t, r.send(ctx, true))
+	ref := r.user.Collection("practices").Doc(p.ID)
+	assertPending := func() {
+		t.Helper()
+		doc, err := ref.Get(ctx)
+		check(t, err)
+		msg, ok := readEnvelope(doc.Data(), wire.AlignedVersion)
+		if !ok || msg.Acked || msg.Payload != pending.Payload {
+			t.Fatal("lost pending v2 practice or changed payload")
+		}
+	}
+	assertPending()
+	_, err = ref.Update(ctx, []firestore.Update{{Path: "acked", Value: true}, {Path: "version", Value: wire.Version}})
+	check(t, err)
+	if err := r.send(ctx, true); err == nil {
+		t.Fatal("accepted v1 ACK for v2 payload")
+	}
+	_, err = ref.Update(ctx, []firestore.Update{{Path: "version", Value: wire.AlignedVersion}})
+	check(t, err)
+	check(t, r.send(ctx, true))
+	_, err = ref.Update(ctx, []firestore.Update{{Path: "version", Value: wire.Version}})
+	check(t, err)
+	before := time.Now().Add(time.Hour)
+	check(t, r.prune(ctx, before))
+	if result, err := r.redeliverUnread(ctx); err == nil || result.Requeued != 0 {
+		t.Fatalf("released or recreated mismatched v1 ACK: %+v %v", result, err)
+	}
+	_, err = ref.Update(ctx, []firestore.Update{{Path: "version", Value: wire.AlignedVersion}})
+	check(t, err)
+	check(t, r.prune(ctx, before))
+	if _, err := ref.Get(ctx); status.Code(err) != codes.NotFound {
+		t.Fatal("matching v2 ACK was not pruned", err)
+	}
+	result, err := r.redeliverUnread(ctx)
+	check(t, err)
+	if result.Restored != 1 {
+		t.Fatal("v2 practice was not restored", result)
+	}
+	assertPending()
+}
 
 func testRedelivery(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
@@ -65,7 +120,7 @@ func testRedelivery(t *testing.T) {
 	check(t, err)
 	_, err = ref("extra-field").Create(ctx, map[string]any{"version": wire.Version, "payload": "same", "acked": true, "extra": true})
 	check(t, err)
-	if _, err := r.releaseForRedelivery(ctx, "extra-field", "same"); err == nil {
+	if _, err := r.releaseForRedelivery(ctx, "extra-field", envelope{Version: wire.Version, Payload: "same"}); err == nil {
 		t.Fatal("accepted an unrecognized remote envelope")
 	}
 	extra, err := ref("extra-field").Get(ctx)
@@ -101,7 +156,7 @@ func testRedelivery(t *testing.T) {
 	for _, id := range []string{"released", "restored", "pending", "retry"} {
 		doc, err := ref(id).Get(ctx)
 		check(t, err)
-		msg, ok := readEnvelope(doc.Data())
+		msg, ok := readEnvelope(doc.Data(), wire.Version)
 		var payload string
 		var ack *int64
 		check(t, db.QueryRowContext(ctx, "SELECT payload,acked_at FROM outbox WHERE id=?", id).Scan(&payload, &ack))

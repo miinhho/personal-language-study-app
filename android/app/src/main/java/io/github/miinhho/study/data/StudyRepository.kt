@@ -51,7 +51,8 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
                 require(json.decodeFromString<Practice>(payload) == practice) { "Reused practice ID" }
                 return@withTransaction
             }
-            dao.insert(PracticeRow(practice.id, practice.lang, practice.createdAt, json.encodeToString(practice)))
+            // Omit absent optional fields so newly stored v1 lessons stay readable by v1 apps.
+            dao.insert(PracticeRow(practice.id, practice.lang, practice.createdAt, Json.encodeToString(practice)))
         }
     }
 

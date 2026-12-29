@@ -1,0 +1,56 @@
+{
+  "id": "ja-message-v2",
+  "lang": "ja",
+  "title": "약속 장소 공유",
+  "category": "친구·관계",
+  "situation": "친구에게 약속 장소의 위치를 보내고 있다.",
+  "createdAt": 1780000000001,
+  "lines": [
+    {
+      "mine": true,
+      "text": "🚆 今送るね。",
+      "translation": "지금 보낼게.",
+      "reading": "🚆 いまおくるね。",
+      "ruby": [
+        {
+          "start": 3,
+          "end": 4,
+          "kana": "いま"
+        },
+        {
+          "start": 4,
+          "end": 5,
+          "kana": "おく"
+        }
+      ],
+      "uses": [
+        {
+          "start": 4,
+          "end": 6,
+          "surface": "送る",
+          "lemma": "送る",
+          "sense": "ja:send",
+          "meaning": "보내다"
+        }
+      ],
+      "chunks": [
+        {
+          "start": 3,
+          "end": 6,
+          "surface": "今送る",
+          "lemma": "今送る",
+          "sense": "chunk:ja-message-v2:0:3:6",
+          "meaning": "지금 보내다"
+        }
+      ]
+    },
+    {
+      "mine": false,
+      "text": "ありがとう。",
+      "translation": "고마워.",
+      "reading": "ありがとう。",
+      "ruby": [],
+      "uses": []
+    }
+  ]
+}

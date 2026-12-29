@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"cloud.google.com/go/firestore"
+	"github.com/miinhho/personal-language-study-app/backend/internal/delivery"
 	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 	"google.golang.org/grpc/codes"
@@ -28,6 +29,7 @@ func TestEmulator(t *testing.T) {
 	t.Run("backlog", testBacklog)
 	t.Run("refresh", testRefresh)
 	t.Run("redelivery", testRedelivery)
+	t.Run("practiceVersions", testPracticeVersions)
 }
 
 // Publication must observe offline settings before a new plan is frozen,
@@ -47,7 +49,12 @@ func testRefresh(t *testing.T) {
 	e, err := wire.DecodeEvent(payload)
 	check(t, err)
 	ref := r.user.Collection("events").Doc(e.ID)
-	_, err = ref.Create(ctx, envelope{Version: wire.Version, Payload: string(payload)})
+	_, err = ref.Create(ctx, envelope{Version: wire.AlignedVersion, Payload: string(payload)})
+	check(t, err)
+	if err := r.pull(ctx); !errors.Is(err, delivery.ErrInvalidEvent) {
+		t.Fatal("v2 event should be rejected before storage", err)
+	}
+	_, err = ref.Update(ctx, []firestore.Update{{Path: "version", Value: wire.Version}})
 	check(t, err)
 
 	ready := make(chan func() error, 1)
