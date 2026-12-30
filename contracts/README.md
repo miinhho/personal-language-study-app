@@ -5,7 +5,7 @@ PC가 보낸 실습을 Android가 저장하면 수신 확인(ACK)을 보낸다. 
 | Firestore 경로 | 발행자 | 수신자 | 예시 |
 |---|---|---|---|
 | `users/{uid}/practices/{id}` | PC | Android | [영어 v1](practice.json) · [기존 일본어 v1](practice-ja.json) · [일본어 v2](practice-ja-v2.json) |
-| `users/{uid}/events/{id}` | Android | PC | [열람](event.json) · [완료](completion.json) · [수집](collect-ja.json) · [생성 설정](generation.json) |
+| `users/{uid}/events/{id}` | Android | PC | [열람](event.json) · [완료](completion.json) · [수집](collect-ja.json) · [복습 평가](grade-ja.json) · [생성 설정](generation.json) |
 
 ## 수신 확인과 재전송
 
@@ -78,6 +78,18 @@ PC는 실습의 `category`에 분류 이름을 보낸다. Android는 [새 실습
 실습을 완료하면 `completion` 이벤트의 `progress.completedAt`에 이벤트 시각 `at`을 담고, 완료를 취소하면 이 필드를 생략하거나 `null`로 보낸다. 두 경우 모두 열람 시각은 유지한다. 이후 진행 상태에도 완료 시각을 그대로 담는다. 기존 자료처럼 완료 시각이 없는 스냅샷은 미완료 상태다. PC는 완료 여부와 관계없이 열람 기록으로 미열람 수를 계산한다. 기존 PC는 새 이벤트와 필드를 인식하지 못하므로 앱보다 먼저 업데이트한다.
 
 첫 수집 시 기억 상태의 `rating`, `stability`, `difficulty`, `due`는 모두 0이고 `lastReview`는 없다. 다른 용례를 추가할 때는 기존 기억 상태를 보낸다.
+
+버전 1의 `memory.phase`는 평가 결과에 따라 **다음에 이어갈 단계**를 나타낸다. 평가를 받은 카드의 `due`는 반드시 `lastReview`보다 늦다.
+
+| `phase` | 의미 | 허용하는 `rating` |
+| --- | --- | --- |
+| `NEW` | 미평가 | 0 |
+| `LEARNING_1` | 첫 학습 단계 | 1, 2 |
+| `LEARNING_2` | 두 번째 학습 단계 | 2, 3 |
+| `RELEARNING` | 재학습 | 1, 2 |
+| `REVIEW` | 장기 복습 | 2, 3, 4 |
+
+구버전에서 `phase`가 누락되거나 `null`이면 Android는 미평가를 `NEW`, 마지막 평가가 다시(1)인 카드를 `RELEARNING`, 나머지를 `REVIEW`로 해석한다. PC는 도착 순서와 관계없이 각 기억 상태를 검증하고 복원 시 원래 단계와 예약 시각을 그대로 전달한다. 이전 PC는 알 수 없는 필드를 거부하므로 `phase`를 보내는 Android보다 PC를 먼저 업데이트한다.
 
 `wordId`는 단어장의 수집 항목을, `source`는 이번에 저장한 원문 위치를 가리킨다. 같은 실습에서 종류와 원문 조각, 한국어 뜻이 같은 구절이나 임의 선택을 다른 위치에서 다시 담으면 같은 `wordId`로 새 `collect` 이벤트를 보낸다. `source.usage.sense`에는 이번 위치의 `chunk:` 또는 `manual:` ID를 사용한다. 이미 연결된 위치를 다시 담을 때는 수집 이벤트를 보내지 않는다.
 

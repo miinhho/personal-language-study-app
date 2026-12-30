@@ -3,6 +3,8 @@ package delivery
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -24,6 +26,48 @@ func storeSetting(t *testing.T, db *sql.DB, id, stream string, sequence, at int6
 	}
 	if err = StoreEvent(t.Context(), db, id, string(payload)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRestoreReviewAfterLegacyCollection(t *testing.T) {
+	ctx := t.Context()
+	db := publishedPractice(t, "practice-ja")
+	var collect, grade json.RawMessage
+	readContract(t, "collect-ja", &collect)
+	readContract(t, "grade-ja", &grade)
+	want, err := wire.DecodeEvent(grade)
+	if err != nil {
+		t.Fatal(err)
+	}
+	invalid := strings.Replace(string(grade), "LEARNING_1", "REVIEW", 1)
+	if err := StoreEvent(ctx, db, want.ID, invalid); !errors.Is(err, ErrInvalidEvent) {
+		t.Fatalf("Again cannot graduate a card: %v", err)
+	}
+	// A grade can be delivered before the collection, then replayed after a lost ACK.
+	for _, payload := range []json.RawMessage{grade, collect, grade} {
+		e, err := wire.DecodeEvent(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := StoreEvent(ctx, db, e.ID, string(payload)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var events []wire.Event
+	err = Restore(ctx, db, func(line []byte) error {
+		var row struct{ Event json.RawMessage }
+		if err := json.Unmarshal(line, &row); err != nil || row.Event == nil {
+			return err
+		}
+		e, err := wire.DecodeEvent(row.Event)
+		events = append(events, e)
+		return err
+	})
+	if err != nil || len(events) != 2 || events[0].Kind != "collect" || events[0].Memory.Phase != nil {
+		t.Fatalf("restored events: %+v, %v", events, err)
+	}
+	if !reflect.DeepEqual(events[1].Memory, want.Memory) {
+		t.Fatalf("restored memory: %+v, want %+v", events[1].Memory, want.Memory)
 	}
 }
 

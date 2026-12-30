@@ -5,11 +5,13 @@ import androidx.room.withTransaction
 import io.github.miinhho.study.model.Event
 import io.github.miinhho.study.model.Folder
 import io.github.miinhho.study.model.GenerationSettings
-import io.github.miinhho.study.model.Fsrs
 import io.github.miinhho.study.model.Memory
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Progress
+import io.github.miinhho.study.model.ReviewPhase
+import io.github.miinhho.study.model.ReviewScheduler
 import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.currentPhase
 import io.github.miinhho.study.model.expressions
 import io.github.miinhho.study.model.validate
 import java.time.Instant
@@ -18,6 +20,7 @@ import java.time.format.DateTimeParseException
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.sync.Mutex
@@ -115,8 +118,7 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
 
     private suspend fun practice(id: String) = json.decodeFromString<Practice>(requireNotNull(dao.practice(id)))
 
-    private fun event(lang: String, kind: String): Event {
-        val at = Instant.now()
+    private fun event(lang: String, kind: String, at: Instant = Instant.now()): Event {
         val day = at.atZone(ZoneId.systemDefault()).toLocalDate()
         return Event(UUID.randomUUID().toString(), lang, kind, at.toEpochMilli(), day.toString())
     }
@@ -236,7 +238,7 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
         val id = existing ?: UUID.randomUUID().toString()
         if (existing == null) {
             dao.insert(WordRow(id, practice.lang, usage.lemma, usage.sense, usage.meaning, event.at, event.day))
-            dao.save(MemoryRow(Memory(id)))
+            dao.save(MemoryRow(Memory(id, phase = ReviewPhase.NEW)))
         }
         val row = SourceRow(id, practice.id, source.line, usage)
         if (dao.addSource(row) != -1L) {
@@ -274,11 +276,20 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
         record(event(lang, kind).copy(folderId = folderId, wordId = wordId))
     }
 
-    suspend fun grade(wordId: String, rating: Int) = db.withTransaction {
+    enum class GradeResult { SAVED, STALE, NOT_DUE }
+
+    suspend fun grade(wordId: String, rating: Int, expected: Memory? = null) = db.withTransaction {
         val old = requireNotNull(dao.memory(wordId))
-        val event = event(requireNotNull(dao.wordLanguage(wordId)), "grade")
-        if (old.due > event.at) return@withTransaction
-        val memory = Fsrs.grade(old, rating, event.at)
+        if (expected != null && expected != old) return@withTransaction GradeResult.STALE
+        // The review timestamp identifies an attempt in both Room and the saved prompt.
+        if (old.lastReview == System.currentTimeMillis()) delay(1)
+        val now = System.currentTimeMillis()
+        if ((old.lastReview != null && now <= old.lastReview) ||
+            (now < old.due && expected == null) ||
+            !ReviewScheduler.canStudy(old.currentPhase, old.due, now)
+        ) return@withTransaction GradeResult.NOT_DUE
+        val event = event(requireNotNull(dao.wordLanguage(wordId)), "grade", Instant.ofEpochMilli(now))
+        val memory = ReviewScheduler.grade(old, rating, event.at)
         dao.save(MemoryRow(memory))
         record(
             event.copy(
@@ -290,6 +301,7 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
                 parameters = memory.parameters,
             ),
         )
+        GradeResult.SAVED
     }
 }
 

@@ -4,6 +4,7 @@ import io.github.miinhho.study.data.SearchEntry
 import io.github.miinhho.study.data.SearchExample
 import io.github.miinhho.study.data.SearchLine
 import io.github.miinhho.study.data.WordSummary
+import io.github.miinhho.study.model.ReviewPhase
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
@@ -12,6 +13,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -21,6 +23,24 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class BookStateTest {
+    @Test
+    fun homeCountsLearningStepsButWaitsForScheduledReviewsAndFutureCollections() = runBlocking {
+        val day = "2026-12-25"
+        val now = 86_400_000L
+        val later = now + 600_000L
+        val cards = listOf(
+            WordSummary("first", day, now + 60_000L, ReviewPhase.LEARNING_1, now),
+            WordSummary("second", day, later, ReviewPhase.LEARNING_2, now),
+            WordSummary("missed", day, later, ReviewPhase.RELEARNING, now),
+            WordSummary("scheduled", day, later, ReviewPhase.REVIEW, 600_000L),
+            WordSummary("future", day, later, ReviewPhase.NEW, null),
+            WordSummary("clock-reversed", day, later + 1, ReviewPhase.RELEARNING, now + 1),
+        )
+        val state = booksState("en", flowOf(cards), flowOf(emptyList()), flowOf(now)).first()
+        assertEquals(6, state.total)
+        assertEquals(3, state.due)
+    }
+
     @Test
     fun collectionRefreshReadsCurrentTimeBeforeNextTick() = runBlocking {
         val rows = MutableStateFlow(emptyList<WordSummary>())

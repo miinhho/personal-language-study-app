@@ -3,6 +3,7 @@ package io.github.miinhho.study.data
 import io.github.miinhho.study.model.Event
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.hasConsistentPhase
 import java.time.LocalDate
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -89,6 +90,7 @@ internal class RestoreReplay(private val dao: StudyDao, private val json: Json) 
                 require(memory.wordId == id && memory.direction == "recognition" && memory.direction == event.direction)
                 require(memory.algorithm == event.algorithm && memory.parameters == event.parameters)
                 require(memory.rating in 1..4 && event.rating == memory.rating && memory.lastReview == event.at)
+                require(memory.hasConsistentPhase)
                 require(memory.due > event.at && memory.stability > 0 && memory.difficulty in 1.0..10.0)
                 dao.save(MemoryRow(memory))
             }
@@ -128,6 +130,7 @@ internal class RestoreReplay(private val dao: StudyDao, private val json: Json) 
         val id = requireNotNull(event.wordId)
         val memory = requireNotNull(event.memory)
         require(id.isNotBlank() && memory.wordId == id && memory.direction == "recognition")
+        require(memory.hasConsistentPhase)
         val use = source.usage
         val word = dao.restoredWord(id)
         if (word == null) {

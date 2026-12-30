@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -274,6 +275,36 @@ func TestMemorySnapshots(t *testing.T) {
 	e.Rating = 1
 	if e.Validate() == nil {
 		t.Fatal("accepted inconsistent grade")
+	}
+}
+
+func TestMemoryPhase(t *testing.T) {
+	var collect, grade Event
+	fixture(t, "collect-ja", &collect)
+	fixture(t, "grade-ja", &grade)
+	for _, tc := range []struct {
+		phase   string
+		ratings []int
+	}{
+		{"NEW", []int{0}},
+		{"LEARNING_1", []int{1, 2}},
+		{"LEARNING_2", []int{2, 3}},
+		{"RELEARNING", []int{1, 2}},
+		{"REVIEW", []int{2, 3, 4}},
+		{"", nil},
+		{"UNKNOWN", nil},
+	} {
+		for rating := 0; rating <= 4; rating++ {
+			e := grade
+			if rating == 0 {
+				e = collect
+			}
+			e.Memory.Phase = &tc.phase
+			e.Memory.Rating, e.Rating = rating, rating
+			if err := e.Validate(); (err == nil) != slices.Contains(tc.ratings, rating) {
+				t.Errorf("phase %q rating %d: %v", tc.phase, rating, err)
+			}
+		}
 	}
 }
 

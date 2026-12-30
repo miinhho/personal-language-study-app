@@ -13,6 +13,8 @@ import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Memory
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Progress
+import io.github.miinhho.study.model.ReviewPhase
+import io.github.miinhho.study.model.ReviewScheduler
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.learnerExample
@@ -408,6 +410,39 @@ class StudyRepositoryTest {
     }
 
     @Test
+    fun earlyRepetitionRequiresTheDisplayedStepAndCannotReplayAStaleAnswer() = runBlocking {
+        repository.receive(practice)
+        val id = repository.collect(Source(practice.id, 0, usage))
+        repository.createFolder("ja", "여행", id)
+        val folder = queries.folders("ja").first().single().id
+        suspend fun current() = requireNotNull(queries.wordById("ja", id).first()?.memory)
+
+        val fresh = current()
+        repository.grade(id, 1, fresh)
+        val again = current()
+        assertEquals(ReviewPhase.LEARNING_1, again.phase)
+        repository.grade(id, 4, fresh)
+        repository.grade(id, 4)
+        assertEquals(again, current())
+
+        repository.grade(id, 3, again)
+        val next = current()
+        assertEquals(ReviewPhase.LEARNING_2, next.phase)
+        val summary = queries.reviewSchedule("ja").first().single()
+        assertEquals(next.phase, summary.phase)
+        assertEquals(next.lastReview, summary.lastReview)
+        assertEquals(summary, queries.wordSummaries("ja", folder).first().single())
+        repository.grade(id, 3, next)
+        val review = current()
+        assertEquals(ReviewPhase.REVIEW, review.phase)
+        repository.grade(id, 1, review)
+        assertEquals(review, current())
+        val grades = repository.pending().filter { it.kind == "grade" }.sortedBy { it.sequence }
+        assertEquals(listOf(again, next, review), grades.map { it.memory })
+        assertTrue(grades.zipWithNext().all { (before, after) -> before.at < after.at })
+    }
+
+    @Test
     fun contextsShareOneMemoryAcrossFoldersWithoutChangingCollectionDay() = runBlocking {
         repository.receive(practice)
         repository.receive(practice.copy(id = "return"))
@@ -433,7 +468,7 @@ class StudyRepositoryTest {
         val grade = queries.events("ja").first().single()
         assertEquals("grade", grade.kind)
         assertEquals(2, grade.rating)
-        assertEquals(Fsrs.grade(Memory(id), 2, grade.at), word.memory)
+        assertEquals(ReviewScheduler.grade(Memory(id), 2, grade.at), word.memory)
         assertEquals(word.memory, grade.memory)
         assertEquals("recognition", repository.pending().single { it.kind == "grade" }.direction)
         assertEquals(Fsrs.ALGORITHM, grade.algorithm)

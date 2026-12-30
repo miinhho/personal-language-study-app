@@ -19,19 +19,22 @@ import androidx.lifecycle.SavedStateHandle
 import io.github.miinhho.study.chat.rangeSource
 import io.github.miinhho.study.data.WordSummary
 import io.github.miinhho.study.model.Folder
-import io.github.miinhho.study.model.Fsrs
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Memory
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Progress
+import io.github.miinhho.study.model.ReviewPhase
+import io.github.miinhho.study.model.ReviewScheduler
 import io.github.miinhho.study.model.Ruby
 import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
+import io.github.miinhho.study.model.currentPhase
 import io.github.miinhho.study.model.reviewAt
 import io.github.miinhho.study.ui.StudyTheme
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import org.junit.Assert.assertEquals
@@ -69,26 +72,28 @@ class ReviewScreenTest {
             grade: (String, Int) -> Unit = { _, _ -> },
         ) {
             val session = remember(folderId, handle) {
-                ReviewSession(folderId, handle ?: SavedStateHandle(mapOf("cutoff" to now)))
+                ReviewSession(handle ?: SavedStateHandle())
             }
             val cards = remember(session) {
                 session.observe(
-                    summaries = collection.map { words ->
-                        words.filter { it.lang == lang }.map { WordSummary(it.id, it.day, it.reviewAt) }
+                    summaries = combine(collection, groups) { words, folders ->
+                        val members = folders.find { it.id == folderId }?.wordIds.orEmpty()
+                        words.filter { it.lang == lang && (folderId == null || it.id in members) }.map {
+                            WordSummary(it.id, it.day, it.reviewAt, it.memory?.currentPhase ?: ReviewPhase.NEW, it.memory?.lastReview)
+                        }
                     },
                     wordById = { id -> collection.map { words -> words.find { it.id == id } } },
                     practiceById = { id ->
                         lookups.add(id)
                         practices.find { it.id == id }
                     },
-                    folders = groups,
                     examples = examples,
                     clock = ticks,
                     settings = flowOf(Settings(reduceMotion = true)),
                 )
             }
             val state by cards.collectAsState(initial = null)
-            state?.let { ReviewScreen(it, session::reveal, {}, books, open, grade) }
+            state?.let { ReviewScreen(it, session::reveal, {}, books, open) { memory, rating -> grade(memory.wordId, rating) } }
         }
     }
 
@@ -127,7 +132,7 @@ class ReviewScreenTest {
 
     @Test
     fun newCollectionDoesNotDisplaceAnOverdueReviewAndFolderChangesDoNotCountAsGrades() {
-        val memory = Fsrs.grade(Memory("old"), 1, 1L)
+        val memory = ReviewScheduler.grade(Memory("old"), 1, 1L)
         val overdue = Word("old", "en", "wait", "pause", "기다리다", 1L, "1970-01-01", emptyList(), memory)
         val fresh = Word("new", "en", "leave", "go", "떠나다", memory.due + 1, "1970-01-01", emptyList(), Memory("new"))
         val folder = Folder("f", "Travel", setOf("new", "old"))
@@ -145,34 +150,67 @@ class ReviewScreenTest {
         ui.onNodeWithText("기다리다").assertDoesNotExist()
         ui.runOnIdle { library.groups.value = listOf(folder.copy(wordIds = setOf("new"))) }
         ui.onNodeWithText("leave").assertExists()
-        ui.onNodeWithText("1 / 1").assertExists()
+        ui.onNodeWithText("남은 1개").assertExists()
         ui.runOnIdle { library.groups.value = emptyList() }
         ui.onNodeWithText("지금 복습할 표현이 없어요.").assertExists()
         ui.onNodeWithText("복습 완료").assertDoesNotExist()
     }
 
     @Test
-    fun returningToAnAnswerKeepsCutoffAndProgressAndReleasesReadsWhileAway() {
+    fun failingEveryCardRotatesThroughHiddenPromptsWithoutCompleting() {
         val first = Word("a", "en", "wait", "pause", "기다리다", 1L, "1970-01-01", emptyList())
         val second = first.copy(id = "b", lemma = "leave", meaning = "떠나다", collectedAt = 2L)
         val library = Library("en", 100L, listOf(first, second))
-        val saved = SavedStateHandle(mapOf("cutoff" to library.now))
+        ui.setContent {
+            StudyTheme("en") {
+                library.Screen(grade = { id, rating ->
+                    library.ticks.value++
+                    library.collection.value = library.collection.value.map { word ->
+                        if (id != word.id) word else word.copy(
+                            memory = ReviewScheduler.grade(word.memory ?: Memory(id), rating, library.ticks.value),
+                        )
+                    }
+                })
+            }
+        }
+        repeat(2) {
+            for (word in listOf(first, second)) {
+                ui.onNodeWithText(word.lemma).assertExists()
+                ui.onNodeWithText(word.meaning).assertDoesNotExist()
+                ui.onNodeWithText("남은 2개").assertExists()
+                ui.onNodeWithText("정답 보기").performClick()
+                ui.onNodeWithText("다시").performClick()
+                ui.onNodeWithText("복습 완료").assertDoesNotExist()
+            }
+        }
+        ui.onNodeWithText(first.lemma).assertExists()
+        ui.onNodeWithText("예정 시각보다 조금 일찍 복습해요.").assertExists()
+        ui.runOnIdle { library.ticks.value += 60_000 }
+        ui.onNodeWithText("예정 시각보다 조금 일찍 복습해요.").assertDoesNotExist()
+    }
+
+    @Test
+    fun returningToAnAnswerKeepsProgressAndReleasesReadsWhileAway() {
+        val first = Word("a", "en", "wait", "pause", "기다리다", 1L, "1970-01-01", emptyList())
+        val second = first.copy(id = "b", lemma = "leave", meaning = "떠나다", collectedAt = 2L)
+        val library = Library("en", 100L, listOf(first, second))
+        val saved = SavedStateHandle()
         var visible by mutableStateOf(true)
         ui.setContent {
             StudyTheme("en") {
                 if (visible) library.Screen(handle = saved)
             }
         }
-        ui.onNodeWithText("1 / 2").assertExists()
+        ui.onNodeWithText("남은 2개").assertExists()
         ui.onNodeWithText("정답 보기").performClick()
         ui.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo(0f, 0f..1f))).assertExists()
         ui.runOnIdle {
             assertEquals(1, library.examples.subscriptionCount.value)
             assertEquals(1, library.ticks.subscriptionCount.value)
-            val updated = first.copy(memory = Fsrs.grade(Memory(first.id), 3, library.now))
+            val updated = first.copy(memory = ReviewScheduler.grade(Memory(first.id), 4, library.now))
             library.collection.value = listOf(updated, second)
         }
-        ui.onNodeWithText("2 / 2").assertExists()
+        ui.onNodeWithText("남은 1개").assertExists()
         ui.runOnIdle {
             assertEquals(0, library.examples.subscriptionCount.value)
             assertEquals(0, library.ticks.subscriptionCount.value)
@@ -186,7 +224,7 @@ class ReviewScreenTest {
             library.collection.value += first.copy(id = "new", collectedAt = library.now + 1)
             visible = true
         }
-        ui.onNodeWithText("2 / 2").assertExists()
+        ui.onNodeWithText("남은 1개").assertExists()
         ui.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo(0.5f, 0f..1f))).assertExists()
         ui.onNodeWithText("떠나다").assertExists()
     }
@@ -306,13 +344,29 @@ class ReviewScreenTest {
         ui.onNodeWithText("원문 보기").performScrollTo().assertIsDisplayed().performClick()
         ui.runOnIdle { assertEquals(listOf("open p 0"), actions) }
 
+        ui.onNodeWithText("1분").assertExists()
         ui.onNodeWithText("10분").assertExists()
         ui.onNodeWithText("다시").performClick()
         ui.onNodeWithText("복습 완료").assertDoesNotExist()
         ui.runOnIdle {
             assertEquals(listOf("open p 0", "grade w 1"), actions)
-            val updated = word.copy(memory = Fsrs.grade(Memory(word.id), 1, library.now))
+            val updated = word.copy(memory = ReviewScheduler.grade(Memory(word.id), 1, library.now))
             library.collection.value = listOf(updated)
+        }
+        for (step in 1..2) {
+            ui.onNodeWithText("학습 ${step}단계").assertExists()
+            ui.onNodeWithText("남은 1개").assertExists()
+            ui.onNodeWithText(word.meaning).assertDoesNotExist()
+            ui.onNodeWithText("정답 보기").performClick()
+            ui.onNodeWithText("좋음").performClick()
+            ui.onNodeWithText("복습 완료").assertDoesNotExist()
+            ui.runOnIdle {
+                assertEquals("grade w 3", actions.last())
+                val current = requireNotNull(library.collection.value.single().memory)
+                library.ticks.value++
+                val at = library.ticks.value
+                library.collection.value = listOf(word.copy(memory = ReviewScheduler.grade(current, 3, at)))
+            }
         }
         ui.onNodeWithText("복습 완료").assertExists()
         ui.onNodeWithText("1개 표현").assertExists()

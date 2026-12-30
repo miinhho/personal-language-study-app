@@ -11,6 +11,7 @@ import io.github.miinhho.study.data.StudyRepository
 import io.github.miinhho.study.model.Event
 import io.github.miinhho.study.model.GenerationSettings
 import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.ReviewPhase
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.expressions
 import java.io.File
@@ -210,8 +211,13 @@ class FirebaseEmulatorTest {
             assertEquals(before.generationSettings().first(), after.generationSettings().first())
             assertFalse(device.requestRestore())
             // A new install starts its own ordered event stream. No historical events are resent.
-            device.changeGeneration("en") { copy(daily = 2) }
+            val word = after.words("ja").first().first { it.memory?.rating == 3 }
+            val learning = requireNotNull(word.memory)
+            assertEquals(ReviewPhase.LEARNING_2, learning.phase)
+            device.grade(word.id, 3, learning)
+            assertEquals(ReviewPhase.REVIEW, after.wordById("ja", word.id).first()?.memory?.phase)
             assertEquals(1L, device.pending().single().sequence)
+            device.changeGeneration("en") { copy(daily = 2) }
             assertTrue(exchange(device, relay))
             pc("-sync")
             assertFalse(device.pending().isEmpty())

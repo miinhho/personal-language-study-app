@@ -3,7 +3,9 @@ package io.github.miinhho.study.review
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import io.github.miinhho.study.model.Line
+import io.github.miinhho.study.model.Memory
 import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.ReviewScheduler
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
@@ -34,7 +36,7 @@ internal fun JapanesePhraseAnswer() {
         "luggage", "ja", usage.lemma, usage.sense, usage.meaning, 1L, "2026-12-25",
         listOf(Source("hotel", 0, usage)),
     )
-    val answer = ReviewAnswer(line, null, listOf("10분", "1일", "3일", "7일"))
+    val answer = ReviewAnswer(line, null, intervals(word, previewNow))
     StudyTheme("ja", dark = true) {
         ReviewCard(
             ReviewUiState.Card(word, 1, 4, line.rubyFor(usage), answer),
@@ -57,7 +59,7 @@ internal fun JapaneseCompoundAnswer() {
     )
     StudyTheme("ja") {
         ReviewCard(
-            ReviewUiState.Card(word, 0, 2, line.rubyFor(usage), ReviewAnswer(line, null, listOf("10분", "1일", "3일", "7일"))),
+            ReviewUiState.Card(word, 0, 2, line.rubyFor(usage), ReviewAnswer(line, null, intervals(word, previewNow))),
             back = {}, reveal = {}, open = { _, _ -> }, grade = {},
         )
     }
@@ -79,8 +81,21 @@ internal fun ReviewEmpty() {
     StudyTheme("en") { ReviewComplete(0, true) {} }
 }
 
+private const val previewNow = 864000001L
+
+@Preview(name = "학습 · 다시", widthDp = 360, heightDp = 680)
 @Composable
-private fun PreviewReview(lang: String, revealed: Boolean) {
+internal fun LearningFront() = PreviewReview("ja", false, ReviewScheduler.grade(Memory("word"), 1, previewNow))
+
+@Preview(name = "재학습 · 정답", widthDp = 360, heightDp = 680)
+@Composable
+internal fun RelearningAnswer() {
+    val review = ReviewScheduler.grade(Memory("word"), 4, 1L)
+    PreviewReview("en", true, ReviewScheduler.grade(review, 1, previewNow))
+}
+
+@Composable
+private fun PreviewReview(lang: String, revealed: Boolean, memory: Memory? = null) {
     val ja = lang == "ja"
     val usage = if (ja) {
         Usage(0, 3, "急いで", "急ぐ", "hurry", "서두르다")
@@ -95,7 +110,7 @@ private fun PreviewReview(lang: String, revealed: Boolean) {
     val practice = Practice("train", lang, "약속 시간", "여행·이동", "역에서", 1L, listOf(line))
     val word = Word(
         "word", lang, usage.lemma, usage.sense, usage.meaning, 1L, "2026-12-25",
-        listOf(Source(practice.id, 0, usage)),
+        listOf(Source(practice.id, 0, usage)), memory,
     )
     val reply = if (ja) {
         Line(true, "急いで準備するね。", "서둘러 준비할게.", listOf(usage))
@@ -104,11 +119,11 @@ private fun PreviewReview(lang: String, revealed: Boolean) {
     }
     val other = practice.copy(id = "lunch", title = "점심 약속", lines = listOf(reply))
     val answer = if (revealed) {
-        ReviewAnswer(line, Source(other.id, 0, reply.uses.single()), listOf("10분", "1일", "3일", "7일"))
+        ReviewAnswer(line, Source(other.id, 0, reply.uses.single()), intervals(word, previewNow))
     } else null
     StudyTheme(lang) {
         ReviewCard(
-            ReviewUiState.Card(word, 1, 4, line.rubyFor(usage), answer),
+            ReviewUiState.Card(word, 1, if (memory == null) 4 else 2, line.rubyFor(usage), answer, ahead = memory != null),
             back = {}, reveal = {}, open = { _, _ -> }, grade = {},
         )
     }

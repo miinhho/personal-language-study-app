@@ -5,6 +5,7 @@ import androidx.room.testing.MigrationTestHelper
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.miinhho.study.model.Event
 import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.ReviewPhase
 import io.github.miinhho.study.practice.PracticeHistory
 import java.io.File
 import java.time.Instant
@@ -27,6 +28,43 @@ import org.robolectric.annotation.Config
 class CompletionMigrationTest {
     @get:Rule
     val migration = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), StudyDatabase::class.java)
+
+    @Test
+    fun upgradingV3KeepsDueDatesAndResumesFailedCardsInRelearning() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val payload = File("../../contracts/grade-ja.json").readText()
+        val grade = Json.decodeFromString<Event>(payload)
+        val memory = requireNotNull(grade.memory).copy(phase = null)
+        val pending = grade.copy(memory = memory)
+        migration.createDatabase(context.getDatabasePath("study.db").absolutePath, 3).use { old ->
+            old.execSQL(
+                "INSERT INTO words (id, lang, lemma, sense, meaning, collectedAt, day) VALUES (?, 'ja', '急ぐ', 'ja:hurry', '서두르다', ?, ?)",
+                arrayOf<Any>(memory.wordId, grade.at - 1000, grade.day),
+            )
+            old.execSQL(
+                """INSERT INTO memories (wordId, direction, stability, difficulty, lastReview, due, rating, algorithm, parameters)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                arrayOf<Any>(memory.wordId, memory.direction, memory.stability, memory.difficulty, grade.at,
+                    memory.due, memory.rating, memory.algorithm, memory.parameters),
+            )
+            old.execSQL(
+                "INSERT INTO events (id, lang, kind, at, payload) VALUES (?, ?, ?, ?, ?)",
+                arrayOf<Any>(grade.id, grade.lang, grade.kind, grade.at, Json.encodeToString(pending)),
+            )
+            old.execSQL("INSERT INTO outbox (id, published) VALUES (?, 0)", arrayOf<Any>(grade.id))
+        }
+        val upgraded = DatabaseModule.database(context)
+        try {
+            val repository = StudyRepository(upgraded)
+            assertEquals(listOf(pending), repository.pending())
+            assertEquals(memory, upgraded.study().memory(memory.wordId))
+            val summary = repository.queries.reviewSchedule("ja").first().single()
+            assertEquals(ReviewPhase.RELEARNING, summary.phase)
+            assertEquals(memory.due, summary.reviewAt)
+        } finally {
+            upgraded.close()
+        }
+    }
 
     @Test
     fun existingReadPracticeStaysUnfinishedAndPendingOpenSurvivesUpgrade() = runBlocking {

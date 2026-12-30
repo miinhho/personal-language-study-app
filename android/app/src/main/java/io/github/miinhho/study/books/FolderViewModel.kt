@@ -43,7 +43,7 @@ internal class FolderViewModel(
             if (visible) data.wordLabels(lang) else flowOf(null)
         }
         val due = data.wordSummaries(lang, folderId).flatMapLatest { cards ->
-            clock.map { now -> cards.count { it.reviewAt <= now } }
+            clock.map { now -> cards.count { it.canStudy(now) } }
         }.distinctUntilChanged()
         return combine(scoped, choices, due) { state, all, count ->
             state.copy(choices = all, due = count)

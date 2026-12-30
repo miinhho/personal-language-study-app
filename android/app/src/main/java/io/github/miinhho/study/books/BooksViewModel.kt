@@ -43,6 +43,6 @@ internal fun booksState(
 ): Flow<BooksUiState> = summaries.flatMapLatest { rows ->
     val counts = rows.groupingBy { it.day }.eachCount()
     clock.map { now ->
-        BooksUiState(lang, localDay(now), rows.size, rows.count { it.reviewAt <= now }, counts, emptyList())
+        BooksUiState(lang, localDay(now), rows.size, rows.count { it.canStudy(now) }, counts, emptyList())
     }.distinctUntilChanged()
 }.combine(folders) { state, items -> state.copy(folders = items) }
