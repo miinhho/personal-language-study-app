@@ -83,6 +83,7 @@ type Memory struct {
 	Rating     int     `json:"rating"`
 	Algorithm  string  `json:"algorithm"`
 	Parameters string  `json:"parameters"`
+	Phase      *string `json:"phase,omitzero"`
 }
 
 // Generation is the daily production setting recorded by the mobile client.
@@ -275,10 +276,29 @@ func (m *Memory) valid(word string) bool {
 		return false
 	}
 	if m.LastReview == nil {
-		return m.Rating == 0 && m.Due == 0 && m.Stability == 0 && m.Difficulty == 0
+		return (m.Phase == nil || *m.Phase == "NEW") &&
+			m.Rating == 0 && m.Due == 0 && m.Stability == 0 && m.Difficulty == 0
 	}
-	return *m.LastReview > 0 && m.Due > *m.LastReview && m.Rating >= 1 && m.Rating <= 4 &&
+	return *m.LastReview > 0 && m.Due > *m.LastReview && m.validReviewRating() &&
 		m.Stability > 0 && m.Difficulty >= 1 && m.Difficulty <= 10
+}
+
+// Events can arrive out of order. Check the resulting snapshot independently
+// of previous grades and leave legacy phase inference to the scheduler.
+func (m *Memory) validReviewRating() bool {
+	if m.Phase == nil {
+		return m.Rating >= 1 && m.Rating <= 4
+	}
+	switch *m.Phase {
+	case "LEARNING_1", "RELEARNING":
+		return m.Rating == 1 || m.Rating == 2
+	case "LEARNING_2":
+		return m.Rating == 2 || m.Rating == 3
+	case "REVIEW":
+		return m.Rating >= 2 && m.Rating <= 4
+	default:
+		return false
+	}
 }
 
 // CompletedAt can survive later opens and playback. Only the explicit
