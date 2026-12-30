@@ -58,7 +58,7 @@ fun ChatCompletedPreview() {
     StudyTheme("ja") {
         ChatContent(
             station.copy(lines = station.lines.takeLast(2)), Settings(), true,
-            rememberUpdatedState(Playback()), completed = true,
+            rememberUpdatedState(Playback(line = 1, offset = station.lines.last().text.length)), completed = true,
         ) {}
     }
 }

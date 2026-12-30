@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.FilledIconButton
@@ -25,6 +26,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -44,13 +48,17 @@ import io.github.miinhho.study.model.Line
 private fun PlaybackProgress(lines: List<Line>, position: State<Playback>) {
     val colors = MaterialTheme.colorScheme
     val count = lines.size
-    fun fraction(playback: Playback) =
-        (playback.offset.toFloat() / lines[playback.line].text.length).coerceIn(0f, 1f)
+    fun Playback.fraction(index: Int) = when {
+        index in finished -> 1f
+        index == line -> (offset.toFloat() / lines[index].text.length).coerceIn(0f, 1f)
+        else -> 0f
+    }
     Canvas(
         Modifier.fillMaxWidth().height(5.dp).semantics {
             val playback = position.value
             contentDescription = "전체 ${count}문장 중 ${playback.line + 1}번째 문장"
-            progressBarRangeInfo = ProgressBarRangeInfo((playback.line + fraction(playback)) / count, 0f..1f)
+            val total = lines.indices.fold(0f) { sum, i -> sum + playback.fraction(i) }
+            progressBarRangeInfo = ProgressBarRangeInfo(total / count, 0f..1f)
         },
     ) {
         val playback = position.value
@@ -63,14 +71,9 @@ private fun PlaybackProgress(lines: List<Line>, position: State<Playback>) {
             fun bar(color: Color, fill: Float) {
                 drawLine(color, Offset(start, center.y), Offset(start + (width - stroke) * fill, center.y), stroke, StrokeCap.Round)
             }
-            when {
-                index < playback.line -> bar(colors.primary, 1f)
-                index == playback.line -> {
-                    bar(colors.secondaryContainer, 1f)
-                    bar(colors.primary, fraction(playback))
-                }
-                else -> bar(colors.outlineVariant, 1f)
-            }
+            bar(if (index == playback.line) colors.secondaryContainer else colors.outlineVariant, 1f)
+            val fill = playback.fraction(index)
+            if (fill > 0f) bar(colors.primary, fill)
         }
     }
 }
@@ -103,12 +106,18 @@ internal fun PlaybackControls(
             IconButton({ action(ChatAction.Seek(playback.line - 1)) }, enabled = playback.line > 0) {
                 Icon(Icons.Default.SkipPrevious, "이전 문장")
             }
+            val replay by remember(position, lines) {
+                derivedStateOf {
+                    position.value.canReplay(lines)
+                }
+            }
             FilledIconButton(
                 { action(if (playback.playing) ChatAction.Pause else ChatAction.Play) },
                 Modifier.size(54.dp),
                 shape = CircleShape,
             ) {
                 if (playback.playing) Icon(Icons.Default.Pause, "일시정지")
+                else if (replay) Icon(Icons.Default.Replay, "처음부터 다시 재생")
                 else Icon(Icons.Default.PlayArrow, "재생")
             }
             IconButton(

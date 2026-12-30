@@ -37,7 +37,6 @@ internal sealed interface ReviewUiState {
         val ruby: List<Ruby>,
         val answer: ReviewAnswer? = null,
         val speed: Float = 1f,
-        val ahead: Boolean = false,
     ) : ReviewUiState
 }
 
@@ -65,7 +64,7 @@ internal fun intervals(word: Word, now: Long): List<String> {
     }
 }
 
-private data class Turn(val card: WordSummary?, val completed: Int, val total: Int, val ahead: Boolean)
+private data class Turn(val card: WordSummary?, val completed: Int, val total: Int)
 
 private val WordSummary.key get() = "$id@$lastReview"
 
@@ -109,7 +108,7 @@ internal class ReviewSession(
         saved["current"] = card?.id
         saved["turn"] = card?.key
         saved["completed"] = completed
-        return Turn(card, completed, completed + queue.size, card != null && card.reviewAt > now)
+        return Turn(card, completed, completed + queue.size)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -133,16 +132,14 @@ internal class ReviewSession(
                 val prompt = wordById(id).filterNotNull().filter {
                     it.memory?.lastReview == turn.card.lastReview
                 }.map { word ->
-                    ReviewUiState.Card(word, turn.completed, turn.total, word.promptRuby(practiceById), ahead = turn.ahead)
+                    ReviewUiState.Card(word, turn.completed, turn.total, word.promptRuby(practiceById))
                 }
                 combine(prompt, revealed) { front, shown ->
                     front to (shown == turn.card.key)
                 }.flatMapLatest { (front, shown) ->
-                    when {
-                        shown -> examples.flatMapLatest { it.answer(front.word, clock) }.map { front.copy(answer = it) }
-                        front.ahead -> clock.map { front.copy(ahead = it < turn.card.reviewAt) }
-                        else -> flowOf(front)
-                    }
+                    if (shown) {
+                        examples.flatMapLatest { it.answer(front.word, clock) }.map { front.copy(answer = it) }
+                    } else flowOf(front)
                 }.combine(settings) { card, preferences ->
                     card.copy(speed = preferences.speed)
                 }

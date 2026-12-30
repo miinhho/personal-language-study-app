@@ -150,7 +150,6 @@ class ReviewScreenTest {
         ui.onNodeWithText("기다리다").assertDoesNotExist()
         ui.runOnIdle { library.groups.value = listOf(folder.copy(wordIds = setOf("new"))) }
         ui.onNodeWithText("leave").assertExists()
-        ui.onNodeWithText("남은 1개").assertExists()
         ui.runOnIdle { library.groups.value = emptyList() }
         ui.onNodeWithText("지금 복습할 표현이 없어요.").assertExists()
         ui.onNodeWithText("복습 완료").assertDoesNotExist()
@@ -177,15 +176,14 @@ class ReviewScreenTest {
             for (word in listOf(first, second)) {
                 ui.onNodeWithText(word.lemma).assertExists()
                 ui.onNodeWithText(word.meaning).assertDoesNotExist()
-                ui.onNodeWithText("남은 2개").assertExists()
+                ui.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo(0f, 0f..1f))).assertExists()
                 ui.onNodeWithText("정답 보기").performClick()
                 ui.onNodeWithText("다시").performClick()
                 ui.onNodeWithText("복습 완료").assertDoesNotExist()
             }
         }
         ui.onNodeWithText(first.lemma).assertExists()
-        ui.onNodeWithText("예정 시각보다 조금 일찍 복습해요.").assertExists()
-        ui.runOnIdle { library.ticks.value += 60_000 }
+        ui.onNodeWithText("남은 2개").assertDoesNotExist()
         ui.onNodeWithText("예정 시각보다 조금 일찍 복습해요.").assertDoesNotExist()
     }
 
@@ -201,7 +199,6 @@ class ReviewScreenTest {
                 if (visible) library.Screen(handle = saved)
             }
         }
-        ui.onNodeWithText("남은 2개").assertExists()
         ui.onNodeWithText("정답 보기").performClick()
         ui.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo(0f, 0f..1f))).assertExists()
         ui.runOnIdle {
@@ -210,7 +207,6 @@ class ReviewScreenTest {
             val updated = first.copy(memory = ReviewScheduler.grade(Memory(first.id), 4, library.now))
             library.collection.value = listOf(updated, second)
         }
-        ui.onNodeWithText("남은 1개").assertExists()
         ui.runOnIdle {
             assertEquals(0, library.examples.subscriptionCount.value)
             assertEquals(0, library.ticks.subscriptionCount.value)
@@ -224,7 +220,6 @@ class ReviewScreenTest {
             library.collection.value += first.copy(id = "new", collectedAt = library.now + 1)
             visible = true
         }
-        ui.onNodeWithText("남은 1개").assertExists()
         ui.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo(0.5f, 0f..1f))).assertExists()
         ui.onNodeWithText("떠나다").assertExists()
     }
@@ -355,7 +350,6 @@ class ReviewScreenTest {
         }
         for (step in 1..2) {
             ui.onNodeWithText("학습 ${step}단계").assertExists()
-            ui.onNodeWithText("남은 1개").assertExists()
             ui.onNodeWithText(word.meaning).assertDoesNotExist()
             ui.onNodeWithText("정답 보기").performClick()
             ui.onNodeWithText("좋음").performClick()

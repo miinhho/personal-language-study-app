@@ -14,7 +14,11 @@ internal data class Playback(
     val playing: Boolean = false,
     val repeating: Boolean = false,
     val range: PlaybackRange = PlaybackRange.Dialogue,
-)
+    val finished: Set<Int> = emptySet(),
+) {
+    fun canReplay(lines: List<Line>) = !playing && offset == lines[line].text.length &&
+        (line == lines.lastIndex || finished.size == lines.size)
+}
 
 internal interface Speech {
     fun speak(
@@ -36,21 +40,27 @@ internal class DialoguePlayer(
     initialLine: Int,
     offset: Int,
     private val speech: Speech,
-    private val position: (Int, Int) -> Unit,
+    private val position: (Int, Int, Set<Int>) -> Unit,
     private val heard: (Int, Boolean) -> Unit,
     private val unavailable: () -> Unit,
+    finished: Set<Int> = emptySet(),
 ) {
     private val initial = initialLine.coerceIn(lines.indices)
-    private val playback = MutableStateFlow(Playback(initial, lines[initial].text.safeOffset(offset)))
+    private val initialOffset = lines[initial].text.safeOffset(offset)
+    private val playback = MutableStateFlow(
+        Playback(initial, initialOffset, finished = if (initialOffset == lines[initial].text.length) finished + initial else finished),
+    )
     val state = playback.asStateFlow()
     private var current: Playback
         get() = playback.value
         set(value) { playback.value = value }
+    private var beforeReplay: Playback? = null
     private var pendingStart: (() -> Unit)? = null
 
     fun play(speed: Float) {
         if (current.playing) return
-        if (current.offset == lines[current.line].text.length) select(0)
+        if (current.canReplay(lines)) select(0, restart = true)
+        else if (current.offset == lines[current.line].text.length) select(current.line + 1)
         if (!current.repeating) current = current.copy(range = PlaybackRange.Dialogue)
         speak(speed)
     }
@@ -69,10 +79,11 @@ internal class DialoguePlayer(
         speak(speed)
     }
 
-    private fun select(line: Int, range: PlaybackRange = PlaybackRange.Dialogue) {
+    private fun select(line: Int, range: PlaybackRange = PlaybackRange.Dialogue, restart: Boolean = false) {
         speech.stop()
-        current = Playback(line, range = range)
-        position(line, 0)
+        beforeReplay = if (restart) current else null
+        current = Playback(line, range = range, finished = current.finished)
+        if (!restart) position(line, 0, current.finished)
     }
 
     fun repeatLine(line: Int, speed: Float) {
@@ -80,7 +91,7 @@ internal class DialoguePlayer(
         if (current.line != line) select(line, PlaybackRange.SingleLine)
         current = current.copy(repeating = !current.repeating)
         if (current.repeating && !current.playing) {
-            if (current.offset != 0) position(line, 0)
+            if (current.offset != 0) position(line, 0, current.finished)
             current = current.copy(offset = 0, range = PlaybackRange.SingleLine)
             speak(speed)
         }
@@ -97,8 +108,9 @@ internal class DialoguePlayer(
         if (!current.playing) return
         speech.stop()
         pendingStart = null
-        current = current.copy(playing = false)
-        position(current.line, current.offset)
+        current = beforeReplay ?: current.copy(playing = false)
+        beforeReplay = null
+        position(current.line, current.offset, current.finished)
     }
 
     fun close() {
@@ -115,32 +127,45 @@ internal class DialoguePlayer(
 
     // Changing speed restarts TTS, but only its first successful start
     // counts toward this play or repeat, even while the engine is loading.
+    // Some engines report the first range or completion before onStart.
+    private fun markHeard() {
+        val notify = pendingStart ?: return
+        pendingStart = null
+        // Keep the previous listening round intact if speech never starts.
+        if (beforeReplay != null) {
+            beforeReplay = null
+            current = current.copy(finished = emptySet())
+            position(current.line, 0, current.finished)
+        }
+        notify()
+    }
+
     private fun startSpeech(speed: Float) {
         val (line, offset) = current
         val text = lines[line].text
         speech.speak(
             text.substring(offset),
             speed,
-            started = {
-                pendingStart?.invoke()
-                pendingStart = null
+            started = ::markHeard,
+            range = { start ->
+                markHeard()
+                current = current.copy(offset = text.safeOffset(offset + start))
             },
-            range = { start -> current = current.copy(offset = text.safeOffset(offset + start)) },
             interrupted = ::pause,
             done = {
+                markHeard()
+                val firstFinish = line !in current.finished
+                if (firstFinish) current = current.copy(finished = current.finished + line)
                 when {
                     current.repeating -> {
+                        if (firstFinish) position(line, 0, current.finished)
                         current = current.copy(offset = 0)
                         speak(speed, repeat = true)
                     }
-                    current.range == PlaybackRange.SingleLine -> {
-                        current = Playback(line)
-                        position(line, 0)
-                    }
-                    line < lines.lastIndex -> seek(line + 1, speed)
+                    current.range == PlaybackRange.Dialogue && line < lines.lastIndex -> seek(line + 1, speed)
                     else -> {
                         current = current.copy(offset = text.length, playing = false)
-                        position(line, text.length)
+                        position(line, text.length, current.finished)
                     }
                 }
             },

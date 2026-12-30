@@ -160,7 +160,21 @@ func (e lineChange) editCards(ctx context.Context, db *sql.DB, lang, path, origi
 	// both the old and the new occurrence are unambiguous.
 	locate := func(surface string, start *int) (*target, bool, error) {
 		q := originalQuote(lang, original, surface, start)
-		if _, drop := plan.removals[q]; drop {
+		if found, drop := plan.removals[q]; drop {
+			// One remove must not silently erase every answer at this occurrence.
+			if found && q.start >= 0 {
+				kept := original == line.Text
+				if !kept {
+					// The wording can move a unique quote. Repeated quotes
+					// need explicit removal and re-anchoring in the rewrite.
+					_, _, oldErr := lesson.CardRange(lang, original, q.surface, nil)
+					next, _, newErr := lesson.CardRange(lang, line.Text, q.surface, nil)
+					kept = oldErr == nil && newErr == nil && plan.edits[quote{q.surface, next}] == nil
+				}
+				if kept {
+					return nil, false, lesson.Invalid(path, "multiple cards at %q start %d: replace with one gloss or chunk:true instead of remove", q.surface, q.start)
+				}
+			}
 			if original == line.Text && plan.edits[q] != nil {
 				return nil, false, lesson.Invalid(path, "replace %q in one edit without remove", surface)
 			}

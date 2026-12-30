@@ -93,7 +93,7 @@ class ChatScreenTest {
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale ?: density.fontScale)) {
                 StudyTheme("ja") {
                     ChatScreen(
-                        state, sample.id, null, {}, {}, onCompletion, { _, _ -> },
+                        state, sample.id, null, {}, {}, onCompletion, { _, _, _ -> },
                         log = { kind, _, source -> if (kind == "lookup") lookups.add(requireNotNull(source)) },
                         collect = save,
                         word = { opened.add(it) },
@@ -272,6 +272,13 @@ class ChatScreenTest {
         assertEquals(0.25f, progress(1))
         ui.onNodeWithContentDescription("이전 문장").assertIsNotEnabled()
         ui.runOnIdle { playback.value = Playback(line = 1, playing = true) }
+        assertEquals(0f, progress(2))
+        ui.runOnIdle { playback.value = Playback(line = 1, offset = practice.lines.last().text.length) }
+        assertEquals(0.5f, progress(2))
+        ui.onNodeWithContentDescription("처음부터 다시 재생").assertIsDisplayed()
+        ui.runOnIdle { playback.value = Playback(line = 0, finished = setOf(1)) }
+        assertEquals(0.5f, progress(1))
+        ui.runOnIdle { playback.value = Playback(line = 1, finished = setOf(0)) }
         assertEquals(0.5f, progress(2))
         ui.onNodeWithContentDescription("다음 문장").assertIsNotEnabled()
     }

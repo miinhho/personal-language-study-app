@@ -176,7 +176,7 @@ class DialogueTest {
 
     private fun player(line: Int = 0, offset: Int = 0) = DialoguePlayer(
         practice.lines, line, offset, voice,
-        position = { n, i -> positions.add(n to i) },
+        position = { n, i, _ -> positions.add(n to i) },
         heard = { n, repeating -> heard.add(n to repeating) },
         unavailable = { unavailable = true },
     )
@@ -214,7 +214,7 @@ class DialogueTest {
         player.play(1f)
         assertTrue(player.state.value.playing)
         voice.done()
-        assertEquals(listOf(0 to false, 0 to false, 1 to false), heard)
+        assertEquals(listOf(0 to false, 1 to false), heard)
     }
 
     @Test
@@ -228,14 +228,33 @@ class DialogueTest {
         assertEquals("make it!", voice.text)
         voice.done()
         assertFalse(player.state.value.playing)
-        assertEquals(0 to 0, positions.last())
+        assertEquals(0 to practice.lines.first().text.length, positions.last())
         assertEquals(listOf(1, 0), heard.map { it.first })
 
         player.play(.8f)
-        assertEquals("Can make it!", voice.text)
-        voice.done()
         assertEquals("🚆急いでね", voice.text)
         assertTrue(player.state.value.playing)
+    }
+
+    @Test
+    fun individuallyPlayedLinesKeepTheirProgressAndCountOnceEvenWithoutStart() {
+        val player = player()
+        voice.deferStart = true
+        player.playLine(1, 1f)
+        voice.done()
+        assertEquals(setOf(1), player.state.value.finished)
+        assertEquals(1 to practice.lines.last().text.length, positions.last())
+        player.playLine(0, 1f)
+        voice.range(4)
+        voice.start()
+        voice.done()
+        assertEquals(setOf(0, 1), player.state.value.finished)
+        assertEquals(listOf(1 to false, 0 to false), heard)
+        assertTrue(player.state.value.canReplay(practice.lines))
+        player.play(1f)
+        assertEquals(practice.lines.first().text, voice.text)
+        voice.start()
+        assertTrue(player.state.value.finished.isEmpty())
     }
 
     @Test
@@ -270,7 +289,7 @@ class DialogueTest {
         player.repeatLine(0, 1f)
         voice.done()
         assertFalse(player.state.value.playing)
-        assertEquals(0 to 0, positions.last())
+        assertEquals(0 to practice.lines.first().text.length, positions.last())
         assertTrue(heard.all { it.first == 0 })
     }
 
@@ -305,6 +324,17 @@ class DialogueTest {
         assertEquals(listOf(0 to 4, 0 to 0), positions)
         assertEquals("Can make it!", voice.text)
         assertTrue(player.state.value.repeating)
+    }
+
+    @Test
+    fun replayThatNeverStartsKeepsTheCompletedRound() {
+        val player = player(1, practice.lines.last().text.length)
+        val completed = player.state.value
+        voice.fail = true
+        player.play(1f)
+        assertEquals(completed, player.state.value)
+        assertEquals(1 to practice.lines.last().text.length, positions.last())
+        assertTrue(heard.isEmpty())
     }
 
     @Test
