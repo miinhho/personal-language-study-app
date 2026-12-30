@@ -12,7 +12,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.miinhho.study.ScreenState
+import io.github.miinhho.study.analytics.Ux
 import io.github.miinhho.study.model.GenerationSettings
 import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.ThemeMode
@@ -20,7 +22,7 @@ import io.github.miinhho.study.sync.SyncState
 import io.github.miinhho.study.ui.TopBar
 import kotlinx.coroutines.flow.Flow
 
-private enum class SettingsSection { Theme, Generation, Language, Playback, Sync, Sources }
+private enum class SettingsSection { Theme, Generation, Language, Playback, Sync, Analytics, Sources }
 
 @Composable
 internal fun SettingsScreen(
@@ -79,8 +81,21 @@ internal fun SettingsContent(
                 SettingsSection.Language -> LanguageOptions(state.lang, state.settings, change)
                 SettingsSection.Playback -> PlaybackOptions(state.lang, state.settings, change)
                 SettingsSection.Sync -> {
-                    SyncOptions(status, connect)
+                    SyncOptions(status, openSync, connect)
                     restore()
+                }
+                SettingsSection.Analytics -> if (Ux.available) {
+                    val enabled by Ux.enabled.collectAsStateWithLifecycle()
+                    val saving by Ux.saving.collectAsStateWithLifecycle()
+                    val failed by Ux.failed.collectAsStateWithLifecycle()
+                    if (saving) Text("분석 설정을 확인하고 있어요.")
+                    else {
+                        AnalyticsOption(enabled) { Ux.setEnabled(it) }
+                        if (failed) {
+                            Text("분석 설정을 저장하거나 적용하지 못했어요. 다시 시작하기 전에 수집 중지를 확인해 주세요.")
+                            TextButton({ Ux.setEnabled(false) }) { Text("수집 중지 다시 시도") }
+                        }
+                    }
                 }
                 SettingsSection.Sources -> DictionarySources()
             }

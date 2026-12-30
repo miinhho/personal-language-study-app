@@ -23,7 +23,7 @@ internal enum class CollectionAction(val label: String) {
 
 internal data class CollectionTarget(val action: CollectionAction, val id: String? = null)
 
-internal class ExpressionSelection(val source: Source) {
+internal class ExpressionSelection(val source: Source, val observation: ExpressionObservation? = null) {
     private var lookedUp = false
     var attempt by mutableIntStateOf(0)
         private set

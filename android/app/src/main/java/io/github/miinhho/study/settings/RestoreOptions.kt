@@ -14,6 +14,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import io.github.miinhho.study.ScreenState
+import io.github.miinhho.study.analytics.Ux
 import io.github.miinhho.study.data.StudyRepository
 import io.github.miinhho.study.sync.SyncPhase
 import io.github.miinhho.study.sync.SyncState
@@ -77,11 +78,27 @@ internal fun RestoreOptions(
         RestoreMode.FINISHED -> "PC 학습 기록을 복원했어요."
         RestoreMode.EMPTY -> "복원을 마쳤지만 PC에 저장된 학습 기록은 없어요. 이전 기기의 동기화를 확인해 주세요."
     }
-    Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val stage = if (mode == RestoreMode.REQUESTED) when (status.phase) {
+        SyncPhase.RESTORE_APPLYING -> "applying"
+        SyncPhase.RESTORE_INCOMPLETE -> "incomplete"
+        SyncPhase.INVALID -> "invalid"
+        else -> "requested"
+    } else mode.name.lowercase()
+    Text(
+        message,
+        statusExposure("$stage-$ready") {
+            Ux.emit("restore_state_seen", "state" to stage, "ready" to ready)
+        },
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
     when (mode) {
         RestoreMode.AVAILABLE, RestoreMode.EMPTY -> {
             var confirming by rememberSaveable { mutableStateOf(false) }
-            OutlinedButton(onClick = { confirming = true }, enabled = ready) { Text("PC에서 복원") }
+            OutlinedButton(onClick = {
+                confirming = true
+                Ux.emit("restore_action", "action" to "confirm")
+            }, enabled = ready) { Text("PC에서 복원") }
             if (confirming) RestoreConfirmation(ready, { confirming = false }) {
                 confirming = false
                 request()

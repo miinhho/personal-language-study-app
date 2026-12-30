@@ -21,6 +21,7 @@ import io.github.miinhho.study.Diagnostics
 import io.github.miinhho.study.Incident
 import io.github.miinhho.study.StudyApplication
 import io.github.miinhho.study.SyncWorker
+import io.github.miinhho.study.analytics.Ux
 import io.github.miinhho.study.data.StudyRepository
 import io.github.miinhho.study.diagnostics
 import java.util.concurrent.TimeUnit
@@ -172,22 +173,27 @@ object Sync {
         val current = session ?: return
         if (status.value.phase in setOf(SyncPhase.SYNCING, SyncPhase.RESTORE_APPLYING)) return
         if (!BuildConfig.DEBUG && current.access != SyncAccess.OWNER) {
+            val origin = Ux.snapshot()
             state.show(SyncPhase.SIGNING_IN)
             try {
                 current.signIn(activity)
             } catch (_: GetCredentialCancellationException) {
+                origin.emit("sign_in_result", "result" to "cancelled")
                 state.show(SyncPhase.SIGN_IN)
                 return
             } catch (_: NoCredentialException) {
+                origin.emit("sign_in_result", "result" to "no_account")
                 state.show(SyncPhase.NO_ACCOUNT)
                 return
             } catch (error: CancellationException) {
                 state.show(SyncPhase.SIGN_IN)
                 throw error
             } catch (_: Exception) {
+                origin.emit("sign_in_result", "result" to "failed")
                 state.show(SyncPhase.LOGIN_FAILED)
                 return
             }
+            origin.emit("sign_in_result", "result" to "success")
             startSync(activity.application as StudyApplication)
         }
         schedule(activity, ExistingWorkPolicy.REPLACE)

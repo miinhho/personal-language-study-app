@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import org.junit.After
@@ -304,6 +305,43 @@ class StudyRepositoryTest {
     }
 
     @Test
+    fun finishedLineResultUsesBothSidesOfTheWriteEvenWhenTheCursorStaysStill() = runBlocking {
+        repository.receive(practice)
+        repository.open(practice.id)
+        assertEquals("added", repository.position(practice.id, 0, 0, setOf(1), checkLine = 1))
+        assertEquals("present", repository.position(practice.id, 0, 0, setOf(1), checkLine = 1))
+        assertEquals("unknown", repository.position(practice.id, 0, 0))
+        assertEquals(setOf(1), progress().finishedLines)
+        assertEquals(true to 50, repository.completeWithResult(practice.id, true))
+        assertEquals(false to 50, repository.completeWithResult(practice.id, true))
+        assertEquals("missing", repository.position(practice.id, 0, 0, emptySet(), checkLine = 1))
+        assertTrue(progress().finishedLines.isEmpty())
+        assertEquals(listOf("completion", "open"), repository.pending().map { it.kind }.sorted())
+    }
+
+    @Test
+    fun restoreCancellationIsReportedOnlyForTheWriteThatCancelsIt() = runBlocking {
+        assertTrue(repository.requestRestore())
+        repository.receive(practice)
+        val first = RestoreNotice()
+        assertTrue(withContext(first) { repository.bookmark(practice.id) })
+        assertTrue(first.cancelled)
+        val next = RestoreNotice()
+        assertEquals(false, withContext(next) { repository.bookmark(practice.id) })
+        assertEquals(false, next.cancelled)
+        assertEquals(0, repository.cancelRestore())
+    }
+
+    @Test
+    fun explicitPlanResendStillEnqueuesAnEventWithNoFieldsChanged() = runBlocking {
+        val plan = GenerationSettings(daily = 5)
+        assertEquals(true to false, repository.submitPlan("ja", plan))
+        assertEquals(false to false, repository.submitPlan("ja", plan))
+        assertEquals(false to true, repository.submitPlan("ja", plan.copy(unreadLimit = 10)))
+        assertEquals(3, repository.pending().size)
+    }
+
+    @Test
     fun heardLinesSurviveReopeningWithoutChangingTheSyncPayload() = runBlocking {
         repository.receive(practice)
         repository.open(practice.id)
@@ -403,14 +441,17 @@ class StudyRepositoryTest {
         repository.receive(practice)
         val first = repository.collect(Source(practice.id, 0, usage))
         val second = repository.collect(Source(practice.id, 0, manual))
-        repository.createFolder("ja", "여행", first)
+        assertEquals("created", repository.createFolder("ja", "여행", first))
+        assertEquals("unchanged", repository.createFolder("ja", " 여행 ", first))
         val folder = queries.folders("ja").first().single()
         assertEquals(setOf(first), folder.wordIds)
-        repository.toggle(folder.id, second)
+        assertEquals("added", repository.toggle(folder.id, second))
         assertEquals(setOf(first, second), queries.folders("ja").first().single().wordIds)
-        repository.toggle(folder.id, first)
+        assertEquals("removed", repository.toggle(folder.id, first))
         assertEquals(setOf(second), queries.folders("ja").first().single().wordIds)
-        repository.deleteFolder(folder.id)
+        assertEquals("deleted", repository.deleteFolder(folder.id))
+        assertEquals("unchanged", repository.deleteFolder(folder.id))
+        assertEquals("unchanged", repository.toggle(folder.id, first))
         assertTrue(queries.folders("ja").first().isEmpty())
         val events = repository.pending().filter { it.kind != "collect" }
         assertEquals(4, events.size)
@@ -461,7 +502,8 @@ class StudyRepositoryTest {
         repository.receive(practice)
         repository.receive(practice.copy(id = "return"))
         val source = Source(practice.id, 0, usage)
-        val id = repository.collect(source)
+        val (id, result) = repository.collectWithResult(source)
+        assertEquals("new_word", result)
         val first = queries.words("ja").first().single()
         repository.createFolder("ja", "출근", id)
         repository.createFolder("ja", "여행", id)
@@ -470,8 +512,8 @@ class StudyRepositoryTest {
         repository.grade(id, 2)
         repository.grade(id, 4)
         repository.log(practice.id, "lookup", 0, source)
-        repository.collect(source)
-        assertEquals(id, repository.collect(source.copy(practiceId = "return")))
+        assertEquals(id to "duplicate", repository.collectWithResult(source))
+        assertEquals(id to "new_example", repository.collectWithResult(source.copy(practiceId = "return")))
         val folders = queries.folders("ja").first()
         assertEquals(2, folders.size)
         assertTrue(folders.all { it.wordIds == setOf(id) })

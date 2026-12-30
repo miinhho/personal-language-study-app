@@ -33,12 +33,18 @@ internal fun rememberReviewSpeech(lang: String): Speech {
 }
 
 @Composable
-internal fun PronunciationButton(speech: Speech, text: String, speed: Float) {
+internal fun PronunciationButton(speech: Speech, text: String, speed: Float, analytics: ReviewAnalytics? = null) {
     var playing by remember(speech, text) { mutableStateOf(false) }
     var failed by remember(speech, text) { mutableStateOf(false) }
+    var result by remember(speech, text) { mutableStateOf<((String) -> Unit)?>(null) }
+    fun finish(reason: String) {
+        result?.invoke(reason)
+        result = null
+        playing = false
+    }
     fun stop() {
         if (playing) speech.stop()
-        playing = false
+        finish("stopped")
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, speech, text) {
@@ -58,11 +64,12 @@ internal fun PronunciationButton(speech: Speech, text: String, speed: Float) {
             } else {
                 failed = false
                 playing = true
+                result = analytics?.pronunciation()
                 speech.speak(
                     text, speed, started = {}, range = {},
-                    done = { playing = false },
-                    interrupted = { playing = false },
-                    error = { playing = false; failed = true },
+                    done = { finish("done") },
+                    interrupted = { finish("stopped") },
+                    error = { finish("error"); failed = true },
                 )
             }
         }) {

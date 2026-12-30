@@ -10,6 +10,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.miinhho.study.analytics.Ux
+import io.github.miinhho.study.books.*
+import io.github.miinhho.study.chat.ChatUiState
+import io.github.miinhho.study.navigation.Chat
+import io.github.miinhho.study.navigation.Folder
+import io.github.miinhho.study.practice.BrowseUiState
+import io.github.miinhho.study.practice.PracticeSearchUiState
+import io.github.miinhho.study.practice.PracticeUiState
+import io.github.miinhho.study.review.ReviewUiState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
@@ -60,8 +69,39 @@ private fun <T : Any> DisplayResult(
     onFailure: @Composable () -> Unit = { ReadFailure() },
     content: @Composable (T) -> Unit,
 ) {
-    if (result == null) loading()
-    else result.fold({ content(it) }, { onFailure() })
+    val route = LocalDestination.current
+    if (LocalPageActive.current && route != null && result != null) {
+        val state = result.fold({ readyState(it, route) }, { "error" })
+        SideEffect { Ux.ready(state) }
+    }
+    // Nested reads (e.g. restore eligibility inside Settings) must never
+    // complete the containing page or report an unrelated failure for it.
+    CompositionLocalProvider(LocalPageActive provides false) {
+        if (result == null) loading()
+        else result.fold({ content(it) }, { onFailure() })
+    }
+}
+
+internal fun readyState(value: Any, route: androidx.navigation3.runtime.NavKey): String {
+    val empty = when (value) {
+        is PracticeUiState -> value.counts.total == 0
+        is BrowseUiState -> value.entries.isEmpty()
+        is PracticeSearchUiState -> value.matches.isEmpty()
+        is BookSearchUiState -> value.folders.isEmpty() && value.words.isEmpty()
+        is BooksUiState -> value.total == 0 && value.folders.isEmpty()
+        is CalendarUiState -> value.history.records(value.today.toString()).empty
+        is FolderUiState -> {
+            if (route is Folder && route.id != null && value.folder == null) return "missing"
+            value.rows.isEmpty()
+        }
+        is ChatUiState -> {
+            if (value.practice == null || (route is Chat && value.practice.id != route.id)) return "missing"
+            false
+        }
+        is ReviewUiState.Complete -> value.completed == 0
+        else -> false
+    }
+    return if (empty) "empty" else "content"
 }
 
 @Composable

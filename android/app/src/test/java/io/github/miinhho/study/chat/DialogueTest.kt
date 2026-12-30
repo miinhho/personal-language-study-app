@@ -176,7 +176,7 @@ class DialogueTest {
 
     private fun player(line: Int = 0, offset: Int = 0) = DialoguePlayer(
         practice.lines, line, offset, voice,
-        position = { n, i, _ -> positions.add(n to i) },
+        position = { n, i, _, _ -> positions.add(n to i) },
         heard = { n, repeating -> heard.add(n to repeating) },
         unavailable = { unavailable = true },
     )
@@ -346,6 +346,107 @@ class DialogueTest {
         assertTrue(unavailable)
         assertTrue(heard.isEmpty())
         assertEquals(Playback(line = 1), player.state.value)
+    }
+
+    private class Timeline {
+        val events = mutableListOf<Pair<String, Map<String, Any?>>>()
+        val checks = mutableListOf<ProgressCheck>()
+        private var clock = 0L
+        var finishFrame: () -> Unit = {}
+        val metrics = PlaybackMetrics(2, { ++clock }, {
+            PlaybackSink { name, fields -> events.add(name to fields.toMap()) }
+        }) { finishFrame = it }
+        fun rows(name: String) = events.filter { it.first == name }.map { it.second }
+    }
+
+    private fun tracked(trace: Timeline) = DialoguePlayer(
+        practice.lines, 0, 0, voice,
+        position = { _, _, _, check -> if (check != null) trace.checks.add(check) },
+        heard = { _, _ -> }, unavailable = {}, metrics = trace.metrics,
+    )
+
+    @Test
+    fun onlyTheUserRequestedLineCountsAndItsProgressSurvivesAWritingDelay() {
+        val trace = Timeline()
+        val player = tracked(trace)
+        voice.deferStart = true
+        player.playLine(1, 1f)
+        player.playLine(0, 1f)
+        player.changeSpeed(.8f)
+        voice.range(4)
+        voice.start()
+        voice.done()
+        trace.metrics.drawn(0, 1f)
+        trace.finishFrame()
+        player.playLine(1, 1f)
+        voice.done()
+        trace.checks.last().stored("added")
+        player.close()
+        trace.checks.first().stored("added")
+        trace.finishFrame()
+        assertEquals(listOf("range", "done"), trace.rows("playback_started").map { it["signal"] })
+        assertEquals(listOf("replaced", "done", "done"), trace.rows("playback_ended").map { it["reason"] })
+        val requests = trace.rows("playback_requested")
+        assertEquals(3, requests.size)
+        val results = trace.rows("progress_checked")
+        assertEquals(listOf("not_observed", "full"), results.map { it["indicator"] })
+        assertEquals(requests[1]["attempt_id"], results.last()["attempt_id"])
+        assertEquals(2, trace.rows("playback_session_summary").single()["unique_finished"])
+        assertFalse(trace.events.toString().contains(practice.lines.first().text))
+    }
+
+    @Test
+    fun duplicateRequestAndFailedSpeechCannotClaimCompletion() {
+        val trace = Timeline()
+        val player = tracked(trace)
+        voice.deferStart = true
+        player.playLine(0, 1f)
+        player.playLine(0, 1f)
+        player.pause("selection")
+        voice.fail = true
+        player.playLine(0, 1f)
+        player.close()
+        val requests = trace.rows("playback_requested")
+        assertEquals(listOf(true, false, true), requests.map { it["accepted"] })
+        assertEquals(listOf(false, true, true), requests.map { it["same_line_retry"] })
+        assertEquals(listOf("selection", "tts_error"), trace.rows("playback_ended").map { it["reason"] })
+        assertEquals(requests.first()["attempt_id"], trace.rows("playback_ended").first()["attempt_id"])
+        assertTrue(trace.rows("playback_started").isEmpty())
+        assertTrue(trace.rows("progress_checked").isEmpty())
+    }
+
+    @Test
+    fun repeatingARecordedLineOnlyAddsSummaryCounts() {
+        val trace = Timeline()
+        val player = tracked(trace)
+        player.repeatLine(0, 1f)
+        repeat(20) { voice.done() }
+        trace.checks.single().stored("added")
+        player.close()
+        assertEquals(1, trace.rows("playback_requested").size)
+        assertEquals(1, trace.rows("playback_started").size)
+        assertEquals(1, trace.rows("playback_ended").size)
+        assertEquals(1, trace.rows("progress_checked").size)
+        assertEquals(20, trace.rows("playback_session_summary").single()["loop_cycles"])
+    }
+
+    @Test
+    fun automaticAdvanceChecksThePreviousLineAndReportsOnlyAnomalies() {
+        val trace = Timeline()
+        val player = tracked(trace)
+        player.play(1f)
+        voice.done()
+        assertEquals(1, player.state.value.line)
+        assertEquals(0, trace.checks.single().line)
+        trace.checks.single().stored("added")
+        trace.metrics.drawn(0, 1f)
+        voice.done()
+        trace.metrics.drawn(1, 1f)
+        trace.checks.last().stored("missing")
+        player.close()
+        assertEquals(listOf("dialogue", "auto"), trace.rows("progress_checked").map { it["control"] })
+        assertEquals(1, trace.rows("playback_started").size)
+        assertEquals(1, trace.rows("playback_session_summary").single()["auto_advances"])
     }
 
     private class FakeSpeech : Speech {

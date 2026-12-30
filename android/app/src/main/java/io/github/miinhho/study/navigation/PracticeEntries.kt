@@ -2,6 +2,7 @@ package io.github.miinhho.study.navigation
 
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.SaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
@@ -12,6 +13,7 @@ import io.github.miinhho.study.chat.ChatScreen
 import io.github.miinhho.study.chat.ChatViewModel
 import io.github.miinhho.study.practice.BrowseRoute
 import io.github.miinhho.study.practice.BrowseViewModel
+import io.github.miinhho.study.practice.PracticeOpening
 import io.github.miinhho.study.studyClock
 
 internal fun EntryProviderScope<NavKey>.practiceEntries(
@@ -39,11 +41,21 @@ internal fun EntryProviderScope<NavKey>.practiceEntries(
         PageSurface({ nav.active(route) }) {
             val id = route.id
             val vm = viewModel { ChatViewModel(lang, id, data, model.settingsFor(lang)) }
+            var opened by rememberSaveable(route.visit) { mutableStateOf(false) }
             ScreenState(vm.state) { state ->
+                if (state.practice?.id == id && !opened) {
+                    LaunchedEffect(route) {
+                        withFrameNanos { }
+                        if (nav.active(route)) {
+                            PracticeOpening.shown(id, route.line != null)
+                            opened = true
+                        }
+                    }
+                }
                 ChatScreen(
                     state, id, route.line, { nav.leave(route) }, { writes.bookmark(id) },
                     { completed -> nav.setCompleted(route, completed) },
-                    { line, offset, finished -> writes.position(id, line, offset, finished) },
+                    { line, offset, finished, check -> writes.position(id, line, offset, finished, check) },
                     { kind, line, source -> writes.log(id, kind, line, source) },
                     writes::collect, showWord, pickFolder,
                     { updated -> model.change(lang) { copy(speed = updated.speed) } }, { nav.go(Preferences()) }, vm::observeWord,

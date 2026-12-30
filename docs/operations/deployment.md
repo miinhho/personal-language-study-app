@@ -68,6 +68,12 @@ GitHub의 `firebase-distribution` 환경에 태그 `v*`만 허용하고 태그�
 
 Google 인증은 [Workload Identity Federation](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines)을 쓴다. `study-distribution` 풀의 `github` 공급자는 저장소와 소유자의 숫자 ID, release 이벤트, 태그, 환경, 배포 워크플로 경로를 모두 검사한다. 해당 저장소에만 `study-app-distribution` 서비스 계정의 `roles/iam.workloadIdentityUser`를 부여하고 계정에는 `roles/firebaseappdistro.admin`만 준다. PC 동기화 계정과 분리한다.
 
+### 선택형 사용 분석
+
+사용 분석을 제공하려면 GitHub의 `firebase-distribution` 환경에 `STUDY_POSTHOG_TOKEN`(PostHog 프로젝트 수집 토큰)과 `STUDY_POSTHOG_HOST`(`https://us.i.posthog.com`)를 등록한다. 수집 토큰은 배포 APK에 포함되므로 개인 API 키를 사용하지 않는다. 일반 빌드나 두 값이 올바르게 설정되지 않은 빌드에서는 분석을 사용할 수 없다.
+
+업데이트 후 **설정 → 사용 경험 개선 → 사용 분석 허용**에서 직접 켜야 수집이 시작된다. 선택한 대사를 끝까지 재생하고 [재생과 진행률 확인 절차](../product/posthog.md)에 따라 같은 시도의 요청·시작·종료·진행 확인을 대조한다. 오프라인 기록은 전송이 늦어질 수 있다. SDK를 바꿀 때는 실제 수신 속성과 전송 경로를 다시 확인한다.
+
 ## 개인 기기에 배포하기
 
 GitHub에서 Release를 발행하면 초대한 테스터에게 앱이 전달된다. [배포 작업](../../.github/workflows/distribute.yml)은 테스트와 lint, Release 빌드 후 APK를 서명한다. 패키지와 버전, Firebase Android OAuth에 등록된 서명 지문을 대조한 뒤 지정한 테스터 한 명에게만 전달한다. 공개 릴리스에 APK를 첨부하지 않는다. 일반 푸시나 PR 머지만으로는 배포되지 않는다.

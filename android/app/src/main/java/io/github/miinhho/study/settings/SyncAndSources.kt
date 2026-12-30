@@ -10,11 +10,31 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.miinhho.study.analytics.Ux
+import io.github.miinhho.study.analytics.exposureModifier
 import io.github.miinhho.study.sync.SyncPhase
 import io.github.miinhho.study.sync.SyncState
 
+// LazyColumn may compose a section before it reaches the viewport. Only count
+// a new status after it stays visible, and never while the app is backgrounded.
 @Composable
-internal fun SyncOptions(status: SyncState, connect: () -> Unit) {
+internal fun statusExposure(status: String, record: () -> Unit): Modifier {
+    val enabled by Ux.enabled.collectAsStateWithLifecycle()
+    if (!enabled) return Modifier
+    var seen by rememberSaveable(status) { mutableStateOf<String?>(null) }
+    return exposureModifier(status) {
+        val context = Ux.snapshot()
+        val key = "${context.visitId}:$status"
+        if (context.screen == "settings" && seen != key) {
+            seen = key
+            record()
+        }
+    }
+}
+
+@Composable
+internal fun SyncOptions(status: SyncState, openSync: Boolean = false, connect: () -> Unit) {
     Section("자료와 학습 기록")
     val phase = status.phase
     val message = when (phase) {
@@ -39,9 +59,9 @@ internal fun SyncOptions(status: SyncState, connect: () -> Unit) {
         SyncPhase.DENIED -> "동기화 권한을 확인하세요"
         SyncPhase.RETRY -> "연결 실패\n자동 재시도 예정"
     }
-    val label = when (phase) {
-        SyncPhase.SIGN_IN, SyncPhase.SIGNING_IN, SyncPhase.NO_ACCOUNT, SyncPhase.LOGIN_FAILED -> "Google 로그인"
-        else -> "동기화"
+    val signIn = when (phase) {
+        SyncPhase.SIGN_IN, SyncPhase.SIGNING_IN, SyncPhase.NO_ACCOUNT, SyncPhase.LOGIN_FAILED -> true
+        else -> false
     }
     val enabled = when (phase) {
         SyncPhase.DISABLED, SyncPhase.CONFIG_ERROR, SyncPhase.SIGNING_IN, SyncPhase.SYNCING,
@@ -51,12 +71,26 @@ internal fun SyncOptions(status: SyncState, connect: () -> Unit) {
     val description = if (status.invalidDocument) {
         "일부 자료의 형식이나 버전을 확인하세요\n$message".trimEnd()
     } else message
+    val stage = phase.name.lowercase()
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
-            description, Modifier.weight(1f), fontSize = 13.sp, lineHeight = 20.sp,
+            description,
+            Modifier.weight(1f).then(statusExposure("$stage-${status.invalidDocument}") {
+                Ux.emit("sync_status_seen", "phase" to stage, "invalid_document" to status.invalidDocument)
+            }),
+            fontSize = 13.sp, lineHeight = 20.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        TextButton(connect, enabled = enabled) { Text(label) }
+        TextButton(onClick = {
+            Ux.emit(
+                "sync_action",
+                "action" to if (signIn) "connect" else "manual",
+                "phase" to stage,
+                "entry" to if (openSync) "empty_shortcut" else "settings",
+                "invalid_document" to status.invalidDocument,
+            )
+            connect()
+        }, enabled = enabled) { Text(if (signIn) "Google 로그인" else "동기화") }
     }
 }
 
@@ -76,6 +110,7 @@ private fun SourceLink(label: String, url: String) {
     val links = LocalUriHandler.current
     var unavailable by rememberSaveable(url) { mutableStateOf(false) }
     TextButton(onClick = {
+        Ux.emit("source_link_action")
         unavailable = try {
             links.openUri(url)
             false

@@ -22,14 +22,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.ui.BaseForm
@@ -44,10 +49,30 @@ internal fun ExpressionSheet(
     collectionAction: CollectionAction,
     saving: Boolean,
     modifier: Modifier,
+    expression: ExpressionObservation?,
     action: (ChatAction) -> Unit,
-) {
+) = key(expression) {
+    val manual = use.sense.startsWith("manual:")
+    val kind = when {
+        manual && !wholeLine -> "hidden_manual"
+        use.meaning.isBlank() -> "empty"
+        manual -> "sentence_translation"
+        else -> "lexical"
+    }
+    if (expression != null) {
+        LifecycleResumeEffect(expression) {
+            expression.resume()
+            onPauseOrDispose { expression.pause() }
+        }
+        DisposableEffect(expression) {
+            onDispose { expression.close("unknown") }
+        }
+        SideEffect { expression.ready(collectionAction, alternatives.size) }
+    }
     Surface(
-        modifier.fillMaxWidth(),
+        modifier.fillMaxWidth().onGloballyPositioned {
+            if (!it.boundsInWindow().isEmpty) expression?.shown(kind)
+        },
         color = MaterialTheme.colorScheme.background,
         shadowElevation = 12.dp,
         shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
@@ -56,7 +81,6 @@ internal fun ExpressionSheet(
             Modifier.padding(start = 22.dp, end = 22.dp, top = 11.dp, bottom = 23.dp),
         ) {
             val original = LocalTextStyle.current.copy(localeList = LocaleList(lang))
-            val manual = use.sense.startsWith("manual:")
             val scroll = key(use.sense, use.start, use.end) { rememberScrollState() }
             Column(Modifier.weight(1f, fill = false).padding(bottom = 12.dp).verticalScroll(scroll)) {
                 Row(verticalAlignment = Alignment.Top) {
@@ -70,7 +94,13 @@ internal fun ExpressionSheet(
                 }
                 if (!manual || wholeLine) {
                     val meaning = if (manual) "문장 뜻 · ${use.meaning}" else use.meaning
-                    Text(meaning, Modifier.padding(vertical = 4.dp), fontSize = 16.sp)
+                    Text(
+                        meaning,
+                        Modifier.padding(vertical = 4.dp).onGloballyPositioned {
+                            if (kind != "empty" && !it.boundsInWindow().isEmpty) expression?.meaningVisible()
+                        },
+                        fontSize = 16.sp,
+                    )
                 }
                 BaseForm(lang, use)
                 Spacer(Modifier.height(12.dp))
@@ -79,7 +109,7 @@ internal fun ExpressionSheet(
                     alternatives.forEachIndexed { index, source ->
                         if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         Column(
-                            Modifier.fillMaxWidth().clickable(role = Role.Button) { action(ChatAction.Select(source)) }
+                            Modifier.fillMaxWidth().clickable(role = Role.Button) { action(ChatAction.Select(source, "alternative")) }
                                 .heightIn(min = 48.dp).padding(vertical = 8.dp),
                         ) {
                             Text(source.usage.surface, style = original, fontSize = 16.sp, lineHeight = 23.sp)

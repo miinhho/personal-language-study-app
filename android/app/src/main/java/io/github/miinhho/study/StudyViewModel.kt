@@ -2,6 +2,7 @@ package io.github.miinhho.study
 
 import android.content.Context
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -10,6 +11,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import io.github.miinhho.study.analytics.Ux
 import io.github.miinhho.study.data.StudyRepository
 import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.ThemeMode
@@ -48,6 +50,7 @@ class StudyViewModel @Inject constructor(
     private val language = stringPreferencesKey("language")
     private val themeKey = stringPreferencesKey("theme")
     private val json = Json { ignoreUnknownKeys = true }
+    internal val visits = ScreenVisits()
     internal val queries = repository.screenQueries(viewModelScope)
     internal val writes = StudyWrites(repository, viewModelScope) { Sync.scheduleRestore(context) }
     internal val restore = repository.restoreModes()
@@ -75,13 +78,70 @@ class StudyViewModel @Inject constructor(
         AppPreferences(lang, prefs.mode(), settings(prefs[stringPreferencesKey(lang)]).reduceMotion)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
 
-    fun select(lang: String) = writes.submit { store.edit { it[language] = lang } }
+    fun select(lang: String) = editPreference { prefs ->
+        val old = prefs[language] ?: "en"
+        prefs[language] = lang
+        Change("language", old, lang)
+    }
 
-    fun selectTheme(mode: ThemeMode) = writes.submit { store.edit { it[themeKey] = mode.name } }
+    fun selectTheme(mode: ThemeMode) = editPreference { prefs ->
+        val old = prefs.mode()
+        prefs[themeKey] = mode.name
+        Change("theme", old, mode)
+    }
 
-    fun change(lang: String, transform: Settings.() -> Settings) = writes.submit {
+    fun change(lang: String, transform: Settings.() -> Settings) = editPreference { prefs ->
         val key = stringPreferencesKey(lang)
-        store.edit { it[key] = json.encodeToString(settings(it[key]).transform()) }
+        val old = settings(prefs[key])
+        val next = old.transform()
+        prefs[key] = json.encodeToString(next)
+        when {
+            old.translation != next.translation -> Change("translation", old.translation, next.translation)
+            old.furigana != next.furigana -> Change("furigana", old.furigana, next.furigana)
+            old.mask != next.mask -> Change("mask", old.mask, next.mask)
+            old.speed != next.speed -> Change("speed", old.speed, next.speed)
+            old.reduceMotion != next.reduceMotion -> Change("reduce_motion", old.reduceMotion, next.reduceMotion)
+            else -> null
+        }
+    }
+
+    // Values are compared only in memory. A successful return from edit()
+    // confirms the write even when the language switch replaces the screen.
+    private data class Change(val key: String, val before: Any, val after: Any)
+    private var visit: String? = null
+    private val originals = mutableMapOf<String, Any>()
+
+    private fun editPreference(update: (MutablePreferences) -> Change?) {
+        if (!Ux.enabled.value) {
+            originals.clear()
+            writes.submit { store.edit { update(it) } }
+            return
+        }
+        val origin = Ux.snapshot()
+        writes.submit {
+            var change: Change? = null
+            try {
+                store.edit { change = update(it) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                change?.let { origin.emit("preference_result", "key" to it.key, "result" to "error") }
+                throw e
+            }
+            val item = change ?: return@submit
+            if (!Ux.enabled.value) return@submit
+            if (visit != origin.visitId) {
+                originals.clear()
+                visit = origin.visitId
+            }
+            val changed = item.before != item.after
+            val original = originals.getOrPut(item.key) { item.before }
+            origin.emit(
+                "preference_result", "key" to item.key,
+                "result" to if (changed) "changed" else "unchanged",
+                "reverted" to (changed && original == item.after),
+            )
+        }
     }
 }
 

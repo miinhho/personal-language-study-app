@@ -1,6 +1,7 @@
 package io.github.miinhho.study.settings
 
 import android.app.Application
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +38,29 @@ class SettingsScreenTest {
         english = GenerationPlan(unread = 5),
         japanese = GenerationPlan(unread = 17),
     ))
+
+    @Test
+    fun analyticsRequiresAnExplicitActionAndCanBeDisabledAgain() {
+        val changes = mutableListOf<Boolean>()
+        var granted by mutableStateOf(false)
+        ui.setContent {
+            StudyTheme("ja") {
+                Column {
+                    AnalyticsOption(granted) {
+                        changes.add(it)
+                        granted = it
+                    }
+                }
+            }
+        }
+        ui.onNodeWithText("PostHog에 보내요", substring = true).assertIsDisplayed()
+        ui.onNodeWithText("전송 대기", substring = true).assertIsDisplayed()
+        val toggle = ui.onNodeWithText("사용 분석 허용")
+        toggle.assertIsOff().performClick()
+        toggle.assertIsOn().performClick()
+        toggle.assertIsOff()
+        ui.runOnIdle { assertEquals(listOf(true, false), changes) }
+    }
 
     @Test
     fun backRemainsAvailableAcrossLoadingContentAndReadFailure() {

@@ -19,15 +19,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.miinhho.study.analytics.Ux
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.analytics.exposureModifier
 
 internal data class PlayingLine(val line: Int, val playing: Boolean, val repeating: Boolean)
 
@@ -107,8 +110,19 @@ internal fun DialogueList(
 
 @Composable
 private fun PracticeCompletion(completed: Boolean, enabled: Boolean, setCompleted: (Boolean) -> Unit) {
+    val completedSeen = rememberSaveable { mutableStateOf<String?>(null) }
+    val undoSeen = rememberSaveable { mutableStateOf<String?>(null) }
+    fun seen() {
+        val view = Ux.snapshot()
+        val last = if (completed) undoSeen else completedSeen
+        if (enabled && Ux.enabled.value && view.screen == "chat" && last.value != view.visitId) {
+            last.value = view.visitId
+            view.emit("completion_control_seen", "action" to if (completed) "undo" else "complete")
+        }
+    }
+    val exposure = if (enabled) exposureModifier(completed, ::seen) else Modifier
     if (!completed) {
-        Button(onClick = { setCompleted(true) }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+        Button(onClick = { seen(); setCompleted(true) }, enabled = enabled, modifier = exposure.fillMaxWidth()) {
             Text("실습 완료")
         }
         return
@@ -120,6 +134,6 @@ private fun PracticeCompletion(completed: Boolean, enabled: Boolean, setComplete
     ) {
         Icon(Icons.Filled.CheckCircle, null, tint = MaterialTheme.colorScheme.primary)
         Text("완료한 실습", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-        TextButton(onClick = { setCompleted(false) }, enabled = enabled) { Text("완료 취소") }
+        TextButton(onClick = { seen(); setCompleted(false) }, enabled = enabled, modifier = exposure) { Text("완료 취소") }
     }
 }
