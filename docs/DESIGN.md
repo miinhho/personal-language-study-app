@@ -209,7 +209,7 @@ components:
 
 실습에서는 한 장면을 고르고, 대화에서는 한 발화를 읽고, 복습에서는 표현 하나를 떠올린다. 각 화면에서 이 대상이 먼저 보이게 한다. 작은 화면에서 공간이 부족해도 원문과 주된 행동은 남긴다.
 
-[시안 03.5](wireframes/preview.html)는 화면 위계와 분위기의 기준이다. 상태별 동작과 설정 범위는 [화면 명세](screens.md), 실제 구현값은 [Material 3 기반 Compose 테마](../android/app/src/main/java/io/github/miinhho/study/ui/Theme.kt)와 아래 구성 요소에서 확인한다. [DESIGN.md 규격](https://github.com/google-labs-code/design.md/blob/main/docs/spec.md)의 `px` 숫자를 Compose에서 레이아웃은 `dp`, 글자 크기·행간·자간은 `sp`로 읽는다. 기기의 화면 밀도와 글자 확대 설정을 적용한다.
+[화면 시안](wireframes/preview.html)는 화면 위계와 분위기의 기준이다. 상태별 동작과 설정 범위는 [화면 명세](screens.md), 실제 구현값은 [Material 3 기반 Compose 테마](../android/app/src/main/java/io/github/miinhho/study/ui/Theme.kt)와 아래 구성 요소에서 확인한다. [DESIGN.md 규격](https://github.com/google-labs-code/design.md/blob/main/docs/spec.md)의 `px` 숫자를 Compose에서 레이아웃은 `dp`, 글자 크기·행간·자간은 `sp`로 읽는다. 기기의 화면 밀도와 글자 확대 설정을 적용한다.
 
 ## Colors
 
@@ -245,13 +245,13 @@ Android 시스템 글꼴을 쓰고 학습 원문과 기본형에 해당 언어�
 
 ## Voice & Content Strategy
 
-한국어 안내는 지금 할 수 있는 행동을 짧게 말한다. ‘이 예문도 담기’와 ‘저장한 표현 보기’를 구분한다. 선택한 범위의 뜻을 모를 때 번역에 ‘문장 뜻’을 붙인다. 요청을 저장한 상태와 PC에 반영된 상태를 구분한다.
+한국어 안내는 지금 할 수 있는 행동을 짧게 말한다. ‘이 예문도 담기’와 ‘저장한 표현 보기’를 구분한다. 문장 전체를 담을 때는 번역에 ‘문장 뜻’을 붙인다. 일부만 선택한 경우 그 구간에 대응하는 뜻만 보여 준다. 요청을 저장한 상태와 PC에 반영된 상태를 구분한다.
 
 ## Components
 
 - [실습 표지](../android/app/src/main/java/io/github/miinhho/study/practice/PracticeScreen.kt)는 왼쪽에 분류·제목·시작 화살표, 오른쪽 아래에 [활동별 고정 그림](../contracts/category-covers.json)을 둔다. 언어별 색을 적용하고 모르는 분류는 말풍선으로 나타낸다.
 - [대화](../android/app/src/main/java/io/github/miinhho/study/chat/ChatContent.kt)는 왼쪽 상대방과 오른쪽 내 역할을 정렬과 색으로 구별한다. 현재 재생 중인 발화에만 파형과 가는 윤곽을 쓴다.
-- [최근 수집과 달력](../android/app/src/main/java/io/github/miinhho/study/books/Calendar.kt)은 수집 0~4건을 다섯 단계로 표시하고 4건 이상은 같은 색을 쓴다. 수집량이 많을수록 라이트에서는 진해지고 다크에서는 밝아진다. 어두운 칸에는 흰 숫자, 밝은 칸에는 검은 숫자를 놓는다. 선택은 테두리, 오늘은 밑줄, 수집 없이 공부한 날은 점으로 구분한다.
+- [최근 수집과 달력](../android/app/src/main/java/io/github/miinhho/study/books/CalendarScreen.kt)은 수집 0~4건을 다섯 단계로 표시하고 4건 이상은 같은 색을 쓴다. 수집량이 많을수록 라이트에서는 진해지고 다크에서는 밝아진다. 어두운 칸에는 흰 숫자, 밝은 칸에는 검은 숫자를 놓는다. 선택은 테두리, 오늘은 밑줄, 수집 없이 공부한 날은 점으로 구분한다.
 - [복습](../android/app/src/main/java/io/github/miinhho/study/review/ReviewScreen.kt)은 표현을 가운데 크게 놓는다. 일본어는 한자·숫자 묶음 위에 16sp 후리가나 자리를 미리 두어 읽기를 켜도 표현이 움직이지 않게 한다. 정답을 펼치면 문맥 뜻과 실제 발화가 이어지고, 예문 안의 해당 구간을 굵은 언어색으로 강조한다.
 
 ## Do's and Don'ts

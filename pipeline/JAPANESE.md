@@ -1,6 +1,6 @@
 # 일본어의 원문 표기와 활용형 확인하기
 
-[사전 빌드](README.md)는 JMdict의 의미별 표기·독음과 [JMdictDB](https://www.edrdg.org/~smg/)의 활용 규칙을 함께 사용한다. 예를 들어 行く와 書く는 둘 다 く로 끝나지만 각각 行った와 書いた가 된다. [JMdict 입력](src/study_pipeline/japanese.py)에서 허용한 표기와 독음만 [형태 처리](src/study_pipeline/morphology/japanese.py)에 넘긴다.
+[사전 빌드](../docs/dictionary.md)는 JMdict의 의미별 표기·독음과 [JMdictDB](https://www.edrdg.org/~smg/)의 활용 규칙을 함께 사용한다. 예를 들어 行く와 書く는 둘 다 く로 끝나지만 각각 行った와 書いた가 된다. [JMdict 입력](src/study_pipeline/japanese.py)에서 허용한 표기와 독음만 [형태 처리](src/study_pipeline/morphology/japanese.py)에 넘긴다.
 
 ## 한 표기에 여러 뜻이 나올 때
 
@@ -19,7 +19,7 @@
 
 ## 검증하기
 
-`pipeline`에서 실행한다. 활용형 테스트는 두 표가 없으면 일부 건너뛴다. 첫 명령으로 표를 준비하고 해시를 확인한다. 마지막 명령은 [사전 구축과 Go 빌드](README.md#실제-자료로-평가하기)를 마친 뒤 실행한다.
+`pipeline`에서 실행한다. 활용형 테스트는 두 표가 없으면 일부 건너뛴다. 첫 명령으로 표를 준비하고 해시를 확인한다. 마지막 명령은 [사전 구축과 Go 빌드](../docs/dictionary.md#실제-자료로-평가하기)를 마친 뒤 실행한다.
 
 ```powershell
 uv run --locked python -c "from study_pipeline.sources import JAPANESE_MORPHOLOGY, prepare; prepare(JAPANESE_MORPHOLOGY)"

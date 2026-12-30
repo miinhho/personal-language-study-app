@@ -1,6 +1,6 @@
 # 두 장면의 의미 유사도 살펴보기
 
-[사전 구축](../README.md) 후 `pipeline`에서 실행한다. 이 명령은 로컬 E5 모델로 장면 설명을 비교하는 평가 도구다. 실습 생성과 발행 과정에서는 실행하지 않는다.
+[사전 구축](dictionary.md) 후 `pipeline`에서 실행한다. 이 명령은 로컬 E5 모델로 장면 설명을 비교하는 평가 도구다. 실습 생성과 발행 과정에서는 실행하지 않는다.
 
 ```powershell
 '{"queries":["A guest wants to change a reservation."],"history":["A guest wants to cancel a reservation."]}' | uv run --offline --no-sync python -m evaluation.scene_similarity

@@ -1,13 +1,18 @@
 # PC에서 실습 준비하기
 
-매일 사용하는 PC에서는 [Windows 자동 실행](#windows-자동-실행)을 설정한다. 로그인한 동안 기기의 학습 기록과 설정을 받고 실습을 전달한다. 자동 생성을 켜면 오늘 분량도 준비한다. 직접 [가져오기](#실습-파일-가져오기)와 [언어별 수동 생성](#오늘-분량-생성하기)도 가능하다.
+직접 쓴 대화가 있으면 [파일로 가져온다](#실습-파일-가져오기). 매일 새 대화를 받고 싶으면 [Codex 연결](#codex로-매일-실습-생성)을 준비한다. 두 방법 모두 같은 [사전](dictionary.md)을 사용한다.
+
+실습을 만들면 PC에 저장되고 전송을 기다린다. 휴대폰에서 받으려면 [로컬 연결](firebase.md#기기와-연결하기)이나 [Windows 자동 실행](#windows-자동-실행)을 설정한다.
 
 ## 빌드와 DB 확인
 
-Windows PowerShell의 `backend` 폴더에서 실행한다. [go.mod](go.mod)에 맞는 Go와 SQLite 빌드용 64비트 C 컴파일러가 필요하다. 사용 중인 실행 파일을 교체할 때는 기존 버전으로 먼저 [백업](RECOVERY.md)하고 서비스를 종료한다.
+[go.mod](../backend/go.mod)에 맞는 Go와 SQLite 빌드용 64비트 C 컴파일러를 PATH에 추가한다. 아래는 GCC를 쓰는 Windows PowerShell 예시다. 이 문서의 명령은 `backend`에서 실행한다.
+
+사용 중인 실행 파일을 교체할 때는 기존 버전으로 먼저 [백업](recovery.md)하고 서비스를 종료한다. **`-check`는 지정한 파일이 없으면 새 DB를 만든다.** 기존 기록을 확인하려면 먼저 `Resolve-Path`로 파일 위치를 확인한다.
 
 ```powershell
-$env:Path = "$HOME\scoop\apps\go\current\bin;C:\msys64\ucrt64\bin;$env:Path"
+go version
+gcc --version
 $env:CGO_ENABLED = '1'
 go build -o bin/study.exe ./cmd/server
 if ($LASTEXITCODE) { throw '빌드 실패' }
@@ -16,7 +21,7 @@ if ($LASTEXITCODE) { throw '빌드 실패' }
 
 실습 생성·전달 예시는 데모 전용 `data/demo.sqlite`를 쓴다. 생성·전달·백업에서 같은 파일을 지정한다. `-db`를 생략하면 Windows에서 `%APPDATA%\language-study\study.sqlite`를 사용한다. 데모 프로젝트의 `-sync`와 `-serve`에는 `-db`가 필수다.
 
-**`-check`도 경로에 파일이 없으면 새 DB를 만든다.** 기존 자료를 확인할 때는 먼저 `Resolve-Path`로 실제 파일을 확인한다. 현재 스키마와 호환되지 않는 미배포 개발 DB는 원본을 보존하고 새 경로에서 시작한다.
+현재 스키마와 호환되지 않는 미배포 개발 DB는 원본을 보존하고 새 경로에서 시작한다.
 
 | `-check` 표시 | 확인할 내용 |
 |---|---|
@@ -26,56 +31,9 @@ if ($LASTEXITCODE) { throw '빌드 실패' }
 | `not started` | 오늘 계획이 아직 없다. `today`는 지금 시작하면 적용할 설정이다. |
 | `2/3 published, 1 remaining, ACP calls=8, default limit=9` | 오늘 계획 3편 중 2편을 발행했다. 자동 생성에 8회를 썼고 기본 한도는 9회다. `-daily-calls`로 따로 정한 한도는 해당 실행에서만 `invocation limit`으로 표시한다. |
 
-## Windows 자동 실행
-
-먼저 위에서 실행 파일을 빌드하고 [운영 PC 인증](../firebase/README.md#운영-pc-연결)을 마친다. 자동 생성에는 [사전과 Codex ACP](#codex로-매일-실습-생성)가 필요하다. 이미 구축한 사전은 그대로 둔다. PowerShell에서 `backend` 폴더로 이동한다.
-
-```powershell
-$project = Read-Host 'Firebase 프로젝트 ID'
-$uid = Read-Host 'Firebase Authentication의 소유자 UID'
-.\windows\Study.ps1 Install -Project $project -Owner $uid -Generate
-.\windows\Study.ps1 Start
-.\windows\Study.ps1 Status
-```
-
-**`-Generate`를 지정하면 시작 직후부터 실제 Codex 사용량이 발생할 수 있다.** 생략하면 동기화와 백업만 한다. 모드를 바꾸려면 `Stop` 후 같은 대상에 `Install`을 다시 실행하고 `Start`한다. 앱의 하루 수량 변경은 다음 날부터 적용된다. 기본 하루 3편씩이면 작성과 심사에 언어별 최대 9세션을 쓴다. [편수별 한도와 재시도](#호출-한도와-중단-복구)를 참고한다.
-
-[FCM 발송 권한](../firebase/README.md#새-실습-동기화-신호)을 설정했다면 `Install`에 `-Fcm`을 추가한다. 최초 설치에서 생략하면 꺼져 있고 재설치에서 생략하면 기존 값을 유지한다. 끄려면 `-Fcm:$false`를 지정한다. 자동 생성도 계속 사용하려면 재설치할 때마다 `-Generate`를 함께 지정한다. `Status`의 `FCM enabled`는 저장된 설정이고, 시작 로그의 `FCM sync hints enabled`는 실행 중인 서비스가 해당 설정을 읽었다는 뜻이다.
-
-시작프로그램의 **Language Study**가 로그인할 때 감시자를 시작한다. 감시자는 `%LOCALAPPDATA%\LanguageStudy`의 실행 파일과 설정을 사용한다. 사전과 ACP는 설치 시 기록한 절대 경로에서 읽으므로 저장소를 옮기면 다시 설정한다. 기본 DB는 `%APPDATA%\language-study\study.sqlite`다. 최초 설치 시 기존 DB를 발견하거나 이후 DB가 사라지면 중단한다. [복구 절차](RECOVERY.md#서비스-전환)를 따른다.
-
-| 상황 | `backend`에서 할 일 |
-|---|---|
-| 정상 여부 확인 | `.\windows\Study.ps1 Status`로 자동 시작, 감시자, DB 잠금, 마지막 백업, 최근 로그와 언어별 실적을 본다. `Firestore event sync ready`는 수신 대기열 조회 성공을 뜻한다. DB 잠금만으로 연결 성공을 판단할 수 없다. |
-| PC가 꺼져 있었거나 네트워크가 끊김 | 로그인 후 수신을 재개하고 오늘 계획만 진행한다. 생성 직전 수신이 실패하면 1분 후 재확인한다. 프로그램이 비정상 종료되면 5초부터 최대 5분 간격으로 재시작한다. |
-| 로그인 만료 또는 Codex 업데이트 | `.\windows\Study.ps1 Stop` 후 해당 로그인을 갱신하고 `.\windows\Study.ps1 Start`로 경로와 인증을 다시 읽는다. 생성 도구가 없으면 동기화만 유지한다. |
-| 수동 가져오기, 생성, 전달, 복원 확인 | 먼저 `.\windows\Study.ps1 Stop`으로 중지하고 끝나면 `Start`한다. 상시 실행 중에도 `-check`, `-quality-stats`, `-backup`은 가능하다. |
-| 버전 교체 | 새 소스를 빌드한 뒤 `.\windows\Study.ps1 Update`를 실행한다. 실행 파일 변경 시 기존 버전으로 DB를 백업하고 [직전 프로그램 1개와 업데이트 전 DB 2개](RECOVERY.md)를 보관한다. 실행 중이었다면 다시 시작한다. |
-| 자동 실행 해제 | `.\windows\Study.ps1 Uninstall`로 중지하고 시작 바로가기와 설치한 프로그램을 제거한다. DB·백업·설정·인증은 유지된다. |
-
-서비스 로그는 DB 옆의 `<DB>.log`와 이전 파일 `.log.1`에 최대 1 MiB씩 보관한다. 감시자가 사라졌는데 잠금이 남아 있으면 실행 중인 프로세스와 DB를 먼저 확인한다. 단독 실행한 `-run`은 `.\bin\study.exe -stop -db $path`로 종료한다. 잠금 파일은 종료 후에도 남으며 삭제할 필요가 없다.
-
-## 복원 후 생성 재개
-
-[`-restore`로 복원한 DB](RECOVERY.md)는 생성을 멈춘 상태로 시작한다. 확인 전에는 `-daily`와 `-maintain`이 오류로 종료하며 Codex 호출은 발생하지 않는다. 복원 연습이라면 재개하지 않아도 된다.
-
-1. [복구 확인과 서비스 전환](RECOVERY.md#서비스-전환)을 마치고 복원한 경로 `$recovered`에서 동기화만 실행한다. Android의 **학습 설정 → 새 실습**에서 영어와 일본어를 차례로 열어 **다시 보내기**를 누른다. 값을 바꿨다면 **저장**한다.
-2. 동기화 후 `.\bin\study.exe -db $recovered -check`를 실행한다. 두 언어 모두 `latest`와 기기 값을 대조한다. `default`가 남거나 값이 다르면 먼저 동기화를 확인한다.
-3. Windows 자동 실행 중이라면 `.\windows\Study.ps1 Stop`으로 중지한다. **기기에서 확인한 값**을 아래에 입력한다. 영어 하루 3편·미열람 상한 21편은 `3/21`, 일본어 생성 중지·상한 9편은 `0/9`다. 둘 중 하나라도 PC가 받은 값과 다르면 생성 중단을 유지한다.
-
-```powershell
-$en = Read-Host '영어 하루 생성량/미열람 상한'
-$ja = Read-Host '일본어 하루 생성량/미열람 상한'
-.\bin\study.exe -db $recovered -resume-generation -confirm-en $en -confirm-ja $ja
-if ($LASTEXITCODE) { throw '설정 대조 실패' }
-.\bin\study.exe -db $recovered -check
-```
-
-확인은 설정을 바꾸거나 실습을 만들지 않는다. 출력한 `Fresh plans may start after` 날짜가 **지난 뒤** 새 계획부터 시작한다. 확인일, 두 언어의 최신 변경일, 백업에 남은 마지막 계획일 중 가장 늦은 날이 기준이다. 그때까지 `-daily`는 유예 오류를 반환하고 `-maintain`은 다음 날짜를 기다린다. 기존 계획과 미완료 원고는 재실행하지 않는다.
-
 ## 사전에서 뜻 찾기
 
-[사전 구축](../pipeline/README.md)을 마치면 기본 경로 `../pipeline/data/lexicon.sqlite`에서 조회할 수 있다. 다른 위치에 구축했다면 `-lexicon`으로 SQLite 파일을 지정한다. 사전은 읽기 전용이다.
+[사전 구축](dictionary.md)을 마치면 기본 경로 `../pipeline/data/lexicon.sqlite`에서 조회할 수 있다. 다른 위치에 구축했다면 `-lexicon`으로 SQLite 파일을 지정한다. 사전은 읽기 전용이다.
 
 ```powershell
 .\bin\study.exe -lang ja -lookup 急ぐ
@@ -93,7 +51,7 @@ MCP의 `lookup`에서도 `offset`과 `cue`를 쓸 수 있다. 사전이 제공�
 
 ## 실습 파일 가져오기
 
-[실습 계약](../contracts/README.md#원문과-선택-범위)에 맞는 UTF-8 JSON 한 건을 준비한다. 계약 테스트용 예시는 실제 사전 ID와 다를 수 있다.
+[실습 계약](../contracts/README.md#원문과-선택-범위)에 맞는 UTF-8 JSON 한 건을 준비한다. 예시는 저장소 루트의 `data/practice.json`을 읽는다. 계약 테스트 파일에 있는 ID는 실제 사전과 다를 수 있으므로 [사전 조회](#사전에서-뜻-찾기)로 확인한다.
 
 ```powershell
 .\bin\study.exe -db data/demo.sqlite -import ..\data\practice.json
@@ -142,7 +100,20 @@ $adapter = (Resolve-Path ../data/tools/acp6/node_modules/@agentclientprotocol/co
 
 외부 모델에 보낼 수 있는 자료인지 먼저 확인한다. 작성자는 최근 실습의 상황과 첫 발화, 학습자가 맡은 대사를 참고하고 사전을 조회할 수 있다. 자동 생성 심사에는 최근 상황, 원고 전체, 사전 정보와 PC가 발견한 오류가 포함된다. 직접 가져온 자료도 심사를 요청하거나 이후 실습의 참고 자료로 사용될 수 있다. 개인 DB와 백업은 공개하지 않는다.
 
+### 처음 한 편만 시험하기
+
+새 데모 DB에서 영어 원고 작성과 심사에 최대 두 번만 호출하려면 다음처럼 실행한다. 실제 계정 사용량이 발생한다. 반려되거나 응답에 오류가 있으면 한 편도 발행되지 않을 수 있다.
+
+```powershell
+.\bin\study.exe -db data/demo.sqlite -lang en -daily -daily-calls 2 -- node.exe $adapter
+.\bin\study.exe -db data/demo.sqlite -check
+```
+
+하루 목표가 기본 3편이면 한 편을 발행해도 생성 명령은 미완료로 끝난다. 다시 실행하기 전에 `published`와 `remaining`을 확인한다.
+
 ### 오늘 분량 생성하기
+
+아래 명령은 영어와 일본어를 모두 생성한다. 기본 설정에서 두 언어를 합쳐 하루 최대 18회 호출할 수 있다.
 
 Android의 **학습 설정 → 새 실습**에서 언어별로 하루 0~10편(기본 3편), 미열람 상한 1~100편(기본 21편)을 정한다. 0편은 생성 중지다. 설정을 바꾼 날의 다음 날부터 PC가 수신한 값을 새 계획에 반영한다. 최신 값을 적용하려면 생성 전에 동기화와 `-check`를 마친다.
 
@@ -154,9 +125,9 @@ foreach ($lang in 'en','ja') {
 .\bin\study.exe -db data/demo.sqlite -check
 ```
 
-PC의 현지 날짜별로 첫 계획을 확정한다. 예를 들어 하루 3편·상한 21편에 이미 20편이 미열람이면 목표는 1편이다. 자리가 없으면 0편으로 정상 종료한다. [계획](../docs/DOMAIN.md#하루-실습-수량)은 당일에 더 읽어도 늘지 않는다.
+PC의 현지 날짜별로 첫 계획을 확정한다. 예를 들어 하루 3편·상한 21편에 이미 20편이 미열람이면 목표는 1편이다. 자리가 없으면 0편으로 정상 종료한다. [계획](DOMAIN.md#하루-실습-수량)은 당일에 더 읽어도 늘지 않는다.
 
-[독립 심사](../docs/ARCHITECTURE.md#pc의-실습-생산-과정) 뒤 실습과 전송 대기가 함께 저장돼야 발행 1편으로 센다. `-daily`가 실패하면 해당 명령 직후의 `$LASTEXITCODE`와 `remaining`을 확인한다. 자정이 지나면 전날 미달분을 더 만들지 않는다.
+[독립 심사](ARCHITECTURE.md#pc의-실습-생산-과정) 뒤 실습과 전송 대기가 함께 저장돼야 발행 1편으로 센다. `-daily`가 실패하면 해당 명령 직후의 `$LASTEXITCODE`와 `remaining`을 확인한다. 자정이 지나면 전날 미달분을 더 만들지 않는다.
 
 ### 매일 자동 실행하기
 
@@ -184,9 +155,9 @@ Windows에서는 [한 프로세스에서 동기화와 생성을 함께 실행](#
 | 3편 | 6회 | 3회 | 9회 |
 | 10편 | 20회 | 10회 | 30회 |
 
-- 원고 하나에 작성과 심사를 합쳐 최대 3회, 각 단계는 최대 2회까지 호출한다. 심사자가 [수정할 항목](../docs/ARCHITECTURE.md#심사에서-표현을-고칠-때)을 함께 반환하므로 교정에 별도 호출은 없다. 한 번만 남으면 저장된 초안의 심사에만 쓴다. 확정본의 발행을 재시도할 때는 모델을 호출하지 않는다.
+- 원고 하나에 작성과 심사를 합쳐 최대 3회, 각 단계는 최대 2회까지 호출한다. 심사자가 [수정할 항목](ARCHITECTURE.md#심사에서-표현을-고칠-때)을 함께 반환하므로 교정에 별도 호출은 없다. 한 번만 남으면 저장된 초안의 심사에만 쓴다. 확정본의 발행을 재시도할 때는 모델을 호출하지 않는다.
 - 일일 심사에서 `check_review`는 현재 초안의 임시 사본과 로컬 사전을 사용한다. 사본은 세션이 끝나면 삭제한다. 도구 사용은 같은 ACP 세션에 포함되며 모델의 토큰 사용량은 늘 수 있다.
-- 한 과제에 대체 원고는 한 편까지 허용한다. [다른 과제를 먼저 처리](../docs/ARCHITECTURE.md#pc의-실습-생산-과정)한 뒤 일일 한도가 남으면 대체 원고를 작성한다.
+- 한 과제에 대체 원고는 한 편까지 허용한다. [다른 과제를 먼저 처리](ARCHITECTURE.md#pc의-실습-생산-과정)한 뒤 일일 한도가 남으면 대체 원고를 작성한다.
 - `-daily-calls`를 `--` 앞에 지정하면 해당 실행의 일일 한도를 2~200회로 정할 수 있다. 원고와 과제의 한도는 그대로다. 호출 직전에 차감하므로 통신 실패도 횟수에 포함된다. 같은 날 8회를 쓴 뒤 한도를 10으로 다시 실행하면 최대 2회 더 시도할 수 있다.
 - `-maintain`은 시작 즉시 확인하고 평소 5분마다 확인한다. ACP 장애가 연속되면 30분, 1시간, 이후 2시간 간격으로 재시도하되 다음 날 계획을 위해 자정까지만 기다린다. `-daily`는 원인을 해결한 뒤 같은 날짜·DB·언어로 다시 실행한다.
 
@@ -205,12 +176,59 @@ Windows에서는 [한 프로세스에서 동기화와 생성을 함께 실행](#
 .\bin\study.exe -db data/demo.sqlite -lang ja -quality-stats
 ```
 
-언어별로 최근 발행 기록 100건과 나머지 단계의 최근 출력 합계 500건을 별도로 보관한다. `publishedPractices`는 보관된 발행 기록과 일치하는 실습 수다. [일별 발행 편수와 호출 횟수](../docs/verification.md#실제-생성-품질과-비용-확인)는 따로 확인한다.
+언어별로 최근 발행 기록 100건과 나머지 단계의 최근 출력 합계 500건을 별도로 보관한다. `publishedPractices`는 보관된 발행 기록과 일치하는 실습 수다. [일별 발행 편수와 호출 횟수](generation-tests.md#실제-생성-품질과-비용-확인)는 따로 확인한다.
 
 심사 결과(`reviewer`)에서 원본 승인(`accepted`), 교정(`corrected`), 반려(`rejected`), 잘못된 응답(`invalidResponses`)을 구분한다. 잘려서 저장된 출력(`truncated`)은 이 네 가지 집계에서 빠진다. `validJson`은 저장된 JSON 형식만 세므로 오류를 기록한 객체도 포함한다.
 
+## Windows 자동 실행
+
+먼저 [PC 서비스를 빌드](#빌드와-db-확인)하고 [운영 PC 인증](deployment.md#운영-pc-연결)을 마친다. 자동 생성에는 [사전과 Codex ACP](#codex로-매일-실습-생성)가 필요하다. 이미 구축한 사전은 그대로 둔다. PowerShell에서 `backend` 폴더로 이동한다.
+
+**`-Generate`를 지정하면 시작 직후부터 실제 Codex 사용량이 발생할 수 있다.** 생략하면 동기화와 백업만 한다. 모드를 바꾸려면 `Stop` 후 같은 대상에 `Install`을 다시 실행하고 `Start`한다. 앱의 하루 수량 변경은 다음 날부터 적용된다. 기본 하루 3편씩이면 작성과 심사에 언어별 최대 9세션을 쓴다. [편수별 한도와 재시도](#호출-한도와-중단-복구)를 참고한다.
+
+```powershell
+$project = Read-Host 'Firebase 프로젝트 ID'
+$uid = Read-Host 'Firebase Authentication의 소유자 UID'
+.\windows\Study.ps1 Install -Project $project -Owner $uid -Generate
+.\windows\Study.ps1 Start
+.\windows\Study.ps1 Status
+```
+
+[FCM 발송 권한](deployment.md#새-실습-동기화-신호)을 설정했다면 `Install`에 `-Fcm`을 추가한다. 최초 설치에서 생략하면 꺼져 있고 재설치에서 생략하면 기존 값을 유지한다. 끄려면 `-Fcm:$false`를 지정한다. 자동 생성도 계속 사용하려면 재설치할 때마다 `-Generate`를 함께 지정한다. `Status`의 `FCM enabled`는 저장된 설정이고, 시작 로그의 `FCM sync hints enabled`는 실행 중인 서비스가 해당 설정을 읽었다는 뜻이다.
+
+시작프로그램의 **Language Study**가 로그인할 때 감시자를 시작한다. 감시자는 `%LOCALAPPDATA%\LanguageStudy`의 실행 파일과 설정을 사용한다. 사전과 ACP는 설치 시 기록한 절대 경로에서 읽으므로 저장소를 옮기면 다시 설정한다. 기본 DB는 `%APPDATA%\language-study\study.sqlite`다. 최초 설치 시 기존 DB를 발견하거나 이후 DB가 사라지면 중단한다. [복구 절차](recovery.md#서비스-전환)를 따른다.
+
+| 상황 | `backend`에서 할 일 |
+|---|---|
+| 정상 여부 확인 | `.\windows\Study.ps1 Status`로 자동 시작, 감시자, DB 잠금, 마지막 백업, 최근 로그와 언어별 실적을 본다. `Firestore event sync ready`는 수신 대기열 조회 성공을 뜻한다. DB 잠금만으로 연결 성공을 판단할 수 없다. |
+| PC가 꺼져 있었거나 네트워크가 끊김 | 로그인 후 수신을 재개하고 오늘 계획만 진행한다. 생성 직전 수신이 실패하면 1분 후 재확인한다. 프로그램이 비정상 종료되면 5초부터 최대 5분 간격으로 재시작한다. |
+| 로그인 만료 또는 Codex 업데이트 | `.\windows\Study.ps1 Stop` 후 해당 로그인을 갱신하고 `.\windows\Study.ps1 Start`로 경로와 인증을 다시 읽는다. 생성 도구가 없으면 동기화만 유지한다. |
+| 수동 가져오기, 생성, 전달, 복원 확인 | 먼저 `.\windows\Study.ps1 Stop`으로 중지하고 끝나면 `Start`한다. 상시 실행 중에도 `-check`, `-quality-stats`, `-backup`은 가능하다. |
+| 버전 교체 | 새 소스를 빌드한 뒤 `.\windows\Study.ps1 Update`를 실행한다. 실행 파일 변경 시 기존 버전으로 DB를 백업하고 [직전 프로그램 1개와 업데이트 전 DB 2개](recovery.md)를 보관한다. 실행 중이었다면 다시 시작한다. |
+| 자동 실행 해제 | `.\windows\Study.ps1 Uninstall`로 중지하고 시작 바로가기와 설치한 프로그램을 제거한다. DB·백업·설정·인증은 유지된다. |
+
+서비스 로그는 DB 옆의 `<DB>.log`와 이전 파일 `.log.1`에 최대 1 MiB씩 보관한다. 감시자가 사라졌는데 잠금이 남아 있으면 실행 중인 프로세스와 DB를 먼저 확인한다. 단독 실행한 `-run`은 `.\bin\study.exe -stop -db $path`로 종료한다. 잠금 파일은 종료 후에도 남으며 삭제할 필요가 없다.
+
+## 복원 후 생성 재개
+
+[`-restore`로 복원한 DB](recovery.md)는 생성을 멈춘 상태로 시작한다. 확인 전에는 `-daily`와 `-maintain`이 오류로 종료하며 Codex 호출은 발생하지 않는다. 복원 연습이라면 재개하지 않아도 된다.
+
+1. [복구 확인과 서비스 전환](recovery.md#서비스-전환)을 마치고 복원한 경로 `$recovered`에서 동기화만 실행한다. Android의 **학습 설정 → 새 실습**에서 영어와 일본어를 차례로 열어 **다시 보내기**를 누른다. 값을 바꿨다면 **저장**한다.
+2. 동기화 후 `.\bin\study.exe -db $recovered -check`를 실행한다. 두 언어 모두 `latest`와 기기 값을 대조한다. `default`가 남거나 값이 다르면 먼저 동기화를 확인한다.
+3. Windows 자동 실행 중이라면 `.\windows\Study.ps1 Stop`으로 중지한다. **기기에서 확인한 값**을 아래에 입력한다. 영어 하루 3편·미열람 상한 21편은 `3/21`, 일본어 생성 중지·상한 9편은 `0/9`다. 둘 중 하나라도 PC가 받은 값과 다르면 생성 중단을 유지한다.
+
+```powershell
+$en = Read-Host '영어 하루 생성량/미열람 상한'
+$ja = Read-Host '일본어 하루 생성량/미열람 상한'
+.\bin\study.exe -db $recovered -resume-generation -confirm-en $en -confirm-ja $ja
+if ($LASTEXITCODE) { throw '설정 대조 실패' }
+.\bin\study.exe -db $recovered -check
+```
+
+확인은 설정을 바꾸거나 실습을 만들지 않는다. 출력한 `Fresh plans may start after` 날짜가 **지난 뒤** 새 계획부터 시작한다. 확인일, 두 언어의 최신 변경일, 백업에 남은 마지막 계획일 중 가장 늦은 날이 기준이다. 그때까지 `-daily`는 유예 오류를 반환하고 `-maintain`은 다음 날짜를 기다린다. 기존 계획과 미완료 원고는 재실행하지 않는다.
+
 ## 전달과 백업
 
-- [에뮬레이터와 PC 연결](../firebase/README.md#기기와-연결하기)에서 데모 DB로 한 번 전달하거나 계속 수신한다. `-daily`와 `-maintain`은 생성만 담당한다.
-- 운영 연결은 [Phase 5 체크리스트](../docs/verification.md#phase-5-체크리스트)를 따른다.
-- [백업과 복원](RECOVERY.md)은 전달 상태와 PC가 이미 받은 학습 기록을 포함한다.
+- [에뮬레이터와 PC 연결](firebase.md#기기와-연결하기)에서 데모 DB로 한 번 전달하거나 계속 수신한다. `-daily`와 `-maintain`은 생성만 담당한다.
+- 운영 연결은 [개인 계정 연결 안내](deployment.md)를 따른다.
+- [백업과 복원](recovery.md)은 전달 상태와 PC가 이미 받은 학습 기록을 포함한다.
