@@ -7,6 +7,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
@@ -47,6 +50,12 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+@OptIn(ExperimentalTestApi::class)
+internal fun SemanticsNodeInteraction.chooseExpression(start: Int, end: Int) {
+    performSemanticsAction(SemanticsActions.SetSelection) { it(start, end, true) }
+    performCustomAccessibilityActionWithLabel("표현 담기")
+}
+
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class ChatScreenTest {
@@ -72,6 +81,7 @@ class ChatScreenTest {
         words: List<Word> = emptyList(),
         sample: Practice = practice,
         fontScale: Float? = null,
+        save: suspend (Source) -> String = { saved.add(it); "item" },
         onCompletion: suspend (Boolean) -> Unit = { completionRequests.add(it) },
         observeWord: (Source) -> Flow<Word?> = { source ->
             flowOf(words.find { it.lemma == source.usage.lemma && it.sense == source.usage.sense })
@@ -85,7 +95,7 @@ class ChatScreenTest {
                     ChatScreen(
                         state, sample.id, null, {}, {}, onCompletion, { _, _ -> },
                         log = { kind, _, source -> if (kind == "lookup") lookups.add(requireNotNull(source)) },
-                        collect = { saved.add(it); "item" },
+                        collect = save,
                         word = { opened.add(it) },
                         picker = { folders.add(it) },
                         settings = {},
@@ -148,7 +158,7 @@ class ChatScreenTest {
             result
         }
         ui.runOnIdle { assertEquals(0, result.subscriptionCount.value) }
-        ui.onNodeWithText("急いで！").performSemanticsAction(SemanticsActions.SetSelection) { it(0, 3, true) }
+        ui.onNodeWithText("急いで！").chooseExpression(0, 3)
         ui.onNodeWithText("저장 여부 확인 중…").assertExists()
         ui.runOnIdle {
             assertEquals(1, result.subscriptionCount.value)
@@ -163,11 +173,12 @@ class ChatScreenTest {
     }
 
     @Test
+    @OptIn(ExperimentalTestApi::class)
     fun changingRangeAndPressingThePreviousButtonInOneFrameDoesNotOpenThePreviousWord() {
         val source = Source(practice.id, 0, hurry)
         show(listOf(Word("original", "ja", "急ぐ", "hurry", "서두르다", 1, "2026-09-02", listOf(source))))
         val line = ui.onNodeWithText("急いで！")
-        line.performSemanticsAction(SemanticsActions.SetSelection) { it(0, 3, true) }
+        line.chooseExpression(0, 3)
         val select = requireNotNull(line.fetchSemanticsNode().config[SemanticsActions.SetSelection].action)
         val open = requireNotNull(
             ui.onNodeWithText("저장한 표현 보기").fetchSemanticsNode().config[SemanticsActions.OnClick].action,
@@ -176,7 +187,9 @@ class ChatScreenTest {
             select(0, 2, true)
             open()
         }
-        ui.onNodeWithText("단어장에 담기").performClick()
+        ui.onNodeWithText("단어장에 담기").assertDoesNotExist()
+        line.performCustomAccessibilityActionWithLabel("표현 담기")
+        ui.onNodeWithText("바로 저장").performClick()
         ui.runOnIdle {
             assertEquals(emptyList<String>(), opened)
             assertEquals(listOf(practice.rangeSource(0, 0, 2)), saved)
@@ -193,9 +206,9 @@ class ChatScreenTest {
                 emit(null)
             }
         }
-        ui.onNodeWithText("急いで！").performSemanticsAction(SemanticsActions.SetSelection) { it(0, 3, true) }
+        ui.onNodeWithText("急いで！").chooseExpression(0, 3)
         ui.onNodeWithText("저장 여부 다시 확인").performClick()
-        ui.onNodeWithText("단어장에 담기").performClick()
+        ui.onNodeWithText("바로 저장").performClick()
         ui.runOnIdle {
             assertEquals(2, attempts)
             assertEquals(listOf(Source(practice.id, 0, hurry)), saved)
@@ -270,7 +283,7 @@ class ChatScreenTest {
         buttons.assertCountEquals(1)
         buttons[0].performScrollTo().assertIsDisplayed().performClick()
         ui.onNodeWithText("문장 뜻 · 서둘러!").assertIsDisplayed()
-        ui.onNodeWithText("단어장에 담기").performClick()
+        ui.onNodeWithText("바로 저장").performClick()
 
         ui.onNode(hasScrollToIndexAction()).performScrollToKey("train:1")
         ui.onNodeWithText("대사 보기", substring = true).performScrollTo().assertIsDisplayed().performClick()
@@ -278,7 +291,7 @@ class ChatScreenTest {
         // LazyColumn can dispose the first bubble once the second expands.
         buttons.onLast().performScrollTo().assertIsDisplayed().performClick()
         ui.onNodeWithText("문장 뜻 · 네.").assertIsDisplayed()
-        ui.onNodeWithText("단어장에 담기").performClick()
+        ui.onNodeWithText("바로 저장").performClick()
         ui.runOnIdle {
             assertEquals(
                 listOf(
@@ -299,12 +312,10 @@ class ChatScreenTest {
             practice.lines.last(),
         ))
         show(sample = sample)
-        ui.onNodeWithText("急いで来て！").performSemanticsAction(SemanticsActions.SetSelection) {
-            it(0, 3, true)
-        }
+        ui.onNodeWithText("急いで来て！").chooseExpression(0, 3)
         ui.onNodeWithText("急いで来て").performScrollTo().performClick()
         ui.onNodeWithText("急いで来て").assertExists()
-        ui.onNodeWithText("단어장에 담기").performClick()
+        ui.onNodeWithText("바로 저장").performClick()
         ui.runOnIdle { assertEquals(listOf(Source("train", 0, chunk)), saved) }
     }
 
@@ -321,7 +332,7 @@ class ChatScreenTest {
             Line(false, text, "제시간에 해냈어.", listOf(word), chunks = chunks), practice.lines.last(),
         ))
         show(sample = sample)
-        ui.onNodeWithText(text).performSemanticsAction(SemanticsActions.SetSelection) { it(14, 18, true) }
+        ui.onNodeWithText(text).chooseExpression(14, 18)
         ui.onNodeWithText("make it in time").performScrollTo().performClick()
         ui.onNodeWithText("단어장에 담기").assertIsDisplayed()
         ui.onNodeWithText("time").performScrollTo().performClick()
@@ -345,7 +356,7 @@ class ChatScreenTest {
             practice.lines.last(),
         ))
         show(sample = sample, fontScale = 1.8f)
-        ui.onNodeWithText(text).performSemanticsAction(SemanticsActions.SetSelection) { it(12, 18, true) }
+        ui.onNodeWithText(text).chooseExpression(12, 18)
         ui.onNodeWithText(chunks[0].surface).performScrollTo().performClick()
         ui.onNodeWithText(chunks[1].surface).performScrollTo().performClick()
         ui.onNodeWithText("단어장에 담기").assertIsDisplayed().performClick()
@@ -382,24 +393,95 @@ class ChatScreenTest {
         ui.onNodeWithText("急いで").assertExists()
         ui.onNodeWithText("기본형 · 急ぐ").assertExists()
         ui.onNodeWithText("서두르다").assertExists()
-        ui.onNodeWithText("단어장에 담기").performClick()
+        ui.onNodeWithText("바로 저장").performClick()
         ui.onNodeWithText("단어장에 담기").assertDoesNotExist()
         ui.runOnIdle {
             assertEquals(listOf(Source("train", 0, hurry)), saved)
             assertEquals(saved, lookups)
             assertEquals(emptyList<String>(), folders)
         }
-        ui.onNodeWithText("단어장에 추가").performClick()
+        ui.onNodeWithText("단어장 선택").performClick()
         ui.runOnIdle { assertEquals(listOf("item"), folders) }
+    }
+
+    @Test
+    fun failedCollectionKeepsTheSelectionUntilRetryOpensThePicker() {
+        var attempts = 0
+        show(save = {
+            if (++attempts == 1) error("write failed")
+            saved.add(it)
+            "saved"
+        })
+        ui.onNodeWithText("急いで！").chooseExpression(0, 3)
+        ui.onNodeWithText("단어장에 담기").performClick()
+        ui.onNodeWithText("저장하지 못했어요. 다시 시도해 주세요.").assertExists()
+        ui.runOnIdle { assertEquals(emptyList<String>(), folders) }
+        ui.onNodeWithText("단어장에 담기").performClick()
+        ui.onNodeWithText("저장하지 못했어요. 다시 시도해 주세요.").assertDoesNotExist()
+        ui.runOnIdle {
+            assertEquals(listOf("saved"), folders)
+            assertEquals(listOf(Source("train", 0, hurry)), saved)
+            assertEquals(saved, lookups)
+        }
+    }
+
+    @Test
+    fun switchingFromSheetToNativeSelectionKeepsTheManuallyScrolledLine() {
+        val lines = List(24) { Line(false, "行番号$it", "대사 $it", emptyList()) }
+        show(sample = practice.copy(lines = lines))
+        ui.onNode(hasScrollToIndexAction()).performScrollToKey("train:20")
+        val text = ui.onNodeWithText("行番号20")
+        text.chooseExpression(0, 1)
+        ui.onNodeWithText("바로 저장").assertExists()
+        text.performSemanticsAction(SemanticsActions.SetSelection) { it(1, 3, true) }
+        ui.onNodeWithText("바로 저장").assertDoesNotExist()
+        text.assertIsDisplayed()
+        assertEquals(TextRange(1, 3), text.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange])
+    }
+
+    @Test
+    fun pickingAFolderCollectsTheSelectedSourceBeforeOpeningThePicker() {
+        show()
+        ui.onNodeWithText("急いで！").chooseExpression(0, 3)
+        ui.onNodeWithText("단어장에 담기").performClick()
+        ui.runOnIdle {
+            assertEquals(listOf(Source("train", 0, hurry)), saved)
+            assertEquals(listOf("item"), folders)
+            assertEquals(emptyList<String>(), opened)
+        }
+    }
+
+    @Test
+    fun pickingFoldersForAnExistingSourceNeverCollectsAgain() {
+        val existing = Source("train", 0, hurry)
+        show(listOf(Word("existing", "ja", "急ぐ", "hurry", "서두르다", 1, "2026-09-02", listOf(existing))))
+        ui.onNodeWithText("急いで！").chooseExpression(0, 3)
+        ui.onNodeWithText("단어장에 담기").performClick()
+        ui.runOnIdle {
+            assertEquals(emptyList<Source>(), saved)
+            assertEquals(listOf("existing"), folders)
+            assertEquals(emptyList<String>(), opened)
+        }
+    }
+
+    @Test
+    fun choosingFoldersDoesNotImplicitlyLinkANewExample() {
+        val previous = Source("earlier", 0, hurry)
+        show(listOf(Word("item", "ja", "急ぐ", "hurry", "서두르다", 1, "2026-09-02", listOf(previous))))
+        ui.onNodeWithText("急いで！").chooseExpression(0, 3)
+        ui.onNodeWithText("이 예문도 담기").assertExists()
+        ui.onNodeWithText("단어장에 담기").performClick()
+        ui.runOnIdle {
+            assertEquals(emptyList<Source>(), saved)
+            assertEquals(listOf("item"), folders)
+        }
     }
 
     @Test
     fun existingSenseLinksNewContextAndOpensTheOriginalItem() {
         val previous = Source("earlier", 2, hurry)
         show(listOf(Word("item", "ja", "急ぐ", "hurry", "서두르다", 1, "2026-09-02", listOf(previous))))
-        ui.onNodeWithText("急いで！").performSemanticsAction(SemanticsActions.SetSelection) {
-            it(0, 3, true)
-        }
+        ui.onNodeWithText("急いで！").chooseExpression(0, 3)
         ui.onNodeWithText("이 예문도 담기").performClick()
         ui.runOnIdle {
             assertEquals(listOf(Source("train", 0, hurry)), saved)
@@ -409,6 +491,7 @@ class ChatScreenTest {
     }
 
     @Test
+    @OptIn(ExperimentalTestApi::class)
     fun draggingAcrossPunctuationKeepsHandlesAndSavesTheCanonicalWord() {
         show()
         val text = ui.onNodeWithText("急いで！")
@@ -418,11 +501,15 @@ class ChatScreenTest {
             }
             assertEquals(range, text.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange])
         }
-        ui.onNodeWithText("단어장에 담기").performClick()
+        ui.onNodeWithText("단어장에 담기").assertDoesNotExist()
+        ui.runOnIdle { assertEquals(emptyList<Source>(), lookups) }
+        text.performCustomAccessibilityActionWithLabel("표현 담기")
+        ui.onNodeWithText("바로 저장").performClick()
         ui.runOnIdle { assertEquals(listOf(Source("train", 0, hurry)), saved) }
     }
 
     @Test
+    @OptIn(ExperimentalTestApi::class)
     fun selectingBeforeQuestionMarkPreservesUtf16RangeWhileSavingFullCard() {
         val text = "🚆 Can we make it?"
         val surface = text.substring(3)
@@ -437,19 +524,18 @@ class ChatScreenTest {
         val range = TextRange(3, text.length - 1)
         field.performSemanticsAction(SemanticsActions.SetSelection) { it(range.start, range.end, true) }
         assertEquals(range, field.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange])
-        ui.onNodeWithText("단어장에 담기").performClick()
+        field.performCustomAccessibilityActionWithLabel("표현 담기")
+        ui.onNodeWithText("바로 저장").performClick()
         ui.runOnIdle { assertEquals(listOf(Source("train", 0, chunk)), saved) }
     }
 
     @Test
     fun nativeSelectionPreservesUnmappedRangeAndSource() {
         show()
-        ui.onNodeWithText("急いで！").performSemanticsAction(SemanticsActions.SetSelection) {
-            it(0, 2, true)
-        }
+        ui.onNodeWithText("急いで！").chooseExpression(0, 2)
         ui.onNodeWithText("急い").assertExists()
         ui.onNodeWithText("문장 뜻 · 서둘러!").assertDoesNotExist()
-        ui.onNodeWithText("단어장에 담기").performClick()
+        ui.onNodeWithText("바로 저장").performClick()
         ui.runOnIdle {
             assertEquals(listOf(Source("train", 0, Usage(0, 2, "急い", "急い", "manual:train:0:0:2", "서둘러!"))), saved)
             assertEquals(saved, lookups)

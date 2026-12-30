@@ -20,7 +20,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performSemanticsAction
+import io.github.miinhho.study.chat.chooseExpression
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -394,7 +394,7 @@ class NavigationTest {
         awaitDescription("전체 2문장 중 2번째 문장")
         ui.waitUntil(10_000) { storedLine() == 1 }
         ui.onNodeWithContentDescription("재생").assertExists()
-        ui.onNodeWithText(line.text).performSemanticsAction(SemanticsActions.SetSelection) { it(0, 4, true) }
+        ui.onNodeWithText(line.text).chooseExpression(0, 4)
         awaitText("저장한 표현 보기")
         ui.onNodeWithText("저장한 표현 보기").performClick()
         awaitText("원래 대화 보기")

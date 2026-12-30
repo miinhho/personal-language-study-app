@@ -32,12 +32,12 @@ internal fun monthRows(month: YearMonth): List<List<LocalDate?>> {
 internal fun Word.label(usage: Usage? = original?.usage) =
     WordLabel(id, lang, lemma, sense, meaning, day, collectedAt, usage)
 
-internal data class HistoryEntry<T>(val eventId: String, val item: T)
+internal data class ReviewEntry(val eventId: String, val word: WordLabel)
 
 internal data class DayRecords(
     val collected: List<WordLabel>,
-    val opened: List<HistoryEntry<Practice>>,
-    val graded: List<HistoryEntry<WordLabel>>,
+    val opened: List<Practice>,
+    val graded: List<ReviewEntry>,
 ) {
     val empty get() = collected.isEmpty() && opened.isEmpty() && graded.isEmpty()
 }
@@ -59,11 +59,11 @@ internal class BookHistory(words: List<WordLabel>, practices: List<Practice>, ev
             val entries = activity[day].orEmpty()
             DayRecords(
                 collected[day].orEmpty(),
-                entries.filter { it.kind == "open" }.mapNotNull { event ->
-                    practicesById[event.practiceId]?.let { HistoryEntry(event.id, it) }
-                },
+                entries.asSequence().filter { it.kind == "open" }
+                    .distinctBy { it.practiceId }
+                    .mapNotNull { practicesById[it.practiceId] }.toList(),
                 entries.filter { it.kind == "grade" }.mapNotNull { event ->
-                    wordsById[event.wordId]?.let { HistoryEntry(event.id, it) }
+                    wordsById[event.wordId]?.let { ReviewEntry(event.id, it) }
                 },
             )
         }

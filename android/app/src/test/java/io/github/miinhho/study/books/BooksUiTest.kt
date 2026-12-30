@@ -323,11 +323,12 @@ class BooksUiTest {
                 }
             }
         }
-        awaitResult("단어장에 추가")
+        awaitResult("단어장에 담기")
         assertEquals(0, folders.subscriptionCount.value)
         assertEquals(1, practices.subscriptionCount.value)
         assertEquals(1, progress.subscriptionCount.value)
-        ui.onNodeWithText("단어장에 추가").performClick()
+        ui.onNodeWithText("단어장에 담기").performClick()
+        awaitResult("전체 표현에 저장됨")
         awaitResult("여행")
         assertEquals(0, practices.subscriptionCount.value)
         assertEquals(0, progress.subscriptionCount.value)

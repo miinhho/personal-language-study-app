@@ -12,14 +12,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Word
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 
 internal enum class CollectionAction(val label: String) {
     Checking("저장 여부 확인 중…"), Retry("저장 여부 다시 확인"),
-    Save("단어장에 담기"), AddExample("이 예문도 담기"), Open("저장한 표현 보기"),
+    Save("바로 저장"), AddExample("이 예문도 담기"), Open("저장한 표현 보기"),
 }
 
 internal data class CollectionTarget(val action: CollectionAction, val id: String? = null)
@@ -58,7 +57,6 @@ internal fun ExpressionSelection.rememberTarget(
 ): CollectionTarget {
     val currentRecord by rememberUpdatedState(record)
     LaunchedEffect(this) {
-        if (source.usage.sense.startsWith("manual:")) delay(250)
         lookup(currentRecord)
     }
     return key(this, attempt) {
