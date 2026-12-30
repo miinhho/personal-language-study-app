@@ -68,6 +68,9 @@ jobs:
           "PROJECT_NUMBER=$($config.project_info.project_number)" >> $env:GITHUB_ENV
 
       - name: Test and build
+        env:
+          STUDY_POSTHOG_TOKEN: ${{ secrets.STUDY_POSTHOG_TOKEN }}
+          STUDY_POSTHOG_HOST: ${{ secrets.STUDY_POSTHOG_HOST }}
         working-directory: android
         run: |
           ./gradlew --no-daemon -PstudyDistribution=true "-PstudyVersion=$VERSION" testDebugUnitTest lintDebug assembleRelease

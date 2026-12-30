@@ -17,6 +17,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.miinhho.study.ui.TopBar
 import io.github.miinhho.study.ScreenState
+import io.github.miinhho.study.analytics.Ux
+import kotlinx.coroutines.flow.first
 
 @Composable
 internal fun FolderRoute(
@@ -58,6 +60,18 @@ internal fun FolderScreen(
         return
     }
     val words = state.rows
+    var displayedOrder by rememberSaveable(folderId) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(folderId, state.byName) {
+        if (displayedOrder == state.byName) return@LaunchedEffect
+        withFrameNanos { }
+        val context = Ux.snapshot()
+        if (context.screen != "folder") return@LaunchedEffect
+        context.emit(
+            "folder_viewed", "scope" to if (folder == null) "all" else "folder",
+            "order" to if (state.byName) "name" else "newest", "empty" to words.isEmpty(),
+        )
+        displayedOrder = state.byName
+    }
     Column(Modifier.fillMaxSize()) {
         TopBar(folder?.name ?: "전체 표현", back) {
             IconButton(onClick = search) { Icon(Icons.Default.Search, "검색") }
@@ -90,9 +104,17 @@ internal fun FolderScreen(
     }
     if (folder == null) return
     state.choices?.let { choices ->
+        val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        var displayed by rememberSaveable(folderId) { mutableStateOf(false) }
+        LaunchedEffect(sheet) {
+            if (displayed) return@LaunchedEffect
+            snapshotFlow { sheet.isVisible }.first { it }
+            Ux.emit("word_surface_viewed", "surface" to "folder_choices", "origin" to "folder")
+            displayed = true
+        }
         ModalBottomSheet(
             onDismissRequest = { choosing(false) },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            sheetState = sheet,
             containerColor = MaterialTheme.colorScheme.surface,
         ) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp)) {

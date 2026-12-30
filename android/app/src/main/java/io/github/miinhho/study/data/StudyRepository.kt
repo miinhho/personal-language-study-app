@@ -20,12 +20,21 @@ import java.time.format.DateTimeParseException
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
+
+// The caller observes this only after the enclosing transaction commits.
+internal class RestoreNotice : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<RestoreNotice>
+    var cancelled = false
+}
 
 @Singleton
 class StudyRepository @Inject constructor(private val db: StudyDatabase) {
@@ -48,7 +57,7 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
 
     internal suspend fun restoreRequest(): RestoreState? = dao.restoreRequest()
 
-    internal suspend fun cancelRestore() = dao.cancelRestore()
+    internal suspend fun cancelRestore(): Int = dao.cancelRestore()
 
     internal suspend fun applyRestore(id: String, records: Sequence<String>) {
         try {
@@ -130,7 +139,7 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
     private suspend fun record(event: Event) {
         // Serialize with the user mutation and outbox, independent of device clock or ACK order.
         val previous = dao.lastCursor()
-        if (previous == null) dao.cancelRestore()
+        if (previous == null && dao.cancelRestore() > 0) coroutineContext[RestoreNotice]?.cancelled = true
         val cursor = StreamCursor(previous?.stream ?: newToken(), Math.addExact(previous?.sequence ?: 0L, 1L))
         dao.save(cursor)
         dao.storeEvent(event.copy(stream = cursor.stream, sequence = cursor.sequence), json)
@@ -142,7 +151,18 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
         lang: String,
         sendUnchanged: Boolean = false,
         transform: GenerationSettings.() -> GenerationSettings,
-    ) =
+    ) {
+        updateGeneration(lang, sendUnchanged, transform)
+    }
+
+    internal suspend fun submitPlan(lang: String, settings: GenerationSettings): Pair<Boolean, Boolean> =
+        updateGeneration(lang, sendUnchanged = true) { settings }
+
+    private suspend fun updateGeneration(
+        lang: String,
+        sendUnchanged: Boolean,
+        transform: GenerationSettings.() -> GenerationSettings,
+    ): Pair<Boolean, Boolean> =
         generationChanges.withLock {
             require(lang == "en" || lang == "ja")
             db.withTransaction {
@@ -150,7 +170,7 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
                 val old = previous?.model() ?: GenerationSettings()
                 val next = old.transform()
                 // Explicit recovery must create a new event even for a fresh install's defaults.
-                if (next == old && !sendUnchanged) return@withTransaction
+                if (next == old && !sendUnchanged) return@withTransaction false to false
                 val now = Instant.now()
                 // Persist the clock with the setting, so same-millisecond edits and
                 // clock rollback remain ordered across process restarts.
@@ -162,6 +182,7 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
                     dao.updateGeneration(lang, next.daily, next.unreadLimit, at, id)
                 }
                 record(Event(id, lang, "generation", at, day, generation = next))
+                (next.daily != old.daily) to (next.unreadLimit != old.unreadLimit)
             }
         }
 
@@ -180,35 +201,56 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
         record(event.copy(practiceId = practiceId, progress = progress))
     }
 
-    suspend fun setCompleted(practiceId: String, completed: Boolean) = db.withTransaction {
-        val old = requireNotNull(dao.progress(practiceId))
-        require(old.firstAt != null)
-        if ((old.completedAt != null) == completed) return@withTransaction
-
-        val event = event(practice(practiceId).lang, "completion")
-        val progress = old.copy(completedAt = if (completed) event.at else null)
-        dao.save(ProgressRow(progress))
-        record(event.copy(practiceId = practiceId, progress = progress))
+    suspend fun setCompleted(practiceId: String, completed: Boolean) {
+        completeWithResult(practiceId, completed)
     }
 
-    suspend fun bookmark(practiceId: String) = db.withTransaction {
+    internal suspend fun completeWithResult(id: String, completed: Boolean): Pair<Boolean, Int> = db.withTransaction {
+        val (old, payload) = requireNotNull(dao.completionState(id))
+        require(old.firstAt != null)
+        val practice = json.decodeFromString<Practice>(payload)
+        val percent = old.finishedLines.size * 100 / practice.lines.size
+        if ((old.completedAt != null) == completed) return@withTransaction false to percent
+
+        val event = event(practice.lang, "completion")
+        val progress = old.copy(completedAt = if (completed) event.at else null)
+        dao.save(ProgressRow(progress))
+        record(event.copy(practiceId = id, progress = progress))
+        true to percent
+    }
+
+    suspend fun bookmark(practiceId: String): Boolean = db.withTransaction {
         val event = event(practice(practiceId).lang, "bookmark")
         val old = dao.progress(practiceId) ?: Progress(practiceId)
         val progress = old.copy(savedAt = if (old.savedAt == null) event.at else null)
         dao.save(ProgressRow(progress))
         record(event.copy(practiceId = practiceId, progress = progress))
+        progress.savedAt != null
     }
 
-    suspend fun position(practiceId: String, line: Int, offset: Int, finished: Set<Int>? = null) = db.withTransaction {
+    suspend fun position(
+        practiceId: String,
+        line: Int,
+        offset: Int,
+        finished: Set<Int>? = null,
+        checkLine: Int? = null,
+    ): String = db.withTransaction {
         val practice = practice(practiceId)
         require(line in practice.lines.indices && offset in 0..practice.lines[line].text.length)
         require(practice.lines[line].text.getOrNull(offset)?.isLowSurrogate() != true)
         val old = dao.progress(practiceId) ?: Progress(practiceId)
         val progress = old.copy(line = line, offset = offset, finishedLines = finished ?: old.finishedLines)
-        if (old == progress) return@withTransaction
-        dao.save(ProgressRow(progress))
-        if (old.line != line || old.offset != offset) {
-            record(event(practice.lang, "position").copy(practiceId = practiceId, progress = progress))
+        if (old != progress) {
+            dao.save(ProgressRow(progress))
+            if (old.line != line || old.offset != offset) {
+                record(event(practice.lang, "position").copy(practiceId = practiceId, progress = progress))
+            }
+        }
+        when {
+            checkLine == null || checkLine !in practice.lines.indices -> "unknown"
+            checkLine !in progress.finishedLines -> "missing"
+            checkLine in old.finishedLines -> "present"
+            else -> "added"
         }
     }
 
@@ -233,7 +275,9 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
         }
     }
 
-    suspend fun collect(source: Source): String = db.withTransaction {
+    suspend fun collect(source: Source): String = collectWithResult(source).first
+
+    internal suspend fun collectWithResult(source: Source): Pair<String, String> = db.withTransaction {
         val practice = practice(source.practiceId)
         practice.checkSource(source)
         val event = event(practice.lang, "collect")
@@ -245,31 +289,32 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
             dao.save(MemoryRow(Memory(id, phase = ReviewPhase.NEW)))
         }
         val row = SourceRow(id, practice.id, source.line, usage)
-        if (dao.addSource(row) != -1L) {
-            record(event.copy(practiceId = practice.id, wordId = id, source = source, memory = dao.memory(id)))
-        }
-        id
+        if (dao.addSource(row) == -1L) return@withTransaction id to "duplicate"
+        record(event.copy(practiceId = practice.id, wordId = id, source = source, memory = dao.memory(id)))
+        id to if (existing == null) "new_word" else "new_example"
     }
 
-    suspend fun createFolder(lang: String, name: String, wordId: String? = null) = db.withTransaction {
+    suspend fun createFolder(lang: String, name: String, wordId: String? = null): String = db.withTransaction {
         val folder = FolderRow(UUID.randomUUID().toString(), lang, name.trim())
         require(lang == "en" || lang == "ja")
-        if (folder.name.isBlank() || dao.create(folder) == -1L) return@withTransaction
+        if (folder.name.isBlank() || dao.create(folder) == -1L) return@withTransaction "unchanged"
         if (wordId != null) {
             require(dao.wordLanguage(wordId) == lang)
             dao.insert(MembershipRow(folder.id, wordId))
         }
         record(event(lang, "folder").copy(folder = Folder(folder.id, folder.name, setOfNotNull(wordId))))
+        "created"
     }
 
-    suspend fun deleteFolder(folderId: String) = db.withTransaction {
-        val lang = dao.folderLanguage(folderId) ?: return@withTransaction
+    suspend fun deleteFolder(folderId: String): String = db.withTransaction {
+        val lang = dao.folderLanguage(folderId) ?: return@withTransaction "unchanged"
         dao.deleteFolder(folderId)
         record(event(lang, "deleteFolder").copy(folderId = folderId))
+        "deleted"
     }
 
-    suspend fun toggle(folderId: String, wordId: String) = db.withTransaction {
-        val lang = dao.folderLanguage(folderId) ?: return@withTransaction
+    suspend fun toggle(folderId: String, wordId: String): String = db.withTransaction {
+        val lang = dao.folderLanguage(folderId) ?: return@withTransaction "unchanged"
         require(dao.wordLanguage(wordId) == lang)
         val kind = if (dao.remove(folderId, wordId) == 1) {
             "removeMember"
@@ -278,6 +323,7 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
             "addMember"
         }
         record(event(lang, kind).copy(folderId = folderId, wordId = wordId))
+        if (kind == "removeMember") "removed" else "added"
     }
 
     enum class GradeResult { SAVED, STALE, NOT_DUE }

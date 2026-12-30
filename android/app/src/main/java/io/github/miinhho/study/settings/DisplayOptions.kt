@@ -68,6 +68,24 @@ internal fun PlaybackOptions(lang: String, config: Settings, change: (Settings.(
 }
 
 @Composable
+internal fun AnalyticsOption(enabled: Boolean, onChange: (Boolean) -> Unit) {
+    Section("사용 경험 개선")
+    Option("사용 분석 허용", enabled, onChange)
+    Text(
+        "켜면 임의의 설치 ID와 함께 앱 버전, 학습 언어, 화면 이동, 재생·저장·복습 등의 동작과 처리 결과를 PostHog에 보내요. " +
+            "학습 내용과 검색어는 보내지 않고 화면도 녹화하지 않아요.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Text(
+        "끄면 수집을 중지하고 전송 대기 중인 분석 기록을 지워요. 이미 보낸 기록은 미국 PostHog 서버에 기본 12개월 보관돼요.",
+        Modifier.padding(top = 8.dp),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
 private fun Option(label: String, checked: Boolean, change: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = change).heightIn(min = 56.dp),

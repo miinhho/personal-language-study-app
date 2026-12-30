@@ -61,7 +61,7 @@ class OriginalTextTest {
         ui.setContent {
             StudyTheme("en") {
                 CompositionLocalProvider(LocalTextContextMenuToolbarProvider provides provider) {
-                    OriginalText(practice, 0, null, false) { if (it != null) opened.add(it) }
+                    OriginalText(practice, 0, null, false) { source, _ -> if (source != null) opened.add(source) }
                 }
             }
         }

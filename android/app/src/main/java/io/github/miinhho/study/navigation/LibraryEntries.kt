@@ -1,5 +1,6 @@
 package io.github.miinhho.study.navigation
 
+import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.EntryProviderScope
@@ -17,6 +18,7 @@ internal fun EntryProviderScope<NavKey>.libraryEntries(
     model: StudyViewModel,
     nav: StudyNavigator,
     showWord: (String) -> Unit,
+    reviewBack: MutableMap<Review, () -> Unit>,
     toBooks: () -> Unit,
 ) {
     val data = model.queries
@@ -39,9 +41,16 @@ internal fun EntryProviderScope<NavKey>.libraryEntries(
             val vm = viewModel {
                 ReviewViewModel(lang, data, studyClock, model.settingsFor(lang), route.folderId, createSavedStateHandle())
             }
+            DisposableEffect(route, vm, reviewBack) {
+                val leave = { vm.analytics.finish("back") }
+                reviewBack[route] = leave
+                onDispose { reviewBack.remove(route, leave) }
+            }
             ScreenState(vm.state) {
                 ReviewScreen(it, vm::reveal, { nav.leave(route) }, toBooks,
-                    nav::openChat, writes::grade)
+                    nav::openChat, vm.analytics) { memory, rating ->
+                    writes.grade(memory, rating, vm.analytics.grade(memory))
+                }
             }
         }
     }

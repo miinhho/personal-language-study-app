@@ -93,9 +93,9 @@ class ChatScreenTest {
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale ?: density.fontScale)) {
                 StudyTheme("ja") {
                     ChatScreen(
-                        state, sample.id, null, {}, {}, onCompletion, { _, _, _ -> },
+                        state, sample.id, null, {}, {}, onCompletion, { _, _, _, _ -> },
                         log = { kind, _, source -> if (kind == "lookup") lookups.add(requireNotNull(source)) },
-                        collect = save,
+                        collect = { source, _ -> save(source) },
                         word = { opened.add(it) },
                         picker = { folders.add(it) },
                         settings = {},
@@ -213,6 +213,35 @@ class ChatScreenTest {
             assertEquals(2, attempts)
             assertEquals(listOf(Source(practice.id, 0, hurry)), saved)
             assertEquals(saved, lookups)
+        }
+    }
+
+    @Test
+    fun meaningCanBeSeenWhileTheSaveActionIsStillLoading() {
+        val events = mutableListOf<Pair<String, Map<String, Any?>>>()
+        val observation = ExpressionObservation { name, values -> events.add(name to values.toMap()) }
+        val target = mutableStateOf(CollectionAction.Checking)
+        val playback = mutableStateOf(Playback())
+        ui.setContent {
+            StudyTheme("ja") {
+                ChatContent(
+                    practice, Settings(reduceMotion = true), false, playback, Source(practice.id, 0, hurry),
+                    collectionAction = target.value, expression = observation,
+                ) {}
+            }
+        }
+        ui.onNodeWithText(hurry.meaning).assertIsDisplayed()
+        ui.runOnIdle {
+            val shown = events.single { it.first == "expression_shown" }.second
+            assertEquals("lexical", shown["meaning_kind"])
+            assertEquals(true, shown["meaning_visible"] == true || events.any { it.first == "meaning_exposed" })
+            assertEquals(0, events.count { it.first == "expression_ready" })
+            target.value = CollectionAction.Save
+        }
+        ui.onNodeWithText("바로 저장").assertIsDisplayed()
+        ui.runOnIdle {
+            assertEquals(1, events.count { it.first == "expression_shown" })
+            assertEquals("save", events.single { it.first == "expression_ready" }.second["action"])
         }
     }
 

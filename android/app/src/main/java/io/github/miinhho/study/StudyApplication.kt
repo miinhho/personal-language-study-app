@@ -14,5 +14,6 @@ class StudyApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         Sync.start(this)
+        io.github.miinhho.study.analytics.Ux.initialize(this)
     }
 }

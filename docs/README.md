@@ -17,6 +17,7 @@
 
 ## 제품과 화면 설계
 
+- [PostHog 행동 분석과 UX 개선 설계](product/posthog.md)
 - [학습 목표](product/project-brief.md) · [실습 추천과 복습 규칙](product/DOMAIN.md)
 - [화면별 동작](product/screens.md) · [디자인 규칙](product/DESIGN.md) · [화면 시안](product/wireframes/preview.html)
 

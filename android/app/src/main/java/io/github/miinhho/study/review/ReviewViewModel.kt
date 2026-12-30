@@ -18,6 +18,9 @@ internal class ReviewViewModel(
     savedState: SavedStateHandle,
 ) : ViewModel() {
     private val session = ReviewSession(savedState)
+    val analytics = ReviewAnalytics(folderId != null)
+
+    override fun onCleared() = analytics.finish("unknown")
 
     val state: Flow<ReviewUiState> = session.observe(
         summaries = data.reviewSchedule(lang, folderId),

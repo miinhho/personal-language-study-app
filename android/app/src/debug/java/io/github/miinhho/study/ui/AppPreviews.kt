@@ -17,6 +17,7 @@ import io.github.miinhho.study.practice.PracticeSearch
 import io.github.miinhho.study.practice.PracticeSearchIndex
 import io.github.miinhho.study.practice.PracticeSearchUiState
 import io.github.miinhho.study.search.SearchScreen
+import io.github.miinhho.study.settings.AnalyticsOption
 import io.github.miinhho.study.settings.GenerationPlan
 import io.github.miinhho.study.settings.LanguageOptions
 import io.github.miinhho.study.settings.PlaybackOptions
@@ -27,6 +28,22 @@ import io.github.miinhho.study.settings.SettingsScreen
 import io.github.miinhho.study.settings.SettingsUiState
 import io.github.miinhho.study.sync.SyncPhase
 import io.github.miinhho.study.sync.SyncState
+
+@Preview(widthDp = 380, heightDp = 400)
+@Composable
+fun EnglishAnalyticsPreview() {
+    StudyTheme("en") {
+        Column(Modifier.padding(horizontal = 21.dp)) { AnalyticsOption(false) {} }
+    }
+}
+
+@Preview(widthDp = 320, heightDp = 580, fontScale = 1.3f)
+@Composable
+fun JapaneseAnalyticsPreview() {
+    StudyTheme("ja", dark = true) {
+        Column(Modifier.padding(horizontal = 21.dp)) { AnalyticsOption(true) {} }
+    }
+}
 
 @Composable
 private fun SettingsPreview(

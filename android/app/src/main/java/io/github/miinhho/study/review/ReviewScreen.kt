@@ -13,7 +13,12 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -21,6 +26,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import io.github.miinhho.study.chat.Speech
 import io.github.miinhho.study.model.Memory
 import io.github.miinhho.study.model.ReviewPhase
@@ -34,15 +42,31 @@ internal fun ReviewScreen(
     back: () -> Unit,
     books: () -> Unit,
     open: (String, Int) -> Unit,
+    analytics: ReviewAnalytics? = null,
     grade: (Memory, Int) -> Unit,
 ) {
+    if (analytics != null) {
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        val latest by rememberUpdatedState(state)
+        LaunchedEffect(analytics, lifecycle) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                withFrameNanos { }
+                try {
+                    snapshotFlow { latest }.collect { analytics.show(it) }
+                } finally {
+                    analytics.pause()
+                }
+            }
+        }
+    }
     when (state) {
         is ReviewUiState.Complete -> ReviewComplete(state.completed, state.reduceMotion, books)
         is ReviewUiState.Card -> {
             val speech = rememberReviewSpeech(state.word.lang)
             val memory = state.word.memory ?: Memory(state.word.id)
             key(memory.wordId, memory.lastReview) {
-                ReviewCard(state, back, { reveal(memory) }, open, { grade(memory, it) }, speech)
+                ReviewCard(state, { analytics?.finish("back"); back() },
+                    { reveal(memory) }, open, { grade(memory, it) }, speech, analytics)
             }
         }
     }
@@ -56,6 +80,7 @@ internal fun ReviewCard(
     open: (String, Int) -> Unit,
     grade: (Int) -> Unit,
     speech: Speech = rememberReviewSpeech(card.word.lang),
+    analytics: ReviewAnalytics? = null,
 ) {
     val completed = card.completed
     val total = card.total
@@ -81,9 +106,12 @@ internal fun ReviewCard(
                 drawStopIndicator = {},
             )
             val answer = card.answer
-            ReviewPrompt(card, reveal, open, speech, Modifier.weight(1f))
+            ReviewPrompt(card, { analytics?.reveal("card"); reveal() }, open, speech, Modifier.weight(1f), analytics)
             if (answer == null) {
-                ReviewButton("정답 보기", reveal)
+                ReviewButton("정답 보기") {
+                    analytics?.reveal("button")
+                    reveal()
+                }
             } else {
                 Grades(answer.intervals, grade)
             }

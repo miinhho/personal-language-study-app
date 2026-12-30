@@ -43,18 +43,22 @@ internal fun ReviewExpression(
     revealed: Boolean,
     speech: Speech,
     speed: Float,
+    analytics: ReviewAnalytics? = null,
 ) {
     var hint by rememberSaveable { mutableStateOf(false) }
     var details by rememberSaveable { mutableStateOf(false) }
     val wrap = remember(surface, ruby) { GroupWrap(surface, ruby) }
     val title = if (lang == "ja" && kanji.containsMatchIn(surface)) {
-        Modifier.clickable(role = Role.Button, onClickLabel = "한자 뜻 보기") { details = true }
+        Modifier.clickable(role = Role.Button, onClickLabel = "한자 뜻 보기") { analytics?.help("kanji"); details = true }
     } else Modifier
     ExpressionTitle(lang, wrap, revealed || hint, title)
     Row(verticalAlignment = Alignment.CenterVertically) {
-        PronunciationButton(speech, wrap.pronunciation(), speed)
+        PronunciationButton(speech, wrap.pronunciation(), speed, analytics)
         if (!revealed && ruby.isNotEmpty()) {
-            TextButton(onClick = { hint = !hint }) {
+            TextButton(onClick = {
+                if (!hint) analytics?.help("reading_hint")
+                hint = !hint
+            }) {
                 Text(if (hint) "읽는 법 숨기기" else "읽는 법")
             }
         }

@@ -12,6 +12,10 @@ plugins {
 
 val privateDistribution = providers.gradleProperty("studyDistribution")
     .map { it.toBooleanStrict() }.getOrElse(false)
+val posthogToken = providers.environmentVariable("STUDY_POSTHOG_TOKEN").orNull.orEmpty()
+    .takeIf { privateDistribution && it.matches(Regex("phc_[a-zA-Z0-9_-]+")) }.orEmpty()
+val posthogHost = providers.environmentVariable("STUDY_POSTHOG_HOST").orNull
+    ?.takeIf { privateDistribution && it.matches(Regex("https://us[.]i[.]posthog[.]com")) }.orEmpty()
 val studyE2E = providers.gradleProperty("studyE2E").isPresent
 
 if (providers.gradleProperty("studyComposeReports").isPresent) {
@@ -45,6 +49,8 @@ android {
                 require(it > 0) { "Version 0.0.0 cannot be distributed" }
             }
         }
+        buildConfigField("String", "POSTHOG_TOKEN", "\"$posthogToken\"")
+        buildConfigField("String", "POSTHOG_HOST", "\"$posthogHost\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes {
@@ -175,6 +181,8 @@ tasks.withType<Test>().configureEach {
 
 dependencies {
     robolectricSdk(libs.androidTestRuntime)
+    implementation("com.squareup.okhttp3:okhttp:4.12.1")
+    implementation("com.posthog:posthog-android:4.7.1")
     implementation(libs.room.runtime)
     ksp(libs.room.compiler)
     implementation(libs.extendedIcons)

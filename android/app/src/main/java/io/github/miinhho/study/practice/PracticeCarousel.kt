@@ -28,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import io.github.miinhho.study.analytics.exposureModifier
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -106,7 +107,13 @@ private fun PracticePages(picks: List<PracticeCard>, pager: PagerState, open: (S
         key = { picks[it].id },
     ) { index ->
         val practice = picks[index]
-        Cover(practice) { open(practice.id) }
+        val offer = remember(practice.id, practice.resume, index) {
+            PracticeOffer(if (practice.resume) "continue" else "highlight", index)
+        }
+        Cover(practice, exposureModifier(offer) { offer.seen() }) {
+            offer.select(practice.id, practice.resume)
+            open(practice.id)
+        }
     }
     if (picks.size > 1) {
         val page = pager.currentPage
@@ -127,7 +134,7 @@ private fun PracticePages(picks: List<PracticeCard>, pager: PagerState, open: (S
 private val insideKoreanWord = Regex("(?<=[가-힣])(?=[가-힣])")
 
 @Composable
-internal fun Cover(practice: PracticeCard, open: () -> Unit) {
+internal fun Cover(practice: PracticeCard, modifier: Modifier = Modifier, open: () -> Unit) {
     val scene = practice.scene
     val (pastel, deep) = when (scene.motif) {
         CoverMotif.HOME, CoverMotif.FRIENDS -> Color(0xFFE0EADF) to Color(0xFF234F40)
@@ -140,7 +147,7 @@ internal fun Cover(practice: PracticeCard, open: () -> Unit) {
     val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
     val background = if (dark) lerp(MaterialTheme.colorScheme.surface, deep, .58f) else pastel
     val ink = if (dark) pastel else deep
-    Surface(onClick = open, color = background, contentColor = ink, shape = RoundedCornerShape(23.dp)) {
+    Surface(onClick = open, modifier = modifier, color = background, contentColor = ink, shape = RoundedCornerShape(23.dp)) {
         Box(Modifier.fillMaxWidth().heightIn(min = 192.dp)) {
             PracticeIllustration(
                 scene, deep,
