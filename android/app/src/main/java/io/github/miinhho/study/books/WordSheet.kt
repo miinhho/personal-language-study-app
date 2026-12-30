@@ -22,6 +22,7 @@ import io.github.miinhho.study.data.FolderSummary
 import io.github.miinhho.study.model.Word
 import io.github.miinhho.study.model.isManual
 import io.github.miinhho.study.ui.BaseForm
+import io.github.miinhho.study.ui.CollectButton
 import io.github.miinhho.study.ui.WordExample
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -80,7 +81,7 @@ internal fun WordContent(
         val use = word.original?.usage
         val surface = use?.surface ?: word.lemma
         if (state.folders != null) {
-            Text("단어장에 추가", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text("단어장 선택", fontSize = 20.sp, fontWeight = FontWeight.Bold)
             LazyColumn(Modifier.weight(1f, fill = false)) {
                 item(key = "lemma", contentType = "lemma") {
                     Text(
@@ -88,6 +89,8 @@ internal fun WordContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     BaseForm(word.lang, use)
+                    Text("전체 표현에 저장됨", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
                 }
                 itemsIndexed(
                     state.folders, key = { _, item -> item.id }, contentType = { _, _ -> "folder" },
@@ -158,9 +161,7 @@ internal fun WordContent(
                     }
                 }
             }
-            Box(Modifier.align(Alignment.End).padding(bottom = 12.dp)) {
-                AddBookAction("단어장에 추가", pick)
-            }
+            CollectButton(Modifier.padding(vertical = 12.dp), pick = pick)
         }
     }
     if (creating && state.folders != null) {

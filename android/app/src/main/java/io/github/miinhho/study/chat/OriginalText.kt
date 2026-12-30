@@ -3,6 +3,8 @@ package io.github.miinhho.study.chat
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.contextmenu.builder.item
+import androidx.compose.foundation.text.contextmenu.modifier.appendTextContextMenuComponents
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.MaterialTheme
@@ -14,12 +16,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
@@ -39,9 +41,8 @@ import io.github.miinhho.study.model.expressions
 import io.github.miinhho.study.ui.GroupWrap
 import io.github.miinhho.study.ui.rubyLabels
 
-// Keep the handles where the reader placed them, even if a card's stored
-// excerpt includes or omits the final punctuation.
-private data class NativeSelection(val range: TextRange, val usage: Usage)
+private data object CollectSelection
+private const val CollectLabel = "표현 담기"
 
 @Composable
 internal fun OriginalText(
@@ -60,11 +61,17 @@ internal fun OriginalText(
     val wrap = remember(line.text, ruby) { GroupWrap(line.text, ruby) }
     val select by rememberUpdatedState(onSelect)
     var layout by remember(line, wrap) { mutableStateOf<TextLayoutResult?>(null) }
-    var drag by remember(practice.id, index, line) { mutableStateOf<NativeSelection?>(null) }
-    val native = drag?.takeIf { it.usage == selected }
+    var range by remember(practice.id, index, line) { mutableStateOf(TextRange.Zero) }
+    fun collectSelection(): Boolean {
+        // A handle can move after the system has built the menu.
+        val source = practice.rangeSource(index, range.min, range.max) ?: return false
+        range = TextRange.Zero
+        select(source)
+        return true
+    }
     val annotated = buildAnnotatedString {
         append(line.text)
-        if (selected != null && native == null) {
+        if (selected != null && range.collapsed) {
             addStyle(SpanStyle(background = colors.secondaryContainer), selected.start, selected.end)
         }
     }
@@ -72,7 +79,7 @@ internal fun OriginalText(
         LocalTextSelectionColors provides TextSelectionColors(colors.primary, colors.secondaryContainer),
     ) {
         BasicTextField(
-            value = TextFieldValue(annotated, native?.range ?: TextRange.Zero),
+            value = TextFieldValue(annotated, range),
             readOnly = true,
             visualTransformation = wrap,
             textStyle = TextStyle(
@@ -87,18 +94,28 @@ internal fun OriginalText(
                 localeList = LocaleList(practice.lang),
             ),
             onValueChange = { value ->
-                val range = value.selection
-                val source = practice.rangeSource(index, range.min, range.max)
-                drag = source?.let { NativeSelection(range, it.usage) }
-                if (!range.collapsed) select(source)
+                // Native copy and Select All own the handles. Only an explicit
+                // action should open a sheet or record a vocabulary lookup.
+                if (range.collapsed && !value.selection.collapsed) select(null)
+                range = value.selection
             },
             onTextLayout = { layout = it },
             modifier = Modifier
                 .rubyLabels(wrap, ink, 9.sp) { layout }
+                .onFocusChanged { if (!it.isFocused) range = TextRange.Zero }
+                .appendTextContextMenuComponents {
+                    if (!range.collapsed) {
+                        item(key = CollectSelection, label = CollectLabel) {
+                            collectSelection()
+                            close()
+                        }
+                    }
+                }
                 .semantics {
-                    customActions = line.expressions.map {
+                    customActions = if (!range.collapsed) {
+                        listOf(CustomAccessibilityAction(CollectLabel, ::collectSelection))
+                    } else line.expressions.map {
                         CustomAccessibilityAction("${it.surface} 뜻 보기") {
-                            drag = null
                             select(Source(practice.id, index, it))
                             true
                         }
@@ -108,6 +125,7 @@ internal fun OriginalText(
                 .pointerInput(line, wrap) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        if (!range.collapsed) return@awaitEachGesture
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
                             val change = event.changes.singleOrNull() ?: break
@@ -125,7 +143,6 @@ internal fun OriginalText(
                                     displayed[it] != '\u2060' && !displayed[it].isLowSurrogate() &&
                                         result.getBoundingBox(it).contains(point)
                                 } ?: break
-                                drag = null
                                 select(practice.tapSource(index, wrap.transformedToOriginal(offset)))
                                 break
                             }
