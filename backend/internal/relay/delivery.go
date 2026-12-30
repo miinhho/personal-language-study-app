@@ -80,14 +80,7 @@ func readACK(collection, id string, fields map[string]any) (envelope, bool) {
 	return msg, ok && msg.Acked
 }
 
-func (r relay) publish(ctx context.Context, id, payload string) (deliveryState, error) {
-	// Keep time for the parent to persist backoff even when an RPC stalls.
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	expected, err := practiceEnvelope(id, payload)
-	if err != nil {
-		return waiting, err
-	}
+func (r relay) publishLegacy(ctx context.Context, id string, expected envelope) (deliveryState, error) {
 	ref := r.user.Collection("practices").Doc(id)
 	doc, err := ref.Get(ctx)
 	if status.Code(err) == codes.NotFound {
@@ -103,7 +96,7 @@ func (r relay) publish(ctx context.Context, id, payload string) (deliveryState, 
 	if !ok {
 		return waiting, errors.New("invalid practice envelope")
 	}
-	if msg.Payload != payload {
+	if msg.Payload != expected.Payload {
 		return waiting, errors.New("practice ID reused with different content")
 	}
 	if msg.Acked {

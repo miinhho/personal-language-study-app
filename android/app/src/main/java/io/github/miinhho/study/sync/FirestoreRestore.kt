@@ -4,28 +4,35 @@ import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
+import io.github.miinhho.study.data.StudyRepository
 import kotlinx.coroutines.tasks.await
 
 internal class FirestoreRestore(
     private val db: FirebaseFirestore,
     owner: DocumentReference,
+    private val repository: StudyRepository,
 ) : RestoreTransport {
     private val requests = owner.collection("restores")
 
     override suspend fun request(id: String): RestoreManifest? {
         val ref = requests.document(id)
+        val version = if (repository.batches.active()) 2L else 1L
         val doc = db.runTransaction { tx ->
             val current = tx.get(ref)
-            if (!current.exists()) {
+            // Preserve a V1 response in progress. Only reopen a request the
+            // PC explicitly rejected because its archive now contains batches.
+            val upgrade = version == 2L && current.get("version") == 1L &&
+                current.get("status") == "requested" && current.get("issue") == "incomplete"
+            if (!current.exists() || upgrade) {
                 tx.set(
                     ref,
-                    mapOf("version" to 1L, "status" to "requested", "requestedAt" to FieldValue.serverTimestamp()),
+                    mapOf("version" to version, "status" to "requested", "requestedAt" to FieldValue.serverTimestamp()),
                 )
+                return@runTransaction null
             }
             current
-        }.await()
-        if (!doc.exists()) return null
-        require(doc.get("version") == 1L)
+        }.await() ?: return null
+        require(doc.get("version") == 1L || doc.get("version") == 2L)
         if (doc.get("status") == "requested") {
             if (doc.get("issue") == "incomplete") throw IncompleteHistory()
             return null

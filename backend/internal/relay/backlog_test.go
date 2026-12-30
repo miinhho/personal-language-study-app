@@ -27,6 +27,9 @@ func TestEmulator(t *testing.T) {
 	}
 	t.Setenv("STUDY_FCM", "1")
 	t.Run("backlog", testBacklog)
+	t.Run("maintenance", testMaintenance)
+	t.Run("uplink", testUplink)
+	t.Run("downlink", testDownlinkEmulator)
 	t.Run("refresh", testRefresh)
 	t.Run("redelivery", testRedelivery)
 	t.Run("practiceVersions", testPracticeVersions)
@@ -243,7 +246,11 @@ func testBacklog(t *testing.T) {
 	now := time.Now().Add(8 * 24 * time.Hour)
 	cursors := make(map[string]cleanup)
 	for page := range 3 {
-		r.maintain(ctx, cursors, now)
+		if page == 2 {
+			// Simulate a service restart after deleting the cursor document.
+			cursors = make(map[string]cleanup)
+		}
+		check(t, r.maintain(ctx, cursors, now))
 		if _, err := tail.Get(ctx); page < 2 && err != nil {
 			t.Fatal("cleanup exceeded page budget", err)
 		} else if page == 2 && status.Code(err) != codes.NotFound {
@@ -264,4 +271,22 @@ func testBacklog(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("listener did not shut down after cancellation")
 	}
+}
+
+// V1 reference sweep for upgrade and pre-existing redelivery tests.
+func (r relay) prune(ctx context.Context, before time.Time) error {
+	for _, name := range []string{"events", "practices"} {
+		var after string
+		for {
+			next, err := r.prunePage(ctx, name, before, after)
+			if err != nil {
+				return err
+			}
+			if next == "" {
+				break
+			}
+			after = next
+		}
+	}
+	return nil
 }

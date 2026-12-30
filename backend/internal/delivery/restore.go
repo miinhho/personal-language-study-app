@@ -9,6 +9,10 @@ import (
 
 var ErrIncompleteRestore = errors.New("incomplete or conflicting study event sequence")
 
+// A new request from an updated phone is required. Replaying the same
+// request cannot make a compacted history compatible with a V1 client.
+var ErrLegacyRestore = fmt.Errorf("%w: update phone to restore compacted history", ErrIncompleteRestore)
+
 // Capture only keys in one SQLite snapshot. Practice and event payloads are
 // immutable, so a slow network never holds the single connection or requires
 // buffering a user's full study history in memory. A practice without an
@@ -36,8 +40,29 @@ type restoreRecord struct {
 	event bool
 }
 
-func restoreKeys(ctx context.Context, db *sql.DB) ([]restoreRecord, error) {
-	rows, err := db.QueryContext(ctx, restoreOrder)
+func restoreKeys(ctx context.Context, db *sql.DB, version int64) ([]restoreRecord, error) {
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	// V1 has no concept of compacted local-only history. Check this in
+	// the same snapshot as the keys, including activity-only batches.
+	if version == 1 {
+		var batches bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM uplink_batches)").Scan(&batches); err != nil {
+			return nil, err
+		}
+		if batches {
+			return nil, ErrLegacyRestore
+		}
+	} else if version != 2 {
+		return nil, ErrIncompleteRestore
+	}
+	if err := CheckBatchGaps(ctx, tx); err != nil {
+		return nil, err
+	}
+	rows, err := tx.QueryContext(ctx, restoreOrder)
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +93,12 @@ func restoreKeys(ctx context.Context, db *sql.DB) ([]restoreRecord, error) {
 // Restore emits complete, compact JSON lines including the final newline.
 // The caller must not publish a manifest if a record is missing or invalid.
 func Restore(ctx context.Context, db *sql.DB, emit func([]byte) error) error {
-	records, err := restoreKeys(ctx, db)
+	return RestoreVersion(ctx, db, 2, emit)
+}
+
+// RestoreVersion checks client capabilities before exposing a snapshot.
+func RestoreVersion(ctx context.Context, db *sql.DB, version int64, emit func([]byte) error) error {
+	records, err := restoreKeys(ctx, db, version)
 	if err != nil {
 		return err
 	}

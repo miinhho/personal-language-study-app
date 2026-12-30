@@ -27,6 +27,7 @@ internal data class Envelope(
 )
 
 internal interface Relay {
+    val batches: BatchRelay? get() = null
     suspend fun practices(after: String): List<Envelope>
     suspend fun acknowledge(practice: Envelope): Boolean
     suspend fun publish(events: List<Envelope>): List<Envelope>
@@ -65,7 +66,7 @@ private fun JsonReader.checkPracticeJson(depth: Int = 0) {
     }
 }
 
-private fun decodePractice(payload: String): Practice {
+internal fun decodePractice(payload: String): Practice {
     try {
         JsonReader(payload.reader()).use { it.checkPracticeJson() }
     } catch (e: IOException) {
@@ -104,12 +105,28 @@ internal suspend fun exchange(repository: StudyRepository, relay: Relay): Boolea
         after = incoming.last().id
     }
 
+    // Freeze the legacy queue before draining it. Continuous playback can
+    // no longer postpone the switch by appending new legacy records.
+    val store = repository.batches
+    if (!store.frozen() && relay.batches?.activate() == true) store.freezeLegacy()
+    if (store.frozen() && relay.batches?.receive(repository) != true) valid = false
     return publishPending(repository, relay, onlyNew = false) && valid
 }
 
 // Event-driven wakeups send only unconfirmed writes. A full exchange also
 // checks for PC ACKs and restores documents missing from the relay.
 internal suspend fun publishPending(repository: StudyRepository, relay: Relay, onlyNew: Boolean): Boolean {
+    val store = repository.batches
+    if (!store.frozen()) return publishLegacy(repository, relay, onlyNew)
+    // An urgent wake-up may be the first chance to consume the final V1 ACK.
+    if (!store.active()) {
+        if (!publishLegacy(repository, relay, onlyNew = false)) return false
+        if (!store.active()) return true
+    }
+    return publishBatches(repository, relay.batches ?: return false, onlyNew)
+}
+
+private suspend fun publishLegacy(repository: StudyRepository, relay: Relay, onlyNew: Boolean): Boolean {
     var valid = true
     var oversized = false
     suspend fun publish(sent: List<Envelope>) {

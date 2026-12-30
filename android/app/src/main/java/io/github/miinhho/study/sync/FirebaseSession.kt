@@ -96,7 +96,7 @@ internal class FirebaseSession private constructor(
         if (!repository.bindSyncTarget(destination, owner)) throw SyncTargetMismatch()
         targetVerified = true
         if (!messagingStarted) refreshTopic()
-        return FirestoreRelay(db, owner)
+        return FirestoreRelay(db, owner, repository)
     }
 
     fun refreshTopic() {

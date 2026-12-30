@@ -27,9 +27,14 @@ type OpeningTurn struct {
 }
 
 // Count each recently selected dialogue once, regardless of playback loops.
-const interest = `WITH recent AS (
-    SELECT practice,max(occurred_at) last FROM events
+const interest = `WITH activity AS (
+    SELECT practice,occurred_at FROM events
     WHERE lang=?1 AND kind IN ('open','collect','repeat','play','lookup')
+    UNION ALL
+    SELECT a.practice,a.last_at FROM practice_activity a
+    JOIN practices p ON p.id=a.practice WHERE p.lang=?1
+), recent AS (
+    SELECT practice,max(occurred_at) last FROM activity
     GROUP BY practice ORDER BY last DESC,practice LIMIT 24
 )
 SELECT substr(s.category,1,100) FROM recent r JOIN practices p ON p.id=r.practice

@@ -115,6 +115,16 @@ func studySchema(ctx context.Context, db *sql.DB) error {
 	if current < 1 || current > latest {
 		return fmt.Errorf("unsupported study database version %d (latest %d), preserve the original and select a compatible database", current, latest)
 	}
+	if current >= 2 {
+		rows, err := db.QueryContext(ctx, `SELECT b.stream,b.batch_no,b.digest,b.last_sequence,b.pending,
+			a.practice,a.last_at,c.collection,c.cursor,c.due,d.practice,d.delivery_id,d.digest,d.published_at,
+			r.id,r.stream,r.through_seq,r.digest,r.finished,g.singleton
+			FROM uplink_batches b, practice_activity a, relay_cleanup c, downlink_v2 d, pc_recovery r, pc_restore_guard g LIMIT 0`)
+		if err != nil {
+			return fmt.Errorf("incomplete relay schema: %w", err)
+		}
+		return rows.Close()
+	}
 	return nil
 }
 
@@ -134,6 +144,10 @@ func prepareSnapshot(ctx context.Context, path string, restore bool) error {
 			return err
 		}
 		if _, err := db.ExecContext(ctx, "INSERT OR REPLACE INTO generation_recovery(singleton,resume_after) VALUES(1,NULL)"); err != nil {
+			return err
+		}
+		// The ordinary mailbox may contain ACKs newer than this snapshot.
+		if _, err := db.ExecContext(ctx, "INSERT OR IGNORE INTO pc_restore_guard SELECT 1 WHERE EXISTS (SELECT 1 FROM relay_binding) OR EXISTS (SELECT 1 FROM uplink_batches)"); err != nil {
 			return err
 		}
 	}

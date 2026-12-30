@@ -14,9 +14,13 @@ import (
 // ErrInvalidEvent identifies malformed records that a reconnect cannot repair.
 var ErrInvalidEvent = errors.New("invalid learning event")
 
+type eventReader interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
 // ValidateEvent checks references against immutable PC originals. Events may
 // arrive out of order, so no earlier mobile activity needs to have arrived.
-func ValidateEvent(ctx context.Context, db *sql.DB, e wire.Event) error {
+func ValidateEvent(ctx context.Context, db eventReader, e wire.Event) error {
 	if err := e.Validate(); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidEvent, err)
 	}

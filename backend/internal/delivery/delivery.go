@@ -23,8 +23,10 @@ func StoreEvent(ctx context.Context, db *sql.DB, id, payload string) error {
 		}
 		return err
 	}
-	res, err := db.ExecContext(ctx, `INSERT INTO events(id,payload,received_at) VALUES(?,?,?) ON CONFLICT(id) DO NOTHING`,
-		id, payload, time.Now().UnixMilli())
+	// A delayed v1 document must never consume a compact sequence number.
+	res, err := db.ExecContext(ctx, `INSERT INTO events(id,payload,received_at)
+		SELECT ?,?,? WHERE NOT EXISTS(SELECT 1 FROM uplink_batches WHERE stream=?)
+		ON CONFLICT(id) DO NOTHING`, id, payload, time.Now().UnixMilli(), event.Stream)
 	if err != nil {
 		return err
 	}
@@ -37,7 +39,7 @@ func StoreEvent(ctx context.Context, db *sql.DB, id, payload string) error {
 		return err
 	}
 	if !known {
-		return fmt.Errorf("%w: ID reused with different payload", ErrInvalidEvent)
+		return fmt.Errorf("%w: reused event ID or batch stream", ErrInvalidEvent)
 	}
 	return nil
 }

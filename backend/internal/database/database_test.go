@@ -10,6 +10,54 @@ import (
 	"github.com/mattn/go-sqlite3"
 )
 
+func TestRelayMigrationKeepsExistingAndBackedUpLearningRecords(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	live := filepath.Join(dir, "study.sqlite")
+	original, err := connect(live, "mode=rwc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer original.Close()
+	provider, err := migrationProvider(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	payload, err := os.ReadFile("../../../contracts/generation.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := original.Exec("INSERT INTO events(id,payload,received_at) VALUES(json_extract(?,'$.id'),?,3)", string(payload), string(payload)); err != nil {
+		t.Fatal(err)
+	}
+	if err := original.Close(); err != nil {
+		t.Fatal(err)
+	}
+	backup := filepath.Join(dir, "pre-update.sqlite")
+	restored := filepath.Join(dir, "recovered.sqlite")
+	if err := Backup(ctx, live, backup); err != nil {
+		t.Fatal(err)
+	}
+	if err := Restore(ctx, backup, restored); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{live, restored} {
+		db, err := Open(ctx, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		var stored string
+		var batches int
+		if err := db.QueryRow("SELECT payload, (SELECT count(*) FROM uplink_batches) FROM events WHERE received_at=3").Scan(&stored, &batches); err != nil || stored != string(payload) || batches != 0 {
+			t.Fatal(path, stored, batches, err)
+		}
+	}
+}
+
 func TestOpenRefusesForeignOrMixedFilesBeforeWriting(t *testing.T) {
 	ctx := t.Context()
 	for _, kind := range []string{"dictionary", "foreign", "mixed", "future"} {

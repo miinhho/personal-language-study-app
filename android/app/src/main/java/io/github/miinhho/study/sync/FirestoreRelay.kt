@@ -4,14 +4,17 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
+import io.github.miinhho.study.data.StudyRepository
 import kotlinx.coroutines.tasks.await
 
 internal class FirestoreRelay(
     private val db: FirebaseFirestore,
     uid: String,
+    repository: StudyRepository,
 ) : Relay {
     private val user = db.collection("users").document(uid)
-    val restores = FirestoreRestore(db, user)
+    override val batches = FirestoreBatchRelay(user)
+    val restores = FirestoreRestore(db, user, repository)
     private val practices = user.collection("practices")
     private val events = user.collection("events")
 
