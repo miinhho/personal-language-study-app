@@ -1,32 +1,39 @@
 # PC 학습 사전 만들기
 
-Windows에서 사전을 열고 있는 Go 서비스를 종료하고 이 디렉터리에서 실행한다.
-Python 버전은 `.python-version`에 고정했다.
+실습을 가져오거나 생성할 때 PC는 대화 속 표현을 사전의 뜻과 연결한다. 이미 `pipeline/data/lexicon.sqlite`가 있다면 [PC에서 뜻을 조회](../operations/backend.md#사전에서-뜻-찾기)해 본다. 다른 경로에 보관한 사전은 `-lexicon`에 절대 경로를 지정한다.
+
+## 처음 만들 때
+
+[Python 버전](../../pipeline/.python-version)에 맞춰 uv로 환경을 준비한다. 첫 실행은 [공개 사전과 모델](#출처와-라이선스)을 내려받아 모든 뜻을 CPU에서 인코딩한다. 원본, 모델, 벡터 캐시, 사전과 SQLite 임시 파일을 함께 둘 공간이 필요하다. 갱신할 때는 기존 사본과 새 사본이 모두 들어갈 공간을 확보한다.
+
+명령은 저장소의 `pipeline` 폴더에서 실행한다. Windows에서는 사전을 열어 둔 Go 서비스를 먼저 종료한다.
 
 ```powershell
 uv sync --locked
 uv run --locked python -m study_pipeline
 ```
 
-Go 서비스의 `-lexicon`에 `pipeline/data/lexicon.sqlite`의 절대 경로를 넘긴다.
-첫 실행은 공개 사전과 모델을 내려받아 모든 의미를 CPU에서 인코딩한다.
-원본과 모델, 벡터 캐시, 기존 사전, 새 사전과 SQLite 임시 파일을 함께 둘 공간이 필요하다.
+완료되면 `data/lexicon.sqlite`가 생긴다.
 
 ## 기존 사전 갱신
 
-같은 명령을 다시 실행하면 완성 사전 안의 구축 기록과 실제 테이블 내용을 확인한다.
+사전을 만들 때 각 뜻을 벡터로 바꾼 뒤, 벡터가 가장 비슷한 다른 기본형을 최대 20개까지 찾아 저장한다. 이 목록을 ‘이웃’이라고 부른다.
+
+같은 명령을 다시 실행하면 프로그램이 이전에 사전을 만들 때 남긴 기록과 현재 테이블을 비교한다.
 입력과 처리 규칙이 같으면 파일을 교체하지 않는다. 사전 내용이 기록과 다르면 덮어쓰지 않고 중단한다.
-변경된 사전이나 활용 규칙이 있는 언어만 원본에서 다시 읽는다. 모델과 실제 입력이 일치하는 벡터는 그대로 쓴다.
+사전이나 활용 규칙이 바뀐 언어만 원본을 다시 읽는다. 모델과 실제 입력이 일치하는 벡터는 그대로 쓴다.
 언어별 의미 ID·기본형·벡터와 검색 조건이 같으면 기존 이웃을 복사한다. 이 중 하나라도 달라지면 해당 언어 전체를 검색한다.
+
+다운로드와 새 벡터 계산, 전체 이웃 검색을 피하려면 `--reuse-only`를 쓴다. 두 언어를 모두 확인할 때는 첫 명령을, 일본어만 다시 처리할 때는 두 번째 명령을 실행한다.
 
 ```powershell
 uv run --locked python -m study_pipeline --reuse-only
 uv run --locked python -m study_pipeline --language ja --reuse-only
 ```
 
-- 첫 명령은 다운로드나 새 추론, 전체 이웃 검색이 필요하면 중단한다. 이전 사전에 구축 기록이 없으면 원본 두 언어를 다시 읽는다. 이전 모델·토크나이저 출처를 확인하고 `data/encoder-cache.sqlite`의 입력별 벡터와 대조한다. 기존 이웃은 저장된 모든 점수를 검산하고 표본 검색과 이웃 수 검사를 거친다. 검사를 통과하지 못하면 원본을 보존하고 중단한다. 구 사전의 벡터는 유효하지만 이웃 점수나 개수만 틀렸다면 일반 구축 명령으로 해당 언어의 이웃만 다시 검색할 수 있다.
+- 기존 자료만으로 갱신할 수 없으면 중단한다. 이전 사전에 구축 기록이 없으면 원본 두 언어를 다시 읽는다. 이전 모델·토크나이저 출처를 확인하고 `data/encoder-cache.sqlite`의 입력별 벡터와 대조한다. 기존 이웃은 저장된 모든 점수를 검산하고 표본 검색과 이웃 수 검사를 거친다. 검사를 통과하지 못하면 원본을 보존하고 중단한다. 구 사전의 벡터는 유효하지만 이웃 점수나 개수만 틀렸다면 일반 구축 명령으로 해당 언어의 이웃만 다시 검색할 수 있다.
 - 두 번째 명령은 일본어 원본을 다시 처리한다. 영어는 `--language en`을 사용한다. 반대 언어나 공통 입력도 바뀌었다면 언어 옵션을 빼야 한다. 새 계산을 허용하려면 `--reuse-only`를 뺀다.
-- 원본과 모델을 읽기 전에 [고정 SHA-256](src/study_pipeline/sources.py)과 대조한다. 불일치하면 출처를 확인하고 해당 파일만 다시 준비한다. 고정 판본은 개인 백업에 보관한다.
+- 원본과 모델을 읽기 전에 [고정 SHA-256](../../pipeline/src/study_pipeline/sources.py)과 대조한다. 불일치하면 출처를 확인하고 해당 파일만 다시 준비한다. 고정 판본은 개인 백업에 보관한다.
 
 ## 중단 후 재시도와 사전 교체
 
@@ -53,18 +60,18 @@ uv run --locked python -m study_pipeline --publish 'data/lexicon-pending-고유�
 - 의미 ID는 고정한 자료를 다시 처리해도 같다. 사전 판본을 바꾸면 의미 순번이나 풀이가 바뀔 수 있다. 판본 변경 전에 기존 실습과 수집 항목의 ID 대응을 확인한다.
 - 영어와 일본어를 따로 검색한다. 사전 관계의 점수는 1이고, `embedding` 관계의 점수는 코사인 유사도다. 유사한 문맥에 반의어도 나타날 수 있으므로 생성 시 의미와 용례를 확인한다.
 
-활용형은 표제어와 의미를 찾기 위한 검색 단서다. [영어 활용형](ENGLISH.md)은 OEWN의 표기와 SCOWL의 품사별 활용 자료를 사용하고 자료가 부족한 경우 LemmInflect의 사전에서 후보를 얻는다. [일본어 활용형](JAPANESE.md)은 JMdict의 품사와 JMdictDB의 활용표를 사용한다.
+활용형은 표제어와 의미를 찾기 위한 검색 단서다. [영어 활용형](../../pipeline/ENGLISH.md)은 OEWN의 표기와 SCOWL의 품사별 활용 자료를 사용하고 자료가 부족한 경우 LemmInflect의 사전에서 후보를 얻는다. [일본어 활용형](../../pipeline/JAPANESE.md)은 JMdict의 품사와 JMdictDB의 활용표를 사용한다.
 명사의 수와 동사 활용을 의미별로 완전히 판별할 수는 없다. 표면형과 의미가 확인된 단어에만 사전 ID를 연결한다. 사전 밖의 자연스러운 표현도 대화 문맥과 함께 구절로 수집할 수 있다.
 다국어 E5에 기본형과 영문 풀이를 함께 넣고 토큰 128개까지 인코딩한다. 일본어에서 기본형과 풀이가 모두 같은 의미가 여러 개면 독음과 사전에 있는 용법 단서도 함께 넣는다.
 패딩을 제외한 평균 벡터를 정규화해 의미마다 384차원 little-endian float32로 보관한다.
 FAISS IndexFlatIP로 같은 언어의 전체 벡터를 정확 검색한다. 자기 표기와 중복 표기를 제외하고
 서로 다른 기본형을 20개까지 저장한다. 중복으로 후보가 부족한 행만 검색 범위를 넓힌다.
 질의를 나눠 처리하므로 모든 쌍의 점수를 동시에 보관하지 않는다. 계산량은 언어별 의미 수의 제곱에 비례한다.
-[PC 서비스](../backend/README.md)가 문맥 단서와 후보 의미의 벡터를 직접 비교하므로 저장된 이웃 밖의 단서도 쓸 수 있다.
+[PC 서비스](../operations/backend.md)가 문맥 단서와 후보 의미의 벡터를 직접 비교하므로 저장된 이웃 밖의 단서도 쓸 수 있다.
 
 ## 실제 자료로 평가하기
 
-사전을 만든 뒤 [Go 서비스](../backend/README.md)를 빌드해 실행 파일 경로를 지정한다.
+사전을 만든 뒤 [Go 서비스](../operations/backend.md)를 빌드해 실행 파일 경로를 지정한다.
 
 ```powershell
 uv run --locked python -X utf8 -m evaluation.quality
@@ -100,7 +107,7 @@ CI는 작은 사전 예시와 고정한 활용 자료로 테스트한다. 사전
 
 ## 출처와 라이선스
 
-활용 자료의 고정 판본과 이용 조건은 [영어](ENGLISH.md) 및 [일본어](JAPANESE.md) 안내에서 확인한다.
+활용 자료의 고정 판본과 이용 조건은 [영어](../../pipeline/ENGLISH.md) 및 [일본어](../../pipeline/JAPANESE.md) 안내에서 확인한다.
 
 - [Open English Wordnet 2026](https://en-word.net/)은 Open English Wordnet Community가 Princeton WordNet을 바탕으로 만든 자료다. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)에 따라 의미별로 정규화하고 관계를 추출한다.
 - [JMdict](https://www.edrdg.org/jmdict/j_jmdict.html) © James William Breen 및 Electronic Dictionary Research and Development Group. [jmdict-simplified](https://github.com/scriptin/jmdict-simplified)의 2026-12-21 영어판을 사용해 표기·독음과 의미를 연결한다. [EDRDG 이용 조건](https://www.edrdg.org/edrdg/licence.html)과 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)이 적용된다. 가공 자료를 배포하려면 출처 표시, 문서 및 라이선스 제공과 동일조건변경허락 요건을 확인한다.

@@ -207,15 +207,15 @@ components:
 
 ## Overview
 
-실습에서는 한 장면을 고르고, 대화에서는 한 발화를 읽고, 복습에서는 표현 하나를 떠올린다. 각 화면에서 이 대상이 먼저 보이게 한다. 작은 화면에서 공간이 부족해도 원문과 주된 행동은 남긴다.
+실습에서는 한 장면을 고르고, 대화에서는 한 발화를 읽고, 복습에서는 표현 하나를 떠올린다. 각 화면에서 이 대상이 먼저 보이게 한다. 작은 화면에서 공간이 부족해도 원문과 주요 버튼이 보이도록 한다.
 
-[시안 03.5](wireframes/preview.html)는 화면 위계와 분위기의 기준이다. 상태별 동작과 설정 범위는 [화면 명세](screens.md), 실제 구현값은 [Material 3 기반 Compose 테마](../android/app/src/main/java/io/github/miinhho/study/ui/Theme.kt)와 아래 구성 요소에서 확인한다. [DESIGN.md 규격](https://github.com/google-labs-code/design.md/blob/main/docs/spec.md)의 `px` 숫자를 Compose에서 레이아웃은 `dp`, 글자 크기·행간·자간은 `sp`로 읽는다. 기기의 화면 밀도와 글자 확대 설정을 적용한다.
+[화면 시안](wireframes/preview.html)은 화면 위계와 분위기의 기준이다. 상태별 동작과 설정 범위는 [화면 명세](screens.md), 실제 구현값은 [Material 3 기반 Compose 테마](../../android/app/src/main/java/io/github/miinhho/study/ui/Theme.kt)와 아래 구성 요소에서 확인한다. [DESIGN.md 규격](https://github.com/google-labs-code/design.md/blob/main/docs/spec.md)의 `px` 숫자를 Compose에서 레이아웃은 `dp`, 글자 크기·행간·자간은 `sp`로 읽는다. 기기의 화면 밀도와 글자 확대 설정을 적용한다.
 
 ## Colors
 
 라이트 모드에서 영어는 파란색, 일본어는 적갈색을 쓴다. 다크 모드에서는 각각 짙은 남색과 갈색 바탕에 밝은 파란색과 살구색을 쓴다. 구성 요소의 기본 배색은 라이트 기준이다. 다크에서는 같은 역할의 `en-dark` 또는 `ja-dark` 색을 적용하고 강조색 위의 글자와 아이콘에는 `on-primary`를 쓴다. 언어 선택에는 항상 EN 또는 JA를 함께 표시한다. `primary`는 선택한 언어, 재생, 수집, 복습처럼 현재 할 수 있는 행동을 알린다. 본문은 `ink`, 보조 설명은 `muted`, 반복 행의 경계는 `divider`다.
 
-내 발화에는 `mine`과 `on-mine`을 짝지어 쓰고 상대 발화에는 `partner`와 `ink`를 쓴다. 일본어 내 발화의 작은 독음도 `on-mine`을 쓴다. 선택한 구간에만 `selection` 배경을 넣어 원문에서 읽던 위치가 보이게 한다.
+내 발화에는 `mine`과 `on-mine`을 짝지어 쓰고 상대 발화에는 `partner`와 `ink`를 쓴다. 일본어 내 발화의 작은 후리가나도 `on-mine`을 쓴다. 선택한 구간에만 `selection` 배경을 넣어 원문에서 읽던 위치가 보이게 한다.
 
 ## Typography
 
@@ -233,11 +233,11 @@ Android 시스템 글꼴을 쓰고 학습 원문과 기본형에 해당 언어�
 
 ## Elevation & Depth
 
-첫 추천과 전체 표현 행은 옅은 면으로 구분한다. 반복 목록은 같은 바탕에 여백과 구분선을 쓴다. 수집 시트만 대화 위로 올라온 경계를 12dp 그림자로 드러낸다. 시트 안에서 뜻과 예문은 스크롤되고 저장 동작은 하단에 남는다.
+첫 추천과 전체 표현 행은 옅은 면으로 구분한다. 반복 목록은 같은 바탕에 여백과 구분선을 쓴다. 수집 시트만 대화 위로 올라온 경계를 12dp 그림자로 드러낸다. 시트 안에서 뜻과 예문은 스크롤되고 저장 버튼은 아래쪽에 고정한다.
 
 ## Shapes
 
-표지는 23dp, 분류 카드는 17dp 모서리다. 말풍선은 화자가 있는 쪽의 위 모서리만 5dp로 줄이고 나머지는 19dp로 둔다. 시트 위 모서리는 26dp, 담기 버튼은 15dp다. 중앙 재생 버튼은 원형이다.
+모서리 반경은 표지가 23dp, 분류 카드가 17dp다. 말풍선은 화자가 있는 쪽의 위 모서리만 5dp로 줄이고 나머지는 19dp로 둔다. 시트 위 모서리는 26dp, 담기 버튼은 15dp다. 중앙 재생 버튼은 원형이다.
 
 ## Motion
 
@@ -249,10 +249,10 @@ Android 시스템 글꼴을 쓰고 학습 원문과 기본형에 해당 언어�
 
 ## Components
 
-- [실습 표지](../android/app/src/main/java/io/github/miinhho/study/practice/PracticeScreen.kt)는 왼쪽에 분류·제목·시작 화살표, 오른쪽 아래에 [활동별 고정 그림](../contracts/category-covers.json)을 둔다. 언어별 색을 적용하고 모르는 분류는 말풍선으로 나타낸다.
-- [대화](../android/app/src/main/java/io/github/miinhho/study/chat/ChatContent.kt)는 왼쪽 상대방과 오른쪽 내 역할을 정렬과 색으로 구별한다. 현재 재생 중인 발화에만 파형과 가는 윤곽을 쓴다.
-- [최근 수집과 달력](../android/app/src/main/java/io/github/miinhho/study/books/Calendar.kt)은 수집 0~4건을 다섯 단계로 표시하고 4건 이상은 같은 색을 쓴다. 수집량이 많을수록 라이트에서는 진해지고 다크에서는 밝아진다. 어두운 칸에는 흰 숫자, 밝은 칸에는 검은 숫자를 놓는다. 선택은 테두리, 오늘은 밑줄, 수집 없이 공부한 날은 점으로 구분한다.
-- [복습](../android/app/src/main/java/io/github/miinhho/study/review/ReviewScreen.kt)은 표현을 가운데 크게 놓는다. 일본어는 한자·숫자 묶음 위에 16sp 후리가나 자리를 미리 두어 읽기를 켜도 표현이 움직이지 않게 한다. 정답을 펼치면 문맥 뜻과 실제 발화가 이어지고, 예문 안의 해당 구간을 굵은 언어색으로 강조한다.
+- [실습 표지](../../android/app/src/main/java/io/github/miinhho/study/practice/PracticeScreen.kt)는 왼쪽에 분류·제목·시작 화살표, 오른쪽 아래에 [활동별 고정 그림](../../contracts/category-covers.json)을 둔다. 언어별 색을 적용하고 모르는 분류는 말풍선으로 나타낸다.
+- [대화](../../android/app/src/main/java/io/github/miinhho/study/chat/ChatContent.kt)는 왼쪽 상대방과 오른쪽 내 역할을 정렬과 색으로 구별한다. 현재 재생 중인 발화에만 파형과 가는 윤곽을 쓴다.
+- [최근 수집과 달력](../../android/app/src/main/java/io/github/miinhho/study/books/CalendarScreen.kt)은 수집 0~4건을 다섯 단계로 표시하고 4건 이상은 같은 색을 쓴다. 수집량이 많을수록 라이트에서는 진해지고 다크에서는 밝아진다. 어두운 칸에는 흰 숫자, 밝은 칸에는 검은 숫자를 놓는다. 선택은 테두리, 오늘은 밑줄, 수집 없이 공부한 날은 점으로 구분한다.
+- [복습](../../android/app/src/main/java/io/github/miinhho/study/review/ReviewScreen.kt)은 표현을 가운데 크게 놓는다. 일본어는 한자·숫자 묶음 위에 16sp 후리가나 자리를 미리 두어 읽기를 켜도 표현이 움직이지 않게 한다. 정답을 펼치면 문맥 뜻과 실제 발화가 이어지고, 예문 안의 해당 구간을 굵게 표시하고 언어별 강조색을 쓴다.
 
 ## Do's and Don'ts
 
