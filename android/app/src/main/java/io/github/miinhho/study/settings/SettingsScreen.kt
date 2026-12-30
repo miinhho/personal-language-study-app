@@ -90,7 +90,8 @@ internal fun SettingsContent(
                     val failed by Ux.failed.collectAsStateWithLifecycle()
                     if (saving) Text("분석 설정을 확인하고 있어요.")
                     else {
-                        AnalyticsOption(enabled) { Ux.setEnabled(it) }
+                        val replay by Ux.replay.collectAsStateWithLifecycle()
+                        AnalyticsOption(enabled, replay, Ux::setReplay, Ux::setEnabled)
                         if (failed) {
                             Text("분석 설정을 저장하거나 적용하지 못했어요. 다시 시작하기 전에 수집 중지를 확인해 주세요.")
                             TextButton({ Ux.setEnabled(false) }) { Text("수집 중지 다시 시도") }

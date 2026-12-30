@@ -43,21 +43,31 @@ class SettingsScreenTest {
     fun analyticsRequiresAnExplicitActionAndCanBeDisabledAgain() {
         val changes = mutableListOf<Boolean>()
         var granted by mutableStateOf(false)
+        var recording by mutableStateOf(false)
         ui.setContent {
             StudyTheme("ja") {
                 Column {
-                    AnalyticsOption(granted) {
+                    AnalyticsOption(granted, recording, { recording = it }) {
                         changes.add(it)
                         granted = it
                     }
                 }
             }
         }
-        ui.onNodeWithText("PostHog에 보내요", substring = true).assertIsDisplayed()
+        ui.onNodeWithText("PostHog로 보내요", substring = true).assertIsDisplayed()
+        ui.onNodeWithText("전송 대기", substring = true).assertDoesNotExist()
+        ui.onNodeWithText("자세히 보기").performClick()
         ui.onNodeWithText("전송 대기", substring = true).assertIsDisplayed()
+        ui.onNodeWithText("접기").performClick()
         val toggle = ui.onNodeWithText("사용 분석 허용")
+        val replay = ui.onNodeWithText("화면 녹화 허용")
+        replay.assertDoesNotExist()
         toggle.assertIsOff().performClick()
+        replay.assertIsOff().performClick()
+        replay.assertIsOn().performClick()
+        replay.assertIsOff()
         toggle.assertIsOn().performClick()
+        replay.assertDoesNotExist()
         toggle.assertIsOff()
         ui.runOnIdle { assertEquals(listOf(true, false), changes) }
     }

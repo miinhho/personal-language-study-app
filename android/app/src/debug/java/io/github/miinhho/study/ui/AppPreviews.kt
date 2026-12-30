@@ -29,19 +29,19 @@ import io.github.miinhho.study.settings.SettingsUiState
 import io.github.miinhho.study.sync.SyncPhase
 import io.github.miinhho.study.sync.SyncState
 
-@Preview(widthDp = 380, heightDp = 400)
+@Preview(widthDp = 380, heightDp = 240)
 @Composable
 fun EnglishAnalyticsPreview() {
     StudyTheme("en") {
-        Column(Modifier.padding(horizontal = 21.dp)) { AnalyticsOption(false) {} }
+        Column(Modifier.padding(horizontal = 21.dp)) { AnalyticsOption(false, false, {}) {} }
     }
 }
 
-@Preview(widthDp = 320, heightDp = 580, fontScale = 1.3f)
+@Preview(widthDp = 320, heightDp = 420, fontScale = 1.3f)
 @Composable
 fun JapaneseAnalyticsPreview() {
     StudyTheme("ja", dark = true) {
-        Column(Modifier.padding(horizontal = 21.dp)) { AnalyticsOption(true) {} }
+        Column(Modifier.padding(horizontal = 21.dp)) { AnalyticsOption(true, true, {}) {} }
     }
 }
 
