@@ -46,9 +46,23 @@ class BookRecordsTest {
         assertEquals(listOf(word.label()), history.records(word.day).collected)
         val next = history.records("2028-03-01")
         assertTrue(next.collected.isEmpty())
-        assertEquals(listOf(HistoryEntry("d", word.label()), HistoryEntry("c", word.label())), next.graded)
-        assertEquals(listOf(HistoryEntry("e", conversation)), next.opened)
+        assertEquals(listOf(ReviewEntry("d", word.label()), ReviewEntry("c", word.label())), next.graded)
+        assertEquals(listOf(conversation), next.opened)
         assertTrue(history.records("2028-03-02").empty)
+    }
+
+    @Test
+    fun reopenedPracticesCountOncePerDayOrderedByLastVisitEvenWhenTitlesMatch() {
+        val other = conversation.copy(id = "bus")
+        val visits = listOf(
+            Event("b", "en", "open", 200L, "2028-02-29", practiceId = other.id),
+            Event("a", "en", "open", 100L, "2028-02-29", practiceId = conversation.id),
+            Event("c", "en", "open", 300L, "2028-02-29", practiceId = conversation.id),
+            Event("d", "en", "open", 400L, "2028-03-01", practiceId = conversation.id),
+        )
+        val history = BookHistory(emptyList(), listOf(other, conversation), visits)
+        assertEquals(listOf(conversation, other), history.records("2028-02-29").opened)
+        assertEquals(listOf(conversation), history.records("2028-03-01").opened)
     }
 
     @Test

@@ -58,8 +58,8 @@ internal fun CalendarScreen(state: CalendarUiState, back: () -> Unit, word: (Str
             }
             if (records.opened.isNotEmpty()) item(key = "opened", contentType = "label") { GroupLabel("열어 본 실습") }
             itemsIndexed(
-                records.opened, key = { _, entry -> entry.eventId }, contentType = { _, _ -> "practice" },
-            ) { index, (_, practice) ->
+                records.opened, key = { _, practice -> "opened:${practice.id}" }, contentType = { _, _ -> "practice" },
+            ) { index, practice ->
                 if (index > 0) HorizontalDivider()
                 Column(Modifier.fillMaxWidth().clickable { open(practice.id, null) }.padding(vertical = 14.dp)) {
                     Text(practice.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
@@ -77,7 +77,7 @@ internal fun CalendarScreen(state: CalendarUiState, back: () -> Unit, word: (Str
             }
             if (records.graded.isNotEmpty()) item(key = "graded", contentType = "label") { GroupLabel("복습한 표현") }
             itemsIndexed(
-                records.graded, key = { _, entry -> entry.eventId }, contentType = { _, _ -> "word" },
+                records.graded, key = { _, entry -> "graded:${entry.eventId}" }, contentType = { _, _ -> "word" },
             ) { index, (_, item) ->
                 if (index > 0) HorizontalDivider()
                 WordRow(item) { word(item.id) }
