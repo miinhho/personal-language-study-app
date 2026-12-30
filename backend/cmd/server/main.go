@@ -28,7 +28,14 @@ import (
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	err := run(ctx, os.Args[1:])
+	args := os.Args[1:]
+	var err error
+	if len(args) == 1 && args[0] == "-background" {
+		args, err = backgroundArgs()
+	}
+	if err == nil {
+		err = run(ctx, args)
+	}
 	stop()
 	if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, flag.ErrHelp) {
 		slog.Error("study service", "error", err)

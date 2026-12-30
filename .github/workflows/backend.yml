@@ -33,4 +33,7 @@ jobs:
       - name: Verify Windows sign-in, restart and recovery in a temporary profile
         if: runner.os == 'Windows'
         shell: powershell
-        run: .\windows\Test-Study.ps1
+        run: |
+          go build -ldflags '-H=windowsgui' -o bin/study-task.exe ./cmd/server
+          if ($LASTEXITCODE) { throw 'Windows background build failed' }
+          .\windows\Test-Study.ps1
