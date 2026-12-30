@@ -32,6 +32,8 @@ internal object Ux {
     val saving = pending.asStateFlow()
     private val failure = MutableStateFlow(false)
     val failed = failure.asStateFlow()
+    private val recording = MutableStateFlow(false)
+    val replay = recording.asStateFlow()
     val enabled = consent.asStateFlow()
     private val worker = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private lateinit var app: Application
@@ -56,7 +58,11 @@ internal object Ux {
         app = application
         configure {
             val installation = prefs.getString("installation", null)
-            if (installation != null) open(installation, 0) else clearQueue()
+            if (installation != null) {
+                val replayId = prefs.getString("replay", null)
+                if (replayId == null) clearReplay()
+                open(installation, 0, replayId)
+            } else clearQueue()
         }
     }
 
@@ -78,7 +84,7 @@ internal object Ux {
         configure {
             if (value) {
                 val installation = id()
-                check(prefs.edit().putString("installation", installation).commit())
+                check(prefs.edit().clear().putString("installation", installation).commit())
                 try {
                     open(installation, generation)
                 } catch (e: Exception) {
@@ -87,15 +93,50 @@ internal object Ux {
                 }
             } else {
                 val removed = runCatching { prefs.edit().clear().commit() }.getOrDefault(false)
-                val old = sdk
-                sdk = null
-                runCatching { old?.optOut() }
-                runCatching { old?.close() }
-                consent.value = false
+                closeClient(revoke = true)
                 clearQueue()
                 check(removed)
             }
         }
+    }
+
+    @Synchronized
+    fun setReplay(value: Boolean) {
+        if (!consent.value || pending.value || recording.value == value) return
+        val generation = ++epoch
+        val wasReady = readyFor == current
+        current = current.copy(epoch = generation, started = now())
+        readyFor = if (wasReady) current else null
+        configure {
+            closeClient(revoke = false)
+            val installation = checkNotNull(prefs.getString("installation", null))
+            // A new grant must never reuse files from a revoked recording.
+            val replayId = if (value) id() else null
+            check(prefs.edit().putString("replay", replayId).commit())
+            try {
+                clearReplay()
+                open(installation, generation, replayId, announce = false)
+            } catch (e: Exception) {
+                prefs.edit().remove("replay").commit()
+                throw e
+            }
+        }
+    }
+
+    private fun closeClient(revoke: Boolean) {
+        val old = sdk
+        sdk = null
+        recording.value = false
+        consent.value = false
+        if (revoke) runCatching { old?.optOut() }
+        // SDK 4.7 shares the session manager between clients. End before close disables it.
+        runCatching { old?.endSession() }
+        runCatching { old?.close() }
+    }
+
+    private fun clearReplay() {
+        val dir = File(app.cacheDir, "study-analytics/replay")
+        if (dir.exists()) check(dir.deleteRecursively())
     }
 
     private fun clearQueue() {
@@ -103,13 +144,14 @@ internal object Ux {
         if (dir.exists()) check(dir.deleteRecursively())
     }
 
-    private fun open(installation: String, generation: Long) {
-        val client = studyClient(app, installation) { generation == epoch }
+    private fun open(installation: String, generation: Long, replayId: String? = null, announce: Boolean = true) {
+        val client = studyClient(app, installation, replayId) { generation == epoch }
         synchronized(this) {
             sdk = client
             pending.value = false
+            recording.value = replayId != null
             consent.value = true
-            if (current.screen.isNotEmpty()) {
+            if (announce && current.screen.isNotEmpty()) {
                 current.emit("screen_viewed", "entry" to if (generation == 0L) lastEntry else "opt_in")
                 if (readyFor == current) current.emit("screen_ready", "state" to lastState)
             }
