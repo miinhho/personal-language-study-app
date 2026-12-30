@@ -29,29 +29,16 @@ internal fun eventProperties(
     )
 }
 
-internal fun filterEvent(event: PostHogEvent, installation: String, replay: Boolean = false): PostHogEvent? {
-    val props = event.properties.orEmpty()
-    val session = if (replay) (props["\$session_id"] as? String)?.takeIf {
-        runCatching { java.util.UUID.fromString(it).toString() == it }.getOrDefault(false)
-    } else null
-    val fields = if (event.event == "\$snapshot") {
-        if (session == null || props["\$snapshot_source"] != "mobile" || props["\$window_id"] != session) return null
-        val frames = props["\$snapshot_data"] as? List<*> ?: return null
-        if (frames.isEmpty()) return null
-        mapOf("\$snapshot_data" to frames, "\$snapshot_source" to "mobile", "\$window_id" to session)
-    } else safeFields(event.event, props) ?: return null
+internal fun filterEvent(event: PostHogEvent, installation: String): PostHogEvent? {
+    val fields = safeFields(event.event, event.properties.orEmpty()) ?: return null
     // Rebuild after SDK enrichment. No user properties, device attributes or Firebase identifiers.
     val clean = fields.toMutableMap()
     // A saved Compose back stack may outlive consent. Scope every join key
     // to this installation so re-enabling cannot link it to an old visit.
     for ((key, value) in fields) {
-        if (!key.startsWith("$") && key.endsWith("_id") && key != "event_id") {
+        if (key.endsWith("_id") && key != "event_id") {
             clean[key] = java.util.UUID.nameUUIDFromBytes("$installation/$value".toByteArray()).toString()
         }
-    }
-    if (session != null) {
-        clean["\$session_id"] = session
-        clean["\$lib"] = "posthog-android"
     }
     clean["\$geoip_disable"] = true
     clean["\$ip"] = "127.0.0.1"
@@ -62,12 +49,10 @@ internal fun filterEvent(event: PostHogEvent, installation: String, replay: Bool
 internal fun studyClient(
     app: Application,
     installation: String,
-    replayId: String? = null,
     token: String = BuildConfig.POSTHOG_TOKEN,
     host: String = BuildConfig.POSTHOG_HOST,
     active: () -> Boolean,
 ): PostHogInterface {
-    val replay = replayId != null
     val config = PostHogAndroidConfig(token, host).apply {
         captureApplicationLifecycleEvents = false
         captureDeepLinks = false
@@ -77,17 +62,8 @@ internal fun studyClient(
         captureElementInteractions = false
         captureRageClicks = false
         captureDeadClicks = false
-        sessionReplay = replay
-        sessionReplayConfig.apply {
-            sampleRate = 1.0
-            captureTouches = true
-            throttleDelayMs = 500
-            maskAllTextInputs = !replay
-            maskAllImages = !replay
-            captureLogcat = false
-            captureNetworkHeaders = false
-            captureNetworkBodies = false
-        }
+        sessionReplay = false
+        sessionReplayConfig.captureLogcat = false
         surveys = false
         errorTrackingConfig.autoCapture = false
         sendFeatureFlagEvent = false
@@ -99,26 +75,18 @@ internal fun studyClient(
         cachePreferences = SessionPreferences()
         getAnonymousId = { java.util.UUID.fromString(installation) }
         storagePrefix = File(app.cacheDir, "study-analytics/$installation").absolutePath
-        replayStoragePrefix = File(app.cacheDir, "study-analytics/replay/$replayId").absolutePath
-        addBeforeSend { if (active()) filterEvent(it, installation, replay) else null }
-        // The SDK reads the project recording switch before it can start a session.
+        addBeforeSend { if (active()) filterEvent(it, installation) else null }
+        // SDK 4.7 uses capture v1. Disallow remote config, flags, replay and other endpoints.
         httpClient = OkHttpClient.Builder().followRedirects(false).addInterceptor { chain ->
             val request = chain.request()
-            if (!active() || !allowedRequest(request.method, request.url.toString(), host, token, replay)) {
-                throw IOException("Analytics request disabled")
-            }
+            if (!active() || request.method != "POST" ||
+                request.url.toString().substringBefore('?') != "$host/i/v1/analytics/events"
+            ) throw IOException("Analytics request disabled")
             chain.proceed(request)
         }.build()
     }
     return PostHogAndroid.with(app, config)
 }
-
-internal fun allowedRequest(method: String, url: String, host: String, token: String, replay: Boolean): Boolean =
-    when (method) {
-        "GET" -> replay && url == "https://us-assets.i.posthog.com/array/$token/config"
-        "POST" -> url.substringBefore('?') == "$host/i/v1/analytics/events" || (replay && url == "$host/s/")
-        else -> false
-    }
 
 // The opt-in record is the only persistent identity. The SDK needs no second copy.
 private class SessionPreferences : com.posthog.internal.PostHogPreferences {

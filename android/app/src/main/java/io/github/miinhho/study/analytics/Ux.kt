@@ -1,6 +1,7 @@
 package io.github.miinhho.study.analytics
 
 import android.app.Application
+import android.content.SharedPreferences
 import com.posthog.PostHogInterface
 import io.github.miinhho.study.BuildConfig
 import java.io.File
@@ -32,8 +33,6 @@ internal object Ux {
     val saving = pending.asStateFlow()
     private val failure = MutableStateFlow(false)
     val failed = failure.asStateFlow()
-    private val recording = MutableStateFlow(false)
-    val replay = recording.asStateFlow()
     val enabled = consent.asStateFlow()
     private val worker = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private lateinit var app: Application
@@ -54,15 +53,13 @@ internal object Ux {
     }
 
     fun initialize(application: Application) {
-        if (!available) return
         app = application
+        // Retry cleanup on every launch, independently of SDK availability and consent.
+        worker.launch { runCatching { discardLegacyReplay(app.cacheDir, prefs) } }
+        if (!available) return
         configure {
             val installation = prefs.getString("installation", null)
-            if (installation != null) {
-                val replayId = prefs.getString("replay", null)
-                if (replayId == null) clearReplay()
-                open(installation, 0, replayId)
-            } else clearQueue()
+            if (installation != null) open(installation, 0) else clearQueue()
         }
     }
 
@@ -84,7 +81,7 @@ internal object Ux {
         configure {
             if (value) {
                 val installation = id()
-                check(prefs.edit().clear().putString("installation", installation).commit())
+                check(prefs.edit().putString("installation", installation).commit())
                 try {
                     open(installation, generation)
                 } catch (e: Exception) {
@@ -93,50 +90,16 @@ internal object Ux {
                 }
             } else {
                 val removed = runCatching { prefs.edit().clear().commit() }.getOrDefault(false)
-                closeClient(revoke = true)
+                val old = sdk
+                sdk = null
+                runCatching { old?.optOut() }
+                runCatching { old?.endSession() }
+                runCatching { old?.close() }
+                consent.value = false
                 clearQueue()
                 check(removed)
             }
         }
-    }
-
-    @Synchronized
-    fun setReplay(value: Boolean) {
-        if (!consent.value || pending.value || recording.value == value) return
-        val generation = ++epoch
-        val wasReady = readyFor == current
-        current = current.copy(epoch = generation, started = now())
-        readyFor = if (wasReady) current else null
-        configure {
-            closeClient(revoke = false)
-            val installation = checkNotNull(prefs.getString("installation", null))
-            // A new grant must never reuse files from a revoked recording.
-            val replayId = if (value) id() else null
-            check(prefs.edit().putString("replay", replayId).commit())
-            try {
-                clearReplay()
-                open(installation, generation, replayId, announce = false)
-            } catch (e: Exception) {
-                prefs.edit().remove("replay").commit()
-                throw e
-            }
-        }
-    }
-
-    private fun closeClient(revoke: Boolean) {
-        val old = sdk
-        sdk = null
-        recording.value = false
-        consent.value = false
-        if (revoke) runCatching { old?.optOut() }
-        // SDK 4.7 shares the session manager between clients. End before close disables it.
-        runCatching { old?.endSession() }
-        runCatching { old?.close() }
-    }
-
-    private fun clearReplay() {
-        val dir = File(app.cacheDir, "study-analytics/replay")
-        if (dir.exists()) check(dir.deleteRecursively())
     }
 
     private fun clearQueue() {
@@ -144,14 +107,13 @@ internal object Ux {
         if (dir.exists()) check(dir.deleteRecursively())
     }
 
-    private fun open(installation: String, generation: Long, replayId: String? = null, announce: Boolean = true) {
-        val client = studyClient(app, installation, replayId) { generation == epoch }
+    private fun open(installation: String, generation: Long) {
+        val client = studyClient(app, installation) { generation == epoch }
         synchronized(this) {
             sdk = client
             pending.value = false
-            recording.value = replayId != null
             consent.value = true
-            if (announce && current.screen.isNotEmpty()) {
+            if (current.screen.isNotEmpty()) {
                 current.emit("screen_viewed", "entry" to if (generation == 0L) lastEntry else "opt_in")
                 if (readyFor == current) current.emit("screen_ready", "state" to lastState)
             }
@@ -196,4 +158,11 @@ internal object Ux {
             }
         }
     }
+}
+
+// v0.1.10 stored snapshots separately from the opt-in record and offline study events.
+internal fun discardLegacyReplay(cacheDir: File, prefs: SharedPreferences) {
+    val dir = File(cacheDir, "study-analytics/replay")
+    if (dir.exists()) check(dir.deleteRecursively())
+    if (prefs.contains("replay")) check(prefs.edit().remove("replay").commit())
 }

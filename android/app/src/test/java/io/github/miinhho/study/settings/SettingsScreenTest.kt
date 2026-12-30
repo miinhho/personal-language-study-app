@@ -43,13 +43,13 @@ class SettingsScreenTest {
     fun analyticsRequiresAnExplicitActionAndCanBeDisabledAgain() {
         val changes = mutableListOf<Boolean>()
         var granted by mutableStateOf(false)
-        var recording by mutableStateOf(false)
+        var saving by mutableStateOf(false)
         ui.setContent {
             StudyTheme("ja") {
                 Column {
-                    AnalyticsOption(granted, recording, { recording = it }) {
+                    AnalyticsOption(granted, saving) {
                         changes.add(it)
-                        granted = it
+                        saving = true
                     }
                 }
             }
@@ -58,16 +58,19 @@ class SettingsScreenTest {
         ui.onNodeWithText("전송 대기", substring = true).assertDoesNotExist()
         ui.onNodeWithText("자세히 보기").performClick()
         ui.onNodeWithText("전송 대기", substring = true).assertIsDisplayed()
-        ui.onNodeWithText("접기").performClick()
+        val details = ui.onNodeWithText("접기")
         val toggle = ui.onNodeWithText("사용 분석 허용")
-        val replay = ui.onNodeWithText("화면 녹화 허용")
-        replay.assertDoesNotExist()
+        val top = details.getUnclippedBoundsInRoot().top
         toggle.assertIsOff().performClick()
-        replay.assertIsOff().performClick()
-        replay.assertIsOn().performClick()
-        replay.assertIsOff()
-        toggle.assertIsOn().performClick()
-        replay.assertDoesNotExist()
+        toggle.assertIsDisplayed().assertIsNotEnabled()
+        assertEquals(top, details.getUnclippedBoundsInRoot().top)
+        ui.runOnIdle { granted = true; saving = false }
+        toggle.assertIsOn().assertIsEnabled()
+        ui.onNodeWithText("화면 녹화 허용").assertDoesNotExist()
+        assertEquals(top, details.getUnclippedBoundsInRoot().top)
+        toggle.performClick()
+        ui.runOnIdle { granted = false; saving = false }
+        details.performClick()
         toggle.assertIsOff()
         ui.runOnIdle { assertEquals(listOf(true, false), changes) }
     }
