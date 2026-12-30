@@ -182,11 +182,13 @@ Windows에서는 [한 프로세스에서 동기화와 생성을 함께 실행](#
 
 ## Windows 자동 실행
 
-먼저 [PC 서비스를 빌드](#빌드와-db-확인)하고 [운영 PC 인증](deployment.md#운영-pc-연결)을 마친다. 자동 생성에는 [사전과 Codex ACP](#codex로-매일-실습-생성)가 필요하다. 이미 구축한 사전은 그대로 둔다. PowerShell에서 `backend` 폴더로 이동한다.
+[PC 빌드 환경](#빌드와-db-확인)을 준비하고 [운영 PC 인증](deployment.md#운영-pc-연결)을 마친다. 자동 생성에는 [사전과 Codex ACP](#codex로-매일-실습-생성)가 필요하다. 이미 구축한 사전은 그대로 둔다. PowerShell에서 `backend` 폴더로 이동한다.
 
 **`-Generate`를 지정하면 시작 직후부터 Codex를 호출할 수 있다.** 생략하면 동기화와 백업만 한다. 모드를 바꾸려면 `Stop` 후 같은 대상에 `Install`을 다시 실행하고 `Start`한다. 앱의 하루 수량 변경은 다음 날부터 적용된다. 기본 하루 3편씩이면 작성과 심사에 언어별 최대 9세션을 쓴다. [편수별 한도와 재시도](#호출-한도와-중단-복구)를 참고한다.
 
 ```powershell
+go build -ldflags '-H=windowsgui' -o bin/study-task.exe ./cmd/server
+if ($LASTEXITCODE) { throw '백그라운드 서비스 빌드 실패' }
 $project = Read-Host 'Firebase 프로젝트 ID'
 $uid = Read-Host 'Firebase Authentication의 소유자 UID'
 .\windows\Study.ps1 Install -Project $project -Owner $uid -Generate
@@ -196,18 +198,22 @@ $uid = Read-Host 'Firebase Authentication의 소유자 UID'
 
 [FCM 발송 권한](deployment.md#새-실습-동기화-신호)을 설정했다면 `Install`에 `-Fcm`을 추가한다. 최초 설치에서 생략하면 꺼져 있고 재설치에서 생략하면 기존 값을 유지한다. 끄려면 `-Fcm:$false`를 지정한다. 자동 생성도 계속 사용하려면 재설치할 때마다 `-Generate`를 함께 지정한다. `Status`의 `FCM enabled`는 저장된 설정이고, 시작 로그의 `FCM sync hints enabled`는 실행 중인 서비스가 해당 설정을 읽었다는 뜻이다.
 
-시작프로그램의 **Language Study**가 로그인할 때 감시자를 시작한다. 감시자는 `%LOCALAPPDATA%\LanguageStudy`의 실행 파일과 설정을 사용한다. 사전과 ACP는 설치 시 기록한 절대 경로에서 읽으므로 저장소를 옮기면 다시 설정한다. 기본 DB는 `%APPDATA%\language-study\study.sqlite`다. 최초 설치 시 기존 DB를 발견하거나 이후 DB가 사라지면 중단한다. [복구 절차](recovery.md#서비스-전환)를 따른다.
+이미 설치했다면 위의 빌드 명령만 실행한 뒤 `.\windows\Study.ps1 Update`를 실행한다. 예전 시작프로그램 바로 가기가 있으면 로그인 작업으로 교체한다. 실행 중이었다면 자동으로 다시 시작한다.
+
+Windows 작업 스케줄러에서 `Language Study - 사용자 SID` 작업을 찾을 수 있다. 로그인하면 작업이 `%LOCALAPPDATA%\LanguageStudy\study.exe`를 직접 실행한다. PowerShell과 터미널을 열어 둘 필요가 없다. Windows가 1분마다 실행을 요청하되 이미 실행 중이면 건너뛴다. `Stop`으로 중지하면 다음 로그인이나 `Start`까지 실행하지 않는다.
+
+사전과 ACP는 설치 시 기록한 절대 경로에서 읽으므로 저장소를 옮기면 다시 설정한다. 기본 DB는 `%APPDATA%\language-study\study.sqlite`다. 최초 설치 시 기존 DB를 발견하거나 이후 DB가 사라지면 중단한다. [복구 절차](recovery.md#서비스-전환)를 따른다.
 
 | 상황 | `backend`에서 할 일 |
 |---|---|
-| 정상 여부 확인 | `.\windows\Study.ps1 Status`로 자동 시작, 감시자, DB 잠금, 마지막 백업, 최근 로그와 언어별 실적을 본다. `Firestore event sync ready`는 수신 대기열 조회 성공을 뜻한다. DB 잠금만으로 연결 성공을 판단할 수 없다. |
-| PC가 꺼져 있었거나 네트워크가 끊김 | 로그인 후 수신을 재개하고 오늘 계획만 진행한다. 생성 직전 수신이 실패하면 1분 후 재확인한다. 프로그램이 비정상 종료되면 5초부터 최대 5분 간격으로 재시작한다. |
+| 정상 여부 확인 | `.\windows\Study.ps1 Status`로 자동 시작, 예약 작업 실행 여부, DB 잠금, 마지막 백업, 최근 로그와 언어별 실적을 본다. `Firestore event sync ready`는 수신 대기열 조회 성공을 뜻한다. DB 잠금만으로 연결 성공을 판단할 수 없다. |
+| PC가 꺼져 있었거나 네트워크가 끊김 | 로그인 후 수신을 재개하고 오늘 계획만 진행한다. 생성 직전 수신이 실패하면 1분 후 재확인한다. 비정상 종료되면 다음 1분 주기에 다시 시작한다. |
 | 로그인 만료 또는 Codex 업데이트 | `.\windows\Study.ps1 Stop` 후 해당 로그인을 갱신하고 `.\windows\Study.ps1 Start`로 경로와 인증을 다시 읽는다. 생성 도구가 없으면 동기화만 유지한다. |
 | 수동 가져오기, 생성, 전달, 복원 확인 | 먼저 `.\windows\Study.ps1 Stop`으로 중지하고 끝나면 `Start`한다. 상시 실행 중에도 `-check`, `-quality-stats`, `-backup`은 가능하다. |
-| 버전 교체 | 새 소스를 빌드한 뒤 `.\windows\Study.ps1 Update`를 실행한다. 실행 파일 변경 시 기존 버전으로 DB를 백업하고 [직전 프로그램 1개와 업데이트 전 DB 2개](recovery.md)를 보관한다. 실행 중이었다면 다시 시작한다. |
-| 자동 실행 해제 | `.\windows\Study.ps1 Uninstall`로 중지하고 시작 바로가기와 설치한 프로그램을 제거한다. DB·백업·설정·인증은 유지된다. |
+| 버전 교체 | 위 명령으로 `bin/study-task.exe`를 다시 빌드한 뒤 `.\windows\Study.ps1 Update`를 실행한다. 실행 파일 변경 시 기존 버전으로 DB를 백업하고 [직전 프로그램 1개와 업데이트 전 DB 2개](recovery.md)를 보관한다. 실행 중이었다면 다시 시작한다. |
+| 자동 실행 해제 | `.\windows\Study.ps1 Uninstall`로 중지하고 예약 작업과 설치한 프로그램을 제거한다. DB·백업·설정·인증은 유지된다. |
 
-서비스 로그는 DB 옆의 `<DB>.log`와 이전 파일 `.log.1`에 최대 1 MiB씩 보관한다. 감시자가 사라졌는데 잠금이 남아 있으면 실행 중인 프로세스와 DB를 먼저 확인한다. 단독 실행한 `-run`은 `.\bin\study.exe -stop -db $path`로 종료한다. 잠금 파일은 종료 후에도 남으며 삭제할 필요가 없다.
+서비스 로그는 DB 옆의 `<DB>.log`와 이전 파일 `.log.1`에 최대 1 MiB씩 보관한다. 예약 작업이 실행 중이 아닌데 잠금이 남아 있으면 실행 중인 프로세스와 DB를 먼저 확인한다. 단독 실행한 `-run`은 `.\bin\study.exe -stop -db $path`로 종료한다. 잠금 파일은 종료 후에도 남으며 삭제할 필요가 없다.
 
 ## 복원 후 생성 재개
 

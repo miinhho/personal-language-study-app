@@ -1,4 +1,4 @@
-# Run after go build -o bin/study.exe ./cmd/server from backend on Windows.
+# Run after go build -ldflags -H=windowsgui -o bin/study-task.exe ./cmd/server from backend on Windows.
 # Both the Startup shortcut and the user profile are isolated. No Firebase
 # server, account, credentials or model adapter is required.
 [CmdletBinding()]
@@ -7,13 +7,13 @@ param(
     [string] $PreviousBinary
 )
 $ErrorActionPreference = 'Stop'
-if (!$Binary) { $Binary = Join-Path $PSScriptRoot '..\bin\study.exe' }
+if (!$Binary) { $Binary = Join-Path $PSScriptRoot '..\bin\study-task.exe' }
 $temp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
 $folder = Join-Path $temp "Study lifecycle $([guid]::NewGuid())"
 $profileRoot = Join-Path $folder 'profile'
 $startup = Join-Path $folder 'startup'
 $program = Join-Path $folder 'backend\windows\Study.ps1'
-$build = Join-Path $folder 'backend\bin\study.exe'
+$build = Join-Path $folder 'backend\bin\study-task.exe'
 $db = Join-Path $profileRoot 'language-study\study.sqlite'
 $runtime = Join-Path $profileRoot 'LanguageStudy'
 $exe = Join-Path $runtime 'study.exe'
@@ -57,7 +57,7 @@ try {
     & $program Install @install
     & $program Install @install
     Assert-Refused { Invoke-TestStudy SendHint } '*Enable FCM*'
-    if (!(Test-Path -LiteralPath $link) -or !(Test-Path -LiteralPath $db)) { throw 'Missing sign-in link or DB.' }
+    if ((Test-Path -LiteralPath $link) -or !(Test-Path -LiteralPath $db)) { throw 'Old sign-in link remains or DB missing.' }
     if ((Get-Content -LiteralPath "$runtime\settings.json" -Raw | ConvertFrom-Json).generate) {
         throw 'Generation must be opt-in.'
     }
@@ -73,7 +73,7 @@ try {
     # Exercise an actual binary change even when CI supplies only today's build.
     $previous = Join-Path $runtime 'rollback.zip'
     foreach ($stamp in '20200101-010101-000','20200102-010101-000') {
-        & $exe -db $db -backup "$db.before-$stamp.sqlite"
+        & $exe -db $db -backup "$db.before-$stamp.sqlite" | Out-Host
         if ($LASTEXITCODE) { throw 'Test snapshot failed.' }
     }
     # A PE overlay changes the hash without affecting the runnable test executable.
@@ -127,20 +127,27 @@ try {
     Invoke-TestStudy Start
     $service = @(Get-TestService)
     if ($service.Count -ne 1) { throw 'Start should run exactly one service.' }
+    if ($service[0].MainWindowHandle -ne 0) { throw 'Unexpected service window.' }
     # Only interrupt the child from this temporary installation.
     $service[0].Kill()
-    for ($i = 0; $i -lt 100; $i++) {
+    for ($i = 0; $i -lt 700; $i++) {
         Start-Sleep -Milliseconds 150
         $replacement = @(Get-TestService)
         if ($replacement.Count -eq 1 -and $replacement[0].Id -ne $service[0].Id) { break }
     }
     if ($replacement.Count -ne 1 -or $replacement[0].Id -eq $service[0].Id) { throw 'No crash recovery.' }
+    if ($replacement[0].MainWindowHandle -ne 0) { throw 'Unexpected replacement window.' }
+    # Update in the retry interval must not lose the scheduled restart.
+    $replacement[0].Kill()
+    if (!$replacement[0].WaitForExit(5000)) { throw 'Test process did not exit.' }
     Invoke-TestStudy Update
     if (@(Get-TestService).Count -ne 1) { throw 'Update left the service stopped.' }
     Invoke-TestStudy Status
     Invoke-TestStudy Stop
     Invoke-TestStudy Stop
-    if (Get-TestService) { throw 'Stop left a process running.' }
+    Invoke-TestStudy Update
+    Start-Sleep -Seconds 65
+    if (Get-TestService) { throw 'Stop left a process running or allowed a retry.' }
     Move-Item -LiteralPath $db -Destination "$db.saved"
     Assert-Refused { Invoke-TestStudy Status } '*missing or empty*'
     Assert-Refused { Invoke-TestStudy Start } '*missing or empty*'
@@ -153,7 +160,7 @@ try {
     Copy-Item -LiteralPath $backup -Destination $copy
     Assert-Refused { & $program Install @install -Database $copy } '*requires a new -restore*'
     $recovered = "$db.recovered"
-    & $exe -restore $backup -db $recovered
+    & $exe -restore $backup -db $recovered | Out-Host
     if ($LASTEXITCODE) { throw 'Restore failed.' }
     $lock = [IO.File]::Open("$db.lock", 'Open', 'ReadWrite', 'ReadWrite')
     try {
@@ -187,9 +194,14 @@ try {
     Assert-Refused { Invoke-TestStudy SendHint } '*Enable FCM*'
     Invoke-TestStudy Uninstall
     Write-Output 'Windows study lifecycle passed.'
+} catch {
+    Write-Output $_.ScriptStackTrace
+    throw
 } finally {
     try {
-        if ((Test-Path -LiteralPath $program) -and $env:LOCALAPPDATA -eq $profileRoot) { Invoke-TestStudy Stop }
+        if ((Test-Path -LiteralPath $program) -and $env:LOCALAPPDATA -in @($profileRoot, (Join-Path $profileRoot 'offline-settings'))) {
+            Invoke-TestStudy Uninstall
+        }
     } finally {
         $env:LOCALAPPDATA, $env:APPDATA, $env:FIRESTORE_EMULATOR_HOST, $env:Path, $env:CODEX_PATH = $envBefore
         if ((Test-Path -LiteralPath $folder) -and (Resolve-Path -LiteralPath $folder).Path -eq $folder -and

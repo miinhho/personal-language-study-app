@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory, Position=0)]
-    [ValidateSet('Install', 'Start', 'Stop', 'Status', 'Update', 'Uninstall', 'Watch', 'SendHint')]
+    [ValidateSet('Install', 'Start', 'Stop', 'Status', 'Update', 'Uninstall', 'SendHint')]
     [string] $Action,
     [ValidatePattern('^[a-z][a-z0-9-]{4,61}[a-z0-9]$')] [string] $Project,
     [ValidatePattern('^[A-Za-z0-9_-]{1,128}$')] [string] $Owner,
@@ -20,7 +20,7 @@ $state = Join-Path $root 'launcher.txt'
 $shell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $arguments = '-NoProfile -NonInteractive -WindowStyle Hidden -File "' + $launcher + '" Watch'
 $shortcut = Join-Path $StartupFolder 'Language Study.lnk'
-$source = Join-Path $PSScriptRoot '..\bin\study.exe'
+$source = Join-Path $PSScriptRoot '..\bin\study-task.exe'
 $setFcm = $PSBoundParameters.ContainsKey('Fcm')
 
 function Assert-StudyDatabase($path) {
@@ -70,6 +70,7 @@ function Get-StudyCodex($saved) {
 }
 
 function Test-StudyWatcher {
+    if (!$config.signal) { return $false }
     $handle = $null
     if (![Threading.EventWaitHandle]::TryOpenExisting($config.signal, [ref]$handle)) { return $false }
     $handle.Dispose()
@@ -86,95 +87,106 @@ function Send-StudyHint {
     try {
         $env:GOOGLE_APPLICATION_CREDENTIALS = Get-StudyCredentials $config.project
         $env:STUDY_FCM = '1'
-        & $exe -send-hint -project $config.project
+        & $exe -send-hint -project $config.project | Out-Host
         if ($LASTEXITCODE) { throw 'FCM did not confirm acceptance.' }
     } finally {
         $env:GOOGLE_APPLICATION_CREDENTIALS, $env:STUDY_FCM = $before
     }
 }
 
-function Watch-Study {
-    # One manual-reset event per installation. A stop also interrupts retry sleep.
-    $created = $false
-    $stop = [Threading.EventWaitHandle]::new($false, 'ManualReset', $config.signal, [ref]$created)
-    $before = $env:GOOGLE_APPLICATION_CREDENTIALS, $env:STUDY_FCM, $env:CODEX_PATH
-    try {
-        if (!$created) { return }
-        $delay = 5
-        while (!$stop.WaitOne(0)) {
-            if (Test-StudyLock $config.database) { throw 'The DB is already in use outside this launcher.' }
-            Assert-StudyDatabase $config.database
-            $env:GOOGLE_APPLICATION_CREDENTIALS = Get-StudyCredentials $config.project
-            $env:STUDY_FCM = if (Test-StudyFcm) { '1' } else { '0' }
-            $cli = "-run -db `"$($config.database)`" -project $($config.project) -owner $($config.owner)"
-            $mode = 'sync only'
-            if ($config.generate) {
-                try {
-                    $env:CODEX_PATH = Get-StudyCodex $config.codex
-                    foreach ($path in $config.lexicon, $config.adapter, $config.node) {
-                        if ($path -isnot [string] -or !(Test-Path -LiteralPath $path -PathType Leaf)) { throw 'Missing generation dependency.' }
-                    }
-                    $cli += " -lexicon `"$($config.lexicon)`" -- `"$($config.node)`" `"$($config.adapter)`""
-                    $mode = 'sync and generation'
-                } catch { $mode = 'sync only, check Codex, Node, adapter and lexicon then restart' }
-            }
-            Set-Content -LiteralPath $state -Value "$(Get-Date -Format s) launching $mode"
-            $child = Start-Process -FilePath $exe -ArgumentList $cli -WorkingDirectory $root -WindowStyle Hidden -PassThru
-            $exited = [Threading.AutoResetEvent]::new($false)
-            try {
-                # Wait on the kernel process handle without polling the idle service.
-                $exited.SafeWaitHandle = [Microsoft.Win32.SafeHandles.SafeWaitHandle]::new($child.Handle, $false)
-                if ([Threading.WaitHandle]::WaitAny(@($exited, $stop)) -eq 1) {
-                    # Stop may have arrived before the Go process acquired its lock.
-                    while (!$child.WaitForExit(250)) {
-                        & $exe -stop -db $config.database
-                        if ($LASTEXITCODE) { throw 'Graceful shutdown failed.' }
-                    }
-                    return
-                }
-                if ($child.ExitCode -eq 0) { return }
-                if ((Get-Date) - $child.StartTime -gt [TimeSpan]::FromMinutes(5)) { $delay = 5 }
-            } finally {
-                $exited.Dispose()
-                $child.Dispose()
-            }
-            Set-Content -LiteralPath $state -Value "$(Get-Date -Format s) unexpected exit, retry in $delay seconds"
-            if ($stop.WaitOne($delay * 1000)) { return }
-            $delay = [Math]::Min(300, 2 * $delay)
-        }
-    } catch {
-        Set-Content -LiteralPath $state -Value "$(Get-Date -Format s) launcher failed, verify DB, credentials and executable"
+# Interactive user only. The GUI-subsystem executable never allocates a console.
+function Get-StudyTask {
+    $task = try { $folder.GetTask($taskName) } catch {
+        if ($_.Exception.GetBaseException().HResult -eq -2147024894) { return }
         throw
-    } finally {
-        $stop.Dispose()
-        $env:GOOGLE_APPLICATION_CREDENTIALS, $env:STUDY_FCM, $env:CODEX_PATH = $before
+    }
+    $actions = $task.Definition.Actions
+    if ($actions.Count -ne 1 -or $actions.Item(1).Path -ne $exe -or $actions.Item(1).Arguments -ne '-background') {
+        throw 'Task belongs to another application.'
+    }
+    return $task
+}
+
+function Register-StudyTask([switch]$StartNow) {
+    $existing = Get-StudyTask
+    $def = $scheduler.NewTask(0)
+    $def.RegistrationInfo.Date = (Get-Date).ToString("yyyy-MM-dd'T'HH:mm:ss")
+    $def.Principal.UserId = $userSid
+    $def.Principal.LogonType = 3 # interactive token, no password
+    $def.Principal.RunLevel = 0
+    $trigger = $def.Triggers.Create(9) # logon
+    $trigger.UserId = $userSid
+    # A killed action can return -1 without triggering RestartOnFailure.
+    # Repeat at logon, or from this session when Start is requested explicitly.
+    if ($StartNow) {
+        $trigger = $def.Triggers.Create(1) # time trigger
+        $trigger.StartBoundary = (Get-Date).AddMinutes(1).ToString("yyyy-MM-dd'T'HH:mm:ss")
+    }
+    $trigger.Repetition.Interval = 'PT1M'
+    $options = $def.Settings
+    $options.MultipleInstances = 2 # ignore a second start
+    $options.DisallowStartIfOnBatteries = $false
+    $options.StopIfGoingOnBatteries = $false
+    $options.ExecutionTimeLimit = 'PT0S'
+    $command = $def.Actions.Create(0)
+    $command.Path = $exe
+    $command.WorkingDirectory = $root
+    $command.Arguments = '-background'
+    $flags = if ($existing) { 4 } else { 2 }
+    $null = $folder.RegisterTaskDefinition($taskName, $def, $flags, $userSid, $null, 3, $null)
+    if (Test-Path -LiteralPath $shortcut) {
+        $null = Get-StudyLink
+        [IO.File]::Delete($shortcut)
     }
 }
 
+function Test-StudyRunning {
+    $task = Get-StudyTask
+    return ($task -and $task.State -eq 4)
+}
+
 function Start-Study {
-    if (Test-StudyWatcher) { return }
     Assert-StudyDatabase $config.database
+    $task = Get-StudyTask
+    if (!$task) { throw 'Run Update to migrate the old login shortcut.' }
+    if ($task.State -eq 4 -and (Test-StudyLock $config.database)) { return }
     if (Test-StudyLock $config.database) { throw 'The DB is already in use outside this launcher.' }
     $null = Get-StudyCredentials $config.project
-    $watcher = Start-Process -FilePath $shell -ArgumentList $arguments -WorkingDirectory $root -WindowStyle Hidden -PassThru
-    try {
-        for ($i = 0; $i -lt 100; $i++) {
-            if ($watcher.WaitForExit(100)) { break }
-            if (Test-StudyLock $config.database) { return }
-        }
-        throw 'Start not confirmed. Check Status before retrying.'
-    } finally { $watcher.Dispose() }
+    Register-StudyTask -StartNow
+    $task = Get-StudyTask
+    $null = $task.Run($null)
+    for ($i = 0; $i -lt 150; $i++) {
+        Start-Sleep -Milliseconds 100
+        if ($task.State -eq 4 -and (Test-StudyLock $config.database)) { return }
+    }
+    throw "Start not confirmed. Check Status. Task result: $($task.LastTaskResult)"
 }
 
 function Stop-Study {
+    # Migrate a running pre-scheduler installation via its original stop signal.
     $handle = $null
-    if ([Threading.EventWaitHandle]::TryOpenExisting($config.signal, [ref]$handle)) {
+    if ($config.signal -and [Threading.EventWaitHandle]::TryOpenExisting($config.signal, [ref]$handle)) {
         try { $null = $handle.Set() } finally { $handle.Dispose() }
-        for ($i = 0; $i -lt 350; $i++) {
-            if (!(Test-StudyWatcher)) { break }
-            Start-Sleep -Milliseconds 100
+        for ($i = 0; $i -lt 350 -and (Test-StudyWatcher); $i++) { Start-Sleep -Milliseconds 100 }
+        if (Test-StudyWatcher) { throw 'Still waiting for the old launcher.' }
+    }
+    $task = Get-StudyTask
+    if ($task) {
+        # Disarm future starts before requesting a graceful exit.
+        Register-StudyTask
+        $task = Get-StudyTask
+        if ($task.State -eq 4) {
+            for ($i = 0; $i -lt 150 -and $task.State -eq 4; $i++) {
+                if (Test-StudyLock $config.database) {
+                    & $exe -stop -db $config.database | Out-Host
+                    if ($LASTEXITCODE) { throw 'Graceful shutdown failed.' }
+                    break
+                }
+                Start-Sleep -Milliseconds 100
+            }
+            for ($i = 0; $i -lt 100 -and $task.State -eq 4; $i++) { Start-Sleep -Milliseconds 100 }
+            if ($task.State -eq 4) { throw 'Still waiting for the study service to stop.' }
         }
-        if (Test-StudyWatcher) { throw 'Still waiting for the study service to stop.' }
     }
     if (Test-StudyLock $config.database) {
         throw 'The DB is still locked. Verify the owner before manually running study.exe -stop -db <path>.'
@@ -201,9 +213,10 @@ function Get-StudyLink {
 function Install-Study {
     if (!$Project -or !$Owner) { throw 'Install requires -Project and -Owner.' }
     if ($Fcm -and $Project.StartsWith('demo-')) { throw 'FCM requires a production project.' }
-    $link = Get-StudyLink
+    $null = Get-StudyLink
+    $null = Get-StudyTask
     if ($config) {
-        if ((Test-StudyWatcher) -or (Test-StudyLock $config.database)) {
+        if ((Test-StudyWatcher) -or (Test-StudyRunning) -or (Test-StudyLock $config.database)) {
             throw 'Stop the service before reconfiguring it.'
         }
         if ($config.project -cne $Project -or $config.owner -cne $Owner) { throw 'Another study account is configured.' }
@@ -226,7 +239,7 @@ function Install-Study {
         database = $path
         generate = $Generate.IsPresent
         fcm = if ($setFcm) { $Fcm.IsPresent } else { Test-StudyFcm }
-        signal = "Local\LanguageStudy-$([guid]::NewGuid())"
+        emulator = if ($Project.StartsWith('demo-')) { $env:FIRESTORE_EMULATOR_HOST } else { '' }
     }
     if ($Generate) {
         $data.lexicon = (Resolve-Path -LiteralPath "$PSScriptRoot\..\..\pipeline\data\lexicon.sqlite").Path
@@ -235,7 +248,8 @@ function Install-Study {
         $data.codex = Get-StudyCodex $env:CODEX_PATH
     }
     if (!(Test-Path -LiteralPath $exe)) { Set-StudyFile $source $exe }
-    $report = & $exe -db $path -check
+    elseif (!(Get-StudyTask)) { throw 'Run Update before reconfiguring the legacy installation.' }
+    $report = & $exe -db $path -check | Out-String -Stream
     if ($LASTEXITCODE) { throw 'Study DB initialization failed.' }
     if ($Database -and $config.database -ne $path -and $report[0] -notlike 'generation paused after restore*') {
         throw 'Changing the study DB requires a new -restore result with generation still on hold.'
@@ -247,10 +261,7 @@ function Install-Study {
         [IO.File]::WriteAllText($draft, ($data | ConvertTo-Json))
         Set-StudyFile $draft $settings
     } finally { [IO.File]::Delete($draft) }
-    $link.TargetPath = $shell
-    $link.Arguments = $arguments
-    $link.WorkingDirectory = $root
-    $link.Save()
+    Register-StudyTask
     Write-Output 'Automatic start enabled at sign-in. Use Start to run now.'
 }
 
@@ -264,17 +275,72 @@ function Publish-StudyRollback($installedHash) {
 }
 
 function Update-Study {
+    if ((Get-StudyTask) -or !$config.signal) {
+        Update-StudyFiles
+        return
+    }
+    # Keep the old launcher usable until the scheduled program has started.
+    $null = Get-StudyLink
+    $null = Get-StudyCredentials $config.project
+    Assert-StudyDatabase $config.database
+    $wasRunning = Test-StudyWatcher
+    $saved = Join-Path $root ([IO.Path]::GetRandomFileName())
+    $null = [IO.Directory]::CreateDirectory($saved)
+    $files = @($exe, $launcher, $settings)
+    if (Test-Path -LiteralPath $shortcut) { $files += $shortcut }
+    try {
+        foreach ($file in $files) { [IO.File]::Copy($file, (Join-Path $saved (Split-Path $file -Leaf))) }
+        Stop-Study
+        try {
+            if ($config.project.StartsWith('demo-')) {
+                $config | Add-Member -Force -NotePropertyName emulator -NotePropertyValue $env:FIRESTORE_EMULATOR_HOST
+            }
+            if ($config.generate) {
+                try { $config.codex = Get-StudyCodex $config.codex } catch { Write-Warning 'Codex unavailable; starting sync only.' }
+            }
+            $config.PSObject.Properties.Remove('signal')
+            $draft = Join-Path $saved 'new.json'
+            [IO.File]::WriteAllText($draft, ($config | ConvertTo-Json))
+            Set-StudyFile $draft $settings
+            Update-StudyFiles
+            if ($wasRunning) { Start-Study }
+        } catch {
+            if (Get-StudyTask) {
+                Stop-Study
+                $folder.DeleteTask($taskName, 0)
+            }
+            foreach ($file in $files) { Set-StudyFile (Join-Path $saved (Split-Path $file -Leaf)) $file }
+            if ($wasRunning) {
+                Start-Process -FilePath $shell -ArgumentList $arguments -WorkingDirectory $root -WindowStyle Hidden
+            }
+            throw
+        }
+    } finally {
+        foreach ($item in [IO.Directory]::GetFiles($saved)) { [IO.File]::Delete($item) }
+        [IO.Directory]::Delete($saved)
+    }
+}
+
+function Update-StudyFiles {
     Assert-StudyDatabase $config.database
     $new = Get-FileHash -LiteralPath $source
     $old = Get-FileHash -LiteralPath $exe
     Publish-StudyRollback $old.Hash
-    $running = Test-StudyWatcher
-    if ($running) { Stop-Study }
+    $null = Get-StudyLink
+    $null = Get-StudyCredentials $config.project
+    $task = Get-StudyTask
+    # Keep retries armed even if Update lands between a crash and the next
+    # tick. Stop re-registers the logon trigger, so older runs do not count.
+    $running = $task -and ($task.State -eq 4 -or $task.Definition.Triggers.Count -eq 2)
+    if ($task -and !$running -and $task.Definition.RegistrationInfo.Date) {
+        $running = $task.LastRunTime -gt [datetime]$task.Definition.RegistrationInfo.Date
+    }
+    Stop-Study
     try {
         if (Test-StudyLock $config.database) { throw 'Stop the external study service first.' }
         if ($new.Hash -ne $old.Hash) {
             $snapshot = "$($config.database).before-$(Get-Date -Format yyyyMMdd-HHmmss-fff).sqlite"
-            & $exe -db $config.database -backup $snapshot
+            & $exe -db $config.database -backup $snapshot | Out-Host
             if ($LASTEXITCODE -or !(Test-Path -LiteralPath $snapshot)) { throw 'Pre-update backup failed.' }
             Write-Output "Pre-update backup: $snapshot"
             $archive = Join-Path $root "rollback-$($new.Hash).zip"
@@ -287,16 +353,17 @@ function Update-Study {
             }
         }
         Set-StudyFile $PSCommandPath $launcher
+        Register-StudyTask
         if ($new.Hash -ne $old.Hash) { Publish-StudyRollback $new.Hash }
     } finally { if ($running) { Start-Study } }
     # A failed update never removes older snapshots. Retry cleanup even on a no-op update.
-    & $exe -db $config.database -prune-update-backups
+    & $exe -db $config.database -prune-update-backups | Out-Host
     if ($LASTEXITCODE) { throw 'Update installed but backup retention failed. Retry Update.' }
 }
 
 function Show-Study {
     $db = $config.database
-    Write-Output "Autostart: $(Test-Path -LiteralPath $shortcut)  Supervisor: $(Test-StudyWatcher)  DB locked: $(Test-StudyLock $db)"
+    Write-Output "Autostart: $((Get-StudyTask).Enabled)  Task running: $(Test-StudyRunning)  DB locked: $(Test-StudyLock $db)"
     Write-Output "DB: $db  Generation enabled: $($config.generate)  FCM enabled: $(Test-StudyFcm)"
     if (Test-Path -LiteralPath $state) { Get-Content -LiteralPath $state }
     $latest = Get-ChildItem -LiteralPath "$db.backups" -Filter 'study-auto-????-??-??.sqlite' -File -ErrorAction SilentlyContinue |
@@ -306,7 +373,7 @@ function Show-Study {
     if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 5 -Encoding UTF8 }
     Assert-StudyDatabase $db
     if (Test-Path -LiteralPath $exe) {
-        & $exe -db $db -check
+        & $exe -db $db -check | Out-Host
         if ($LASTEXITCODE) { throw 'Study DB check failed.' }
     }
 }
@@ -319,9 +386,17 @@ if (!(Test-Path -LiteralPath $settings) -and $Action -ne 'Install') {
     if ($Action -in 'Uninstall','Stop','Status') { Write-Output 'Study is not installed.'; return }
     throw 'Run Install first.'
 }
+$scheduler = New-Object -ComObject Schedule.Service
+$scheduler.Connect()
+$folder = $scheduler.GetFolder('\')
+$userSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$taskName = "Language Study - $userSid"
+if ($StartupFolder -ne [Environment]::GetFolderPath('Startup')) {
+    $taskName += " - $(Split-Path (Split-Path $StartupFolder) -Leaf)"
+}
 $guard = $null
 try {
-    if ($Action -notin 'Watch','Status') {
+    if ($Action -ne 'Status') {
         $guard = [IO.File]::Open("$root\management.lock", 'OpenOrCreate', 'ReadWrite', 'None')
     }
     $config = $null
@@ -329,7 +404,6 @@ try {
     switch ($Action) {
         'Install'   { Install-Study }
         'Start'     { Start-Study }
-        'Watch'     { Watch-Study }
         'Stop'      { Stop-Study }
         'Status'    { Show-Study }
         'SendHint'  { Send-StudyHint }
@@ -337,9 +411,16 @@ try {
         'Uninstall' {
             $null = Get-StudyLink
             Stop-Study
+            if (Get-StudyTask) { $folder.DeleteTask($taskName, 0) }
             [IO.File]::Delete($shortcut)
             [IO.File]::Delete($launcher)
-            [IO.File]::Delete($exe)
+            # Windows can keep a just-exited image mapped briefly.
+            for ($retry = 0; ; $retry++) {
+                try { [IO.File]::Delete($exe); break } catch [UnauthorizedAccessException] {
+                    if ($retry -ge 20) { throw }
+                    Start-Sleep -Milliseconds 100
+                }
+            }
             Write-Output 'Autostart and program removed. Database, backups, settings and credentials retained.'
         }
     }
