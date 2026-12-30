@@ -1,6 +1,6 @@
 # 내 계정으로 동기화하고 앱 배포하기
 
-[예문을 USB로 보내 볼 때](start.md#첫-대화-받기)는 이 설정을 건너뛴다. 여기서는 한 사람의 학습 기록을 보관할 Firebase 프로젝트, Windows PC, 서명한 Android 앱을 연결한다.
+[예문을 USB로 보내 볼 때](../guide/start.md#첫-대화-받기)는 이 설정을 건너뛴다. 여기서는 한 사람의 학습 기록을 보관할 Firebase 프로젝트, Windows PC, 서명한 Android 앱을 연결한다.
 
 ## 개인 계정으로 전환하기
 
@@ -16,7 +16,7 @@
 
 로컬에서 운영용 앱을 빌드할 때는 저장소 루트에서 `.\android\configure-firebase.ps1 -OwnerUid '확인한 UID'`를 실행한 후 등록한 키로 서명한다. 앱은 로그인한 계정과 등록한 소유자가 일치할 때만 동기화한다.
 
-[릴리스 설정](../android/app/src/main/res/values/sync.xml)에 사용하는 값은 다음과 같다.
+[릴리스 설정](../../android/app/src/main/res/values/sync.xml)에 사용하는 값은 다음과 같다.
 
 | 리소스 | 값 |
 |---|---|
@@ -27,11 +27,11 @@
 | `study_web_client_id` | 웹 애플리케이션 OAuth 클라이언트 ID |
 | `study_owner_uid` | 소유자 Firebase Auth UID |
 
-운영 앱은 소유자 인증 후 [동기화 신호](#새-실습-동기화-신호)를 구독한다. WorkManager는 약 한 시간마다 누락된 변경을 복구하며 실패하면 재시도 간격을 늘린다. [PC 저장 확인](../contracts/README.md#수신-확인과-재전송)이 도착할 때까지 이벤트를 Room 전송 대기열에 보관한다.
+운영 앱은 소유자 인증 후 [동기화 신호](#새-실습-동기화-신호)를 구독한다. WorkManager는 약 한 시간마다 누락된 변경을 복구하며 실패하면 재시도 간격을 늘린다. [PC 저장 확인](../../contracts/README.md#수신-확인과-재전송)이 도착할 때까지 이벤트를 Room 전송 대기열에 보관한다.
 
 ## 운영 PC 연결
 
-[Firebase Authentication에서 확인한 UID](#운영-연결을-준비할-때)를 사용하는 운영 전용 [규칙](../firebase/firestore.rules) 사본을 준비한다. 데모 규칙의 `study-owner`는 로컬 테스트용으로 유지한다. 운영 규칙은 개인 계정만 허용하고, 규칙을 거치지 않는 서버 SDK는 전용 서비스 계정의 IAM 권한을 제한한다.
+[Firebase Authentication에서 확인한 UID](#운영-연결을-준비할-때)를 사용하는 운영 전용 [규칙](../../firebase/firestore.rules) 사본을 준비한다. 데모 규칙의 `study-owner`는 로컬 테스트용으로 유지한다. 운영 규칙은 개인 계정만 허용하고, 규칙을 거치지 않는 서버 SDK는 전용 서비스 계정의 IAM 권한을 제한한다.
 
 개인 Windows PC에서는 [서비스 계정 대리 인증](https://cloud.google.com/docs/authentication/use-service-account-impersonation)으로 단기 토큰을 받는다. Firebase CLI 로그인, 앱 로그인, GitHub 배포 계정은 각각 별도로 관리한다.
 
@@ -50,13 +50,13 @@ if ($LASTEXITCODE) { throw 'Google 로그인 실패' }
 
 ## 새 실습 동기화 신호
 
-운영 프로젝트의 Firebase Cloud Messaging API를 켠다. 프로젝트에 [`cloudmessaging.messages.create`](https://cloud.google.com/iam/docs/roles-permissions/firebasecloudmessaging)만 포함한 맞춤 역할을 만들고 PC 전용 서비스 계정에 부여한다. 권한은 프로젝트에 적용된다. PC는 공개 `sync` 주제에 `{"sync":"1"}`만 전송한다. 실습 본문과 사용자 식별자는 포함하지 않는다.
+운영 프로젝트의 Firebase Cloud Messaging API를 켠다. 프로젝트에 [`cloudmessaging.messages.create`](https://cloud.google.com/iam/docs/roles-permissions/firebasecloudmessaging)만 포함한 맞춤 역할을 만들고 PC 전용 서비스 계정에 부여한다. 권한은 프로젝트 전체에 적용된다. PC는 공개 `sync` 주제에 `{"sync":"1"}`만 전송한다. 실습 본문과 사용자 식별자는 포함하지 않는다.
 
 [Windows 자동 실행](backend.md#windows-자동-실행)의 `Install`에 `-Fcm`을 지정한다. 수동으로 Go 명령을 실행할 때는 해당 PowerShell 세션에 `$env:GOOGLE_APPLICATION_CREDENTIALS = "$env:LOCALAPPDATA\LanguageStudy\gcloud\application_default_credentials.json"`과 `$env:STUDY_FCM = '1'`을 설정한다. 데모 프로젝트와 에뮬레이터에서는 발송할 수 없다.
 
 PC는 Firestore에 새 실습을 하나 이상 만든 전송 작업당 신호를 한 번 보낸다. Android 앱은 소유자와 동기화 대상을 확인한 뒤 주제를 구독한다. 신호를 받으면 화면 알림 없이 WorkManager에 동기화를 요청한다. 신호 전송이 실패해도 실습은 유지되고 앱 실행과 주기 동기화로 받을 수 있다.
 
-**실제 발송을 확인할 때만** `backend`에서 `.\windows\Study.ps1 SendHint`를 실행한다. 새 실습을 만들거나 재전송하지 않고 구독자에게 신호 한 건을 보낸다. [FCM 응답의 메시지 ID](https://firebase.google.com/docs/cloud-messaging/send-topic-messages)는 발송 접수를 확인한다. 실습 수신 여부는 Firestore의 해당 문서에서 `acked`로 별도 확인한다. 이미 수신한 실습에서는 이 값이 바뀌지 않는다.
+**실제 발송을 확인할 때만** `backend`에서 `.\windows\Study.ps1 SendHint`를 실행한다. 새 실습을 만들거나 재전송하지 않고 구독자에게 신호 한 건을 보낸다. [FCM 응답의 메시지 ID](https://firebase.google.com/docs/cloud-messaging/send-topic-messages)가 있으면 FCM이 요청을 받았다는 뜻이다. 휴대폰이 실습을 받았는지는 Firestore에서 해당 문서의 `acked` 값을 확인한다. 이미 수신한 실습에서는 이 값이 바뀌지 않는다.
 
 ## 배포용 인증 정보
 
@@ -66,7 +66,7 @@ Google 인증은 [Workload Identity Federation](https://docs.cloud.google.com/ia
 
 ## 개인 기기에 배포하기
 
-GitHub에서 Release를 발행하면 초대한 테스터에게 앱이 전달된다. [배포 작업](../.github/workflows/distribute.yml)은 테스트와 lint, Release 빌드 후 APK를 서명한다. 패키지와 버전, Firebase Android OAuth에 등록된 서명 지문을 대조한 뒤 지정한 테스터 한 명에게만 전달한다. 공개 릴리스에 APK를 첨부하지 않는다. 일반 푸시나 PR 머지만으로는 배포되지 않는다.
+GitHub에서 Release를 발행하면 초대한 테스터에게 앱이 전달된다. [배포 작업](../../.github/workflows/distribute.yml)은 테스트와 lint, Release 빌드 후 APK를 서명한다. 패키지와 버전, Firebase Android OAuth에 등록된 서명 지문을 대조한 뒤 지정한 테스터 한 명에게만 전달한다. 공개 릴리스에 APK를 첨부하지 않는다. 일반 푸시나 PR 머지만으로는 배포되지 않는다.
 
 1. Firebase Console의 **Authentication → 사용자**에서 소유자 계정을 확인한다. GitHub 환경의 `STUDY_OWNER_UID`와 [운영 규칙 및 PC 서비스](#운영-pc-연결)에 같은 UID를 지정한다. 소유자가 지정되지 않은 빌드는 배포하지 않는다.
 2. 현재 `main` 커밋에 `v0.1.0` 같은 새 태그를 만들고 릴리스를 발행한다. 초대받은 Google 계정으로 Firebase App Distribution에서 설치한다. 업데이트에는 같은 서명 키를 유지한다.

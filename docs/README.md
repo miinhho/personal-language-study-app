@@ -1,23 +1,32 @@
-# 개인 언어 공부 앱 사용 안내
+# 문서 안내
 
-## 앱을 처음 쓴다면
+## 앱 사용
 
-[앱 실행하기](start.md)에서 화면을 미리 보거나 기기에 첫 대화를 받아 보세요. 대화를 들으면서 [단어나 구절을 골라 저장](screens.md#원문에서-담기)하고, 나중에 [단어장에서 복습](screens.md#복습)할 수 있습니다.
+- [설치하고 첫 대화 받기](guide/start.md)
+- [내 대사를 가리고 연습하기](guide/study.md) · [표현 저장](guide/study.md#단어와-구절을-따로-담기) · [복습](guide/study.md#얼마나-잘-떠올렸는지-평가하기)
 
-## 내 기기에서 계속 공부하려면
+## 개인 계정과 학습 기록 관리
 
-| 하고 싶은 일 | 읽을 곳 |
+| 하고 싶은 일 | 안내 |
 |---|---|
-| 내 계정으로 앱과 PC 연결하기 | [개인 계정으로 전환하기](deployment.md) · [앱 배포](deployment.md#개인-기기에-배포하기) |
-| PC에서 대화 준비하기 | [사전 만들기](dictionary.md) · [파일 가져오기](backend.md#실습-파일-가져오기) · [매일 생성하기](backend.md#codex로-매일-실습-생성) |
-| 로그인할 때 PC 서비스 시작하기 | [Windows 자동 실행](backend.md#windows-자동-실행) |
-| 새 대화가 오지 않는 이유 찾기 | [오늘 생성할 편수](DOMAIN.md#하루-실습-수량) · [PC 상태 확인](backend.md#빌드와-db-확인) · [전송과 재시도](firebase.md#전달-기록과-복구) |
-| 휴대폰 교체하기 | [이전 기기 동기화와 새 기기 복원](sync.md#기기를-바꿀-때) |
-| PC를 바꾸거나 DB를 잃어버렸을 때 | [백업과 복구](recovery.md) · [생성 재개](backend.md#복원-후-생성-재개) |
+| 내 계정으로 계속 공부하기 | [Firebase 연결과 앱 배포](operations/deployment.md) · [Windows 로그인 시 자동 실행](operations/backend.md#windows-자동-실행) |
+| 대화 준비하기 | [파일로 가져오기](operations/backend.md#실습-파일-가져오기) · [Codex로 생성하기](operations/backend.md#codex로-매일-실습-생성) |
+| 새 대화가 오지 않을 때 | [PC에 남은 실습 확인](operations/backend.md#빌드와-db-확인) · [생성 설정 다시 보내기](operations/sync.md#새-실습-설정-다시-보내기) |
+| 휴대폰 교체하기 | [이전 휴대폰에서 동기화하고 새 기기에서 복원하기](operations/sync.md#기기를-바꿀-때) |
+| PC를 교체하거나 DB를 잃어버렸을 때 | [백업과 복원](operations/recovery.md) · [자동 생성 재개](operations/backend.md#복원-후-생성-재개) |
 
-## 앱을 수정할 때
+## 제품과 화면 설계
 
-- [제품 원칙](project-brief.md)과 [학습 규칙](DOMAIN.md)에서 실습 추천, 수집 기록, 복습 일정이 어떤 동작에 따라 달라지는지 확인하세요.
-- [화면 동작](screens.md)과 [디자인](DESIGN.md)은 대화 재생, 표현 선택, 화면 전환과 표시 방법을 다룹니다.
-- [시스템 구조](ARCHITECTURE.md)에서 각 데이터를 보관하는 곳을 찾고, [전송 계약과 예시](../contracts/README.md)에서 Android와 PC가 주고받는 값을 확인하세요.
-- [변경별 테스트](verification.md)에서 필요한 검사만 고르세요. [실습 생성과 심사 평가](generation-tests.md), [사전 검색 평가](dictionary.md#실제-자료로-평가하기), [벡터 검색 속도 비교](vector-search.md), [장면 유사도 비교](scene-similarity.md)는 각각 별도로 실행합니다.
+- [학습 목표](product/project-brief.md) · [실습 추천과 복습 규칙](product/DOMAIN.md)
+- [화면별 동작](product/screens.md) · [디자인 규칙](product/DESIGN.md) · [화면 시안](product/wireframes/preview.html)
+
+## 개발과 테스트
+
+- [데이터 저장 위치와 처리 과정](development/ARCHITECTURE.md) · [전송 계약과 예시](../contracts/README.md)
+- [변경한 기능에 맞는 테스트](development/verification.md) · [로컬 Firebase 연결](development/firebase.md)
+- [실습 생성과 심사 결과 확인](development/generation-tests.md)
+
+## 사전과 검색
+
+- [사전 만들기와 갱신](dictionary/build.md) · [영어 활용형](../pipeline/ENGLISH.md) · [일본어 활용형](../pipeline/JAPANESE.md)
+- [검색 속도와 정확도 비교](dictionary/vector-search.md) · [두 장면의 유사도 비교](dictionary/scene-similarity.md)
