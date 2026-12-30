@@ -33,15 +33,15 @@ import io.github.miinhho.study.sync.SyncState
 @Composable
 fun EnglishAnalyticsPreview() {
     StudyTheme("en") {
-        Column(Modifier.padding(horizontal = 21.dp)) { AnalyticsOption(false, false, {}) {} }
+        Column(Modifier.padding(horizontal = 21.dp)) { AnalyticsOption(false, false) {} }
     }
 }
 
-@Preview(widthDp = 320, heightDp = 420, fontScale = 1.3f)
+@Preview(widthDp = 320, heightDp = 280, fontScale = 1.3f)
 @Composable
 fun JapaneseAnalyticsPreview() {
     StudyTheme("ja", dark = true) {
-        Column(Modifier.padding(horizontal = 21.dp)) { AnalyticsOption(true, true, {}) {} }
+        Column(Modifier.padding(horizontal = 21.dp)) { AnalyticsOption(true, false) {} }
     }
 }
 

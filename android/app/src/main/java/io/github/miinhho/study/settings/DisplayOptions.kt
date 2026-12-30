@@ -69,15 +69,11 @@ internal fun PlaybackOptions(lang: String, config: Settings, change: (Settings.(
 }
 
 @Composable
-internal fun AnalyticsOption(enabled: Boolean, replay: Boolean, onReplay: (Boolean) -> Unit, onChange: (Boolean) -> Unit) {
+internal fun AnalyticsOption(enabled: Boolean, saving: Boolean, onChange: (Boolean) -> Unit) {
     var details by rememberSaveable { mutableStateOf(false) }
     Section("사용 경험 개선")
-    Option("사용 분석 허용", enabled, onChange)
+    Option("사용 분석 허용", enabled, interactive = !saving, change = onChange)
     AnalysisNote("화면 이동, 재생, 복습 기록을 PostHog로 보내요.")
-    if (enabled) {
-        Option("화면 녹화 허용", replay, onReplay)
-        AnalysisNote("앱을 쓸 때마다 화면과 터치를 녹화해요. 대화와 검색어도 보여요.")
-    }
     TextButton(onClick = { details = !details }) {
         Text(if (details) "접기" else "자세히 보기")
     }
@@ -85,8 +81,7 @@ internal fun AnalyticsOption(enabled: Boolean, replay: Boolean, onReplay: (Boole
         AnalysisNote(
             "미국 PostHog 서버에 임의의 설치 ID, 앱 버전, 학습 언어와 동작 결과를 보내요. " +
                 "분석 이벤트는 기본 12개월 보관돼요.\n\n" +
-                "녹화를 켜면 뜻과 단어장 이름 등 화면에 보이는 내용도 전송돼요. 소리와 기기 로그는 제외해요.\n\n" +
-                "녹화를 끄면 전송 대기 중인 녹화를 지워요. 사용 분석을 끄면 녹화도 꺼지고 전송 대기 기록을 모두 지워요. 이미 보낸 기록은 남아요.",
+                "사용 분석을 끄면 전송 대기 기록을 지워요. 이미 보낸 기록은 남아요.",
         )
     }
 }
@@ -101,9 +96,9 @@ private fun AnalysisNote(text: String) {
 }
 
 @Composable
-private fun Option(label: String, checked: Boolean, change: (Boolean) -> Unit) {
+private fun Option(label: String, checked: Boolean, interactive: Boolean = true, change: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = change).heightIn(min = 56.dp),
+        Modifier.fillMaxWidth().toggleable(checked, enabled = interactive, role = Role.Switch, onValueChange = change).heightIn(min = 56.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, Modifier.weight(1f))
