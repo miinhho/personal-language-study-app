@@ -57,9 +57,9 @@ class ReviewQueueTest {
             repository.grade(id, 1)
             val again = requireNotNull(queries.wordById("ja", id).first())
             val due = requireNotNull(again.memory).due
-            assertEquals(card.copy(word = again, ahead = true), session.current())
+            assertEquals(card.copy(word = again), session.current())
             for (folder in folders) {
-                assertEquals(card.copy(word = again, ahead = true), review(folder.id, due - 1).current())
+                assertEquals(card.copy(word = again), review(folder.id, due - 1).current())
                 assertEquals(card.copy(word = again), review(folder.id, due).current())
             }
             repository.grade(id, 3, again.memory)

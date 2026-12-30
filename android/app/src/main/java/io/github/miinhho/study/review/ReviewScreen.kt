@@ -67,12 +67,7 @@ internal fun ReviewCard(
             ReviewPhase.RELEARNING -> "재학습"
             else -> "복습"
         }
-        TopBar(title, back) {
-            Text(
-                "남은 ${total - completed}개", Modifier.padding(end = 12.dp),
-                fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.primary,
-            )
-        }
+        TopBar(title, back)
         Column(
             Modifier.fillMaxSize().padding(horizontal = 22.dp).padding(top = 12.dp, bottom = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -88,14 +83,6 @@ internal fun ReviewCard(
             val answer = card.answer
             ReviewPrompt(card, reveal, open, speech, Modifier.weight(1f))
             if (answer == null) {
-                if (card.ahead) {
-                    Text(
-                        "예정 시각보다 조금 일찍 복습해요.",
-                        Modifier.padding(bottom = 12.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                    )
-                }
                 ReviewButton("정답 보기", reveal)
             } else {
                 Grades(answer.intervals, grade)

@@ -123,7 +123,7 @@ private fun PreviewReview(lang: String, revealed: Boolean, memory: Memory? = nul
     } else null
     StudyTheme(lang) {
         ReviewCard(
-            ReviewUiState.Card(word, 1, if (memory == null) 4 else 2, line.rubyFor(usage), answer, ahead = memory != null),
+            ReviewUiState.Card(word, 1, if (memory == null) 4 else 2, line.rubyFor(usage), answer),
             back = {}, reveal = {}, open = { _, _ -> }, grade = {},
         )
     }

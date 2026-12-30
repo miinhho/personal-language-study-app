@@ -21,6 +21,7 @@
 | 화면 간 공유 | [ForegroundReads](../../android/app/src/main/java/io/github/miinhho/study/data/ForegroundReads.kt)는 앱이 보이는 동안 현재 언어의 목록과 설정 집계 결과를 공유한다. 화면을 옮겨도 원본 테이블이 그대로라면 다시 읽지 않는다. 언어 변경이나 앱의 백그라운드 전환으로 공유가 끝난다. |
 | 학습 작업 | 기능별 ViewModel이 필요한 [Room 조회](../../android/app/src/main/java/io/github/miinhho/study/data/StudyQueries.kt)를 조합한다. 현재 표현과 평가 시각, 정답 공개 여부, 세션 완료 수는 SavedStateHandle로 복원한다. |
 | 화면 표시 | Navigation 3의 각 항목이 ViewModel을 보관한다. 화면을 떠나 전환이 끝나면 UI의 Flow 수집도 멈춘다. 두 홈 탭은 마지막 표시 값을 보관하고 다시 보일 때 구독을 재개한다. |
+| 재생 진행 | Room에 마지막 재생 위치와 끝까지 들은 문장 목록을 저장한다. 기기를 옮기면 마지막 위치만 복원된다. |
 | 일시적 조작 | 목록 위치와 검색어는 화면에서 복원한다. 표현을 선택하는 동안에만 해당 단어를 조회하고 정답을 펼쳤을 때만 복습 예문을 조회한다. |
 | 저장 | [StudyWrites](../../android/app/src/main/java/io/github/miinhho/study/StudyWrites.kt)는 Activity의 ViewModel 범위에서 실행한다. 다른 화면으로 이동해도 이미 시작한 저장은 계속된다. 프로세스 종료 뒤에는 Room에 커밋된 기록과 전송 대기 항목이 복구 기준이다. |
 

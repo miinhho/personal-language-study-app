@@ -197,15 +197,17 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
         record(event.copy(practiceId = practiceId, progress = progress))
     }
 
-    suspend fun position(practiceId: String, line: Int, offset: Int) = db.withTransaction {
+    suspend fun position(practiceId: String, line: Int, offset: Int, finished: Set<Int>? = null) = db.withTransaction {
         val practice = practice(practiceId)
         require(line in practice.lines.indices && offset in 0..practice.lines[line].text.length)
         require(practice.lines[line].text.getOrNull(offset)?.isLowSurrogate() != true)
         val old = dao.progress(practiceId) ?: Progress(practiceId)
-        if (old.line == line && old.offset == offset) return@withTransaction
-        val progress = old.copy(line = line, offset = offset)
+        val progress = old.copy(line = line, offset = offset, finishedLines = finished ?: old.finishedLines)
+        if (old == progress) return@withTransaction
         dao.save(ProgressRow(progress))
-        record(event(practice.lang, "position").copy(practiceId = practiceId, progress = progress))
+        if (old.line != line || old.offset != offset) {
+            record(event(practice.lang, "position").copy(practiceId = practiceId, progress = progress))
+        }
     }
 
     suspend fun log(practiceId: String, kind: String, line: Int, source: Source? = null) = db.withTransaction {

@@ -22,7 +22,7 @@ internal fun rememberDialoguePlayer(
     practice: Practice,
     initialLine: Int?,
     progress: Progress?,
-    position: (Int, Int) -> Unit,
+    position: (Int, Int, Set<Int>) -> Unit,
     log: (String, Int, Source?) -> Unit,
     snackbar: SnackbarHostState,
 ): DialoguePlayer {
@@ -30,12 +30,13 @@ internal fun rememberDialoguePlayer(
     val scope = rememberCoroutineScope()
     val savePosition by rememberUpdatedState(position)
     val record by rememberUpdatedState(log)
-    fun createPlayer(line: Int, offset: Int) = DialoguePlayer(
+    fun createPlayer(line: Int, offset: Int, finished: Set<Int> = progress?.finishedLines.orEmpty()) = DialoguePlayer(
         practice.lines,
         line,
         offset,
         AndroidSpeech(context, practice.lang),
-        position = { index, start -> savePosition(index, start) },
+        finished = finished,
+        position = { index, start, finished -> savePosition(index, start, finished) },
         heard = { index, repeat -> record(if (repeat) "repeat" else "play", index, null) },
         unavailable = {
             scope.launch {
@@ -47,8 +48,8 @@ internal fun rememberDialoguePlayer(
     val player = rememberSaveable(
         practice.id, initialLine,
         saver = Saver<DialoguePlayer, IntArray>(
-            save = { it.state.value.run { intArrayOf(line, offset) } },
-            restore = { createPlayer(it[0], it[1]) },
+            save = { it.state.value.run { intArrayOf(line, offset, *finished.toIntArray()) } },
+            restore = { createPlayer(it[0], it[1], it.drop(2).toSet()) },
         ),
     ) {
         if (initialLine != null) createPlayer(initialLine, 0)

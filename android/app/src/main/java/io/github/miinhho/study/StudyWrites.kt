@@ -55,7 +55,9 @@ internal class StudyWrites(
         attempt { repository.setCompleted(id, completed) }
     }.await()
     fun bookmark(id: String) = submit { repository.bookmark(id) }
-    fun position(id: String, line: Int, offset: Int) = submit { repository.position(id, line, offset) }
+    fun position(id: String, line: Int, offset: Int, finished: Set<Int>? = null) = submit {
+        repository.position(id, line, offset, finished)
+    }
     fun log(id: String, kind: String, line: Int, source: Source?) = submit {
         repository.log(id, kind, line, source)
     }

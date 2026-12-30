@@ -43,7 +43,7 @@ internal fun EntryProviderScope<NavKey>.practiceEntries(
                 ChatScreen(
                     state, id, route.line, { nav.leave(route) }, { writes.bookmark(id) },
                     { completed -> nav.setCompleted(route, completed) },
-                    { line, offset -> writes.position(id, line, offset) },
+                    { line, offset, finished -> writes.position(id, line, offset, finished) },
                     { kind, line, source -> writes.log(id, kind, line, source) },
                     writes::collect, showWord, pickFolder,
                     { updated -> model.change(lang) { copy(speed = updated.speed) } }, { nav.go(Preferences()) }, vm::observeWord,

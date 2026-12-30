@@ -304,6 +304,20 @@ class StudyRepositoryTest {
     }
 
     @Test
+    fun heardLinesSurviveReopeningWithoutChangingTheSyncPayload() = runBlocking {
+        repository.receive(practice)
+        repository.open(practice.id)
+        repository.position(practice.id, 1, practice.lines.last().text.length, setOf(1))
+        repository.log(practice.id, "play", 0)
+        repository.bookmark(practice.id)
+        repository.open(practice.id)
+        assertEquals(setOf(1), progress().finishedLines)
+        assertTrue(repository.pending().all { it.progress?.finishedLines.orEmpty().isEmpty() })
+        repository.position(practice.id, 0, 0, emptySet())
+        assertTrue(progress().finishedLines.isEmpty())
+    }
+
+    @Test
     fun explicitCompletionIsIdempotentAndIndependentOfReadPositionAndBookmarks() = runBlocking {
         repository.receive(practice)
         repository.bookmark(practice.id)

@@ -47,6 +47,10 @@ data class Progress(
     val offset: Int = 0,
     val savedAt: Long? = null,
     val completedAt: Long? = null,
+    // Per-device listening progress. The sync contract carries only the cursor.
+    @kotlinx.serialization.Transient
+    @androidx.room.ColumnInfo(defaultValue = "'[]'")
+    val finishedLines: Set<Int> = emptySet(),
 )
 
 @Serializable

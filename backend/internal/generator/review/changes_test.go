@@ -61,3 +61,27 @@ func TestRepairBadQuoteDoesNotEraseOtherCards(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestDeduplicationMustKeepAnAnswer(t *testing.T) {
+	d := lesson.Draft{Lines: []lesson.Line{{Text: "荷物を預けます。",
+		Uses:   []lesson.Use{{Surface: "預けます", Start: new(3), Lemma: "預ける", Meaning: "맡깁니다"}},
+		Chunks: []lesson.Chunk{{Surface: "預けます", Meaning: "맡길게요"}}}}}
+	edit := func(fields string) (Verdict, error) {
+		return Resolve(t.Context(), nil, "ja", d, `{"decision":"correct","reason":"중복 정리","changes":{"lines":[{"line":1,"cards":[{"surface":"預けます",`+fields+`}]}]}}`)
+	}
+	if _, err := edit(`"remove":true`); err == nil || !strings.Contains(err.Error(), "multiple cards") {
+		t.Fatal(err)
+	}
+	const moved = `{"decision":"correct","reason":"수정","changes":{"lines":[{"line":1,"text":"今、荷物を預けます。","translation":"지금 짐을 맡깁니다.","annotated":"[今|いま]、[荷物|にもつ]を[預|あず]けます。","cards":[{"surface":"預けます","remove":true}]}]}}`
+	if _, err := Resolve(t.Context(), nil, "ja", d, moved); err == nil || !strings.Contains(err.Error(), "multiple cards") {
+		t.Fatal(err)
+	}
+	v, err := edit(`"meaning":"맡깁니다","chunk":true`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := v.Draft.Lines[0]
+	if len(line.Uses) != 0 || len(line.Chunks) != 1 || line.Chunks[0].Meaning != "맡깁니다" {
+		t.Fatal(line)
+	}
+}

@@ -6,7 +6,6 @@ import (
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/lesson"
 	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
-	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
 // Input is the read-only snapshot available to one daily editor. It does
@@ -46,21 +45,9 @@ func (in Input) Check(ctx context.Context, lex *sql.DB, raw string) ([]WordHint,
 	if err != nil {
 		return nil, err
 	}
-	// The prompt covers the original text. A rewrite can introduce new
-	// words even inside a phrase, with no prior evidence for this occurrence.
-	var hints []WordHint
-	for i, line := range p.Lines {
-		if line.Text == in.Draft.Lines[i].Text {
-			continue
-		}
-		gaps, err := missingWords(ctx, lex, in.Lang, []wire.Line{line})
-		if err != nil {
-			return nil, err
-		}
-		for _, gap := range gaps {
-			gap.Line = i + 1
-			hints = append(hints, gap)
-		}
+	// A card-only edit can uncover words even when the text is unchanged.
+	if v.Decision != Correct {
+		return nil, nil
 	}
-	return hints, nil
+	return missingWords(ctx, lex, in.Lang, p.Lines)
 }

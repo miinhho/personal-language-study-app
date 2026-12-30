@@ -47,7 +47,7 @@ internal fun ChatScreen(
     back: () -> Unit,
     bookmark: () -> Unit,
     setCompleted: suspend (Boolean) -> Unit,
-    position: (Int, Int) -> Unit,
+    position: (Int, Int, Set<Int>) -> Unit,
     log: (String, Int, Source?) -> Unit,
     collect: suspend (Source) -> String,
     word: (String) -> Unit,
