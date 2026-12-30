@@ -2,6 +2,7 @@ package io.github.miinhho.study
 
 import io.github.miinhho.study.data.StudyRepository
 import io.github.miinhho.study.model.GenerationSettings
+import io.github.miinhho.study.model.Memory
 import io.github.miinhho.study.model.Source
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -64,7 +65,11 @@ internal class StudyWrites(
     }
     fun deleteFolder(id: String) = submit { repository.deleteFolder(id) }
     fun toggleMembership(folderId: String, wordId: String) = submit { repository.toggle(folderId, wordId) }
-    fun grade(wordId: String, rating: Int) = submit { repository.grade(wordId, rating) }
+    fun grade(memory: Memory, rating: Int) = submit {
+        if (repository.grade(memory.wordId, rating, memory) == StudyRepository.GradeResult.NOT_DUE) {
+            notices.emit("복습 시간이 아직 안 됐어요. 기기 시각을 확인해 주세요.")
+        }
+    }
 
     // Leaving chat cancels the wait for the word ID, not the submitted Room transaction.
     suspend fun collect(source: Source): String = scope.async {

@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.room.Room
 import io.github.miinhho.study.model.Event
 import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.ReviewPhase
 import io.github.miinhho.study.model.Source
 import java.io.File
 import kotlinx.coroutines.flow.first
@@ -82,6 +83,7 @@ class RestoreTest {
             assertEquals(phone.queries.practices("en").first().toSet(), repo.queries.practices("en").first().toSet())
             assertEquals(phone.queries.progress("en").first(), repo.queries.progress("en").first())
             assertEquals(phone.queries.words("en").first(), repo.queries.words("en").first())
+            assertEquals(ReviewPhase.LEARNING_2, repo.queries.reviewSchedule("en").first().single().phase)
             assertEquals(phone.queries.folders("en").first(), repo.queries.folders("en").first())
             assertEquals(phone.queries.generationSettings().first(), repo.queries.generationSettings().first())
             assertEquals(phone.queries.events("en").first(), repo.queries.events("en").first())
@@ -138,6 +140,27 @@ class RestoreTest {
         assertTrue(repo.restoreEligible.first())
         repo.applyRestore(id, sequenceOf(lesson(practice), event(first), event(delayed), event(next)))
         assertEquals(complete.progress, repo.queries.progressForPractice("en", practice.id).first())
+    }
+
+    @Test fun invalidStepRollsBackAndLegacyFailureRestoresWithoutRerunningTheScheduler() = runBlocking {
+        val ja = Json.decodeFromString<Practice>(File("../../contracts/practice-ja.json").readText())
+        val collect = Json.decodeFromString<Event>(File("../../contracts/collect-ja.json").readText())
+        val grade = Json.decodeFromString<Event>(File("../../contracts/grade-ja.json").readText())
+        val memory = requireNotNull(grade.memory)
+        assertTrue(repo.requestRestore())
+        val id = requireNotNull(repo.restoreRequest()).id
+        fun records(phase: ReviewPhase?) =
+            sequenceOf(lesson(ja), event(collect), event(grade.copy(memory = memory.copy(phase = phase))))
+        val error = runCatching { repo.applyRestore(id, records(ReviewPhase.REVIEW)) }.exceptionOrNull()
+        assertTrue(error is IllegalArgumentException)
+        assertTrue(repo.queries.words("ja").first().isEmpty())
+        repo.applyRestore(id, records(null))
+        restart()
+        val restored = repo.queries.reviewSchedule("ja").first().single()
+        assertEquals(ReviewPhase.RELEARNING, restored.phase)
+        assertEquals(memory.copy(phase = null), db.study().memory(restored.id))
+        assertEquals(memory.due, restored.reviewAt)
+        assertTrue(repo.pending().isEmpty())
     }
 
     @Test fun conflictingWordIdsCannotSilentlyReplaceAnotherInstallationsReviewState() = runBlocking {

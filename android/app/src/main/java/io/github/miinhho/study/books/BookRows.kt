@@ -36,7 +36,7 @@ internal fun ReviewClock(due: Int, start: () -> Unit) {
     Button(
         onClick = start,
         modifier = Modifier.sizeIn(minWidth = 50.dp, minHeight = 44.dp).semantics {
-            contentDescription = if (due == 0) "복습 완료" else "복습 ${due}개"
+            contentDescription = if (due == 0) "지금 복습할 표현 없음" else "복습 ${due}개"
         },
         shape = RoundedCornerShape(15.dp),
         colors = ButtonDefaults.buttonColors(

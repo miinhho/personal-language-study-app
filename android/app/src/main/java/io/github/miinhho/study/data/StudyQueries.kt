@@ -5,9 +5,12 @@ import io.github.miinhho.study.model.Folder
 import io.github.miinhho.study.model.GenerationSettings
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Progress
+import io.github.miinhho.study.model.ReviewPhase
+import io.github.miinhho.study.model.ReviewScheduler
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Word
 import io.github.miinhho.study.model.reviewAt
+import io.github.miinhho.study.model.reviewPhase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -15,7 +18,16 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
 
-internal data class WordSummary(val id: String, val day: String, val reviewAt: Long)
+internal data class WordSummary(
+    val id: String,
+    val day: String,
+    val reviewAt: Long,
+    val phase: ReviewPhase = ReviewPhase.NEW,
+    val lastReview: Long? = null,
+) {
+    fun canStudy(now: Long): Boolean =
+        (lastReview == null || lastReview <= now) && ReviewScheduler.canStudy(phase, reviewAt, now)
+}
 
 /** Reuse bounded, cross-screen reads. ID-specific details remain cold. */
 internal class StudyQueries(
@@ -75,15 +87,20 @@ internal class StudyQueries(
 
     private val summaries = byLanguage("words", "memories") { dao.wordSummaries(it).summaries() }
 
-    // A review fixes the initial count from its first emission. Do not replay a
-    // UI snapshot while a just-committed grade is still notifying observers.
-    fun reviewSchedule(lang: String) = dao.wordSummaries(lang).summaries()
+    // Start each session from Room even while a grade is invalidating the shared list.
+    fun reviewSchedule(lang: String, folderId: String? = null) =
+        (if (folderId == null) dao.wordSummaries(lang) else dao.memberSchedules(lang, folderId)).summaries()
 
     fun wordSummaries(lang: String, folderId: String? = null): Flow<List<WordSummary>> =
-        if (folderId == null) summaries.getValue(lang) else dao.memberSchedules(lang, folderId).summaries()
+        if (folderId == null) summaries.getValue(lang) else reviewSchedule(lang, folderId)
 
     private fun Flow<List<WordSchedule>>.summaries() = distinctUntilChanged().map { rows ->
-        rows.map { row -> WordSummary(row.id, row.day, reviewAt(row.collectedAt, row.due)) }
+        rows.map { row ->
+            WordSummary(
+                row.id, row.day, reviewAt(row.collectedAt, row.due),
+                reviewPhase(row.phase, row.lastReview, row.rating ?: 0), row.lastReview,
+            )
+        }
     }.flowOn(Dispatchers.Default)
 
     fun word(lang: String, source: Source): Flow<Word?> = with(source.usage) {

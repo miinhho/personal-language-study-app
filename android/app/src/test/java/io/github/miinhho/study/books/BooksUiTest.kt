@@ -41,14 +41,17 @@ import io.github.miinhho.study.data.SearchLine
 import io.github.miinhho.study.data.FolderRow
 import io.github.miinhho.study.data.FolderSummary
 import io.github.miinhho.study.data.MembershipRow
+import io.github.miinhho.study.data.MemoryRow
 import io.github.miinhho.study.data.StudyDatabase
 import io.github.miinhho.study.data.StudyRepository
 import io.github.miinhho.study.data.WordRow
 import io.github.miinhho.study.model.Event
 import io.github.miinhho.study.model.Folder
 import io.github.miinhho.study.model.Line
+import io.github.miinhho.study.model.Memory
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Progress
+import io.github.miinhho.study.model.ReviewPhase
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
@@ -143,13 +146,25 @@ class BooksUiTest {
                 }
             }
             awaitResult(word.lemma)
-            awaitBadge("복습 완료")
+            awaitBadge("지금 복습할 표현 없음")
             now.value = word.collectedAt
+            awaitBadge("복습 1개")
+            val scheduled = Memory(
+                word.id, stability = 1.0, difficulty = 5.0, lastReview = now.value,
+                due = now.value + 86_400_000L, rating = 3, phase = ReviewPhase.REVIEW,
+            )
+            runBlocking { dao.save(MemoryRow(scheduled)) }
+            awaitBadge("지금 복습할 표현 없음")
+            now.value = scheduled.due - 600_000L
+            val missed = scheduled.copy(
+                lastReview = now.value, rating = 1, phase = ReviewPhase.RELEARNING,
+            )
+            runBlocking { dao.save(MemoryRow(missed)) }
             awaitBadge("복습 1개")
             ui.onNodeWithContentDescription("복습 1개").performClick()
             ui.runOnIdle { assertEquals(folder.id, reviewed) }
             runBlocking { dao.remove(folder.id, word.id) }
-            awaitBadge("복습 완료")
+            awaitBadge("지금 복습할 표현 없음")
             awaitResult("아직 저장한 표현이 없어요.")
             ui.onNodeWithText(word.lemma).assertDoesNotExist()
         } finally {

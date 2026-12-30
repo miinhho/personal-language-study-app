@@ -140,6 +140,8 @@ val prepareKanji = tasks.register<PrepareKanji>("prepareKanji") {
 androidComponents.onVariants { it.sources.assets?.addGeneratedSourceDirectory(prepareKanji, PrepareKanji::assets) }
 
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
+// Both variants export the same Room snapshot. Don't read a half-written new version.
+tasks.matching { it.name == "kspReleaseKotlin" }.configureEach { mustRunAfter("kspDebugKotlin") }
 
 // Resolve through Gradle once, before any test class starts. Keep the 200 MB
 // runtime out of the app classpath and use the cached jar in place.

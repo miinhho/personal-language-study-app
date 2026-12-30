@@ -22,23 +22,27 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.miinhho.study.chat.Speech
+import io.github.miinhho.study.model.Memory
+import io.github.miinhho.study.model.ReviewPhase
+import io.github.miinhho.study.model.currentPhase
 import io.github.miinhho.study.ui.TopBar
 
 @Composable
 internal fun ReviewScreen(
     state: ReviewUiState,
-    reveal: (String) -> Unit,
+    reveal: (Memory) -> Unit,
     back: () -> Unit,
     books: () -> Unit,
     open: (String, Int) -> Unit,
-    grade: (String, Int) -> Unit,
+    grade: (Memory, Int) -> Unit,
 ) {
     when (state) {
         is ReviewUiState.Complete -> ReviewComplete(state.completed, state.reduceMotion, books)
         is ReviewUiState.Card -> {
             val speech = rememberReviewSpeech(state.word.lang)
-            key(state.word.id) {
-                ReviewCard(state, back, { reveal(state.word.id) }, open, { grade(state.word.id, it) }, speech)
+            val memory = state.word.memory ?: Memory(state.word.id)
+            key(memory.wordId, memory.lastReview) {
+                ReviewCard(state, back, { reveal(memory) }, open, { grade(memory, it) }, speech)
             }
         }
     }
@@ -57,9 +61,15 @@ internal fun ReviewCard(
     val total = card.total
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().background(colors.background)) {
-        TopBar("복습", back) {
+        val title = when (card.word.memory?.currentPhase) {
+            ReviewPhase.LEARNING_1 -> "학습 1단계"
+            ReviewPhase.LEARNING_2 -> "학습 2단계"
+            ReviewPhase.RELEARNING -> "재학습"
+            else -> "복습"
+        }
+        TopBar(title, back) {
             Text(
-                "${completed + 1} / $total", Modifier.padding(end = 12.dp),
+                "남은 ${total - completed}개", Modifier.padding(end = 12.dp),
                 fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.primary,
             )
         }
@@ -78,6 +88,14 @@ internal fun ReviewCard(
             val answer = card.answer
             ReviewPrompt(card, reveal, open, speech, Modifier.weight(1f))
             if (answer == null) {
+                if (card.ahead) {
+                    Text(
+                        "예정 시각보다 조금 일찍 복습해요.",
+                        Modifier.padding(bottom = 12.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
                 ReviewButton("정답 보기", reveal)
             } else {
                 Grades(answer.intervals, grade)

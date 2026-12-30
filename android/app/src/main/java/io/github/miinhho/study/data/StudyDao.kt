@@ -11,6 +11,7 @@ import androidx.room.Upsert
 import io.github.miinhho.study.model.Folder
 import io.github.miinhho.study.model.Memory
 import io.github.miinhho.study.model.Progress
+import io.github.miinhho.study.model.ReviewPhase
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
@@ -67,7 +68,15 @@ internal data class FolderWithWords(
     fun model() = Folder(folder.id, folder.name, words.toSet())
 }
 
-internal data class WordSchedule(val id: String, val day: String, val collectedAt: Long, val due: Long?)
+internal data class WordSchedule(
+    val id: String,
+    val day: String,
+    val collectedAt: Long,
+    val due: Long?,
+    val phase: ReviewPhase?,
+    val lastReview: Long?,
+    val rating: Int?,
+)
 
 // Sources have no implicit relation order. Preserve the first collected occurrence
 // for full lists and both detail lookups, even when a newer practice sorts earlier.
@@ -189,7 +198,7 @@ internal interface StudyDao {
 
     @Query(
         """
-        SELECT w.id, w.day, w.collectedAt, m.due
+        SELECT w.id, w.day, w.collectedAt, m.due, m.phase, m.lastReview, m.rating
         FROM words w LEFT JOIN memories m ON w.id = m.wordId AND m.direction = 'recognition'
         WHERE w.lang = :lang
         """,
@@ -206,7 +215,7 @@ internal interface StudyDao {
     fun memberLabels(lang: String, folderId: String): Flow<List<WordLabel>>
 
     @Query("""
-        SELECT w.id, w.day, w.collectedAt, m.due FROM memberships f
+        SELECT w.id, w.day, w.collectedAt, m.due, m.phase, m.lastReview, m.rating FROM memberships f
         JOIN words w ON w.id = f.wordId
         LEFT JOIN memories m ON w.id = m.wordId AND m.direction = 'recognition'
         WHERE f.folderId = :folderId AND w.lang = :lang

@@ -28,7 +28,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], application = Application::class)
 class ReviewQueueTest {
     @Test
-    fun sharedWordAppearsOnceAndOneCommittedGradeUpdatesBothFolders() = runBlocking {
+    fun sharedWordRemainsInBothFoldersUntilLearningFinishes() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), StudyDatabase::class.java).build()
         val foreground = Job()
         try {
@@ -43,11 +43,11 @@ class ReviewQueueTest {
             val folders = queries.folders("ja").first()
             assertEquals(2, folders.size)
             val word = requireNotNull(queries.wordById("ja", id).first())
-            fun review(folder: String?, cutoff: Long) = ReviewViewModel(
-                "ja", queries, flowOf(cutoff), flowOf(Settings()), folder, SavedStateHandle(mapOf("cutoff" to cutoff)),
+            fun review(folder: String?, now: Long? = null) = ReviewViewModel(
+                "ja", queries, kotlinx.coroutines.flow.flow { emit(now ?: System.currentTimeMillis()) }, flowOf(Settings()), folder, SavedStateHandle(),
             )
             suspend fun ReviewViewModel.current() = withTimeout(10_000) { state.first() }
-            val session = review(null, word.collectedAt)
+            val session = review(null)
             val card = ReviewUiState.Card(word, 0, 1, listOf(Ruby(0, 1, "ま"), Ruby(2, 3, "あ")))
             assertEquals(card, session.current())
             assertEquals(ReviewUiState.Complete(0, false), review("missing", word.collectedAt).current())
@@ -55,14 +55,19 @@ class ReviewQueueTest {
 
             assertEquals(word.collectedAt, queries.wordSummaries("ja").first().single().reviewAt)
             repository.grade(id, 1)
-            assertEquals(ReviewUiState.Complete(0, false), review(null, word.collectedAt).current())
             val again = requireNotNull(queries.wordById("ja", id).first())
             val due = requireNotNull(again.memory).due
-            assertEquals(ReviewUiState.Complete(1, false), session.current())
+            assertEquals(card.copy(word = again, ahead = true), session.current())
             for (folder in folders) {
-                assertEquals(ReviewUiState.Complete(0, false), review(folder.id, due - 1).current())
+                assertEquals(card.copy(word = again, ahead = true), review(folder.id, due - 1).current())
                 assertEquals(card.copy(word = again), review(folder.id, due).current())
             }
+            repository.grade(id, 3, again.memory)
+            val learning = (session.current() as ReviewUiState.Card).word
+            assertEquals(ReviewPhase.LEARNING_2, learning.memory?.phase)
+            repository.grade(id, 3, learning.memory)
+            assertEquals(ReviewUiState.Complete(1, false), session.current())
+            for (folder in folders) assertEquals(ReviewUiState.Complete(0, false), review(folder.id).current())
         } finally {
             foreground.cancelAndJoin()
             db.close()

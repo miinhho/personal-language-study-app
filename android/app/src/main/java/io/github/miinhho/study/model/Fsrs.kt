@@ -2,7 +2,6 @@ package io.github.miinhho.study.model
 
 import kotlin.math.exp
 import kotlin.math.pow
-import kotlin.math.round
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -16,6 +15,7 @@ data class Memory(
     val rating: Int = 0,
     val algorithm: String = Fsrs.ALGORITHM,
     val parameters: String = Fsrs.PARAMETERS,
+    val phase: ReviewPhase? = null,
 )
 
 /**
@@ -39,7 +39,10 @@ object Fsrs {
     )
     private val factor = 0.9.pow(-1.0 / w[20]) - 1
 
-    fun grade(memory: Memory, rating: Int, now: Long): Memory {
+    internal data class State(val stability: Double, val difficulty: Double)
+
+    // Every rating updates memory, even when the next interval is a learning step.
+    internal fun next(memory: Memory, rating: Int, now: Long): State {
         require(rating in AGAIN..EASY)
         val stability: Double
         val difficulty: Double
@@ -55,18 +58,7 @@ object Fsrs {
             difficulty = w[7] * initialDifficulty(EASY) + (1 - w[7]) * damped
         }
 
-        // At 90% retention the next interval equals stability. Use a single
-        // ten-minute relearning step on failure, including the first attempt.
-        val interval = if (rating == AGAIN) 600_000L else round(stability).toLong().coerceIn(1, 36_500) * DAY
-        return memory.copy(
-            stability = stability,
-            difficulty = difficulty.coerceIn(1.0, 10.0),
-            lastReview = now,
-            due = Math.addExact(now, interval),
-            rating = rating,
-            algorithm = ALGORITHM,
-            parameters = PARAMETERS,
-        )
+        return State(stability, difficulty.coerceIn(1.0, 10.0))
     }
 
     private fun initialDifficulty(rating: Int) = w[4] - exp(w[5] * (rating - 1)) + 1

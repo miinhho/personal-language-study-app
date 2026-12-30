@@ -5,7 +5,7 @@ import androidx.room.Room
 import androidx.room.withTransaction
 import io.github.miinhho.study.books.BookHistory
 import io.github.miinhho.study.model.Event
-import io.github.miinhho.study.model.Fsrs
+import io.github.miinhho.study.model.ReviewScheduler
 import io.github.miinhho.study.model.Memory
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Progress
@@ -79,7 +79,7 @@ class HistoryLoadTest {
                 if (index / 2 + delay >= days) break
                 val reviewTime = at + delay * 86_400_000L + 60_000L
                 if (memory.due > reviewTime) continue
-                memory = Fsrs.grade(memory, rating, reviewTime)
+                memory = ReviewScheduler.grade(memory, rating, reviewTime)
                 append(
                     Event(
                         "grade-$id-$delay", "en", "grade", reviewTime, day.plusDays(delay.toLong()).toString(),
