@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.Source
@@ -31,6 +32,7 @@ internal sealed interface ChatAction {
     data object Play : ChatAction
     data object Pause : ChatAction
     data object Save : ChatAction
+    data object PickFolder : ChatAction
     data class Seek(val line: Int) : ChatAction
     data class PlayLine(val line: Int) : ChatAction
     data class Loop(val line: Int) : ChatAction
@@ -63,6 +65,7 @@ internal fun ChatScreen(
         return
     }
     val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
     val snackbar = remember(practiceId) { SnackbarHostState() }
     val player = rememberDialoguePlayer(practice, initialLine, state.progress, position, log, snackbar)
     val playback = player.state.collectAsStateWithLifecycle()
@@ -128,11 +131,12 @@ internal fun ChatScreen(
                 player.repeatLine(action.line, speed)
             }
             is ChatAction.Select -> {
+                if (action.source != null) focus.clearFocus()
                 player.pause()
                 snackbar.currentSnackbarData?.dismiss()
                 if (selection?.source != action.source) selection = action.source?.let(::ExpressionSelection)
             }
-            ChatAction.Save -> if (!saving && target != null) renderedSelection.let { request ->
+            ChatAction.Save, ChatAction.PickFolder -> if (!saving && target != null) renderedSelection.let { request ->
                 // A selection change can arrive before the old sheet's button is recomposed.
                 if (selection !== request || target.action == CollectionAction.Checking) return@let
                 if (target.action == CollectionAction.Retry) {
@@ -140,11 +144,17 @@ internal fun ChatScreen(
                     return@let
                 }
                 val source = request.source
+                snackbar.currentSnackbarData?.dismiss()
                 request.lookup(log)
                 saving = true
                 scope.launch(start = CoroutineStart.UNDISPATCHED) {
                     val id = try {
-                        if (target.action == CollectionAction.Open) requireNotNull(target.id) else collect(source)
+                        // Choosing folders for a known expression must not silently add a new example.
+                        when {
+                            target.id == null -> collect(source)
+                            target.action == CollectionAction.AddExample && action == ChatAction.Save -> collect(source)
+                            else -> target.id
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
@@ -155,10 +165,12 @@ internal fun ChatScreen(
                     saving = false
                     if (selection !== request) return@launch
                     selection = null
-                    if (target.id != null) {
+                    if (action == ChatAction.PickFolder) {
+                        picker(id)
+                    } else if (target.id != null) {
                         word(id)
                     } else if (
-                        snackbar.showSnackbar("저장됨", "단어장에 추가", duration = SnackbarDuration.Short) ==
+                        snackbar.showSnackbar("전체 표현에 저장됨", "단어장 선택", duration = SnackbarDuration.Short) ==
                         SnackbarResult.ActionPerformed
                     ) {
                         player.pause()

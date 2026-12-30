@@ -17,6 +17,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,7 +45,12 @@ internal fun DialogueList(
     val colors = MaterialTheme.colorScheme
     val list = rememberLazyListState()
     val focus = selected?.line ?: playback.line
-    LaunchedEffect(focus, selected != null, playback.playing) {
+    val previousLine = remember(practice.id) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(playback.line, selected?.line, playback.playing) {
+        val moved = previousLine.value != playback.line
+        previousLine.value = playback.line
+        // Closing a sheet or pausing for a native selection must not scroll back to the speaker.
+        if (!moved && selected == null && !playback.playing) return@LaunchedEffect
         withFrameNanos { }
         if (list.isScrollInProgress) return@LaunchedEffect
         val info = list.layoutInfo
