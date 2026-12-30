@@ -30,7 +30,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -52,11 +51,11 @@ internal class SyncWakeups {
     }
 }
 
-// Observe committed events and request a successor if work remains pending.
-internal suspend fun observeSyncChanges(repository: StudyRepository, schedule: suspend () -> Unit) {
-    repository.eventChanges().collectLatest {
-        delay(500)
-        if (repository.pending(limit = 1, onlyNew = true).isNotEmpty()) schedule()
+// Anchor the delay to the first dirty commit. A stream of playback updates
+// must not cancel and restart the timer. Room also signals pending work at startup.
+internal suspend fun observeSyncChanges(repository: StudyRepository, schedule: suspend (Boolean) -> Unit) {
+    repository.eventChanges().collect {
+        if (repository.batches.dirty()) schedule(repository.batches.urgent())
     }
 }
 
@@ -96,7 +95,7 @@ internal class SyncStatus(private val reporter: Diagnostics = diagnostics) {
 
     suspend fun finish(repository: StudyRepository, onlyNew: Boolean) {
         val activity = when {
-            repository.pending(limit = 1).isNotEmpty() -> SyncPhase.WAITING_FOR_PC
+            repository.batches.outstanding() -> SyncPhase.WAITING_FOR_PC
             onlyNew -> SyncPhase.SENT
             else -> SyncPhase.SYNCED
         }
@@ -107,6 +106,7 @@ internal class SyncStatus(private val reporter: Diagnostics = diagnostics) {
 object Sync {
     private const val NOW = "sync-now"
     private const val OUTBOX = "sync-outbox"
+    private const val URGENT = "sync-urgent"
     private val state = SyncStatus()
     internal val status = state.state
     private var session: FirebaseSession? = null
@@ -138,7 +138,7 @@ object Sync {
         // already running. A successor keeps that race from losing a wake-up.
         outboxObserver = scope.launch {
             try {
-                observeSyncChanges(context.repository.get()) { scheduleChanges(context) }
+                observeSyncChanges(context.repository.get()) { urgent -> scheduleChanges(context, urgent) }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -219,20 +219,25 @@ object Sync {
 
     internal fun scheduleRestore(context: Context) = schedule(context, ExistingWorkPolicy.REPLACE)
 
-    private fun request(onlyNew: Boolean = false, poll: Boolean = false) = OneTimeWorkRequestBuilder<SyncWorker>()
+    private fun request(onlyNew: Boolean = false, poll: Boolean = false, defer: Boolean = false) =
+        OneTimeWorkRequestBuilder<SyncWorker>()
             .setInputData(workDataOf(SyncWorker.ONLY_NEW to onlyNew, SyncWorker.RESTORE_POLL to poll))
+            .apply { if (defer) setInitialDelay(5, TimeUnit.MINUTES) }
             .apply { if (poll) setInitialDelay(30, TimeUnit.SECONDS) }
             .setConstraints(constraints)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .build()
 
-    private suspend fun scheduleChanges(context: Context) {
+    private suspend fun scheduleChanges(context: Context, urgent: Boolean) {
         if (readySession() == null) return
+        // A completion or generation setting can pass a queued timer without
+        // cancelling a worker already posting another immutable batch.
+        val name = if (urgent) URGENT else OUTBOX
         while (true) {
             try {
                 withContext(Dispatchers.IO) {
                     val manager = WorkManager.getInstance(context)
-                    val waiting = WorkQuery.Builder.fromUniqueWorkNames(listOf(OUTBOX))
+                    val waiting = WorkQuery.Builder.fromUniqueWorkNames(listOf(name))
                         .addStates(listOf(WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED))
                         .build()
                     wakeups.request(
@@ -241,7 +246,7 @@ object Sync {
                         },
                         enqueue = {
                             state.queued()
-                            manager.enqueueUniqueWork(OUTBOX, ExistingWorkPolicy.APPEND_OR_REPLACE, request(onlyNew = true))
+                            manager.enqueueUniqueWork(name, ExistingWorkPolicy.APPEND_OR_REPLACE, request(onlyNew = true, defer = !urgent))
                                 .result.get()
                         },
                     )
@@ -259,6 +264,11 @@ object Sync {
         val current = readySession() ?: return true
         try {
             val repository = app.repository.get()
+            // Manual sync, FCM or an urgent worker may already have flushed the timer.
+            if (onlyNew && !repository.batches.dirty()) {
+                if (status.value.phase == SyncPhase.QUEUED) state.finish(repository, onlyNew = true)
+                return true
+            }
             val restoring = !onlyNew && repository.restoreRequest()?.status in
                 setOf("requested", "cancelled", "applied", "appliedEmpty")
             if (poll && !restoring) return true
@@ -300,6 +310,9 @@ object Sync {
         } catch (error: CancellationException) {
             state.show(SyncPhase.QUEUED)
             throw error
+        } catch (_: PCRecoveryPending) {
+            state.show(SyncPhase.WAITING_FOR_PC)
+            true
         } catch (_: SyncTargetMismatch) {
             state.show(SyncPhase.WRONG_TARGET)
             true

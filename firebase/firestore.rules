@@ -27,21 +27,165 @@ service cloud.firestore {
         && request.resource.data.acked == false;
     }
 
+    // The PC advertises support. The phone may only switch forward.
+    match /users/{uid}/transport/current {
+      allow get: if owner(uid);
+      allow update: if owner(uid)
+        && resource.data.version is int && resource.data.version == 2
+        && request.resource.data.version is int
+        && resource.data.active == false && request.resource.data.active == true
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active']);
+    }
+
+    function validDigest(data) {
+      return data.version is int && data.version == 2
+        && data.digest is string && data.digest.matches('[a-f0-9]{64}');
+    }
+
+    function receipt(data) {
+      return data.keys().hasOnly(['version', 'digest', 'acked', 'ackedAt'])
+        && validDigest(data) && data.acked == true && data.ackedAt is timestamp;
+    }
+
+    function batchId(id) {
+      return id.matches('[a-f0-9]{32}-[1-9][0-9]{0,18}');
+    }
+
+    // Both ends commit the whole set of parts with its manifest or receipt.
+    // A recovery inbox is scoped by its challenge ID instead of a normal box.
+    function partAfter(uid, box, id, index) {
+      return box in ['uplinkV2', 'downlinkV2']
+        ? existsAfter(/databases/$(database)/documents/users/$(uid)/$(box)/$(id)/parts/$(index))
+        : existsAfter(/databases/$(database)/documents/users/$(uid)/pcRecovery/$(box)/batches/$(id)/parts/$(index));
+    }
+
+    function allParts(uid, box, id, n, present) {
+      return n is int && n >= 1 && n <= 8
+        && partAfter(uid, box, id, '0') == present
+        && (n < 2 || partAfter(uid, box, id, '1') == present)
+        && (n < 3 || partAfter(uid, box, id, '2') == present)
+        && (n < 4 || partAfter(uid, box, id, '3') == present)
+        && (n < 5 || partAfter(uid, box, id, '4') == present)
+        && (n < 6 || partAfter(uid, box, id, '5') == present)
+        && (n < 7 || partAfter(uid, box, id, '6') == present)
+        && (n < 8 || partAfter(uid, box, id, '7') == present);
+    }
+
+    function pending(uid, box, id, data) {
+      return validDigest(data) && data.acked == false
+        && ('count' in data
+          ? !('payload' in data) && allParts(uid, box, id, data.count, box != 'downlinkV2')
+          : data.payload is string && data.payload.size() > 0);
+    }
+
+    function uplink(uid, box, id) {
+      return request.resource.data.keys().hasOnly(['version', 'acked', 'digest', 'payload', 'count'])
+        && pending(uid, box, id, request.resource.data);
+    }
+
+    function indexedPart(manifest, index) {
+      return index.matches('[0-7]') && manifest.acked == false
+        && manifest.count is int && int(index) < manifest.count;
+    }
+
+    function uploadPart(parent, index) {
+      return request.resource.data.keys().hasOnly(['data'])
+        && request.resource.data.data is bytes
+        && request.resource.data.data.size() > 0 && request.resource.data.data.size() <= 262144
+        && indexedPart(getAfter(parent).data, index);
+    }
+
+    match /users/{uid}/uplinkV2/{id} {
+      allow get: if owner(uid);
+      allow list: if owner(uid) && resource.data.acked == true;
+      allow create: if owner(uid) && batchId(id) && uplink(uid, 'uplinkV2', id);
+      allow delete: if owner(uid) && receipt(resource.data);
+
+      match /parts/{index} {
+        allow get: if owner(uid)
+          && indexedPart(get(/databases/$(database)/documents/users/$(uid)/uplinkV2/$(id)).data, index);
+        allow create: if owner(uid) && batchId(id)
+          && uploadPart(/databases/$(database)/documents/users/$(uid)/uplinkV2/$(id), index);
+      }
+    }
+
+    match /users/{uid}/downlinkV2/{id} {
+      allow get: if owner(uid);
+      allow list: if owner(uid) && resource.data.acked == false;
+      allow update: if owner(uid) && id.matches('[a-f0-9]{32}')
+        && resource.data.keys().hasOnly(['version', 'acked', 'digest', 'practiceId', 'practiceVersion', 'payload', 'count'])
+        && resource.data.practiceId.matches('[A-Za-z0-9_-]{1,128}')
+        && resource.data.practiceVersion is int && resource.data.practiceVersion in [1, 2]
+        && receipt(request.resource.data) && request.resource.data.ackedAt == request.time
+        && request.resource.data.digest == resource.data.digest
+        && pending(uid, 'downlinkV2', id, resource.data);
+
+      match /parts/{index} {
+        allow get: if owner(uid)
+          && indexedPart(get(/databases/$(database)/documents/users/$(uid)/downlinkV2/$(id)).data, index);
+        allow delete: if owner(uid) && index.matches('[0-7]')
+          && receipt(getAfter(/databases/$(database)/documents/users/$(uid)/downlinkV2/$(id)).data);
+      }
+    }
+
+    match /users/{uid}/transport/recovery {
+      allow get: if owner(uid);
+      allow update: if owner(uid)
+        && resource.data.status == 'requested' && request.resource.data.status == 'ready'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'stream', 'last', 'baseline'])
+        && request.resource.data.baseline is string && request.resource.data.baseline.matches('[a-f0-9]{64}')
+        && request.resource.data.stream.matches('[a-f0-9]{32}')
+        && (request.resource.data.stream == resource.data.stream
+          || (resource.data.stream == '' && resource.data.through == 0 && resource.data.digest == ''))
+        && request.resource.data.last is int && request.resource.data.last >= 0
+        && request.resource.data.last >= resource.data.through;
+    }
+
+    match /users/{uid}/pcRecovery/{challenge}/batches/{id} {
+      function requestedBatch() {
+        let recovery = get(/databases/$(database)/documents/users/$(uid)/transport/recovery).data;
+        let parts = id.split('-');
+        return recovery.status == 'ready' && recovery.id == challenge
+          && recovery.stream == parts[0]
+          && int(parts[1]) > recovery.through && int(parts[1]) <= recovery.last;
+      }
+
+      allow get: if owner(uid) && batchId(id) && requestedBatch();
+      allow create: if owner(uid) && batchId(id) && requestedBatch()
+        && uplink(uid, challenge, id);
+
+      match /parts/{index} {
+        allow get: if owner(uid) && batchId(id) && requestedBatch()
+          && indexedPart(get(/databases/$(database)/documents/users/$(uid)/pcRecovery/$(challenge)/batches/$(id)).data, index);
+        allow create: if owner(uid) && batchId(id)
+          && uploadPart(/databases/$(database)/documents/users/$(uid)/pcRecovery/$(challenge)/batches/$(id), index);
+      }
+    }
+
     match /users/{uid}/restores/{id} {
       function requester() {
         return owner(uid) && id.matches('[a-f0-9]{32}');
       }
 
+      function freshRequest() {
+        return request.resource.data.keys().hasOnly(['version', 'status', 'requestedAt'])
+          && request.resource.data.version is int && request.resource.data.version in [1, 2]
+          && request.resource.data.status == 'requested'
+          && request.resource.data.requestedAt == request.time;
+      }
+
       allow get: if requester();
-      allow create: if requester()
-        && request.resource.data.keys().hasOnly(['version', 'status', 'requestedAt'])
-        && request.resource.data.version is int && request.resource.data.version == 1
-        && request.resource.data.status == 'requested'
-        && request.resource.data.requestedAt == request.time;
+      allow create: if requester() && freshRequest();
+
+      // A blocked legacy request can negotiate v2, but never replace a ready snapshot.
+      allow update: if requester() && freshRequest() && request.resource.data.version == 2
+        && resource.data.version is int && resource.data.version == 1
+        && resource.data.status == 'requested' && resource.data.issue == 'incomplete';
 
       // Only the PC may publish a snapshot. Its manifest stays immutable on the phone.
       allow update: if requester()
-        && request.resource.data.version is int && request.resource.data.version == 1
+        && resource.data.version is int && resource.data.version in [1, 2]
+        && request.resource.data.version is int
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
         && ((resource.data.status == 'requested' && request.resource.data.status == 'cancelled')
           || (resource.data.status == 'ready' && request.resource.data.count is int

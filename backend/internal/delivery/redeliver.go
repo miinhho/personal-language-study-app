@@ -32,7 +32,9 @@ func NextUnreadAcknowledged(ctx context.Context, db *sql.DB, after string) (*Ack
 
 // RequeueAcknowledged only clears the exact observed ACK while the practice is
 // still unread. Normal delivery must confirm the remote ACK again.
-func RequeueAcknowledged(ctx context.Context, db *sql.DB, p AcknowledgedPractice) (bool, error) {
+func RequeueAcknowledged(ctx context.Context, db interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, p AcknowledgedPractice) (bool, error) {
 	result, err := db.ExecContext(ctx, `UPDATE outbox SET acked_at=NULL,attempts=0,next_attempt=0
 		WHERE id=? AND payload=? AND acked_at=? AND EXISTS(SELECT 1 FROM practices p
 		WHERE p.id=outbox.id AND `+learner.UnopenedPredicate+`)`, p.ID, p.Payload, p.AckedAt)

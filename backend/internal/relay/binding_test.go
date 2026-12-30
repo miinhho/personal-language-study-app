@@ -80,6 +80,11 @@ func TestRestoredDatabaseKeepsRelayTarget(t *testing.T) {
 	copyDB, err := database.Open(ctx, restored)
 	check(t, err)
 	defer copyDB.Close()
+	var pending bool
+	check(t, copyDB.QueryRow("SELECT EXISTS(SELECT 1 FROM pc_restore_guard)").Scan(&pending))
+	if !pending {
+		t.Fatal("a bound backup before the first batch must check for newer transfers")
+	}
 	if err := bindTarget(ctx, copyDB, "demo-other", "owner"); !errors.Is(err, errTargetMismatch) {
 		t.Fatal("restore lost original target", err)
 	}

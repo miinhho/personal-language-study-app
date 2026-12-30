@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"cloud.google.com/go/firestore"
@@ -34,6 +35,7 @@ func (r relay) redeliverUnread(ctx context.Context) (RedeliveryResult, error) {
 	var result RedeliveryResult
 	var after string
 	var failures []error
+	active := sync.OnceValues(func() (bool, error) { return r.downlinkActive(ctx) })
 	for {
 		p, err := delivery.NextUnreadAcknowledged(ctx, r.db, after)
 		if err != nil {
@@ -46,6 +48,28 @@ func (r relay) redeliverUnread(ctx context.Context) (RedeliveryResult, error) {
 		expected, err := practiceEnvelope(p.ID, p.Payload)
 		if err != nil {
 			failures = append(failures, fmt.Errorf("%s: %w", p.ID, err))
+			continue
+		}
+		enabled, err := active()
+		if err != nil {
+			return result, errors.Join(append(failures, err)...)
+		}
+		if enabled {
+			id, err := r.requeueDownlink(ctx, *p)
+			if err != nil {
+				failures = append(failures, fmt.Errorf("%s: requeue: %w", p.ID, err))
+				continue
+			}
+			result.Requeued++
+			call, cancel := context.WithTimeout(ctx, 15*time.Second)
+			_, err = r.publishDownlink(call, id, p.ID, expected, true)
+			cancel()
+			if err != nil {
+				// Normal delivery retries using the committed attempt ID.
+				failures = append(failures, fmt.Errorf("%s: %w", p.ID, err))
+			} else {
+				result.Restored++
+			}
 			continue
 		}
 		call, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -76,6 +100,31 @@ func (r relay) redeliverUnread(ctx context.Context) (RedeliveryResult, error) {
 			result.AlreadyPending++
 		}
 	}
+}
+
+// A previous receipt can still be in Firestore after a crash. Rotate the ID
+// in the same transaction as the unread check and leave stale ACKs to expiry.
+func (r relay) requeueDownlink(ctx context.Context, p delivery.AcknowledgedPractice) (string, error) {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	changed, err := delivery.RequeueAcknowledged(ctx, tx, p)
+	if err != nil {
+		return "", err
+	}
+	if !changed {
+		return "", errors.New("local ACK or unread state changed")
+	}
+	if _, err = tx.ExecContext(ctx, "DELETE FROM downlink_v2 WHERE practice=?", p.ID); err != nil {
+		return "", err
+	}
+	id, err := reserveDownlink(ctx, tx, p.ID, p.Payload)
+	if err != nil {
+		return "", err
+	}
+	return id, tx.Commit()
 }
 
 // releaseForRedelivery never overwrites a different payload or an invalid

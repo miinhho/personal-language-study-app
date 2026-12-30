@@ -15,6 +15,8 @@ import io.github.miinhho.study.model.ReviewPhase
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.expressions
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
@@ -206,7 +208,16 @@ class FirebaseEmulatorTest {
                 assertEquals(before.progress(lang).first(), after.progress(lang).first())
                 assertEquals(before.words(lang).first().toSet(), after.words(lang).first().toSet())
                 assertEquals(before.folders(lang).first(), after.folders(lang).first())
-                assertEquals(before.events(lang).first(), after.events(lang).first())
+                // A compact stream has its own dense sequence. Compare every field used
+                // by the learner, including original event IDs and local calendar days.
+                fun Event.content() = copy(stream = null, sequence = null)
+                val old = before.events(lang).first()
+                val restored = after.events(lang).first()
+                if (original.batches.active()) {
+                    assertEquals(old.map { it.content() }, restored.map { it.content() })
+                } else {
+                    assertEquals(old, restored)
+                }
             }
             assertEquals(before.generationSettings().first(), after.generationSettings().first())
             assertFalse(device.requestRestore())
@@ -216,15 +227,184 @@ class FirebaseEmulatorTest {
             assertEquals(ReviewPhase.LEARNING_2, learning.phase)
             device.grade(word.id, 3, learning)
             assertEquals(ReviewPhase.REVIEW, after.wordById("ja", word.id).first()?.memory?.phase)
-            assertEquals(1L, device.pending().single().sequence)
+            if (device.batches.active()) {
+                assertTrue(device.batches.outstanding())
+            } else {
+                assertEquals(1L, device.pending().single().sequence)
+            }
             device.changeGeneration("en") { copy(daily = 2) }
             assertTrue(exchange(device, relay))
             pc("-sync")
-            assertFalse(device.pending().isEmpty())
+            assertTrue(device.batches.outstanding())
             assertTrue(exchange(device, relay))
-            assertTrue(device.pending().isEmpty())
+            assertFalse(device.batches.outstanding())
         } finally {
             fresh.close()
+        }
+    }
+
+    // Stand in for the PC daemon's capability advertisement. This uses only the
+    // loopback emulator's admin endpoint. All handset traffic uses the Android SDK.
+    private fun advertiseBatches(enabled: Boolean) {
+        val port = System.getenv("STUDY_E2E_ADMIN_PORT")?.toInt() ?: 8080
+        check(port == 8080 || port == 8081)
+        val base = "http://127.0.0.1:$port/v1/projects/demo-study/databases/(default)/documents/users/study-owner/transport"
+        val url = URL(base + if (enabled) "?documentId=current" else "/current")
+        val connection = url.openConnection() as HttpURLConnection
+        try {
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 5000
+            connection.readTimeout = 5000
+            connection.setRequestProperty("Authorization", "Bearer owner")
+            connection.requestMethod = if (enabled) "POST" else "DELETE"
+            if (enabled) {
+                val body = """{"fields":{"version":{"integerValue":"2"},"active":{"booleanValue":false}}}"""
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.outputStream.use { it.write(body.encodeToByteArray()) }
+            }
+            check(connection.responseCode in 200..299) { "Emulator capability failed: ${connection.responseCode}" }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    @Test
+    fun batchRoundTripWithAndroidSdk() = runBlocking {
+        if (bulk || live) return@runBlocking
+        check(BuildConfig.DEBUG)
+        val context = RuntimeEnvironment.getApplication()
+        val session = requireNotNull(FirebaseSession.create(context))
+        val db = Room.inMemoryDatabaseBuilder(context, StudyDatabase::class.java).build()
+        val local = StudyRepository(db)
+        val lines = inputs()
+        fun importPractice(index: Int): Practice {
+            val input = temp.newFile("roundtrip-$index.json")
+            input.writeText(lines[index])
+            pc("-import", input.absolutePath)
+            pc("-sync")
+            return Json.decodeFromString<Practice>(lines[index])
+        }
+        try {
+            withTimeout(180_000L) {
+                val relay = session.relay(local)
+                val english = importPractice(0)
+                assertTrue(exchange(local, relay))
+                assertFalse(local.batches.active())
+                local.open(english.id)
+                val word = local.collect(Source(english.id, 0, english.lines.first().uses.first()))
+                assertTrue(exchange(local, relay))
+                pc("-sync")
+                assertTrue(exchange(local, relay))
+                assertTrue(local.pending().isEmpty())
+
+                // Mark just the exchange for external RPC measurement. Setup and
+                // independent verification reads are outside the measured window.
+                suspend fun measure(kind: String) {
+                    val compact = local.batches.active()
+                    val label = (if (compact) "v2-" else "legacy-") + kind
+                    val initial = local.eventChanges().first()
+                    repeat(100) { i ->
+                        if (kind == "play") {
+                            local.log(english.id, "play", i % 2)
+                        } else {
+                            val memory = requireNotNull(local.queries.wordById("en", word).first()).memory
+                            assertEquals(StudyRepository.GradeResult.SAVED, local.grade(word, 1, memory))
+                        }
+                    }
+                    assertEquals(100L, local.eventChanges().first() - initial)
+                    val previous = local.batches.latest()
+                    println("RELAY_METRIC $label START ${System.currentTimeMillis()}")
+                    assertTrue(publishPending(local, relay, onlyNew = true))
+                    pc("-sync")
+                    assertTrue(exchange(local, relay))
+                    println("RELAY_METRIC $label END ${System.currentTimeMillis()}")
+                    assertFalse(local.batches.outstanding())
+                    if (compact) {
+                        assertEquals(previous + 1, local.batches.latest())
+                        val batch = requireNotNull(local.batches.get(previous + 1))
+                        assertFalse(read("uplinkV2/${batch.id}").exists())
+                    }
+                }
+                measure("play")
+                measure("grade")
+
+                // Switch protocols while an old-format delivery is awaiting ACK.
+                local.bookmark(english.id)
+                assertTrue(publishPending(local, relay, onlyNew = true))
+                val old = local.pending().single()
+                advertiseBatches(true)
+                assertTrue(exchange(local, relay))
+                assertFalse(local.batches.active())
+                assertEquals(old, local.pending().single())
+                pc("-sync")
+                assertTrue(exchange(local, relay))
+                assertTrue(local.batches.active())
+                assertTrue(local.pending().isEmpty())
+
+                val japanese = importPractice(2)
+                val pending = FirebaseFirestore.getInstance().collection("users/study-owner/downlinkV2")
+                    .whereEqualTo("acked", false).get(FirestoreSource.SERVER).await().documents.single()
+                assertEquals(japanese.id, pending.getString("practiceId"))
+                assertTrue(exchange(local, relay))
+                assertEquals(japanese, local.queries.practice("ja", japanese.id).first())
+                val receipt = read("downlinkV2/${pending.id}")
+                assertEquals(true, receipt.getBoolean("acked"))
+                assertEquals(pending.getString("digest"), receipt.getString("digest"))
+                assertFalse(receipt.contains("payload"))
+                pc("-sync")
+                assertFalse(read("downlinkV2/${pending.id}").exists())
+
+                val beforeFirst = temp.root.resolve("no-batches.sqlite")
+                pc("-backup", beforeFirst.absolutePath)
+                measure("play")
+                val backup = temp.root.resolve("old-pc.sqlite")
+                pc("-backup", backup.absolutePath)
+                measure("grade")
+                assertEquals(200, local.queries.events("en").first().count { it.kind == "grade" })
+                local.open(japanese.id)
+                val source = selections(listOf(japanese)).first()
+                val collected = local.collect(source)
+                local.grade(collected, 3)
+                local.createFolder("ja", "練習", collected)
+                local.position(japanese.id, 0, japanese.lines.first().text.length)
+                local.setCompleted(japanese.id, true)
+                local.setCompleted(japanese.id, false)
+                assertTrue(exchange(local, relay))
+                pc("-sync")
+                assertTrue(exchange(local, relay))
+                assertFalse(local.batches.outstanding())
+
+                // The backup predates two acknowledged batches. Neither is left
+                // in the ordinary inbox. Restore both from this installation.
+                liveDatabase = temp.root.resolve("early-pc.sqlite")
+                pc("-restore", beforeFirst.absolutePath)
+                val blocked = runCatching { pc("-sync") }.exceptionOrNull()
+                assertTrue(blocked?.message.orEmpty().contains("PC recovery pending"))
+                assertTrue(pc("-recover-batches").contains("waiting"))
+                assertTrue(runCatching { exchange(local, relay) }.exceptionOrNull() is PCRecoveryPending)
+                assertTrue(pc("-recover-batches").contains("complete"))
+                pc("-sync")
+
+                liveDatabase = temp.root.resolve("restored-pc.sqlite")
+                pc("-restore", backup.absolutePath)
+                assertTrue(pc("-recover-batches").contains("waiting"))
+                val pendingRecovery = runCatching { exchange(local, relay) }.exceptionOrNull()
+                assertTrue("Expected PC recovery to suspend sync, got $pendingRecovery", pendingRecovery is PCRecoveryPending)
+                assertTrue(pc("-recover-batches").contains("complete"))
+                local.changeGeneration("en") { copy(daily = 1) }
+                assertTrue(exchange(local, relay))
+                pc("-sync")
+                assertTrue(exchange(local, relay))
+                assertFalse(local.batches.outstanding())
+                assertPcState(mapOf("en" to 0, "ja" to 0), mapOf("en" to GenerationSettings(1, 21)))
+                restoreOnFreshInstall(session, local)
+            }
+        } finally {
+            db.close()
+            FirebaseFirestore.getInstance().terminate().await()
+            FirebaseApp.getInstance().delete()
+            advertiseBatches(false)
         }
     }
 

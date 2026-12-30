@@ -23,6 +23,36 @@ import org.robolectric.annotation.Config
 @Config(application = Application::class, sdk = [35])
 class SyncChangesTest {
     @Test
+    fun batchingDefersPlaybackButLetsCompletionAndSettingsPass() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), StudyDatabase::class.java).build()
+        val repository = StudyRepository(db)
+        val practice = Json.decodeFromString<Practice>(File("../../contracts/practice.json").readText())
+        val priorities = Channel<Boolean>(Channel.UNLIMITED)
+        try {
+            repository.receive(practice)
+            repository.batches.activate()
+            repository.open(practice.id)
+            val observer = launch {
+                observeSyncChanges(repository) { urgent -> priorities.send(urgent) }
+            }
+            try {
+                assertEquals(false, withTimeout(5_000) { priorities.receive() })
+                repository.log(practice.id, "play", 0)
+                assertEquals(false, withTimeout(5_000) { priorities.receive() })
+                repository.setCompleted(practice.id, true)
+                assertEquals(true, withTimeout(5_000) { priorities.receive() })
+                repository.batches.seal()
+                repository.changeGeneration("en") { copy(daily = 1) }
+                assertEquals(true, withTimeout(5_000) { priorities.receive() })
+            } finally {
+                observer.cancelAndJoin()
+            }
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
     fun pendingWorkOnStartupAndNewCommitsBothRequestSync() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), StudyDatabase::class.java).build()
         val repository = StudyRepository(db)

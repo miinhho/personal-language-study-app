@@ -87,6 +87,8 @@ func run(ctx context.Context, args []string) (result error) {
 	sync := flags.Bool("sync", false, "reconcile Firestore once")
 	hint := flags.Bool("send-hint", false, "send one real FCM sync hint to -project with STUDY_FCM=1")
 	redeliver := flags.Bool("redeliver-unread", false, "requeue acknowledged unread practices once; stop the PC service first and specify -db, -project and -owner")
+	recoverBatches := flags.Bool("recover-batches", false, "reconcile a restored PC backup with the current phone; stop the service first")
+	replaceRecovery := flags.Bool("replace-recovery", false, "restart recovery from the first batch of the current phone")
 	serve := flags.Bool("serve", false, "listen for events and retry outgoing deliveries")
 	service := flags.Bool("run", false, "sync and back up an existing database. Add -- and an ACP command for daily English and Japanese lessons")
 	stop := flags.Bool("stop", false, "request a graceful shutdown of the service for -db")
@@ -104,7 +106,7 @@ func run(ctx context.Context, args []string) (result error) {
 		return err
 	}
 	actions := 0
-	for _, selected := range []bool{tools, *check, *resume, *qualityStats, *pruneUpdates, *backup != "", *restore != "", *serve, *service, *stop, *sync, *hint, *redeliver, *lemma != "", *related != "", *file != "", *daily, *maintain} {
+	for _, selected := range []bool{tools, *check, *resume, *qualityStats, *pruneUpdates, *backup != "", *restore != "", *serve, *service, *stop, *sync, *hint, *redeliver, *recoverBatches, *lemma != "", *related != "", *file != "", *daily, *maintain} {
 		if selected {
 			actions++
 		}
@@ -168,7 +170,13 @@ func run(ctx context.Context, args []string) (result error) {
 	if *stop {
 		return stopService(ctx, *path)
 	}
-	if *redeliver || *resume || *service {
+	if *replaceRecovery && !*recoverBatches {
+		return errors.New("-replace-recovery requires -recover-batches")
+	}
+	if *recoverBatches && (!explicit["db"] || !explicit["project"] || !explicit["owner"] || strings.TrimSpace(*owner) == "" || strings.TrimSpace(*project) == "") {
+		return errors.New("-recover-batches requires explicit -db, -project and -owner")
+	}
+	if *redeliver || *recoverBatches || *resume || *service {
 		info, err := os.Stat(*path)
 		if err != nil {
 			return fmt.Errorf("existing -db required: %w", err)
@@ -255,7 +263,7 @@ func run(ctx context.Context, args []string) (result error) {
 	} else if !*check && !*qualityStats {
 		// Manual sync and generation can run together, but neither may
 		// bypass the integrated service's fresh-settings requirement.
-		lock, err := lockDatabase(*path, false)
+		lock, err := lockDatabase(*path, *recoverBatches)
 		if err != nil {
 			return err
 		}
@@ -266,6 +274,27 @@ func run(ctx context.Context, args []string) (result error) {
 		return err
 	}
 	defer db.Close()
+	if *recoverBatches {
+		complete, err := relay.RecoverBatches(ctx, db, *project, *owner, *replaceRecovery)
+		if err != nil {
+			return err
+		}
+		if complete {
+			fmt.Println("PC batch recovery complete")
+		} else {
+			fmt.Println("PC batch recovery waiting: sync the original phone, then repeat this command")
+		}
+		return nil
+	}
+	if *sync || *serve || *service || *redeliver || *resume || *daily || *maintain {
+		var waiting bool
+		if err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM pc_recovery WHERE finished=0) OR EXISTS(SELECT 1 FROM pc_restore_guard)").Scan(&waiting); err != nil {
+			return err
+		}
+		if waiting {
+			return errors.New("PC recovery pending: finish -recover-batches before resuming")
+		}
+	}
 	switch {
 	case *resume:
 		after, err := publication.ResumeGeneration(ctx, db, time.Now().Format(time.DateOnly), en.Generation, ja.Generation)

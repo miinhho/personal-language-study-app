@@ -30,6 +30,61 @@ class CompletionMigrationTest {
     val migration = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), StudyDatabase::class.java)
 
     @Test
+    fun upgradingV5PreservesThePendingStreamAndFinishedLinesBeforeCutover() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val payload = File("../../contracts/practice.json").readText()
+        val practice = Json.decodeFromString<Practice>(payload)
+        val stream = "a".repeat(32)
+        val sent = Json.decodeFromString<Event>(File("../../contracts/event.json").readText())
+            .copy(stream = stream, sequence = 1)
+        val waiting = sent.copy(id = "later", kind = "position", sequence = 2)
+        migration.createDatabase(context.getDatabasePath("study.db").absolutePath, 5).use { old ->
+            old.execSQL(
+                "INSERT INTO practices (id, lang, createdAt, payload) VALUES (?, ?, ?, ?)",
+                arrayOf<Any>(practice.id, practice.lang, practice.createdAt, payload),
+            )
+            old.execSQL(
+                """INSERT INTO progress (practiceId, firstAt, lastAt, line, offset, finishedLines)
+                   VALUES (?, ?, ?, 1, 2, '[0]')""",
+                arrayOf<Any>(practice.id, sent.at, sent.at),
+            )
+            for (event in listOf(sent, waiting)) {
+                old.execSQL(
+                    "INSERT INTO events (id, lang, kind, at, payload) VALUES (?, ?, ?, ?, ?)",
+                    arrayOf<Any>(event.id, event.lang, event.kind, event.at, Json.encodeToString(event)),
+                )
+                old.execSQL("INSERT INTO outbox (id, published) VALUES (?, ?)", arrayOf<Any>(event.id, if (event == sent) 1 else 0))
+            }
+            old.execSQL("INSERT INTO event_cursor (stream, sequence, singleton) VALUES (?, 2, 1)", arrayOf<Any>(stream))
+        }
+        val upgraded = DatabaseModule.database(context)
+        try {
+            val repository = StudyRepository(upgraded)
+            val progress = requireNotNull(repository.queries.progressForPractice(practice.lang, practice.id).first())
+            assertEquals(setOf(0), progress.finishedLines)
+            assertEquals(1 to 2, progress.line to progress.offset)
+            assertEquals(listOf(waiting), repository.pending(onlyNew = true))
+            assertEquals(setOf(waiting, sent), repository.pending().toSet())
+            repository.acknowledge(waiting.id)
+            assertFalse(repository.batches.activate())
+            assertTrue(repository.batches.frozen())
+            repository.bookmark(practice.id)
+            assertEquals(listOf(sent), repository.pending())
+            assertFalse(repository.batches.active())
+            repository.acknowledge(sent.id)
+            assertTrue(repository.batches.active())
+            assertTrue(repository.pending().isEmpty())
+            repository.batches.seal()
+            val first = Json.decodeFromString<BatchPayload>(requireNotNull(repository.batches.get(1)).payload)
+            assertTrue(first.stream != stream)
+            assertEquals(1L, first.records.single().sequence)
+            assertEquals(3L, upgraded.study().lastCursor()?.sequence)
+        } finally {
+            upgraded.close()
+        }
+    }
+
+    @Test
     fun upgradingV3KeepsDueDatesAndResumesFailedCardsInRelearning() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val payload = File("../../contracts/grade-ja.json").readText()

@@ -26,6 +26,7 @@ type relay struct {
 	client        *firestore.Client
 	user          *firestore.DocumentRef
 	notifyProject string
+	downlinkWake  chan struct{}
 }
 
 func connect(ctx context.Context, db *sql.DB, project, uid string) (relay, func() error, error) {
@@ -60,7 +61,28 @@ func (r relay) pending() firestore.Query {
 }
 
 func (r relay) pull(ctx context.Context) error {
-	docs := r.pending().Documents(ctx)
+	legacy := pullQueue(ctx, r.pending(), r.receive)
+	if legacy != nil && !errors.Is(legacy, delivery.ErrInvalidEvent) {
+		return legacy
+	}
+	pending := r.user.Collection(uplinkCollection).Where("acked", "==", false)
+	err := pullQueue(ctx, pending, r.batchReceiver())
+	if err != nil && !errors.Is(err, delivery.ErrInvalidEvent) {
+		return err
+	}
+	if err := delivery.CheckBatchGaps(ctx, r.db); err != nil {
+		return err
+	}
+	if err != nil {
+		// A rejected batch can contain the last settings update even if
+		// there is no later batch proving that a sequence number is missing.
+		return fmt.Errorf("%w: rejected uplink batch: %v", delivery.ErrIncompleteRestore, err)
+	}
+	return legacy
+}
+
+func pullQueue(ctx context.Context, q firestore.Query, receive func(context.Context, *firestore.DocumentSnapshot) error) error {
+	docs := q.Documents(ctx)
 	defer docs.Stop()
 	var rejected error
 	for {
@@ -71,7 +93,7 @@ func (r relay) pull(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if err := r.receive(ctx, doc); err != nil {
+		if err := receive(ctx, doc); err != nil {
 			if !errors.Is(err, delivery.ErrInvalidEvent) {
 				return fmt.Errorf("receive %s: %w", doc.Ref.ID, err)
 			}
@@ -103,24 +125,7 @@ func Sync(ctx context.Context, db *sql.DB, project, uid string) error {
 		incoming <- errors.Join(pullErr, err)
 	}()
 	outgoing := r.send(ctx, true)
-	return errors.Join(<-incoming, outgoing, r.prune(ctx, time.Now().Add(-ackRetention)))
-}
-
-func (r relay) prune(ctx context.Context, before time.Time) error {
-	for _, name := range []string{"events", "practices"} {
-		var after string
-		for {
-			next, err := r.prunePage(ctx, name, before, after)
-			if err != nil {
-				return err
-			}
-			if next == "" {
-				break
-			}
-			after = next
-		}
-	}
-	return nil
+	return errors.Join(<-incoming, outgoing, r.maintain(ctx, make(map[string]cleanup), time.Now()))
 }
 
 // The cursor advances over retained ACKs too. A large collection of recent or
@@ -170,27 +175,22 @@ type cleanup struct {
 	due   time.Time
 }
 
-func (r relay) maintain(ctx context.Context, cursors map[string]cleanup, now time.Time) {
-	for _, name := range []string{"events", "practices"} {
-		c := cursors[name]
-		if now.Before(c.due) {
-			continue
-		}
-		next, err := r.prunePage(ctx, name, now.Add(-ackRetention), c.after)
-		c.after = next
-		if err != nil {
-			if ctx.Err() == nil {
-				slog.Warn("cleaning up acknowledged deliveries", "collection", name, "error", err)
-			}
-		} else if next == "" {
-			c.due = now.Add(24 * time.Hour)
-		}
-		cursors[name] = c
-	}
+func (r relay) listen(ctx context.Context) error {
+	ctx, stop := context.WithCancel(ctx)
+	done := make(chan error, 2)
+	go func() { done <- listenQueue(ctx, r.pending(), r.receive) }()
+	go func() {
+		pending := r.user.Collection(uplinkCollection).Where("acked", "==", false)
+		done <- listenQueue(ctx, pending, r.batchReceiver())
+	}()
+	err := <-done
+	stop()
+	<-done
+	return err
 }
 
-func (r relay) listen(ctx context.Context) error {
-	snapshots := r.pending().Snapshots(ctx)
+func listenQueue(ctx context.Context, q firestore.Query, receive func(context.Context, *firestore.DocumentSnapshot) error) error {
+	snapshots := q.Snapshots(ctx)
 	defer snapshots.Stop()
 	for {
 		snapshot, err := snapshots.Next()
@@ -201,7 +201,7 @@ func (r relay) listen(ctx context.Context) error {
 			if change.Kind == firestore.DocumentRemoved {
 				continue
 			}
-			if err := r.receive(ctx, change.Doc); err != nil {
+			if err := receive(ctx, change.Doc); err != nil {
 				// Reopening for the same immutable, invalid document would
 				// repeatedly read it and delay all subsequent events.
 				if errors.Is(err, delivery.ErrInvalidEvent) {
@@ -222,16 +222,24 @@ func (r relay) listen(ctx context.Context) error {
 func (r relay) subscribe(ctx context.Context, requests <-chan chan error) {
 	var reply chan error
 	connected := false
+	advertised := false
 	for delay := time.Second; ctx.Err() == nil; delay = min(delay*2, time.Minute) {
 		start := time.Now()
 		pass, cancel := context.WithTimeout(ctx, 2*time.Minute)
-		err := r.pull(pass)
+		var err error
+		if !advertised {
+			err = r.advertise(pass)
+			advertised = err == nil
+		}
+		if err == nil {
+			err = r.pull(pass)
+		}
 		cancel()
 		if reply != nil {
 			reply <- err
 			reply = nil
 		}
-		if errors.Is(err, delivery.ErrInvalidEvent) {
+		if errors.Is(err, delivery.ErrInvalidEvent) || errors.Is(err, delivery.ErrIncompleteRestore) {
 			// The complete stream was drained. The live listener reports
 			// rejected records and leaves those documents unacknowledged.
 			err = nil
@@ -287,6 +295,7 @@ func RunWithWorker(ctx context.Context, db *sql.DB, project, uid string, worker 
 		return err
 	}
 	defer closeClient()
+	r.downlinkWake = make(chan struct{}, 1)
 	var group sync.WaitGroup
 	defer group.Wait()
 	requests := make(chan chan error)
@@ -306,6 +315,7 @@ func RunWithWorker(ctx context.Context, db *sql.DB, project, uid string, worker 
 		}
 	}
 	group.Go(func() { r.watchRestores(ctx, refresh) })
+	group.Go(func() { r.watchDownlink(ctx) })
 	if worker != nil {
 		group.Go(func() {
 			worker(ctx, func() error {
@@ -328,7 +338,9 @@ func RunWithWorker(ctx context.Context, db *sql.DB, project, uid string, worker 
 		}
 		cancel()
 		pruning, stop := context.WithTimeout(ctx, 10*time.Second)
-		r.maintain(pruning, cursors, time.Now())
+		if err := r.maintain(pruning, cursors, time.Now()); err != nil && ctx.Err() == nil {
+			slog.Warn("cleaning up acknowledged deliveries", "error", err)
+		}
 		stop()
 		select {
 		case <-ctx.Done():

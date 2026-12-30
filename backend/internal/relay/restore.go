@@ -55,10 +55,14 @@ func (r relay) listenRestores(ctx context.Context, refresh func() error) error {
 			}
 			// Ignore our own intermediate upload marker. Initial snapshots
 			// always deliver DocumentAdded, including after a PC restart.
-			if change.Kind == firestore.DocumentModified && change.Doc.Data()["status"] == "requested" {
+			fields := change.Doc.Data()
+			if change.Kind == firestore.DocumentModified && fields["status"] == "requested" &&
+				(fields["upload"] != nil || fields["issue"] != nil) {
 				continue
 			}
-			if err := r.restore(ctx, change.Doc, refresh); err != nil {
+			// Stay subscribed for an upgraded request. Reopening would
+			// repeatedly read the same unsupported request and both queues.
+			if err := r.restore(ctx, change.Doc, refresh); err != nil && !errors.Is(err, delivery.ErrLegacyRestore) {
 				failed = err
 			}
 		}
@@ -71,7 +75,7 @@ func (r relay) listenRestores(ctx context.Context, refresh func() error) error {
 func (r relay) restore(ctx context.Context, doc *firestore.DocumentSnapshot, refresh func() error) error {
 	fields := doc.Data()
 	requested, ok := fields["requestedAt"].(time.Time)
-	if !ok || fields["version"] != int64(1) || !restoreID.MatchString(doc.Ref.ID) {
+	if !ok || (fields["version"] != int64(1) && fields["version"] != int64(2)) || !restoreID.MatchString(doc.Ref.ID) {
 		return nil
 	}
 	state, _ := fields["status"].(string)
@@ -108,7 +112,9 @@ func (r relay) restore(ctx context.Context, doc *firestore.DocumentSnapshot, ref
 			_, updateErr := doc.Ref.Update(ctx, []firestore.Update{
 				{Path: "issue", Value: "incomplete"},
 			}, firestore.LastUpdateTime(doc.UpdateTime))
-			return errors.Join(err, updateErr)
+			if updateErr != nil {
+				return updateErr
+			}
 		}
 		return err
 	}
@@ -167,7 +173,8 @@ func (r relay) publishRestore(ctx context.Context, doc *firestore.DocumentSnapsh
 			return nil
 		})
 	}
-	err := delivery.Restore(ctx, r.db, func(line []byte) error {
+	version, _ := doc.Data()["version"].(int64)
+	err := delivery.RestoreVersion(ctx, r.db, version, func(line []byte) error {
 		digest.Write(line)
 		for len(line) > 0 {
 			if len(buffer) == capacity {

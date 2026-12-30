@@ -33,6 +33,7 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
     private val json = Json { encodeDefaults = true }
     private val generationChanges = Mutex()
     internal val queries by lazy { StudyQueries(dao, json) }
+    internal val batches = BatchStore(db)
     internal val restoreState: Flow<RestoreState?> = dao.watchRestore().distinctUntilChanged()
     internal val restoreEligible: Flow<Boolean> = dao.watchEmptyLearner().distinctUntilChanged()
 
@@ -60,6 +61,7 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
                     return@withTransaction
                 }
                 RestoreReplay(dao, json).apply(records)
+                batches.restored()
                 // Capture this result before any post-restore study action can
                 // change it, even if sending the receipt takes another session.
                 dao.save(request.copy(status = if (dao.emptyLearner()) "appliedEmpty" else "applied"))
@@ -132,7 +134,7 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
         val cursor = StreamCursor(previous?.stream ?: newToken(), Math.addExact(previous?.sequence ?: 0L, 1L))
         dao.save(cursor)
         dao.storeEvent(event.copy(stream = cursor.stream, sequence = cursor.sequence), json)
-        dao.insert(OutboxRow(event.id))
+        if (batches.frozen()) batches.enqueue(event, cursor.sequence) else dao.insert(OutboxRow(event.id))
     }
 
     /** Commit the preference and its outbox event together, including while offline. */

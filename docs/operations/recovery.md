@@ -46,10 +46,23 @@ if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $recovered)) { throw '복�
 ## 서비스 전환
 
 1. `-check`에서 `generation paused after restore`를 확인한다. 백업 시점과 언어별 생성 설정·미열람 수를 대조한다. 복원 연습만 할 때는 여기서 끝내고 동기화와 생성은 실행하지 않는다.
-2. 실제 전환 전에 기존 서비스를 중지하고 일일 생성 작업을 일시 중단한다. 기존 DB와 백업은 그대로 보관한다.
+2. 실제 전환 전에 기존 서비스를 중지하고 일일 생성 작업을 일시 중단한다. 기존 DB와 백업은 그대로 보관한다. 연결 이력이 있는 백업은 **서비스 시작 전에** [기존 휴대폰과 대조](#기존-휴대폰과-대조)를 마친다.
 3. [Windows 자동 실행](backend.md#windows-자동-실행)은 `.\windows\Study.ps1 Stop` 후 `.\windows\Study.ps1 Install -Project $project -Owner $uid -Database $recovered -Generate`로 전환하고 `.\windows\Study.ps1 Start`를 실행한다. 복원 보호가 적용돼 있어 설정을 대조할 때까지 동기화와 백업만 진행한다. 수동 작업은 모든 `-db` 인자를 같은 복원 경로로 변경한다. 동일 소유자에 두 DB를 동시에 연결하지 않는다.
 4. 기존 서비스의 프로젝트와 소유자 설정을 유지한 채 동기화만 재개한다. 데모 DB를 복원하는 경우에만 [로컬 에뮬레이터](../development/firebase.md#기기와-연결하기)를 사용하고 예시의 `-db`에 `$recovered`를 지정한다. 백업 전에 이미 프로젝트와 소유자가 연결돼 있으면 다른 대상과의 연결은 거부된다. 복원 시점의 미확인 실습은 다시 전송될 수 있다. 기기에서 실습과 학습 기록을 대조한다.
 5. [복원 후 생성 재개](backend.md#복원-후-생성-재개)에 따라 두 언어 설정을 기기에서 다시 보낸 뒤 PC에서 명시적으로 확인한다. Windows에서는 확인이 끝나면 `.\windows\Study.ps1 Start`로 재시작한다. 생성은 PC 날짜 기준으로 빨라도 다음 날 시작한다.
+
+## 기존 휴대폰과 대조
+
+복원한 PC에는 백업 뒤에 수신한 기록이 없을 수 있다. 일반 동기화와 새 기기 복원은 대조가 끝날 때까지 차단된다. 원래 프로젝트와 소유자를 지정하고 서비스가 중지된 상태에서 실행한다. 운영 Windows 설치에서는 PC 전용 인증 파일을 사용한다.
+
+```powershell
+$env:GOOGLE_APPLICATION_CREDENTIALS = "$env:LOCALAPPDATA\LanguageStudy\gcloud\application_default_credentials.json"
+.\bin\study.exe -db $recovered -project $project -owner $uid -recover-batches
+```
+
+`waiting`이면 기존 휴대폰에서 동기화를 실행하고 같은 명령을 반복한다. 대조 중에는 앱이 동기화를 보류한다. PC는 전환 전 대기열을 먼저 받고, 휴대폰이 보관한 묶음 중 누락분을 순서대로 반영한다. `complete`가 나오면 서비스를 전환하고 같은 휴대폰에서 다시 동기화한다. 묶음 전송을 시작하지 않은 계정은 구형 기록의 누락분을 별도로 확인한다.
+
+이전 요청이 다른 백업에 속하거나 휴대폰을 바꾼 뒤라면 우선 해당 휴대폰의 최신 PC 백업을 찾는다. 복구할 DB와 휴대폰을 확정한 뒤에만 위 명령에 `-replace-recovery`를 한 번 추가한다. 기존 임시 요청을 폐기하고 현재 설치의 첫 묶음부터 다시 요청한다. 이후에는 옵션을 뺀다. 설치 이전의 기록 ID 목록이 다르거나 필요한 실습 원문이 백업에 없으면 복구를 중단한다. 해당 자료가 있는 백업이 필요하다. 양쪽의 로컬 사본을 동시에 잃으면 Firestore에서 전체 기록을 복구할 수 없다.
 
 ## 새 기기에 학습 기록 전체 보내기
 
