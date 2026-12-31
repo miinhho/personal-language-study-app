@@ -37,8 +37,6 @@ internal fun ChatContent(
     completed: Boolean = false,
     completionPending: Boolean = false,
     snackbar: SnackbarHostState = remember { SnackbarHostState() },
-    expression: ExpressionObservation? = null,
-    metrics: PlaybackMetrics? = null,
     action: (ChatAction) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -64,12 +62,12 @@ internal fun ChatContent(
                     SnackbarHost(snackbar, Modifier.align(Alignment.CenterHorizontally))
                 }
                 if (selected == null) {
-                    PlaybackControls(practice.lines, settings.speed, current, playback, bookmarked, metrics, send)
+                    PlaybackControls(practice.lines, settings.speed, current, playback, bookmarked, send)
                 } else {
                     ExpressionSheet(
-                        practice.lang, selected.usage, selected.usage.surface == practice.lines[selected.line].text,
+                        practice.lang, selected.line, selected.usage, selected.usage.surface == practice.lines[selected.line].text,
                         remember(practice, selected) { practice.alternatives(selected) },
-                        collectionAction, saving, Modifier.heightIn(max = sheetLimit), expression, action,
+                        collectionAction, saving, Modifier.heightIn(max = sheetLimit), action,
                     )
                 }
             }

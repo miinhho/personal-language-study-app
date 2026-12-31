@@ -17,9 +17,7 @@ import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.miinhho.study.ScreenState
-import io.github.miinhho.study.analytics.Ux
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import io.github.miinhho.study.data.FolderSummary
 import io.github.miinhho.study.model.Word
 import io.github.miinhho.study.model.isManual
@@ -37,13 +35,10 @@ internal fun WordSheet(
     open: (String, Int) -> Unit,
     toggle: (String, String) -> Unit,
     create: (String, String?) -> Unit,
-    origin: String = "unknown",
 ) {
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var displayed by rememberSaveable(wordId) { mutableStateOf<String?>(null) }
     ModalBottomSheet(
         onDismissRequest = close,
-        sheetState = sheet,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.surface,
     ) {
         ScreenState(
@@ -64,14 +59,6 @@ internal fun WordSheet(
             if (word == null || word.id != wordId) {
                 LaunchedEffect(wordId) { close() }
             } else {
-                val mode = if (state.folders == null) "detail" else "picker"
-                LaunchedEffect(wordId, mode) {
-                    if (displayed == mode) return@LaunchedEffect
-                    snapshotFlow { sheet.isVisible }.first { it }
-                    val from = if (displayed == "detail") "detail" else origin
-                    Ux.emit("word_surface_viewed", "surface" to mode, "origin" to from)
-                    displayed = mode
-                }
                 WordContent(state, word, pick, close, open, toggle, create)
             }
         }
@@ -149,7 +136,6 @@ internal fun WordContent(
                         WordExample(word.lang, line, source.usage)
                         TextButton(
                             onClick = {
-                                Ux.emit("source_followed", "origin" to "word", "target" to "original")
                                 close()
                                 open(source.practiceId, source.line)
                             },
@@ -164,7 +150,6 @@ internal fun WordContent(
                     item(key = "learnerExample", contentType = "action") {
                         TextButton(
                             onClick = {
-                                Ux.emit("source_followed", "origin" to "word", "target" to "example")
                                 close()
                                 open(learnerExample.practiceId, learnerExample.line)
                             },

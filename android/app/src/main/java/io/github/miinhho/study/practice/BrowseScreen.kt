@@ -21,9 +21,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import io.github.miinhho.study.analytics.exposureModifier
 import androidx.compose.runtime.key
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
@@ -73,7 +71,6 @@ internal fun BrowseContent(
     key(selection.category, selection.tab, selection.order) {
         // Never expose the previous tab's actions under a new selection.
         if (selection == state.selection) {
-            BrowseShown(selection, state.entries.size)
             BrowseResults(state, open, bookmark, select, sort)
         } else {
             PendingList("실습을 불러오는 중…")
@@ -150,20 +147,12 @@ private fun BrowseResults(
             entry.section?.let { SectionLabel(it) }
             val practice = entry.practice
             if (state.spotlight != null && index == 0) {
-                val offer = remember(practice.id) { PracticeOffer("spotlight", index) }
                 Spotlight(
                     practice, state.spotlight,
-                    modifier = exposureModifier(offer) { offer.seen() },
-                    open = {
-                        offer.select(practice.id, !practice.unread)
-                        open(practice.id)
-                    }, bookmark = { bookmark(practice.id) },
+                    open = { open(practice.id) }, bookmark = { bookmark(practice.id) },
                 )
             } else {
-                PracticeItem(practice, {
-                    PracticeOpening.request(it, "list", !practice.unread)
-                    open(it)
-                }, bookmark)
+                PracticeItem(practice, open, bookmark)
             }
         }
     }

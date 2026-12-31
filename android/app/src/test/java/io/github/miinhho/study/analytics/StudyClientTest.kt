@@ -6,7 +6,7 @@ import org.junit.Test
 
 class StudyClientTest {
     @Test fun SDKEnrichmentAndUnapprovedEventsCannotBypassTheFilter() {
-        val view = UxContext("chat", "ja", Ux.id(), 1, 0, 1)
+        val view = UxContext("ja", Ux.id(), 1)
         val fields = eventProperties(view, arrayOf("start_ms" to 149L, "control" to "single",
             "attempt_id" to Ux.id(), "signal" to "start", "step" to 2, "start" to "private text"))
             .toMutableMap()
@@ -21,7 +21,7 @@ class StudyClientTest {
         assertNotEquals(props["visit_id"], filterEvent(event, Ux.id())?.properties?.get("visit_id"))
         assertEquals(props["visit_id"], filterEvent(event, anonymous)?.properties?.get("visit_id"))
         assertFalse("\$session_id" in props)
-        assertEquals(100L, props["start_ms"])
+        assertFalse("start_ms" in props || "attempt_id" in props)
         assertFalse("start" in props || "\$device_id" in props || "\$set" in props)
         assertEquals(false, props["\$process_person_profile"])
         assertEquals(true, props["\$geoip_disable"])

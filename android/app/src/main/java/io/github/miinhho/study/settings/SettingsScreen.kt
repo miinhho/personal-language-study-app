@@ -81,7 +81,7 @@ internal fun SettingsContent(
                 SettingsSection.Language -> LanguageOptions(state.lang, state.settings, change)
                 SettingsSection.Playback -> PlaybackOptions(state.lang, state.settings, change)
                 SettingsSection.Sync -> {
-                    SyncOptions(status, openSync, connect)
+                    SyncOptions(status, connect)
                     restore()
                 }
                 SettingsSection.Analytics -> if (Ux.available) {

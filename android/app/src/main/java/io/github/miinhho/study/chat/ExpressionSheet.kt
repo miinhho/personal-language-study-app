@@ -22,19 +22,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.runtime.remember
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import io.github.miinhho.study.analytics.LocalStudyVisit
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.ui.BaseForm
@@ -43,35 +42,23 @@ import io.github.miinhho.study.ui.CollectButton
 @Composable
 internal fun ExpressionSheet(
     lang: String,
+    line: Int,
     use: Usage,
     wholeLine: Boolean,
     alternatives: List<Source>,
     collectionAction: CollectionAction,
     saving: Boolean,
     modifier: Modifier,
-    expression: ExpressionObservation?,
     action: (ChatAction) -> Unit,
-) = key(expression) {
+) {
     val manual = use.sense.startsWith("manual:")
-    val kind = when {
-        manual && !wholeLine -> "hidden_manual"
-        use.meaning.isBlank() -> "empty"
-        manual -> "sentence_translation"
-        else -> "lexical"
-    }
-    if (expression != null) {
-        LifecycleResumeEffect(expression) {
-            expression.resume()
-            onPauseOrDispose { expression.pause() }
-        }
-        DisposableEffect(expression) {
-            onDispose { expression.close("unknown") }
-        }
-        SideEffect { expression.ready(collectionAction, alternatives.size) }
+    val visit = LocalStudyVisit.current
+    val exposure = remember(visit, line, use, wholeLine) {
+        ExpressionObservation { event, props -> visit?.emit(event, *props) }
     }
     Surface(
         modifier.fillMaxWidth().onGloballyPositioned {
-            if (!it.boundsInWindow().isEmpty) expression?.shown(kind)
+            if (!it.boundsInWindow().isEmpty) exposure.shown(manual, wholeLine, use.meaning.isBlank())
         },
         color = MaterialTheme.colorScheme.background,
         shadowElevation = 12.dp,
@@ -97,7 +84,7 @@ internal fun ExpressionSheet(
                     Text(
                         meaning,
                         Modifier.padding(vertical = 4.dp).onGloballyPositioned {
-                            if (kind != "empty" && !it.boundsInWindow().isEmpty) expression?.meaningVisible()
+                            if (!manual && meaning.isNotBlank() && !it.boundsInWindow().isEmpty) exposure.visible()
                         },
                         fontSize = 16.sp,
                     )
@@ -109,7 +96,7 @@ internal fun ExpressionSheet(
                     alternatives.forEachIndexed { index, source ->
                         if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         Column(
-                            Modifier.fillMaxWidth().clickable(role = Role.Button) { action(ChatAction.Select(source, "alternative")) }
+                            Modifier.fillMaxWidth().clickable(role = Role.Button) { action(ChatAction.Select(source)) }
                                 .heightIn(min = 48.dp).padding(vertical = 8.dp),
                         ) {
                             Text(source.usage.surface, style = original, fontSize = 16.sp, lineHeight = 23.sp)

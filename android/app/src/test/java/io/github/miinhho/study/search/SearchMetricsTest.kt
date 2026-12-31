@@ -1,34 +1,30 @@
 package io.github.miinhho.study.search
 
-import org.junit.Assert.assertEquals
+import io.github.miinhho.study.analytics.UxContext
+import org.junit.Assert.*
 import org.junit.Test
 
 class SearchMetricsTest {
-    @Test
-    fun openingAnotherMatchOnReturnDoesNotEndTheSameQueryTwice() {
-        val events = mutableListOf<Pair<String, Map<String, Any?>>>()
-        val exposure = SearchExposure("one") { name, props -> events.add(name to props.toMap()) }
-        exposure.open("folder", 0)
-        exposure.open("word", 4)
-        exposure.end("back")
-
-        assertEquals(
-            listOf("search_result_opened", "search_ended", "search_result_opened"),
-            events.map { it.first },
-        )
-        assertEquals(mapOf("query_id" to "one", "reason" to "open"), events[1].second)
-        assertEquals(false, events.first().second["follow_up"])
-        assertEquals(true, events.last().second["follow_up"])
-        assertEquals("1", events.first().second["rank_bucket"])
-        assertEquals("4+", events.last().second["rank_bucket"])
-    }
-
-    @Test
-    fun clearingOrChangingTheTermEndsOnlyAnExposedQuery() {
-        val ended = mutableListOf<Map<String, Any?>>()
-        val exposure = SearchExposure("two") { _, props -> ended.add(props.toMap()) }
-        exposure.end("edit")
-        exposure.end("clear")
-        assertEquals(listOf(mapOf("query_id" to "two", "reason" to "edit")), ended)
+    @Test fun oneSearchHasAtMostOneOpeningAndNeverIncludesTheTerm() {
+        val events = mutableListOf<Pair<String, String>>()
+        val metrics = SearchMetrics("practice", "ja") { lang, id ->
+            UxContext(lang, id, 0) { context, event, fields ->
+                assertFalse(fields.any { it.second == "private" })
+                events.add(event to context.visitId)
+            }
+        }
+        metrics.change("private")
+        metrics.show("stale", 4)
+        metrics.open("private", 2)
+        metrics.change("private ")
+        metrics.show("private", 2)
+        metrics.open("private", 2)
+        metrics.change("new")
+        metrics.show("new", 0)
+        metrics.change("")
+        metrics.show("", 0)
+        assertEquals(listOf("search_results_shown", "search_result_opened", "search_results_shown"), events.map { it.first })
+        assertEquals(events[0].second, events[1].second)
+        assertNotEquals(events[1].second, events[2].second)
     }
 }

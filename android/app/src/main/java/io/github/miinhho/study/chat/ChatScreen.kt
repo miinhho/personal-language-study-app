@@ -36,7 +36,7 @@ internal sealed interface ChatAction {
     data class Seek(val line: Int) : ChatAction
     data class PlayLine(val line: Int) : ChatAction
     data class Loop(val line: Int) : ChatAction
-    data class Select(val source: Source?, val method: String = "dismiss") : ChatAction
+    data class Select(val source: Source?) : ChatAction
 }
 
 @Composable
@@ -47,9 +47,9 @@ internal fun ChatScreen(
     back: () -> Unit,
     bookmark: () -> Unit,
     setCompleted: suspend (Boolean) -> Unit,
-    position: (Int, Int, Set<Int>, ProgressCheck?) -> Unit,
+    position: (Int, Int, Set<Int>) -> Unit,
     log: (String, Int, Source?) -> Unit,
-    collect: suspend (Source, (String) -> Unit) -> String,
+    collect: suspend (Source) -> String,
     word: (String) -> Unit,
     picker: (String) -> Unit,
     settings: (Settings) -> Unit,
@@ -76,12 +76,7 @@ internal fun ChatScreen(
     val speed = preferences.speed
     val renderedSelection = selection
     val target = renderedSelection?.rememberTarget(observeWord, log)
-    val selections = remember(practiceId) { SelectionHistory() }
-    fun closeSelection(reason: String) {
-        selections.close(selection?.observation, reason)
-        selection = null
-    }
-    BackHandler(enabled = renderedSelection != null) { closeSelection("back") }
+    BackHandler(enabled = renderedSelection != null) { selection = null }
     ChatContent(
         practice = practice,
         settings = preferences,
@@ -89,27 +84,25 @@ internal fun ChatScreen(
         completed = state.progress?.completedAt != null,
         completionPending = completionPending,
         playback = playback,
-        metrics = player.metrics,
         selected = renderedSelection?.source,
-        expression = renderedSelection?.observation,
         collectionAction = target?.action ?: CollectionAction.Checking,
         saving = saving,
         snackbar = snackbar,
     ) { action ->
         when (action) {
             ChatAction.Back -> {
-                player.pause("navigation")
-                if (selection == null) back() else closeSelection("back")
+                player.pause()
+                if (selection == null) back() else selection = null
             }
             ChatAction.Settings -> {
-                player.pause("navigation")
-                closeSelection("navigate")
+                player.pause()
+                selection = null
                 openSettings()
             }
             ChatAction.Bookmark -> bookmark()
             is ChatAction.SetCompleted -> if (!completionPending) {
                 completionPending = true
-                if (action.completed) player.pause("navigation")
+                if (action.completed) player.pause()
                 scope.launch(start = CoroutineStart.UNDISPATCHED) {
                     try {
                         setCompleted(action.completed)
@@ -126,28 +119,26 @@ internal fun ChatScreen(
             ChatAction.Play -> player.play(speed)
             ChatAction.Pause -> player.pause()
             is ChatAction.Seek -> {
-                closeSelection("playback")
+                selection = null
                 player.seek(action.line, speed)
             }
             is ChatAction.PlayLine -> {
-                closeSelection("playback")
+                selection = null
                 player.playLine(action.line, speed)
             }
             is ChatAction.Loop -> {
-                closeSelection("playback")
+                selection = null
                 player.repeatLine(action.line, speed)
             }
             is ChatAction.Select -> {
                 if (action.source != null) focus.clearFocus()
-                player.pause("selection")
+                player.pause()
                 snackbar.currentSnackbarData?.dismiss()
-                selection = selections.select(practice, selection, action.source, action.method)
+                if (selection?.source != action.source) selection = action.source?.let(::ExpressionSelection)
             }
-            ChatAction.Save, ChatAction.PickFolder -> if (target != null) renderedSelection.let { request ->
+            ChatAction.Save, ChatAction.PickFolder -> if (!saving && target != null) renderedSelection.let { request ->
                 // A selection change can arrive before the old sheet's button is recomposed.
-                val accepted = selection === request && !saving && target.action != CollectionAction.Checking
-                val result = request.observation?.action(target, action == ChatAction.PickFolder, accepted)
-                if (!accepted) return@let
+                if (selection !== request || target.action == CollectionAction.Checking) return@let
                 if (target.action == CollectionAction.Retry) {
                     request.retry()
                     return@let
@@ -160,8 +151,8 @@ internal fun ChatScreen(
                     val id = try {
                         // Choosing folders for a known expression must not silently add a new example.
                         when {
-                            target.id == null -> collect(source, result ?: {})
-                            target.action == CollectionAction.AddExample && action == ChatAction.Save -> collect(source, result ?: {})
+                            target.id == null -> collect(source)
+                            target.action == CollectionAction.AddExample && action == ChatAction.Save -> collect(source)
                             else -> target.id
                         }
                     } catch (e: CancellationException) {
@@ -173,7 +164,7 @@ internal fun ChatScreen(
                     }
                     saving = false
                     if (selection !== request) return@launch
-                    closeSelection("action")
+                    selection = null
                     if (action == ChatAction.PickFolder) {
                         picker(id)
                     } else if (target.id != null) {
@@ -182,7 +173,7 @@ internal fun ChatScreen(
                         snackbar.showSnackbar("전체 표현에 저장됨", "단어장 선택", duration = SnackbarDuration.Short) ==
                         SnackbarResult.ActionPerformed
                     ) {
-                        player.pause("navigation")
+                        player.pause()
                         picker(id)
                     }
                 }

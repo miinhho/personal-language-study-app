@@ -54,7 +54,7 @@ internal fun BookSearch(
             contentType = { _, _ -> "folder" },
         ) { row, (index, item) ->
             if (row > 0) HorizontalDivider()
-            FolderRow(state.lang, item, index) { selected("folder", row); folder(item.id) }
+            FolderRow(state.lang, item, index) { selected(); folder(item.id) }
         }
         itemsIndexed(
             state.words,
@@ -62,7 +62,7 @@ internal fun BookSearch(
             contentType = { _, _ -> "word" },
         ) { index, match ->
             if (index > 0 || state.folders.isNotEmpty()) HorizontalDivider()
-            WordRow(match) { selected("word", state.folders.size + index); word(match.id) }
+            WordRow(match) { selected(); word(match.id) }
         }
         if (state.folders.isEmpty() && state.words.isEmpty()) item(key = "empty", contentType = "empty") {
             EmptyBook("검색 결과가 없어요.")

@@ -26,7 +26,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import io.github.miinhho.study.analytics.Ux
 
 internal val LocalFeedback = staticCompositionLocalOf<((attachScreen: Boolean) -> Unit)?> { null }
 
@@ -34,14 +33,8 @@ internal val LocalFeedback = staticCompositionLocalOf<((attachScreen: Boolean) -
 internal fun FeedbackButton() {
     val start = LocalFeedback.current ?: return
     var open by remember { mutableStateOf(false) }
-    IconButton({
-        open = true
-        Ux.emit("feedback_action", "action" to "dialog")
-    }) { Icon(Icons.Outlined.Feedback, "의견 보내기") }
-    if (open) FeedbackDialog({
-        open = false
-        Ux.emit("feedback_action", "action" to "cancel")
-    }) { attach ->
+    IconButton({ open = true }) { Icon(Icons.Outlined.Feedback, "의견 보내기") }
+    if (open) FeedbackDialog({ open = false }) { attach ->
         open = false
         start(attach)
     }

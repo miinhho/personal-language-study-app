@@ -41,7 +41,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.miinhho.study.analytics.Ux
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Usage
@@ -88,14 +87,9 @@ internal fun DialogueBubble(
                     .padding(horizontal = 15.dp, vertical = 13.dp),
             ) {
                 if (hidden) {
-                    TextButton({
-                        if (!revealed) Ux.emit("masked_line_revealed")
-                        revealed = true
-                    }) { Text("•••　대사 보기") }
+                    TextButton({ revealed = true }) { Text("•••　대사 보기") }
                 } else {
-                    OriginalText(practice, index, selected, furigana) { source, method ->
-                        action(ChatAction.Select(source, method))
-                    }
+                    OriginalText(practice, index, selected, furigana) { action(ChatAction.Select(it)) }
                     if (translation) {
                         Text(
                             line.translation, Modifier.padding(top = 5.dp),
@@ -127,7 +121,7 @@ internal fun DialogueBubble(
                     Icon(Icons.Default.RepeatOne, "한 문장 반복", Modifier.size(20.dp))
                 }
                 if (!hidden) {
-                    IconButton({ action(ChatAction.Select(practice.wholeLine(index), "whole_line")) }) {
+                    IconButton({ action(ChatAction.Select(practice.wholeLine(index))) }) {
                         Icon(
                             Icons.AutoMirrored.Outlined.PlaylistAdd, "문장 전체 담기", Modifier.size(21.dp),
                             tint = colors.onSurfaceVariant,
