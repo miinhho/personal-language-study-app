@@ -20,7 +20,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.google.firebase.appdistribution.FirebaseAppDistribution
 import dagger.hilt.android.AndroidEntryPoint
-import io.github.miinhho.study.analytics.Ux
 import io.github.miinhho.study.model.ThemeMode
 import io.github.miinhho.study.sync.Sync
 import io.github.miinhho.study.ui.LocalFeedback
@@ -44,16 +43,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startFeedback(attachScreen: Boolean) {
-        val origin = Ux.snapshot()
         try {
             // App Distribution handles tester sign-in independently of study sync.
             FirebaseAppDistribution.getInstance().openStudyFeedback(attachScreen)
         } catch (_: RuntimeException) {
-            origin.emit("feedback_action", "action" to "launch_error")
             Toast.makeText(this, "의견 작성 화면을 열 수 없어요. 잠시 후 다시 시도해 주세요.", Toast.LENGTH_LONG).show()
-            return
         }
-        origin.emit("feedback_action", "action" to "handoff")
     }
 }
 

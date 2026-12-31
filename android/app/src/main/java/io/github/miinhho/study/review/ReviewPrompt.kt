@@ -37,7 +37,6 @@ internal fun ReviewPrompt(
     open: (String, Int) -> Unit,
     speech: Speech,
     modifier: Modifier,
-    analytics: ReviewAnalytics? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val word = card.word
@@ -52,7 +51,7 @@ internal fun ReviewPrompt(
         verticalArrangement = Arrangement.Center,
     ) {
         val source = word.original
-        ReviewExpression(word.lang, source?.usage?.surface ?: word.lemma, card.ruby, answer != null, speech, card.speed, analytics)
+        ReviewExpression(word.lang, source?.usage?.surface ?: word.lemma, card.ruby, answer != null, speech, card.speed)
         if (answer != null) {
             val line = answer.line
             val learnerExample = answer.learnerExample
@@ -71,13 +70,13 @@ internal fun ReviewPrompt(
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
                 if (source != null && line != null) {
-                    TextButton(onClick = { analytics?.help("original"); open(source.practiceId, source.line) }) {
+                    TextButton(onClick = { open(source.practiceId, source.line) }) {
                         Text("원문 보기", fontSize = 13.sp)
                         Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(18.dp))
                     }
                 }
                 if (learnerExample != null) {
-                    TextButton(onClick = { analytics?.help("learner_example"); open(learnerExample.practiceId, learnerExample.line) }) {
+                    TextButton(onClick = { open(learnerExample.practiceId, learnerExample.line) }) {
                         Text("내 대사 보기", fontSize = 13.sp)
                         Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(18.dp))
                     }

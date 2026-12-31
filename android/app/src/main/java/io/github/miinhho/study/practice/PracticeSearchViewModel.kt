@@ -21,13 +21,13 @@ internal data class PracticeSearchUiState(
 internal class PracticeSearchViewModel(
     private val indexes: Flow<PracticeSearchIndex>,
     private val progress: Flow<Map<String, Progress>>,
+    lang: String = "en",
 ) : ViewModel() {
-    internal val metrics = SearchMetrics("practice")
-    override fun onCleared() { metrics.leave() }
+    internal val metrics = SearchMetrics("practice", lang)
 
     constructor(lang: String, data: StudyQueries) : this(
         data.practices(lang).map { PracticeSearchIndex(readyPractices(it, lang)) },
-        data.progress(lang),
+        data.progress(lang), lang,
     )
 
     @OptIn(ExperimentalCoroutinesApi::class)

@@ -23,7 +23,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import org.junit.After
@@ -305,39 +304,24 @@ class StudyRepositoryTest {
     }
 
     @Test
-    fun finishedLineResultUsesBothSidesOfTheWriteEvenWhenTheCursorStaysStill() = runBlocking {
+    fun finishedLinesPersistWhenTheCursorStaysStill() = runBlocking {
         repository.receive(practice)
         repository.open(practice.id)
-        assertEquals("added", repository.position(practice.id, 0, 0, setOf(1), checkLine = 1))
-        assertEquals("present", repository.position(practice.id, 0, 0, setOf(1), checkLine = 1))
-        assertEquals("unknown", repository.position(practice.id, 0, 0))
+        repository.position(practice.id, 0, 0, setOf(1))
+        repository.position(practice.id, 0, 0)
         assertEquals(setOf(1), progress().finishedLines)
-        assertEquals(true to 50, repository.completeWithResult(practice.id, true))
-        assertEquals(false to 50, repository.completeWithResult(practice.id, true))
-        assertEquals("missing", repository.position(practice.id, 0, 0, emptySet(), checkLine = 1))
+        repository.setCompleted(practice.id, true)
+        repository.setCompleted(practice.id, true)
+        repository.position(practice.id, 0, 0, emptySet())
         assertTrue(progress().finishedLines.isEmpty())
         assertEquals(listOf("completion", "open"), repository.pending().map { it.kind }.sorted())
     }
 
     @Test
-    fun restoreCancellationIsReportedOnlyForTheWriteThatCancelsIt() = runBlocking {
-        assertTrue(repository.requestRestore())
-        repository.receive(practice)
-        val first = RestoreNotice()
-        assertTrue(withContext(first) { repository.bookmark(practice.id) })
-        assertTrue(first.cancelled)
-        val next = RestoreNotice()
-        assertEquals(false, withContext(next) { repository.bookmark(practice.id) })
-        assertEquals(false, next.cancelled)
-        assertEquals(0, repository.cancelRestore())
-    }
-
-    @Test
     fun explicitPlanResendStillEnqueuesAnEventWithNoFieldsChanged() = runBlocking {
         val plan = GenerationSettings(daily = 5)
-        assertEquals(true to false, repository.submitPlan("ja", plan))
-        assertEquals(false to false, repository.submitPlan("ja", plan))
-        assertEquals(false to true, repository.submitPlan("ja", plan.copy(unreadLimit = 10)))
+        repeat(2) { repository.changeGeneration("ja", sendUnchanged = true) { plan } }
+        repository.changeGeneration("ja", sendUnchanged = true) { plan.copy(unreadLimit = 10) }
         assertEquals(3, repository.pending().size)
     }
 
@@ -441,17 +425,17 @@ class StudyRepositoryTest {
         repository.receive(practice)
         val first = repository.collect(Source(practice.id, 0, usage))
         val second = repository.collect(Source(practice.id, 0, manual))
-        assertEquals("created", repository.createFolder("ja", "여행", first))
-        assertEquals("unchanged", repository.createFolder("ja", " 여행 ", first))
+        repository.createFolder("ja", "여행", first)
+        repository.createFolder("ja", " 여행 ", first)
         val folder = queries.folders("ja").first().single()
         assertEquals(setOf(first), folder.wordIds)
-        assertEquals("added", repository.toggle(folder.id, second))
+        repository.toggle(folder.id, second)
         assertEquals(setOf(first, second), queries.folders("ja").first().single().wordIds)
-        assertEquals("removed", repository.toggle(folder.id, first))
+        repository.toggle(folder.id, first)
         assertEquals(setOf(second), queries.folders("ja").first().single().wordIds)
-        assertEquals("deleted", repository.deleteFolder(folder.id))
-        assertEquals("unchanged", repository.deleteFolder(folder.id))
-        assertEquals("unchanged", repository.toggle(folder.id, first))
+        repository.deleteFolder(folder.id)
+        repository.deleteFolder(folder.id)
+        repository.toggle(folder.id, first)
         assertTrue(queries.folders("ja").first().isEmpty())
         val events = repository.pending().filter { it.kind != "collect" }
         assertEquals(4, events.size)

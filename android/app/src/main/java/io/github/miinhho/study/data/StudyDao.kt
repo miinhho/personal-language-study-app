@@ -47,8 +47,6 @@ internal data class CollectedWord(
 
 internal data class FolderSummary(val id: String, val name: String, val count: Int)
 
-internal data class CompletionState(@Embedded val progress: Progress, val payload: String)
-
 private const val EMPTY_LEARNER = """
     SELECT NOT EXISTS(SELECT 1 FROM events)
        AND NOT EXISTS(SELECT 1 FROM progress)
@@ -183,9 +181,6 @@ internal interface StudyDao {
     @Query("SELECT * FROM progress WHERE practiceId = :id")
     suspend fun progress(id: String): Progress?
 
-    @Query("SELECT p.*, lesson.payload FROM progress p JOIN practices lesson ON lesson.id = p.practiceId WHERE p.practiceId = :id")
-    suspend fun completionState(id: String): CompletionState?
-
     @Upsert
     suspend fun save(row: ProgressRow)
 
@@ -301,7 +296,7 @@ internal interface StudyDao {
     suspend fun save(row: RestoreState)
 
     @Query("UPDATE restore_request SET status='cancelled' WHERE status='requested'")
-    suspend fun cancelRestore(): Int
+    suspend fun cancelRestore()
 
     @Query("DELETE FROM restore_request WHERE id = :id AND status='cancelled'")
     suspend fun forgetCancelled(id: String)

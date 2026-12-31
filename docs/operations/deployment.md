@@ -72,7 +72,7 @@ Google 인증은 [Workload Identity Federation](https://docs.cloud.google.com/ia
 
 사용 분석을 제공하려면 GitHub의 `firebase-distribution` 환경에 `STUDY_POSTHOG_TOKEN`(PostHog 프로젝트 수집 토큰)과 `STUDY_POSTHOG_HOST`(`https://us.i.posthog.com`)를 등록한다. 수집 토큰은 배포 APK에 포함되므로 개인 API 키를 사용하지 않는다. 일반 빌드나 두 값이 올바르게 설정되지 않은 빌드에서는 분석을 사용할 수 없다.
 
-업데이트 후 **설정 → 사용 경험 개선 → 사용 분석 허용**에서 직접 켜야 수집이 시작된다. 선택한 대사를 끝까지 재생하고 [재생과 진행률 확인 절차](../product/posthog.md)에 따라 같은 시도의 요청·시작·종료·진행 확인을 대조한다. 오프라인 기록은 전송이 늦어질 수 있다. SDK를 바꿀 때는 실제 수신 속성과 전송 경로를 다시 확인한다.
+사용 분석은 기본으로 꺼져 있으며 업데이트하면 기존 선택을 유지한다. **설정 → 사용 경험 개선 → 사용 분석 허용**을 켜고 [학습 흐름 확인 절차](../product/posthog.md)에 따라 한 실습 방문의 재생·뜻 노출·저장 결과를 대조한다. 오프라인 기록은 전송이 늦어질 수 있다. SDK를 바꿀 때는 실제 수신 속성과 전송 경로를 다시 확인한다.
 
 ## 개인 기기에 배포하기
 

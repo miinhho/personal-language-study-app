@@ -31,8 +31,7 @@ internal class BookSearchViewModel(
     private val entries: Flow<List<SearchEntry>>,
     private val folders: Flow<List<FolderSummary>>,
 ) : ViewModel() {
-    internal val metrics = SearchMetrics("books")
-    override fun onCleared() { metrics.leave() }
+    internal val metrics = SearchMetrics("books", lang)
 
     constructor(lang: String, data: StudyQueries) : this(
         lang, data.wordLabels(lang), data.searchEntries(lang), data.folderSummaries(lang),

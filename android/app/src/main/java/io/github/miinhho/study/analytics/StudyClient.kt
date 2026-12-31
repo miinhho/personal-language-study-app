@@ -13,19 +13,12 @@ import okhttp3.OkHttpClient
 
 internal fun eventProperties(
     context: UxContext,
-    fields: Array<out Pair<String, Any?>>,
+    fields: Array<out Pair<String, Any>>,
 ): Map<String, Any> {
-    val properties = mutableMapOf<String, Any>()
-    for ((key, value) in fields) {
-        if (value == null) continue
-        properties[key] = if (key.endsWith("_ms") && value is Number)
-            (value.toLong().coerceIn(0, 600000) + 50) / 100 * 100 else value
-    }
-    return properties + mapOf(
+    return fields.toMap() + mapOf(
         "product" to "study_android", "environment" to "production",
-        "app_version" to BuildConfig.VERSION_NAME, "build_number" to BuildConfig.VERSION_CODE,
-        "schema_version" to 1, "event_id" to Ux.id(), "screen" to context.screen,
-        "lang" to context.lang, "visit_id" to context.visitId, "view_no" to context.view,
+        "app_version" to BuildConfig.VERSION_NAME, "schema_version" to 2,
+        "lang" to context.lang, "visit_id" to context.visitId,
     )
 }
 
@@ -36,7 +29,7 @@ internal fun filterEvent(event: PostHogEvent, installation: String): PostHogEven
     // A saved Compose back stack may outlive consent. Scope every join key
     // to this installation so re-enabling cannot link it to an old visit.
     for ((key, value) in fields) {
-        if (key.endsWith("_id") && key != "event_id") {
+        if (key.endsWith("_id")) {
             clean[key] = java.util.UUID.nameUUIDFromBytes("$installation/$value".toByteArray()).toString()
         }
     }

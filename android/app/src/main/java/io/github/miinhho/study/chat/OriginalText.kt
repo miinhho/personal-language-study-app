@@ -50,7 +50,7 @@ internal fun OriginalText(
     index: Int,
     selected: Usage?,
     furigana: Boolean,
-    onSelect: (Source?, String) -> Unit,
+    onSelect: (Source?) -> Unit,
 ) {
     val line = practice.lines[index]
     val colors = MaterialTheme.colorScheme
@@ -62,11 +62,11 @@ internal fun OriginalText(
     val select by rememberUpdatedState(onSelect)
     var layout by remember(line, wrap) { mutableStateOf<TextLayoutResult?>(null) }
     var range by remember(practice.id, index, line) { mutableStateOf(TextRange.Zero) }
-    fun collectSelection(method: String): Boolean {
+    fun collectSelection(): Boolean {
         // A handle can move after the system has built the menu.
         val source = practice.rangeSource(index, range.min, range.max) ?: return false
         range = TextRange.Zero
-        select(source, method)
+        select(source)
         return true
     }
     val annotated = buildAnnotatedString {
@@ -96,7 +96,7 @@ internal fun OriginalText(
             onValueChange = { value ->
                 // Native copy and Select All own the handles. Only an explicit
                 // action should open a sheet or record a vocabulary lookup.
-                if (range.collapsed && !value.selection.collapsed) select(null, "dismiss")
+                if (range.collapsed && !value.selection.collapsed) select(null)
                 range = value.selection
             },
             onTextLayout = { layout = it },
@@ -106,17 +106,17 @@ internal fun OriginalText(
                 .appendTextContextMenuComponents {
                     if (!range.collapsed) {
                         item(key = CollectSelection, label = CollectLabel) {
-                            collectSelection("range")
+                            collectSelection()
                             close()
                         }
                     }
                 }
                 .semantics {
                     customActions = if (!range.collapsed) {
-                        listOf(CustomAccessibilityAction(CollectLabel) { collectSelection("accessibility") })
+                        listOf(CustomAccessibilityAction(CollectLabel, ::collectSelection))
                     } else line.expressions.map {
                         CustomAccessibilityAction("${it.surface} 뜻 보기") {
-                            select(Source(practice.id, index, it), "accessibility")
+                            select(Source(practice.id, index, it))
                             true
                         }
                     }
@@ -143,7 +143,7 @@ internal fun OriginalText(
                                     displayed[it] != '\u2060' && !displayed[it].isLowSurrogate() &&
                                         result.getBoundingBox(it).contains(point)
                                 } ?: break
-                                select(practice.tapSource(index, wrap.transformedToOriginal(offset)), "tap")
+                                select(practice.tapSource(index, wrap.transformedToOriginal(offset)))
                                 break
                             }
                         }

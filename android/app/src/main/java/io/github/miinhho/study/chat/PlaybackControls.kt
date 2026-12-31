@@ -45,7 +45,7 @@ import androidx.compose.ui.unit.sp
 import io.github.miinhho.study.model.Line
 
 @Composable
-private fun PlaybackProgress(lines: List<Line>, position: State<Playback>, metrics: PlaybackMetrics?) {
+private fun PlaybackProgress(lines: List<Line>, position: State<Playback>) {
     val colors = MaterialTheme.colorScheme
     val count = lines.size
     fun Playback.fraction(index: Int) = when {
@@ -74,7 +74,6 @@ private fun PlaybackProgress(lines: List<Line>, position: State<Playback>, metri
             bar(if (index == playback.line) colors.secondaryContainer else colors.outlineVariant, 1f)
             val fill = playback.fraction(index)
             if (fill > 0f) bar(colors.primary, fill)
-            metrics?.drawn(index, fill)
         }
     }
 }
@@ -86,13 +85,12 @@ internal fun PlaybackControls(
     playback: PlayingLine,
     position: State<Playback>,
     bookmarked: Boolean,
-    metrics: PlaybackMetrics?,
     action: (ChatAction) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     HorizontalDivider(color = colors.outlineVariant)
     Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 8.dp)) {
-        PlaybackProgress(lines, position, metrics)
+        PlaybackProgress(lines, position)
         Row(
             Modifier.fillMaxWidth().padding(top = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,

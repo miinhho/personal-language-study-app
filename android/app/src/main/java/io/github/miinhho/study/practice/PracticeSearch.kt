@@ -73,12 +73,11 @@ internal fun SearchResults(
                 else Text("검색 결과가 없어요.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
-            itemsIndexed(results, key = { _, row -> row.practice.id }, contentType = { _, _ -> "practice" }) { index, match ->
+            itemsIndexed(results, key = { _, row -> row.practice.id }, contentType = { _, _ -> "practice" }) { _, match ->
                 PracticeItem(
                     match.practice.listItem(progress[match.practice.id], match.line.text),
                     {
-                        selected(if (match.lineIndex == null) "practice" else "line", index)
-                        PracticeOpening.request(it, "search", progress[it]?.firstAt != null)
+                        selected()
                         open(it, match.lineIndex)
                     }, bookmark,
                 )

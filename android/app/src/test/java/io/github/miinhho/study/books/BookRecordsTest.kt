@@ -39,19 +39,6 @@ class BookRecordsTest {
     )
 
     @Test
-    fun calendarActionsDistinguishMonthChangesFromTapsWithoutIncludingTheDate() {
-        val today = LocalDate.of(2029, 1, 8)
-        val first = today.withDayOfMonth(1)
-        val previous = first.minusMonths(1)
-        assertEquals("day", gridAction(today, first))
-        assertEquals("month_next", gridAction(previous, first))
-        assertEquals("month_prev", gridAction(today, previous))
-        assertEquals("today", historyAge(today, today))
-        assertEquals("week", historyAge(today, first))
-        assertEquals("older", historyAge(today, first.minusDays(1)))
-    }
-
-    @Test
     fun firstSavedDaySurvivesNewSourcesAndRepeatedGrades() {
         val history = BookHistory(words.map { it.label() }, practices, events)
         assertEquals(mapOf(word.day to 1), history.counts)

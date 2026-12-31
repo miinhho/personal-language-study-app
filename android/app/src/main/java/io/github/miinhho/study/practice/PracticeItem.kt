@@ -92,13 +92,11 @@ internal fun Spotlight(
     suggestion: SpotlightExample,
     open: () -> Unit,
     bookmark: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val palette = MaterialTheme.colorScheme
     val language = TextStyle(localeList = LocaleList(Locale(practice.lang)))
     Surface(
         onClick = open,
-        modifier = modifier,
         shape = RoundedCornerShape(19.dp),
         color = palette.surfaceContainer,
     ) {

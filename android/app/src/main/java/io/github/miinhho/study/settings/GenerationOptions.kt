@@ -17,7 +17,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import io.github.miinhho.study.analytics.Ux
 import io.github.miinhho.study.model.GenerationSettings
 
 private const val generationTiming = "내일부터 PC가 동기화 후 처음 세우는 계획에 반영돼요."
@@ -37,17 +36,16 @@ internal fun GenerationOptions(
     // A PC restore can replace a plan while the editor is open or off screen.
     // Inventory changes alone must preserve the draft.
     key("en", english.config.daily, english.config.unreadLimit) {
-        GenerationOption("en", english) { submit("en", it) }
+        GenerationOption("영어", english) { submit("en", it) }
     }
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     key("ja", japanese.config.daily, japanese.config.unreadLimit) {
-        GenerationOption("ja", japanese) { submit("ja", it) }
+        GenerationOption("일본어", japanese) { submit("ja", it) }
     }
 }
 
 @Composable
-private fun GenerationOption(lang: String, plan: GenerationPlan, save: (GenerationSettings) -> Unit) {
-    val name = if (lang == "ja") "일본어" else "영어"
+private fun GenerationOption(name: String, plan: GenerationPlan, save: (GenerationSettings) -> Unit) {
     val (config, unread) = plan
     var editing by rememberSaveable { mutableStateOf(false) }
     Row(
@@ -66,12 +64,11 @@ private fun GenerationOption(lang: String, plan: GenerationPlan, save: (Generati
         }
         Icon(Icons.Outlined.Edit, "$name 새 실습 설정", tint = MaterialTheme.colorScheme.primary)
     }
-    if (editing) GenerationDialog(lang, name, config, save) { editing = false }
+    if (editing) GenerationDialog(name, config, save, dismiss = { editing = false })
 }
 
 @Composable
 private fun GenerationDialog(
-    lang: String,
     name: String,
     config: GenerationSettings,
     save: (GenerationSettings) -> Unit,
@@ -82,15 +79,8 @@ private fun GenerationDialog(
     val count = daily.toIntOrNull()?.takeIf { it in 0..10 }
     val cap = limit.toIntOrNull()?.takeIf { it in 1..100 }
     val unchanged = count == config.daily && cap == config.unreadLimit
-    fun cancel() {
-        dismiss()
-        Ux.emit(
-            "generation_submission", "target_lang" to lang, "result" to "cancelled",
-            "changed_daily" to (count != config.daily), "changed_limit" to (cap != config.unreadLimit),
-        )
-    }
     AlertDialog(
-        onDismissRequest = ::cancel,
+        onDismissRequest = dismiss,
         title = { Text("$name 새 실습") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -112,7 +102,7 @@ private fun GenerationDialog(
                 Text(generationTiming)
             }
         },
-        dismissButton = { TextButton(::cancel) { Text("취소") } },
+        dismissButton = { TextButton(dismiss) { Text("취소") } },
         confirmButton = {
             TextButton(
                 enabled = count != null && cap != null,
