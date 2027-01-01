@@ -8,13 +8,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasProgressBarRangeInfo
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.SavedStateHandle
 import io.github.miinhho.study.chat.rangeSource
 import io.github.miinhho.study.data.WordSummary
@@ -95,6 +98,20 @@ class ReviewScreenTest {
             val state by cards.collectAsState(initial = null)
             state?.let { ReviewScreen(it, session::reveal, {}, books, open) { memory, rating -> grade(memory.wordId, rating) } }
         }
+    }
+
+    @Test
+    fun onlyAnswerButtonRevealsMeaning() {
+        val word = Word("w", "en", "wait", "pause", "기다리다", 1L, "1970-01-01", emptyList())
+        val library = Library("en", 100L, listOf(word))
+        ui.setContent { StudyTheme("en") { library.Screen() } }
+
+        ui.onNode(hasScrollAction()).performTouchInput { click(percentOffset(.1f, .1f)) }
+        ui.onNodeWithText(word.meaning).assertDoesNotExist()
+        ui.onNodeWithText(word.lemma).performTouchInput { click() }
+        ui.onNodeWithText(word.meaning).assertDoesNotExist()
+        ui.onNodeWithText("정답 보기").performClick()
+        ui.onNodeWithText(word.meaning).assertIsDisplayed()
     }
 
     @Test

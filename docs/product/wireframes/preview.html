@@ -715,7 +715,7 @@ function reviewPage(){
 let w=s.queue[0]
 if(!w)return complete()
 return bar('복습',`<span class="sub">${s.total-s.queue.length+1} / ${s.total}</span>`)+`<div class="reviewbody"><div class="track"><div style="width:${100*(1-s.queue.length/s.total)}%"></div></div>
-${s.show?`<div class="reviewcard flip"><h2>${esc(w.base)}</h2><div class="answer">${esc(w.meaning)}</div>${sample(w)}${B('reviewSource','원문 보기 '+ic('next'),'link')}</div><div class="grades">${[['다시','10분'],['어려움','1일'],['좋음','3일'],['쉬움','7일']].map(([t,time],n)=>B('grade:'+n,`<small>${time}</small>${t}`)).join('')}</div>`:`<button class="reviewcard" data-a="answer" aria-label="정답 보기"><h2>${esc(w.base)}</h2></button>${B('answer','정답 보기','action')}`}</div>`
+${s.show?`<div class="reviewcard flip"><h2>${esc(w.base)}</h2><div class="answer">${esc(w.meaning)}</div>${sample(w)}${B('reviewSource','원문 보기 '+ic('next'),'link')}</div><div class="grades">${[['다시','10분'],['어려움','1일'],['좋음','3일'],['쉬움','7일']].map(([t,time],n)=>B('grade:'+n,`<small>${time}</small>${t}`)).join('')}</div>`:`<div class="reviewcard"><h2>${esc(w.base)}</h2></div>${B('answer','정답 보기','action')}`}</div>`
 }
 function complete(){
 return bar('')+`<div class="reviewbody"><div class="reviewcard"><div class="motionstage">
