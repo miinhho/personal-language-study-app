@@ -81,7 +81,7 @@ internal fun ReviewCard(
                 drawStopIndicator = {},
             )
             val answer = card.answer
-            ReviewPrompt(card, reveal, open, speech, Modifier.weight(1f))
+            ReviewPrompt(card, open, speech, Modifier.weight(1f))
             if (answer == null) {
                 ReviewButton("정답 보기", reveal)
             } else {

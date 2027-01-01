@@ -1,6 +1,5 @@
 package io.github.miinhho.study.review
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -20,7 +19,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -33,7 +31,6 @@ import io.github.miinhho.study.ui.WordExample
 @Composable
 internal fun ReviewPrompt(
     card: ReviewUiState.Card,
-    reveal: () -> Unit,
     open: (String, Int) -> Unit,
     speech: Speech,
     modifier: Modifier,
@@ -41,11 +38,8 @@ internal fun ReviewPrompt(
     val colors = MaterialTheme.colorScheme
     val word = card.word
     val answer = card.answer
-    val flip = if (answer != null) Modifier else Modifier.clickable(
-        role = Role.Button, onClickLabel = "정답 보기", onClick = reveal,
-    )
     Column(
-        modifier.fillMaxWidth().then(flip).verticalScroll(rememberScrollState())
+        modifier.fillMaxWidth().verticalScroll(rememberScrollState())
             .padding(vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
