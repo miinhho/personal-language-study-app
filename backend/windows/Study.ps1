@@ -243,7 +243,7 @@ function Install-Study {
     }
     if ($Generate) {
         $data.lexicon = (Resolve-Path -LiteralPath "$PSScriptRoot\..\..\pipeline\data\lexicon.sqlite").Path
-        $data.adapter = (Resolve-Path -LiteralPath "$PSScriptRoot\..\..\data\tools\acp6\node_modules\@agentclientprotocol\codex-acp\dist\index.js").Path
+        $data.adapter = (Resolve-Path -LiteralPath "$PSScriptRoot\..\acp\node_modules\@agentclientprotocol\codex-acp\dist\index.js").Path
         $data.node = (Get-Command node.exe -CommandType Application -TotalCount 1).Source
         $data.codex = Get-StudyCodex $env:CODEX_PATH
     }

@@ -88,12 +88,12 @@ MCP의 `lookup`에서도 `offset`과 `cue`를 쓸 수 있다. 사전이 제공�
 
 Codex로 대화를 쓰거나 심사하려면 Node.js, 로그인된 Codex와 [Codex ACP](https://github.com/agentclientprotocol/codex-acp)가 필요하다. 신뢰하는 어댑터만 사용하고 계정 사용량과 전송 범위를 먼저 확인한다. 사용 중인 계정에 비용이 발생할 수 있다. 에뮬레이터와 단위 테스트에는 이 단계가 필요 없다.
 
-Windows PowerShell의 `backend` 폴더에서 설치한다. Codex CLI는 해당 계정으로 로그인해 둔다.
+Windows PowerShell의 `backend` 폴더에서 설치한다. Codex CLI는 해당 계정으로 로그인해 둔다. `npm ci`는 `acp/node_modules`를 다시 만들므로 이 경로를 사용하는 자동 생성 서비스는 먼저 중지한다.
 
 ```powershell
-npm.cmd install --prefix ../data/tools/acp6 --ignore-scripts --omit=optional --no-audit --no-fund @agentclientprotocol/codex-acp@2.18.0
+npm.cmd ci --prefix acp --ignore-scripts --omit=optional --no-audit --no-fund
 $env:CODEX_PATH = (Get-Command codex.exe).Source
-$adapter = (Resolve-Path ../data/tools/acp6/node_modules/@agentclientprotocol/codex-acp/dist/index.js).Path
+$adapter = (Resolve-Path acp/node_modules/@agentclientprotocol/codex-acp/dist/index.js).Path
 ```
 
 `--` 다음은 신뢰하는 로컬 어댑터 실행 파일과 인자다. JS 어댑터에는 `node.exe`와 스크립트 절대 경로를 전달한다. 서비스는 임시 작업 폴더를 사용하고 `gpt-6-luna` 모델과 읽기 전용 모드가 확인된 세션에서만 프롬프트를 보낸다. 권한 요청은 거부하고 사전 조회 MCP 도구를 제공한다. 읽기 전용 모드가 어댑터 자체의 모든 도구나 사용자 설정을 격리하지는 않는다. 어댑터와 Codex 설정에 연결된 도구도 확인한다.
@@ -198,7 +198,9 @@ $uid = Read-Host 'Firebase Authentication의 소유자 UID'
 
 [FCM 발송 권한](deployment.md#새-실습-동기화-신호)을 설정했다면 `Install`에 `-Fcm`을 추가한다. 최초 설치에서 생략하면 꺼져 있고 재설치에서 생략하면 기존 값을 유지한다. 끄려면 `-Fcm:$false`를 지정한다. 자동 생성도 계속 사용하려면 재설치할 때마다 `-Generate`를 함께 지정한다. `Status`의 `FCM enabled`는 저장된 설정이고, 시작 로그의 `FCM sync hints enabled`는 실행 중인 서비스가 해당 설정을 읽었다는 뜻이다.
 
-이미 설치했다면 위의 빌드 명령만 실행한 뒤 `.\windows\Study.ps1 Update`를 실행한다. 예전 시작프로그램 바로 가기가 있으면 로그인 작업으로 교체한다. 실행 중이었다면 자동으로 다시 시작한다.
+기존 자동 생성 서비스가 `data/tools/acp6`를 사용한다면 [어댑터 설치](#codex로-매일-실습-생성) 후 `Stop`, 같은 프로젝트와 사용자로 `Install -Generate`, `Start`를 차례로 실행한다. `Status`에서 `launching sync and generation`을 확인한 뒤 이전 어댑터 폴더를 삭제한다.
+
+프로그램만 교체할 때는 위의 빌드 명령을 실행한 뒤 `.\windows\Study.ps1 Update`를 실행한다. 저장된 어댑터 경로는 유지된다. 예전 시작프로그램 바로 가기가 있으면 로그인 작업으로 교체한다. 실행 중이었다면 자동으로 다시 시작한다.
 
 Windows 작업 스케줄러에서 `Language Study - 사용자 SID` 작업을 찾을 수 있다. 로그인하면 작업이 `%LOCALAPPDATA%\LanguageStudy\study.exe`를 직접 실행한다. PowerShell과 터미널을 열어 둘 필요가 없다. Windows가 1분마다 실행을 요청하되 이미 실행 중이면 건너뛴다. `Stop`으로 중지하면 다음 로그인이나 `Start`까지 실행하지 않는다.
 

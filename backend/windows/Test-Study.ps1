@@ -110,14 +110,16 @@ try {
     }
     # Multiple installations must resolve to one executable, never a joined
     # command line. Do not launch any of these placeholder dependencies.
+    $adapter = 'backend\acp\node_modules\@agentclientprotocol\codex-acp\dist\index.js'
     foreach ($name in 'first\node.exe','second\node.exe','first\codex.exe','second\codex.exe',
-        'pipeline\data\lexicon.sqlite','data\tools\acp6\node_modules\@agentclientprotocol\codex-acp\dist\index.js') {
+        'pipeline\data\lexicon.sqlite',$adapter) {
         $null = New-Item -ItemType File -Path (Join-Path $folder $name) -Force
     }
     $env:Path = "$folder\first;$folder\second;$env:Path"
     $env:CODEX_PATH = $null
     & $program Install @install -Generate
     $paths = Get-Content -LiteralPath "$runtime\settings.json" -Raw | ConvertFrom-Json
+    if ($paths.adapter -ne (Join-Path $folder $adapter)) { throw 'Expected the backend ACP adapter.' }
     if ($paths.node -isnot [string] -or $paths.node -ne "$folder\first\node.exe" -or
         $paths.codex -isnot [string] -or $paths.codex -ne "$folder\first\codex.exe") {
         throw 'Expected a single Node and Codex executable in PATH order.'
