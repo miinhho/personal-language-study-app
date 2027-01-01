@@ -26,7 +26,7 @@
 Compose 기록에는 처음 구성할 때의 실행도 포함된다. 뒤로 가기로 홈을 다시 구성하는 경우와 검색어를 입력하는 동안 현재 화면을 재구성하는 경우를 구분한다. 이 숫자로 기기의 프레임 시간을 추정할 수는 없다.
 
 1. `android`에서 `.\gradlew.bat :app:testDebugUnitTest --tests '*NavigationTest' --tests '*MotionTest'`를 실행한다. 검색 결과에서 해당 문장이 열리고, 대화 도중 설정에 다녀와도 읽던 위치가 유지돼야 한다. 모션은 테스트 시계로 진입과 복귀 도중의 화면 위치, 종료 시 남은 화면, 동작 줄이기를 확인한다.
-2. Android Studio 또는 Prevue에서 `app/src/debug`의 변경 화면과 진입 화면을 함께 렌더링한다. [화면 동작](../product/screens.md)과 [화면 시안](../product/wireframes/preview.html)을 기준으로 영어·일본어, 밝은 화면·어두운 화면에서 빈 목록과 긴 원문을 비교한다. 좁은 폭과 큰 글자에서도 제목·표현 선택·주요 버튼이 겹치거나 잘리지 않는지 본다.
+2. [Android CLI](https://developer.android.com/tools/agents/android-cli?hl=ko)로 `app/src/debug`의 변경 화면과 진입 화면을 함께 렌더링한다. [화면 동작](../product/screens.md)과 [화면 시안](../product/wireframes/preview.html)을 기준으로 영어·일본어, 밝은 화면·어두운 화면에서 빈 목록과 긴 원문을 비교한다. 좁은 폭과 큰 글자에서도 제목·표현 선택·주요 버튼이 겹치거나 잘리지 않는지 본다.
 3. 상태 전달 경계를 바꿨다면 아래 명령으로 같은 빌드 변형의 변경 전후 보고서를 비교한다. `*-composables.txt`에서 변경한 화면과 자식 함수의 매개변수 및 재구성 생략 가능 여부를 찾고 `*-classes.txt`에서 관련 타입을 확인한다. 실제로 어떤 상태를 어디서 읽고 새 객체를 만드는지 코드와 대조한다.
 
 ```powershell
@@ -115,11 +115,3 @@ $env:STUDY_HISTORY_TEST = '1'
 | 생성 설정 | 언어별 수량을 바꾸고 PC와 동기화한다. 다음 날 계획에 새 값이 반영되는지 확인한다. |
 
 개인 프로젝트에 연결할 때는 [계정 설정과 배포](../operations/deployment.md)를 따른다.
-
-## 프로젝트 스킬 복원
-
-PowerShell 7에서 저장소 루트의 [스킬 복원 스크립트](../../tools/restore-skills.ps1)를 실행하면 고정된 버전의 프로젝트 스킬 7개를 복원할 수 있다. 전역 설정은 바꾸지 않는다.
-
-```powershell
-pwsh -File .\tools\restore-skills.ps1
-```
