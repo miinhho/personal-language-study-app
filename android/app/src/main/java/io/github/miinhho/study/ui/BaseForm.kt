@@ -3,11 +3,19 @@ package io.github.miinhho.study.ui
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Ruby
 import io.github.miinhho.study.model.Usage
+import io.github.miinhho.study.model.Word
 import io.github.miinhho.study.model.rubyFor
 
 internal val Usage.lemmaMeaning: String?
     get() = if (sense.startsWith("manual:")) null
     else baseMeaning?.takeIf { it.isNotBlank() } ?: meaning.takeIf { lemma == surface && it.isNotBlank() }
+
+internal val Word.lemmaMeaning: String?
+    get() {
+        if (sense.startsWith("manual:")) return null
+        val explicit = sources.firstNotNullOfOrNull { it.usage.baseMeaning?.takeIf(String::isNotBlank) }
+        return explicit ?: original?.usage?.lemmaMeaning ?: meaning.takeIf { original == null }
+    }
 
 internal val Usage.contextLabel: String
     get() = if (meaning.isBlank()) surface else "$surface · $meaning"

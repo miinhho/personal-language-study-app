@@ -53,7 +53,7 @@ internal fun ReviewPrompt(
             val learnerExample = answer.learnerExample
             if (!word.isManual) {
                 val use = source?.usage
-                val base = use?.lemmaMeaning ?: word.meaning.takeIf { use == null }
+                val base = word.lemmaMeaning
                 Text(
                     base ?: use?.meaning.orEmpty(), Modifier.padding(top = 12.dp),
                     color = colors.primary, fontSize = 20.sp, lineHeight = 30.sp,

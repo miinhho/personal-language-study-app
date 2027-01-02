@@ -8,6 +8,7 @@ import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
 import io.github.miinhho.study.model.Ruby
 import io.github.miinhho.study.ui.lemmaRuby
+import io.github.miinhho.study.ui.lemmaMeaning
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
@@ -68,6 +69,15 @@ class BookRecordsTest {
         val usage = Usage(0, 2, "来て", "来る", "come", "와")
         val line = Line(false, "来て", "와", listOf(usage), ruby = listOf(Ruby(0, 1, "き")))
         assertTrue(line.lemmaRuby(usage).isEmpty())
+    }
+
+    @Test
+    fun explicitBaseMeaningFromANewerSourceWinsOverTheOriginalContext() {
+        val old = Usage(0, 4, "read", "read", "read", "읽었다")
+        val new = old.copy(meaning = "읽는다", baseMeaning = "읽다")
+        val saved = word.copy(lemma = old.lemma, sources = listOf(Source("a", 0, old), Source("b", 0, new)))
+        assertEquals("읽다", saved.lemmaMeaning)
+        assertEquals("읽었다", saved.original?.usage?.meaning)
     }
 
     @Test

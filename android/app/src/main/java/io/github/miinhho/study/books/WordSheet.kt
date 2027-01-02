@@ -86,8 +86,7 @@ internal fun WordContent(
 ) {
     if (state.folders == null) {
         ExpressionDetail(
-            word.lang, word.lemma, word.sources.firstNotNullOfOrNull { it.usage.lemmaMeaning }
-                ?: word.meaning.takeIf { word.original == null && !word.sense.startsWith("manual:") },
+            word.lang, word.lemma, word.lemmaMeaning,
             word.sources, state.examples, close, state.learnerExample, open,
         ) {
             OutlinedButton(onClick = if (reviewing) close else pick, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
