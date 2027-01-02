@@ -122,3 +122,23 @@ func TestEnglishOverlappingPhrases(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestHeadwordGlyphsPrecedeAlternateSpellings(t *testing.T) {
+	p := fixture(t)
+	p.Study = nil
+	p.Lines[0] = wire.Line{Mine: true, Text: "窓が空いている。", Translation: "창문이 열려 있다.", Reading: "まどがあいている。",
+		Ruby: wire.Rubies{{Start: 0, End: 1, Kana: "まど"}, {Start: 2, End: 3, Kana: "あ"}},
+		Uses: []wire.Usage{{Start: 2, End: 5, Surface: "空いて", Lemma: "開く", Sense: "open", BaseMeaning: "열리다", Meaning: "열려"}}}
+	s, err := study.Build(t.Context(), nil, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := s.Lines[0]
+	if !slices.Equal(line.Uses[0].Glyphs, []string{"開", "空"}) || !slices.Equal(line.Glyphs, []wire.Glyph{{Start: 0, Glyph: "窓"}, {Start: 2, Glyph: "空"}}) {
+		t.Fatal(line)
+	}
+	repeated := wire.Usage{Lemma: "取引先", Surface: "取り引き先"}
+	if got := wire.CardGlyphs("ja", repeated); !slices.Equal(got, []string{"取", "引", "先"}) {
+		t.Fatal(got)
+	}
+}

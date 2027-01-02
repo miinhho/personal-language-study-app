@@ -25,7 +25,7 @@ func LineGlyphs(lang, text string) []Glyph {
 
 func CardGlyphs(lang string, u Usage) []string {
 	var result []string
-	for _, g := range LineGlyphs(lang, u.Surface+u.Lemma) {
+	for _, g := range LineGlyphs(lang, u.Lemma+u.Surface) {
 		if !slices.Contains(result, g.Glyph) {
 			result = append(result, g.Glyph)
 		}
