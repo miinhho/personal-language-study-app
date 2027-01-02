@@ -7,6 +7,7 @@ $windows = Join-Path $sandbox 'backend\windows'
 $active = Join-Path $data 'lexicon.sqlite'
 $candidate = Join-Path $data 'lexicon.next.sqlite'
 $journal = Join-Path $data 'lexicon.update.json'
+$receipt = Join-Path $data 'lexicon.cleanup.json'
 $config = @{generate=$true; lexicon=$active; project='test-project'}
 $root = $sandbox
 $exe = Join-Path $root 'installed.ps1'
@@ -81,6 +82,8 @@ try {
     [IO.File]::WriteAllText($exe, "`$expected = 'old'`n$readerScript")
     [IO.File]::WriteAllText($source, "`$expected = 'next'`n$readerScript")
     $readerHash = Get-LexiconHash $exe
+    $savedReader = Join-Path $root "study.before-$readerHash.exe"
+    $original = [IO.File]::ReadAllText($exe)
     $buildHash = Get-LexiconHash $source
     $expectRunning = $true
     $config.lexicon = $candidate
@@ -96,6 +99,7 @@ try {
     Assert-UpdateFailure '*Study backup failed*'
     $failure = 'publish'
     Assert-UpdateFailure '*Publish failed*'
+    if (![IO.File]::Exists($savedReader) -or [IO.File]::Exists($receipt)) { throw 'Committed failed publication.' }
     $failure = 'reader'
     Assert-UpdateFailure '*No context ranking*'
     $failure = 'restart'
@@ -113,20 +117,37 @@ try {
     $script:task.Enabled = $false
     [IO.File]::WriteAllText($journal, $change)
     $script:running = $false
+    $cache = Join-Path $data 'encoder-cache-v2.sqlite'
+    [IO.File]::WriteAllText($cache, 'keep')
+    $other = Join-Path $data "lexicon.before-$(Get-LexiconHash $cache).sqlite"
+    [IO.File]::Copy($cache, $other)
     Update-StudyLexicon
-    if (!$script:running -or [IO.File]::ReadAllText($backup) -ne 'old') { throw 'Lost previous dictionary.' }
+    if (!$script:running -or [IO.File]::Exists($backup) -or [IO.File]::Exists($savedReader) -or
+        [IO.File]::Exists($receipt)) { throw 'Did not finish cleanup.' }
+    if ([IO.File]::ReadAllText($cache) -ne 'keep' -or [IO.File]::ReadAllText($other) -ne 'keep') {
+        throw 'Removed unrelated files.'
+    }
+    [IO.File]::WriteAllText($backup, 'old')
+    [IO.File]::WriteAllText("$backup-wal", 'busy')
     [IO.File]::WriteAllText($journal, $change)
     $script:running = $false
-    Update-StudyLexicon
-    if (!$script:running -or [IO.File]::Exists($journal)) { throw 'Did not finish interrupted publication.' }
+    try { Update-StudyLexicon; throw 'Deleted a busy database.' } catch {
+        if ($_.Exception.Message -notlike '*Close all dictionary writers*') { throw }
+    }
+    if (!$script:running -or [IO.File]::Exists($journal) -or ![IO.File]::Exists($receipt) -or
+        [IO.File]::ReadAllText($backup) -ne 'old' -or [IO.File]::ReadAllText($active) -ne 'next') {
+        throw 'Cleanup failure affected the installation.'
+    }
+    [IO.File]::Delete("$backup-wal")
 
     $before = $script:stops
     $currentBuild = $true
     Update-StudyLexicon
+    if ([IO.File]::Exists($backup) -or [IO.File]::Exists($receipt)) { throw 'Cleanup retry failed.' }
     if ($script:stops -ne $before) { throw 'A current build stopped the service.' }
     $currentBuild = $expectRunning = $script:running = $false
     [IO.File]::WriteAllText($active, 'old')
-    Set-StudyFile (Join-Path $root "study.before-$readerHash.exe") $exe
+    [IO.File]::WriteAllText($exe, $original)
     Update-StudyLexicon
     if ($script:running -or [IO.File]::ReadAllText($active) -ne 'next') { throw 'Changed service state.' }
     Write-Output 'Windows dictionary lifecycle passed.'
