@@ -21,7 +21,7 @@ internal fun glyphs(surface: String): Set<String> = buildSet {
 // A kana spelling can still refer to a kanji headword. Keep the original text first.
 internal fun Usage.kanjiGlyphs() = glyphs(if (surface == lemma) surface else surface + lemma)
 
-internal class KanjiDictionary(assets: AssetManager) {
+internal class KanjiDictionary(private val assets: AssetManager) {
     private fun read(file: String) = assets.open(file).bufferedReader().useLines { rows ->
         rows.associate { it.substringBefore('\t') to it.substringAfter('\t') }
     }
