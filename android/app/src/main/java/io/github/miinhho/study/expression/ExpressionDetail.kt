@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.analytics.KanjiExposure
 import io.github.miinhho.study.kanji.KanjiRows
 import io.github.miinhho.study.audio.rememberPronunciationSpeech
 import io.github.miinhho.study.ui.TopBar
@@ -35,6 +36,7 @@ internal fun ExpressionDetail(
     close: () -> Unit,
     other: Source? = null,
     open: ((String, Int) -> Unit)? = null,
+    choices: KanjiExposure? = null,
     action: @Composable () -> Unit = {},
     footer: (@Composable () -> Unit)? = null,
 ) {
@@ -87,7 +89,7 @@ internal fun ExpressionDetail(
                 else if (context != null) Text(context)
                 Spacer(Modifier.height(20.dp))
             }
-            if (lang == "ja" && first != null) item { KanjiRows(sources) }
+            if (lang == "ja" && first != null) item { KanjiRows(sources, choices) }
         }
         if (footer != null) Box(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 12.dp)) { footer() }
     }

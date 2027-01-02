@@ -7,6 +7,25 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SearchMetricsTest {
+    @Test fun localSearchDistinguishesGrammarAndKanjiWithoutSharingTheTerm() {
+        for (scope in listOf(SearchScope.Grammar, SearchScope.Kanji)) {
+            val sent = mutableListOf<Map<String, Any>>()
+            val metrics = SearchMetrics(scope, "ja") { lang, id ->
+                UxContext(lang, id, 0) { _, event -> sent.add(event.payload().fields) }
+            }
+            metrics.change("query")
+            metrics.show("query", 0)
+            metrics.change("other")
+            metrics.open("other", 1)
+            metrics.open("other", 1)
+            assertEquals(listOf(
+                mapOf("scope" to scope.wire, "state" to "zero"),
+                mapOf("scope" to scope.wire, "state" to "results"),
+                mapOf("scope" to scope.wire),
+            ), sent)
+        }
+    }
+
     @Test fun oneSearchHasAtMostOneOpeningAndNeverIncludesTheTerm() {
         val events = mutableListOf<Pair<String, String>>()
         val metrics = SearchMetrics(SearchScope.Practice, "ja") { lang, id ->

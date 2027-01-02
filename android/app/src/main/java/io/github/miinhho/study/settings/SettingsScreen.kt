@@ -76,7 +76,7 @@ internal fun SettingsRoute(
 ) {
     StudyTheme(lang, dark = MaterialTheme.colorScheme.background.luminance() < 0.5f) {
         SettingsLayout(back) {
-            ScreenState(states, content = content)
+            ScreenState(states) { content(it.copy(lang = lang)) }
         }
     }
 }
@@ -100,7 +100,7 @@ internal fun SettingsContent(
             when (section) {
                 SettingsSection.Theme -> ThemePicker(state.theme, changeTheme)
                 SettingsSection.Generation -> GenerationOptions(state, language, submitGeneration)
-                SettingsSection.Language -> LanguageOptions(state.lang, state.settings, change)
+                SettingsSection.Language -> LanguageOptions(state, change)
                 SettingsSection.Playback -> PlaybackOptions(state.settings, change)
                 SettingsSection.Sync -> {
                     SyncOptions(status, connect)

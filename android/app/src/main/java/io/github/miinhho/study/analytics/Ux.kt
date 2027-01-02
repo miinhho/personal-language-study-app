@@ -17,6 +17,7 @@ internal data class UxContext(
     val lang: String,
     val visitId: String,
     val epoch: Long,
+    val start: VisitStart? = null,
     private val send: (UxContext, StudyEvent) -> Unit,
 ) {
     fun emit(event: StudyEvent) = send(this, event)
@@ -56,7 +57,7 @@ internal class AnalyticsConsent(
     fun visit(lang: String, id: String): UxContext? {
         val generation = epoch
         if (!enabled.value || saving.value) return null
-        return UxContext(lang, id, generation, ::record)
+        return UxContext(lang, id, generation, send = ::record)
     }
 
     fun initialize(application: Application) {
@@ -92,21 +93,21 @@ internal class AnalyticsConsent(
         configure {
             if (value) {
                 val installation = id()
-                check(prefs.edit().putString("installation", installation).commit())
+                prefs.persist { putString("installation", installation) }
                 try {
                     open(installation, generation)
                 } catch (e: Exception) {
-                    prefs.edit().clear().commit()
+                    prefs.persist { clear() }
                     throw e
                 }
             } else {
-                val removed = runCatching { prefs.edit().clear().commit() }.getOrDefault(false)
+                val removal = runCatching { prefs.persist { clear() } }
                 val old = transport
                 transport = null
                 runCatching { old?.revoke() }
                 consent.value = false
                 clearQueue()
-                check(removed)
+                removal.getOrThrow()
             }
         }
     }
@@ -135,6 +136,13 @@ internal class AnalyticsConsent(
     }
 }
 
+// KTX edit(commit = true) discards the disk write result. Consent changes must surface failures.
+private inline fun SharedPreferences.persist(change: SharedPreferences.Editor.() -> Unit) {
+    val editor = edit()
+    editor.change()
+    check(editor.commit())
+}
+
 // A delayed SDK write and the consent worker may both try to remove this directory.
 @Synchronized
 internal fun clearAnalyticsDirectory(directory: File) {
@@ -145,5 +153,5 @@ internal fun clearAnalyticsDirectory(directory: File) {
 internal fun discardLegacyReplay(cacheDir: File, prefs: SharedPreferences) {
     val dir = File(cacheDir, "study-analytics/replay")
     if (dir.exists()) check(dir.deleteRecursively())
-    if (prefs.contains("replay")) check(prefs.edit().remove("replay").commit())
+    if (prefs.contains("replay")) prefs.persist { remove("replay") }
 }

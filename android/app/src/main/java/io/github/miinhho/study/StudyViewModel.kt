@@ -70,12 +70,31 @@ class StudyViewModel @Inject constructor(
         return preferences.map { settings(it[key]) }.distinctUntilChanged()
     }
 
-    internal val state = preferences.map { prefs ->
-        val lang = prefs[language]?.takeIf { it == "ja" || it == "en" } ?: "en"
-        AppPreferences(lang, prefs.mode(), settings(prefs[stringPreferencesKey(lang)]).reduceMotion)
+    // Respond to the tap immediately, including a second tap before DataStore
+    // acknowledges the first. DataStore serializes edits and owns restoration.
+    private class Selection(val lang: String)
+    private val selection = MutableStateFlow<Selection?>(null)
+    internal val requestedLanguage get() = selection.value?.lang
+
+    internal val state = combine(preferences, selection) { prefs, selected ->
+        val lang = selected?.lang ?: prefs[language]?.takeIf { it == "ja" || it == "en" } ?: "en"
+        val reduceMotion = settings(prefs[stringPreferencesKey(lang)]).reduceMotion
+        val other = if (lang == "en") "ja" else "en"
+        AppPreferences(lang, prefs.mode(), reduceMotion, reduceMotion || settings(prefs[stringPreferencesKey(other)]).reduceMotion)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
 
-    fun select(lang: String) = writes.submit { store.edit { it[language] = lang } }
+    fun select(lang: String) {
+        val request = Selection(lang)
+        selection.value = request
+        writes.submit {
+            try {
+                store.edit { it[language] = lang }
+            } catch (error: Exception) {
+                selection.compareAndSet(request, null)
+                throw error
+            }
+        }
+    }
 
     fun selectTheme(mode: ThemeMode) = writes.submit { store.edit { it[themeKey] = mode.name } }
 
@@ -85,4 +104,9 @@ class StudyViewModel @Inject constructor(
     }
 }
 
-internal data class AppPreferences(val lang: String, val theme: ThemeMode, val reduceMotion: Boolean)
+internal data class AppPreferences(
+    val lang: String,
+    val theme: ThemeMode,
+    val reduceMotion: Boolean,
+    val reduceSwitchMotion: Boolean,
+)

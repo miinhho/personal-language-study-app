@@ -1,11 +1,14 @@
 package io.github.miinhho.study
 
 import android.app.Application
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -22,6 +25,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import io.github.miinhho.study.chat.chooseExpression
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.navigation3.runtime.NavKey
@@ -51,6 +55,7 @@ import io.github.miinhho.study.navigation.Review
 import io.github.miinhho.study.navigation.WordDetail
 import io.github.miinhho.study.navigation.Search
 import io.github.miinhho.study.navigation.StudyNavigator
+import io.github.miinhho.study.ui.StudyTab
 import io.github.miinhho.study.ui.StudyTheme
 import java.io.File
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -527,6 +532,55 @@ class NavigationTest {
         ui.onNodeWithText(catalog.first().lesson.title).assertIsDisplayed()
         ui.runOnIdle { settings.value = settings.value.copy(grammarLast = catalog.first().lesson.id) }
         ui.onNodeWithText("이어 읽기").assertIsDisplayed()
+    }
+
+    @Test
+    fun pendingLanguageKeepsLastBodyVisibleButInertUntilContentOrReadFailure() {
+        val language = mutableStateOf("en")
+        val result = mutableStateOf<Result<String>?>(Result.success("English"))
+        val opened = mutableListOf<String>()
+        ui.setContent {
+            HomeBody(language.value, StudyTab.BOOKS, result.value, reduceMotion = false) { key, title ->
+                Button({ opened.add(key) }) { Text(title) }
+            }
+        }
+        ui.onNodeWithText("English").assertIsDisplayed()
+        ui.runOnIdle {
+            language.value = "ja"
+            result.value = null
+        }
+        ui.onNodeWithText("English").assertDoesNotExist()
+        ui.onNodeWithText("English", useUnmergedTree = true).assertIsDisplayed().performTouchInput { click() }
+        ui.runOnIdle {
+            assertTrue(opened.isEmpty())
+            result.value = Result.success("Japanese")
+        }
+        ui.onNodeWithText("Japanese").performClick()
+        ui.runOnIdle {
+            assertEquals(listOf("ja:BOOKS"), opened)
+            language.value = "en"
+            result.value = null
+        }
+        ui.onNodeWithText("Japanese", useUnmergedTree = true).assertIsDisplayed()
+        ui.runOnIdle { result.value = Result.failure(IllegalStateException()) }
+        ui.onNodeWithText("Japanese", useUnmergedTree = true).assertDoesNotExist()
+        ui.onNodeWithText("학습 기록을 열지 못했어요", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun rapidSecondTapSupersedesFirstEvenBeforePreferencesHaveEmitted() = withLibrary {
+        ui.setContent { StudyRoot(model) {} }
+        awaitText("전체 보기")
+        val initial = checkNotNull(model.state.value).lang
+        fun tap(lang: String) = requireNotNull(
+            ui.onNodeWithText(lang.uppercase()).fetchSemanticsNode().config[SemanticsActions.OnClick].action,
+        )
+        val other = tap(if (initial == "en") "ja" else "en")
+        val original = tap(initial)
+        ui.runOnIdle { other(); original() }
+        ui.runOnIdle { assertEquals(initial, model.requestedLanguage) }
+        ui.onNodeWithText(initial.uppercase()).assertIsSelected()
+        ui.onNodeWithText("전체 보기").assertIsDisplayed()
     }
 
     @Test

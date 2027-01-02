@@ -20,7 +20,7 @@ internal fun eventProperties(
 ): Map<String, Any> {
     return fields + mapOf(
         "product" to "study_android", "environment" to "production",
-        "app_version" to BuildConfig.VERSION_NAME, "schema_version" to 2,
+        "app_version" to BuildConfig.VERSION_NAME, "schema_version" to 3,
         "lang" to context.lang, "visit_id" to context.visitId,
     )
 }

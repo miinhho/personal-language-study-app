@@ -1,5 +1,7 @@
 package io.github.miinhho.study.settings
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
@@ -39,12 +41,16 @@ internal fun ThemePicker(theme: ThemeMode, changeTheme: (ThemeMode) -> Unit) {
 }
 
 @Composable
-internal fun LanguageOptions(lang: String, config: Settings, change: (Settings.() -> Settings) -> Unit) {
+internal fun LanguageOptions(state: SettingsUiState, change: (Settings.() -> Settings) -> Unit) {
+    val config = state.settings
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     Option("한국어 번역", config.translation) { change { copy(translation = it) } }
-    if (lang == "ja") {
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Option("후리가나", config.furigana) { change { copy(furigana = it) } }
+    val motion = if (state.reduceSwitchMotion) Modifier else Modifier.animateContentSize(tween(150))
+    Column(Modifier.fillMaxWidth().then(motion)) {
+        if (state.lang == "ja") {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Option("후리가나", config.furigana) { change { copy(furigana = it) } }
+        }
     }
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     Option("내 대사 가리기", config.mask) { change { copy(mask = it) } }

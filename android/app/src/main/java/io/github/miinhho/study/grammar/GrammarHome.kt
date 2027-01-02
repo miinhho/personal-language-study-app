@@ -1,5 +1,9 @@
 package io.github.miinhho.study.grammar
 
+import io.github.miinhho.study.analytics.GrammarResumed
+import io.github.miinhho.study.analytics.SearchScope
+import io.github.miinhho.study.analytics.Ux
+import io.github.miinhho.study.search.filterExposure
 import io.github.miinhho.study.ui.forLanguage
 import io.github.miinhho.study.textbook.lessons
 import io.github.miinhho.study.textbook.Entry
@@ -28,14 +32,12 @@ import io.github.miinhho.study.ui.TopBar
 import kotlinx.coroutines.flow.map
 
 @Composable
-internal fun ReadingState(model: StudyViewModel, content: @Composable (Settings, List<Entry>) -> Unit) {
-    val flow = remember(model) { model.settingsFor("ja").map { it to lessons } }
-    ScreenState(flow) { (settings, catalog) -> content(settings, catalog) }
-}
+internal fun rememberReading(model: StudyViewModel) =
+    remember(model) { model.settingsFor("ja").map { it to lessons } }
 
 @Composable
-internal fun GrammarHome(model: StudyViewModel, open: (String) -> Unit) {
-    ReadingState(model) { settings, catalog -> Contents(settings, catalog, open) }
+internal fun ReadingState(model: StudyViewModel, content: @Composable (Settings, List<Entry>) -> Unit) {
+    ScreenState(rememberReading(model)) { (settings, catalog) -> content(settings, catalog) }
 }
 
 @Composable
@@ -56,7 +58,10 @@ internal fun Contents(settings: Settings, catalog: List<Entry>, open: (String) -
 @Composable
 private fun ResumeLesson(recent: Entry, open: (String) -> Unit) {
     Surface(
-        onClick = { open(recent.lesson.id) }, shape = RoundedCornerShape(16.dp),
+        onClick = {
+            Ux.visit("ja", Ux.id())?.emit(GrammarResumed)
+            open(recent.lesson.id)
+        }, shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.primaryContainer,
     ) {
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -86,11 +91,15 @@ internal fun GrammarSearchScreen(model: StudyViewModel, back: () -> Unit, open: 
         LaunchedEffect(Unit) { focus.requestFocus() }
         ReadingState(model) { _, catalog ->
             val results = remember(catalog, query) { catalog.filter { it.matches(query) } }
+            val opened = filterExposure(SearchScope.Grammar, query, results.size, catalog.isEmpty())
             key(query) {
                 LazyColumn(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)) {
                     if (results.isEmpty()) item { EmptyMessage("검색 결과가 없어요.") }
                     items(results, key = { it.lesson.id }) { entry ->
-                        LessonRow(entry, open, showChapter = true)
+                        LessonRow(entry, {
+                            opened()
+                            open(it)
+                        }, showChapter = true)
                     }
                 }
             }

@@ -15,22 +15,29 @@ internal data class GenerationPlan(
 
 internal data class SettingsUiState(
     val lang: String = "en",
-    val settings: Settings = Settings(),
+    val englishSettings: Settings = Settings(),
+    val japaneseSettings: Settings = Settings(),
     val theme: ThemeMode = ThemeMode.SYSTEM,
     val english: GenerationPlan = GenerationPlan(),
     val japanese: GenerationPlan = GenerationPlan(),
-)
+) {
+    val settings: Settings get() = if (lang == "ja") japaneseSettings else englishSettings
+    val reduceSwitchMotion: Boolean get() = englishSettings.reduceMotion || japaneseSettings.reduceMotion
+}
 
 internal class SettingsViewModel(
-    lang: String,
     data: StudyQueries,
-    settings: Flow<Settings>,
+    english: Flow<Settings>,
+    japanese: Flow<Settings>,
     theme: Flow<ThemeMode>,
 ) : ViewModel() {
     val state: Flow<SettingsUiState> = combine(
-        settings, theme, data.generationSettings(), data.unreadCounts(),
-    ) { preferences, mode, plans, counts ->
+        english, japanese, theme, data.generationSettings(), data.unreadCounts(),
+    ) { en, ja, mode, plans, counts ->
         fun plan(language: String) = GenerationPlan(plans[language] ?: GenerationSettings(), counts[language] ?: 0)
-        SettingsUiState(lang, preferences, mode, english = plan("en"), japanese = plan("ja"))
+        SettingsUiState(
+            englishSettings = en, japaneseSettings = ja,
+            theme = mode, english = plan("en"), japanese = plan("ja"),
+        )
     }
 }

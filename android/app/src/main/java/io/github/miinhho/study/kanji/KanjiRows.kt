@@ -13,6 +13,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import io.github.miinhho.study.analytics.KanjiAttribution
+import io.github.miinhho.study.analytics.KanjiExposure
+import io.github.miinhho.study.analytics.KanjiOrigin
+import io.github.miinhho.study.analytics.kanjiExposure
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.miinhho.study.ScreenState
@@ -24,14 +30,14 @@ import kotlinx.coroutines.flow.map
 
 private class Environment(
     val model: StudyViewModel,
-    val detail: (String, Source?) -> Unit,
+    val detail: (String, Source?, KanjiAttribution?) -> Unit,
     val dictionary: KanjiDictionary,
 )
 
 private val LocalKanji = staticCompositionLocalOf<Environment?> { null }
 
 @Composable
-internal fun KanjiProvider(model: StudyViewModel, detail: (String, Source?) -> Unit, content: @Composable () -> Unit) {
+internal fun KanjiProvider(model: StudyViewModel, detail: (String, Source?, KanjiAttribution?) -> Unit, content: @Composable () -> Unit) {
     val assets = LocalContext.current.assets
     val dictionary = remember(assets) { KanjiDictionary(assets) }
     val env = remember(model, detail, dictionary) { Environment(model, detail, dictionary) }
@@ -44,10 +50,10 @@ internal fun rememberShelf(model: StudyViewModel) = checkNotNull(LocalKanji.curr
 }
 
 @Composable
-internal fun KanjiRows(source: Source) = KanjiRows(listOf(source))
+internal fun KanjiRows(source: Source) = KanjiRows(listOf(source), kanjiExposure(KanjiOrigin.Kanji, source))
 
 @Composable
-internal fun KanjiRows(sources: List<Source>) {
+internal fun KanjiRows(sources: List<Source>, exposure: KanjiExposure?) {
     val env = LocalKanji.current ?: return
     val origins = remember(sources) {
         buildMap {
@@ -65,13 +71,18 @@ internal fun KanjiRows(sources: List<Source>) {
     ScreenState(rows, loading = {}) { items ->
         if (items.isEmpty()) return@ScreenState
         KanjiChoices(items, { glyph ->
-            env.detail(glyph, origins.getValue(glyph).takeUnless { items.any { (info, saved) -> info.glyph == glyph && saved } })
-        }) { info -> env.model.saveGlyph(origins.getValue(info.glyph), info) }
+            val saved = items.any { (info, collected) -> info.glyph == glyph && collected }
+            if (!saved) exposure?.visible()
+            env.detail(glyph, origins.getValue(glyph).takeUnless { saved }, exposure?.attribution)
+        }, { info ->
+            exposure?.visible()
+            env.model.saveGlyph(origins.getValue(info.glyph), info, exposure, detail = false)
+        }, exposure)
     }
 }
 
-internal fun StudyViewModel.saveGlyph(source: Source, info: CharacterInfo) {
-    writes.submit { writes.collectKanji(source, info.glyph, info.meaning) }
+internal fun StudyViewModel.saveGlyph(source: Source, info: CharacterInfo, exposure: KanjiExposure?, detail: Boolean) {
+    writes.submit { writes.collectKanji(source, info.glyph, info.meaning, exposure, detail) }
 }
 
 @Composable
@@ -82,13 +93,16 @@ internal fun rememberCharacter(glyph: String) = checkNotNull(LocalKanji.current)
 }
 
 @Composable
-internal fun GlyphBookmark(info: CharacterInfo, saved: Boolean, save: () -> Unit) {
+internal fun GlyphBookmark(info: CharacterInfo, saved: Boolean, exposure: KanjiExposure? = null, save: () -> Unit) {
     if (saved) {
         Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
             Icon(Icons.Filled.Bookmark, "${info.glyph} 저장됨", tint = MaterialTheme.colorScheme.primary)
         }
     } else if (info.hasAnswer) {
-        IconButton(save) { Icon(Icons.Outlined.BookmarkBorder, "${info.glyph} 한자 저장") }
+        val visible = if (exposure == null) Modifier else Modifier.onGloballyPositioned {
+            if (!it.boundsInWindow().isEmpty) exposure.visible()
+        }
+        IconButton(save, visible) { Icon(Icons.Outlined.BookmarkBorder, "${info.glyph} 한자 저장") }
     }
 }
 
@@ -97,6 +111,7 @@ internal fun KanjiChoices(
     items: List<Pair<CharacterInfo, Boolean>>,
     detail: (String) -> Unit,
     save: (CharacterInfo) -> Unit,
+    exposure: KanjiExposure? = null,
 ) {
     if (items.isEmpty()) return
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -116,7 +131,7 @@ internal fun KanjiChoices(
                             Text(info.glyph, style = japaneseText(), fontSize = 26.sp, fontWeight = FontWeight.Bold)
                             Chevron()
                         }
-                        GlyphBookmark(info, saved) { save(info) }
+                        GlyphBookmark(info, saved, exposure) { save(info) }
                     }
                 }
                 if (pair.size == 1) Spacer(Modifier.weight(1f))

@@ -1,5 +1,11 @@
 package io.github.miinhho.study
 
+import io.github.miinhho.study.analytics.Collected
+import io.github.miinhho.study.analytics.CompletionChanged
+import io.github.miinhho.study.analytics.Graded
+import io.github.miinhho.study.analytics.KanjiExposure
+import io.github.miinhho.study.analytics.VisitStart
+import io.github.miinhho.study.model.Kanji
 import io.github.miinhho.study.analytics.CollectionOutcome
 import io.github.miinhho.study.analytics.GradeOutcome
 import io.github.miinhho.study.analytics.UxContext
@@ -54,8 +60,10 @@ internal class StudyWrites(
     }
 
     fun open(id: String, line: Int?) = submit { repository.open(id, line) }
-    suspend fun setCompleted(id: String, completed: Boolean): Boolean = scope.async {
-        attempt { repository.setCompleted(id, completed) }
+    suspend fun setCompleted(id: String, completed: Boolean, visit: UxContext? = null): Boolean = scope.async {
+        attempt {
+            if (repository.setCompleted(id, completed)) visit?.emit(CompletionChanged(completed))
+        }
     }.await()
     fun bookmark(id: String) = submit { repository.bookmark(id) }
     fun position(id: String, line: Int, offset: Int, finished: Set<Int>? = null) = submit {
@@ -71,15 +79,18 @@ internal class StudyWrites(
     fun deleteFolder(id: String) = submit { repository.deleteFolder(id) }
     fun toggleMembership(folderId: String, wordId: String) = submit { repository.toggle(folderId, wordId) }
     fun grade(memory: Memory, rating: Int, visit: UxContext? = null) = submit {
+        fun record(outcome: GradeOutcome) {
+            visit?.start?.reviewType?.let { visit.emit(Graded(outcome, it, rating)) }
+        }
         val result = try {
             repository.grade(memory.wordId, rating, memory)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            visit?.emit(GradeOutcome.Error)
+            record(GradeOutcome.Error)
             throw error
         }
-        visit?.emit(when (result) {
+        record(when (result) {
             StudyRepository.GradeResult.SAVED -> GradeOutcome.Saved
             StudyRepository.GradeResult.STALE -> GradeOutcome.Stale
             StudyRepository.GradeResult.NOT_DUE -> GradeOutcome.NotDue
@@ -89,22 +100,39 @@ internal class StudyWrites(
         }
     }
 
-    suspend fun collectKanji(source: Source, glyph: String, meaning: String): String = scope.async {
-        repository.collectKanji(source, glyph, meaning)
-    }.await()
+    suspend fun collectKanji(
+        source: Source, glyph: String, meaning: String, exposure: KanjiExposure?, detail: Boolean,
+    ) = collectItem(source, Kanji(glyph, meaning)) { exposure?.result(detail, it) }
 
-    // The committed outcome belongs to the originating visit even after navigation.
-    suspend fun collect(source: Source, visit: UxContext? = null): String = scope.async {
+    suspend fun collect(source: Source, visit: UxContext? = null) = collectItem(source, null) { outcome ->
+        if (visit != null) {
+            val origin = when (visit.start) {
+                VisitStart.Grammar, VisitStart.GrammarExample -> "grammar"
+                else -> "practice"
+            }
+            val kind = when {
+                source.usage.sense.startsWith("chunk:") -> "chunk"
+                source.usage.sense.startsWith("manual:") -> "manual"
+                else -> "word"
+            }
+            visit.emit(Collected(outcome, origin, kind))
+        }
+    }
+
+    // Report the transaction result even if navigation already disposed the originating page.
+    private suspend fun collectItem(
+        source: Source, kanji: Kanji?, record: (CollectionOutcome) -> Unit,
+    ): String = scope.async {
         val result = try {
-            repository.collectWithResult(source)
+            repository.collectWithResult(source, kanji)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
             diagnostics.report(Incident.COLLECT, error)
-            visit?.emit(CollectionOutcome.Error)
+            record(CollectionOutcome.Error)
             throw error
         }
-        visit?.emit(when (result.second) {
+        record(when (result.second) {
             StudyRepository.CollectionResult.NEW_WORD -> CollectionOutcome.NewWord
             StudyRepository.CollectionResult.NEW_EXAMPLE -> CollectionOutcome.NewExample
             StudyRepository.CollectionResult.DUPLICATE -> CollectionOutcome.Duplicate

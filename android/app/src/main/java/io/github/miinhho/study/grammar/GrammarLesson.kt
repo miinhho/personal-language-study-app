@@ -1,5 +1,13 @@
 package io.github.miinhho.study.grammar
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import io.github.miinhho.study.analytics.GrammarEndReached
+import io.github.miinhho.study.analytics.GrammarNavigated
+import io.github.miinhho.study.analytics.LocalStudyVisit
+import io.github.miinhho.study.analytics.UxContext
+import io.github.miinhho.study.analytics.VisitStart
+import io.github.miinhho.study.analytics.studyVisit
+import kotlinx.coroutines.flow.first
 import io.github.miinhho.study.textbook.Entry
 import io.github.miinhho.study.expression.alternatives
 import io.github.miinhho.study.expression.wholeLine
@@ -39,10 +47,20 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
 @Composable
+private fun LessonVisit(id: String, example: Int?, active: Boolean, content: @Composable (UxContext?) -> Unit) {
+    key(id) {
+        val start = if (example == null) VisitStart.Grammar else VisitStart.GrammarExample
+        val visit = studyVisit("ja", start, active)
+        CompositionLocalProvider(LocalStudyVisit provides visit) { content(visit) }
+    }
+}
+
+@Composable
 internal fun GrammarLessonScreen(
     id: String,
     example: Int?,
     model: StudyViewModel,
+    active: Boolean,
     back: () -> Unit,
     open: (String) -> Unit,
     showWord: (String) -> Unit,
@@ -54,7 +72,7 @@ internal fun GrammarLessonScreen(
             TopBar("단원을 찾을 수 없어요", back)
             return@ReadingState
         }
-        key(id) {
+        LessonVisit(id, example, active) { visit ->
             LaunchedEffect(id, example) {
                 // A detour from a vocabulary card must not replace the reader's own bookmark.
                 if (example == null && settings.grammarLast != id) model.change("ja") { copy(grammarLast = id) }
@@ -101,7 +119,7 @@ internal fun GrammarLessonScreen(
                             saving = true
                             scope.launch(start = CoroutineStart.UNDISPATCHED) {
                                 val word = try {
-                                    target.resolve(source, action == ExpressionAction.Save) { model.writes.collect(it) }
+                                    target.resolve(source, action == ExpressionAction.Save) { model.writes.collect(it, visit) }
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (_: Exception) {
@@ -144,6 +162,16 @@ internal fun Reader(
     val lines = lesson.practice.lines
     val start = example?.takeIf { it in lines.indices }?.plus(1) ?: 0
     val state = rememberLazyListState(initialFirstVisibleItemIndex = start)
+    val visit = LocalStudyVisit.current
+    var reachedBy by rememberSaveable { mutableStateOf<String?>(null) }
+    // An end-of-page impression is observable. Reading or mastering the lesson is not.
+    LaunchedEffect(visit?.visitId, state) {
+        if (visit != null && reachedBy != visit.visitId) {
+            snapshotFlow { state.layoutInfo.totalItemsCount > 0 && !state.canScrollForward }.first { it }
+            reachedBy = visit.visitId
+            visit.emit(GrammarEndReached(example != null))
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         TopBar("${entry.chapter}   ${entry.label}", back)
         LazyColumn(
@@ -183,13 +211,19 @@ internal fun Reader(
             item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.weight(1f)) {
-                        if (previous != null) TextButton(onClick = { open(previous.lesson.id) }) {
+                        if (previous != null) TextButton(onClick = {
+                            visit?.emit(GrammarNavigated(forward = false))
+                            open(previous.lesson.id)
+                        }) {
                             Icon(Icons.AutoMirrored.Outlined.ArrowBack, "이전 단원")
                             Text(previous.lesson.goal)
                         }
                     }
                     Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                        if (next != null) TextButton(onClick = { open(next.lesson.id) }) {
+                        if (next != null) TextButton(onClick = {
+                            visit?.emit(GrammarNavigated(forward = true))
+                            open(next.lesson.id)
+                        }) {
                             Text(next.lesson.goal, Modifier.weight(1f, fill = false),
                                 textAlign = TextAlign.End)
                             Icon(Icons.AutoMirrored.Outlined.ArrowForward, "다음 단원")

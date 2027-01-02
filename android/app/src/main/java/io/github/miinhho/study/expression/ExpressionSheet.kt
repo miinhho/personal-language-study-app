@@ -45,6 +45,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Usage
+import io.github.miinhho.study.analytics.KanjiOrigin
+import io.github.miinhho.study.analytics.VisitStart
+import io.github.miinhho.study.analytics.kanjiExposure
 import io.github.miinhho.study.kanji.KanjiRows
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.ui.contextLabel
@@ -74,6 +77,14 @@ internal fun ExpressionSheet(
     val manual = use.sense.startsWith("manual:")
     var expanded by rememberSaveable(source?.practiceId, line, use.start, use.end) { mutableStateOf(false) }
     val visit = LocalStudyVisit.current
+    val choices = if (lang == "ja" && source != null) {
+        val origin = when (visit?.start) {
+            VisitStart.Practice, VisitStart.Revisit -> KanjiOrigin.Practice
+            VisitStart.Grammar, VisitStart.GrammarExample -> KanjiOrigin.Grammar
+            else -> null
+        }
+        kanjiExposure(origin, source)
+    } else null
     val exposure = remember(visit, line, use, wholeLine) {
         ExpressionObservation { event -> visit?.emit(event) }
     }
@@ -131,7 +142,7 @@ internal fun ExpressionSheet(
                     }
                     IconButton({ action(ExpressionAction.Select(null)) }) { Icon(Icons.Default.Close, "닫기") }
                 }
-                if (lang == "ja" && source != null) KanjiRows(source)
+                if (lang == "ja" && source != null) KanjiRows(listOf(source), choices)
                 if (alternatives.isNotEmpty()) {
                     Text("겹치는 표현", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                     alternatives.forEachIndexed { index, source ->
@@ -157,6 +168,7 @@ internal fun ExpressionSheet(
             Surface(Modifier.fillMaxSize()) {
                 ExpressionDetail(
                     lang, use.lemma, source.baseMeaning, listOf(source), mapOf(source to utterance), { expanded = false },
+                    choices = choices,
                 ) {
                     SaveExpression(use, collectionAction, saving) {
                         expanded = false

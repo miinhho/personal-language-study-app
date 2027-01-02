@@ -23,7 +23,7 @@ private val versionPattern = Regex("(0|[1-9][0-9]{0,2})(\\.(0|[1-9][0-9]{0,2})){
 private val id: Check = { it is String && idPattern.matches(it) }
 private val version: Check = { it is String && versionPattern.matches(it) }
 private val common = mapOf<String, Check>(
-    "schema_version" to integer(2..2),
+    "schema_version" to integer(3..3),
     "app_version" to version,
     "visit_id" to id,
     "lang" to oneOf("en ja"),
@@ -31,17 +31,42 @@ private val common = mapOf<String, Check>(
     "product" to oneOf("study_android"),
 )
 
+private val optionOrigin = oneOf("practice grammar books kanji")
+private val kanjiFields = mapOf(
+    "kanji_options_shown" to mapOf("origin" to optionOrigin),
+    "kanji_detail_viewed" to mapOf("origin" to oneOf("practice grammar books kanji review"), "eligible" to oneOf("yes no")),
+    "kanji_collection_result" to mapOf(
+        "origin" to optionOrigin, "via" to oneOf("row detail"), "result" to oneOf("new_word new_example duplicate error"),
+    ),
+)
+
+private val learningFields: Map<String, Map<String, Check>> = mapOf(
+    "review_completed" to mapOf("review_type" to oneOf("word sentence kanji")),
+    "sentence_checked" to mapOf("result" to oneOf("correct different"), "reset" to oneOf("yes no")),
+    "grammar_resumed" to emptyMap(),
+    "grammar_end_reached" to mapOf("entry" to oneOf("lesson example")),
+    "grammar_navigated" to mapOf("direction" to oneOf("previous next")),
+)
+
 private val allowed = mapOf<String, Map<String, Check>>(
-    "practice_opened" to emptyMap(),
+    "practice_opened" to mapOf("entry" to oneOf("learning completed")),
+    "practice_completion_changed" to mapOf("state" to oneOf("completed reopened")),
+    "grammar_opened" to mapOf("entry" to oneOf("lesson example")),
+    "language_switched" to mapOf(
+        "target" to oneOf("practice books kanji grammar settings"),
+        "duration_ms" to integer(0..60000), "result" to oneOf("ready error"),
+    ),
     "playback_started" to mapOf("control" to oneOf("dialogue single repeat_start seek_play")),
     "expression_shown" to mapOf("meaning_kind" to oneOf("lexical sentence_translation hidden_manual empty")),
     "meaning_exposed" to emptyMap(),
-    "collection_result" to mapOf("result" to oneOf("new_word new_example duplicate error")),
-    "review_started" to emptyMap(),
-    "grade_result" to mapOf("result" to oneOf("saved stale not_due error")),
-    "search_results_shown" to mapOf("scope" to oneOf("practice books"), "state" to oneOf("results zero")),
-    "search_result_opened" to mapOf("scope" to oneOf("practice books")),
-)
+    "collection_result" to mapOf("origin" to oneOf("practice grammar"),
+        "item_type" to oneOf("word chunk manual"), "result" to oneOf("new_word new_example duplicate error")),
+    "review_started" to mapOf("review_type" to oneOf("word sentence kanji")),
+    "grade_result" to mapOf("review_type" to oneOf("word sentence kanji"),
+        "rating" to integer(1..4), "result" to oneOf("saved stale not_due error")),
+    "search_results_shown" to mapOf("scope" to oneOf("practice books kanji grammar"), "state" to oneOf("results zero")),
+    "search_result_opened" to mapOf("scope" to oneOf("practice books kanji grammar")),
+) + learningFields + kanjiFields
 
 internal fun safeFields(event: String, props: Map<String, Any>): Map<String, Any>? {
     val schema = allowed[event] ?: return null
