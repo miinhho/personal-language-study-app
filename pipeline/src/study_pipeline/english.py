@@ -55,7 +55,13 @@ def _aliases(morphology, senses, groups, members):
                 and noun.lemma == sense.lemma
                 and groups[noun.group].lexfile == "noun.artifact"
             }
-            forms = morphology.forms(sense.lemma, sense.pos, evidence, instruments=instruments)
+            forms = morphology.forms(
+                sense.lemma,
+                sense.pos,
+                evidence,
+                examples=groups[group].examples,
+                instruments=instruments,
+            )
             for form in sorted(forms):
                 yield form, sense.id
 

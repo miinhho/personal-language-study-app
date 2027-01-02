@@ -61,7 +61,7 @@ class EnglishMorphology:
         self.paradigms = read_scowl(scowl)
         self.supplied = supplied
 
-    def forms(self, lemma, pos, evidence="", *, instruments=frozenset()):
+    def forms(self, lemma, pos, evidence="", *, examples=(), instruments=frozenset()):
         if pos not in _UPOS or not lemma.islower():
             return set()
         # Phrasal verbs inherit the paradigm of the head. Forms already
@@ -78,6 +78,11 @@ class EnglishMorphology:
                 return set()
         if paradigms:
             forms = _select(paradigms, supplied, evidence, head, instruments)
+            if pos == "n" and len(paradigms) > 1 and examples:
+                # A matching domain label can erase an explicitly exemplified plural.
+                # Recover only whole words attested for this noun, never a full paradigm.
+                words = set(re.findall(r"\b[a-z]+\b", " ".join(examples).casefold()))
+                forms = forms | (words & set.union(*paradigms.values()))
         else:
             forms = _fallback(head, pos, supplied)
         aliases = {form + sep + tail for form in forms if form != head}

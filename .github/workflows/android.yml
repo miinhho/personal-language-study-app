@@ -2,9 +2,9 @@ name: Android
 on:
   push:
     branches: [main]
-    paths: ['android/**', 'contracts/**', '.github/workflows/android.yml']
+    paths: ['android/**', 'backend/internal/grammar/resources/**', 'contracts/**', '.github/workflows/android.yml']
   pull_request:
-    paths: ['android/**', 'contracts/**', '.github/workflows/android.yml']
+    paths: ['android/**', 'backend/internal/grammar/resources/**', 'contracts/**', '.github/workflows/android.yml']
 permissions:
   contents: read
 jobs:

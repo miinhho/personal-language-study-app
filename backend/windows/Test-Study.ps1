@@ -54,6 +54,14 @@ try {
     [IO.File]::WriteAllText($db, 'unrelated')
     Assert-Refused { & $program Install @install } '*already exists*'
     Move-Item -LiteralPath $db -Destination "$db.unrelated"
+    Assert-Refused { & $program Install @install -Database "$db.unrelated" } '*DB initialization failed*'
+    if ([IO.File]::ReadAllText("$db.unrelated") -ne 'unrelated') { throw 'Modified the rejected database.' }
+    & $build -db "$db.unrestored" -check | Out-Host
+    if ($LASTEXITCODE) { throw 'Failed to prepare a database without a restore hold.' }
+    Assert-Refused { & $program Install @install -Database "$db.unrestored" } '*requires a new -restore*'
+    if (Test-Path -LiteralPath $exe) { throw 'Failed first install left an executable.' }
+    # Retry with the lone executable left by an older installer.
+    Copy-Item -LiteralPath $build -Destination $exe
     & $program Install @install
     & $program Install @install
     Assert-Refused { Invoke-TestStudy SendHint } '*Enable FCM*'

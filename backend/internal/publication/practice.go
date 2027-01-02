@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/miinhho/personal-language-study-app/backend/internal/grammar"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
@@ -47,6 +48,14 @@ type preparedPractice struct {
 func preparePractice(p wire.Practice) (preparedPractice, error) {
 	if err := p.Validate(); err != nil {
 		return preparedPractice{}, err
+	}
+	// Android resolves textbook sources by ID across both languages.
+	lesson, err := grammar.Lookup(p.ID)
+	if err != nil {
+		return preparedPractice{}, err
+	}
+	if lesson.ID != "" {
+		return preparedPractice{}, fmt.Errorf("practice ID %q belongs to a grammar lesson", p.ID)
 	}
 	payload, err := json.Marshal(p)
 	if err != nil {

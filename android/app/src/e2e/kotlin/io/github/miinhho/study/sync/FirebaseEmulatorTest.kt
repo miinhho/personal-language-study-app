@@ -189,15 +189,18 @@ class FirebaseEmulatorTest {
         val fresh = Room.inMemoryDatabaseBuilder(context, StudyDatabase::class.java).build()
         try {
             val device = StudyRepository(fresh)
-            val relay = session.relay(device)
+            val current = session.relay(device)
+            val compact = original.batches.active()
+            val relay = if (compact) current else legacyRelay(current)
             // Previously acknowledged practices aren't returned by ordinary sync.
             assertTrue(exchange(device, relay))
             assertTrue(device.queries.practices("en").first().isEmpty())
             assertTrue(device.requestRestore())
             val id = requireNotNull(device.restoreRequest()).id
-            assertEquals(RestoreResult.WAITING, restore(device, relay.restores, temp.root))
+            assertEquals(RestoreResult.WAITING, restore(device, current.restores, temp.root))
+            assertEquals(if (compact) 2L else 1L, read("restores/$id").getLong("version"))
             pc("-sync")
-            assertEquals(RestoreResult.COMPLETE, restore(device, relay.restores, temp.root))
+            assertEquals(RestoreResult.COMPLETE, restore(device, current.restores, temp.root))
             assertEquals("done", read("restores/$id").getString("status"))
             assertEquals("finished", device.restoreRequest()?.status)
             assertTrue(device.pending().isEmpty())
@@ -213,12 +216,13 @@ class FirebaseEmulatorTest {
                 fun Event.content() = copy(stream = null, sequence = null)
                 val old = before.events(lang).first()
                 val restored = after.events(lang).first()
-                if (original.batches.active()) {
+                if (compact) {
                     assertEquals(old.map { it.content() }, restored.map { it.content() })
                 } else {
                     assertEquals(old, restored)
                 }
             }
+            assertEquals(before.kanji().first().toSet(), after.kanji().first().toSet())
             assertEquals(before.generationSettings().first(), after.generationSettings().first())
             assertFalse(device.requestRestore())
             // A new install starts its own ordered event stream. No historical events are resent.
@@ -243,29 +247,65 @@ class FirebaseEmulatorTest {
         }
     }
 
-    // Stand in for the PC daemon's capability advertisement. This uses only the
-    // loopback emulator's admin endpoint. All handset traffic uses the Android SDK.
-    private fun advertiseBatches(enabled: Boolean) {
+    // Use the real SDK for legacy traffic without opting into the PC's advertised protocol.
+    private fun legacyRelay(relay: Relay): Relay = object : Relay by relay {
+        override val batches: BatchRelay? = null
+    }
+
+    // Only reset the shared emulator between scenarios. The PC must advertise support itself.
+    private fun resetTransport() {
         val port = System.getenv("STUDY_E2E_ADMIN_PORT")?.toInt() ?: 8080
         check(port == 8080 || port == 8081)
         val base = "http://127.0.0.1:$port/v1/projects/demo-study/databases/(default)/documents/users/study-owner/transport"
-        val url = URL(base + if (enabled) "?documentId=current" else "/current")
+        val url = URL("$base/current")
         val connection = url.openConnection() as HttpURLConnection
         try {
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 5000
             connection.readTimeout = 5000
             connection.setRequestProperty("Authorization", "Bearer owner")
-            connection.requestMethod = if (enabled) "POST" else "DELETE"
-            if (enabled) {
-                val body = """{"fields":{"version":{"integerValue":"2"},"active":{"booleanValue":false}}}"""
-                connection.doOutput = true
-                connection.setRequestProperty("Content-Type", "application/json")
-                connection.outputStream.use { it.write(body.encodeToByteArray()) }
-            }
+            connection.requestMethod = "DELETE"
             check(connection.responseCode in 200..299) { "Emulator capability failed: ${connection.responseCode}" }
         } finally {
             connection.disconnect()
+        }
+    }
+
+    @Test
+    fun manualSyncAcceptsOfflineTextbookAndKanjiOnFirstConnection() = runBlocking {
+        if (bulk || live) return@runBlocking
+        check(BuildConfig.DEBUG)
+        resetTransport()
+        val context = RuntimeEnvironment.getApplication()
+        val session = requireNotNull(FirebaseSession.create(context))
+        val db = Room.inMemoryDatabaseBuilder(context, StudyDatabase::class.java).build()
+        try {
+            withTimeout(60_000L) {
+                val local = StudyRepository(db)
+                val example = Json.decodeFromString<Event>(File("../../contracts/collect-kanji.json").readText())
+                val source = requireNotNull(example.source)
+                val kanji = requireNotNull(example.kanji)
+                val word = local.collect(source)
+                local.collectKanji(source, kanji.glyph, kanji.meaning)
+                assertEquals(StudyRepository.GradeResult.SAVED, local.grade(word, 3))
+                local.changeGeneration("en") { copy(daily = 1) }
+                val relay = session.relay(local)
+                assertFalse(read("transport/current").exists())
+                pc("-sync")
+                assertTrue(exchange(local, relay))
+                assertTrue(local.batches.outstanding())
+                pc("-sync")
+                assertEquals(true, read("transport/current").getBoolean("active"))
+                assertTrue(exchange(local, relay))
+                assertFalse(local.batches.outstanding())
+                assertPcState(mapOf("en" to 0, "ja" to 0), mapOf("en" to GenerationSettings(1, 21)))
+                restoreOnFreshInstall(session, local)
+            }
+        } finally {
+            db.close()
+            FirebaseFirestore.getInstance().terminate().await()
+            FirebaseApp.getInstance().delete()
+            resetTransport()
         }
     }
 
@@ -287,7 +327,8 @@ class FirebaseEmulatorTest {
         }
         try {
             withTimeout(180_000L) {
-                val relay = session.relay(local)
+                val current = session.relay(local)
+                var relay = legacyRelay(current)
                 val english = importPractice(0)
                 assertTrue(exchange(local, relay))
                 assertFalse(local.batches.active())
@@ -333,7 +374,7 @@ class FirebaseEmulatorTest {
                 local.bookmark(english.id)
                 assertTrue(publishPending(local, relay, onlyNew = true))
                 val old = local.pending().single()
-                advertiseBatches(true)
+                relay = current
                 assertTrue(exchange(local, relay))
                 assertFalse(local.batches.active())
                 assertEquals(old, local.pending().single())
@@ -404,7 +445,7 @@ class FirebaseEmulatorTest {
             db.close()
             FirebaseFirestore.getInstance().terminate().await()
             FirebaseApp.getInstance().delete()
-            advertiseBatches(false)
+            resetTransport()
         }
     }
 
@@ -435,7 +476,7 @@ class FirebaseEmulatorTest {
                 pc("-sync")
                 assertPcState(counts)
                 val local = StudyRepository(db)
-                val relay = session.relay(local)
+                val relay = legacyRelay(session.relay(local))
                 val first = relay.practices("").first { envelope -> practices.any { it.id == envelope.id } }
                 assertFalse(relay.acknowledge(first.copy(payload = "{}")))
                 assertEquals(false, read("practices/${first.id}").getBoolean("acked"))
@@ -531,6 +572,7 @@ class FirebaseEmulatorTest {
             db.close()
             FirebaseFirestore.getInstance().terminate().await()
             FirebaseApp.getInstance().delete()
+            resetTransport()
         }
     }
 }

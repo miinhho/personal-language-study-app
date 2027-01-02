@@ -11,7 +11,7 @@ PC는 실습을 한 편씩 보내고 Android는 학습 기록을 묶어서 보�
 
 ## 수신 확인과 재전송
 
-상시 실행하는 PC가 `transport/current` 문서가 없을 때 `{version: 2, active: false}`를 만든다. Android가 전체 동기화에서 지원 버전을 확인하고 `active`를 true로 바꾼다. 이후 Android는 새 변경을 별도로 모으고 기존 단일 이벤트의 ACK를 모두 받은 뒤 첫 묶음을 게시한다. PC는 아직 전송을 시도하지 않은 실습부터 새 경로를 쓴다. Android는 두 실습 경로를 계속 확인한다.
+PC는 수동 동기화(`-sync`)와 상시 서비스 모두에서 `transport/current` 문서가 없을 때 `{version: 2, active: false}`를 만든다. Android가 전체 동기화에서 지원 버전을 확인하고 `active`를 true로 바꾼다. 이후 Android는 새 변경을 별도로 모으고 기존 단일 이벤트의 ACK를 모두 받은 뒤 첫 묶음을 게시한다. PC는 아직 전송을 시도하지 않은 실습부터 새 경로를 쓴다. Android는 두 실습 경로를 계속 확인한다.
 
 ### 전송 문서 v2
 
