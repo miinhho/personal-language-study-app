@@ -12,11 +12,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class KanjiTest {
-    @Test fun dictionaryAlternativesDoNotRepeatTheAnswer() {
-        assertEquals(listOf("가질 송", "줄 송"), otherGlosses("보낼 송, 가질 송, 줄 송", "보낼 송"))
-        assertEquals(listOf("뒤 후", "임금 후"), otherGlosses("뒤 후 · 임금 후", null))
-    }
-
     private val original = Source("station", 1, Usage(0, 2, "荷物", "荷物", "bag", "짐"))
     private val saved = Word("id", "ja", "荷", "kanji:荷", "짐 하", 1, "2026-12-20", listOf(original))
 
@@ -49,6 +44,12 @@ class KanjiTest {
         assertEquals(listOf(otherPractice, otherLine, otherOffset, original), examples.map { it.source })
         val entry = KanjiEntry(saved, CharacterInfo("荷", "짐 하", listOf("に"), listOf("カ")), examples)
         assertEquals(original, entry.previewWords.single().source)
+    }
+
+    @Test fun laterSentenceLookupDoesNotReplaceTheSavedWordAtTheSameOffsets() {
+        val manual = original.copy(usage = original.usage.copy(sense = "manual:station:1:0:2", meaning = "짐이에요."))
+        val examples = relatedWords(listOf(saved), listOf(manual), emptyList()).getValue("荷")
+        assertEquals(original, examples.single().source)
     }
 
     @Test fun kanaSpellingLinksToItsKanjiHeadwordWithoutChangingTheSource() {

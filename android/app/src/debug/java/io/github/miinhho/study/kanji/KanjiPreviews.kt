@@ -20,7 +20,7 @@ private val packing = Encounter(Source("trip", 0, Usage(0, 3, "荷造り", "荷�
 @Composable
 internal fun EmptyKanjiBook() = StudyTheme("ja") {
     KanjiList(Shelf(emptyList(), luggage), emptySet(), {}, {}) {
-        KanjiChoices(listOf(load to false, goods to false), {}, luggage.source, {})
+        KanjiChoices(listOf(load to false, goods to false), {}, {})
     }
 }
 
@@ -36,7 +36,7 @@ internal fun PersonalKanjiBook() = StudyTheme("ja") {
 internal fun KanjiAnswer() = StudyTheme("ja") {
     val answer = ReviewAnswer(null, null, listOf("한 번 더", "한 번 더", "한 번 더", "8일"))
     KanjiQuestion(ReviewUiState.Card(saved, 0, 1, emptyList(), answer), {}, {}, {}) {
-        WordHeading(packing, "荷")
         WordHeading(luggage, "荷")
+        WordHeading(packing, "荷")
     }
 }

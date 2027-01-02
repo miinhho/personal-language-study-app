@@ -28,7 +28,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.miinhho.study.data.WordLabel
 import io.github.miinhho.study.ui.contextLabel
-import io.github.miinhho.study.ui.lemmaMeaning
 import io.github.miinhho.study.data.FolderSummary
 
 @Composable
@@ -113,12 +112,8 @@ internal fun WordRow(word: WordLabel, checked: Boolean? = null, click: () -> Uni
                 fontWeight = FontWeight.SemiBold,
                 style = LocalTextStyle.current.copy(localeList = LocaleList(Locale(word.lang))),
             )
-            val base = word.baseMeaning ?: usage?.lemmaMeaning
-                ?: word.meaning.takeIf { usage == null && !word.sense.startsWith("manual:") }
-            val context = usage?.takeIf {
-                !word.sense.startsWith("manual:") && (it.surface != word.lemma || it.meaning != base)
-            }?.contextLabel
-            for (meaning in listOfNotNull(base, context)) {
+            val base = word.baseMeaning
+            for (meaning in listOfNotNull(base, usage?.contextLabel(base))) {
                 Text(
                     meaning, Modifier.padding(top = 4.dp), fontSize = 14.sp,
                     lineHeight = 21.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,

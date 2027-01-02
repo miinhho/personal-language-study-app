@@ -24,7 +24,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.miinhho.study.chat.Speech
-import io.github.miinhho.study.model.isManual
 import io.github.miinhho.study.ui.lemmaMeaning
 import io.github.miinhho.study.ui.contextLabel
 import io.github.miinhho.study.ui.WordExample
@@ -52,19 +51,17 @@ internal fun ReviewPrompt(
         if (answer != null) {
             val line = answer.line
             val learnerExample = answer.learnerExample
-            if (!word.isManual) {
-                val use = source?.usage
-                val base = word.lemmaMeaning
+            val base = word.lemmaMeaning
+            val context = source?.usage?.contextLabel(base)
+            for (label in listOfNotNull(base, context)) {
                 Text(
-                    base ?: use?.meaning.orEmpty(), Modifier.padding(top = 12.dp),
-                    color = colors.primary, fontSize = 20.sp, lineHeight = 30.sp,
-                    textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold,
+                    label, Modifier.padding(top = 12.dp),
+                    color = if (label == base) colors.primary else colors.onSurface,
+                    fontSize = 20.sp, lineHeight = 30.sp, textAlign = TextAlign.Center,
+                    fontWeight = FontWeight.SemiBold,
                 )
-                if (use != null && (use.surface != word.lemma || use.meaning != base)) {
-                    Text(if (base == null) use.surface else use.contextLabel, color = colors.onSurfaceVariant)
-                }
-                Spacer(Modifier.height(20.dp))
             }
+            if (base != null || context != null) Spacer(Modifier.height(20.dp))
             if (source != null && line != null) {
                 WordExample(word.lang, line, source.usage)
             }

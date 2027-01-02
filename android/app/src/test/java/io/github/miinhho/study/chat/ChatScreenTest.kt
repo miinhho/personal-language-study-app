@@ -463,7 +463,7 @@ class ChatScreenTest {
         original.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val glyph = layouts.single().getBoundingBox(0)
         original.performTouchInput { click(glyph.center.copy(x = glyph.right - glyph.width / 4)) }
-        ui.onNodeWithText("짐").assertExists()
+        ui.onNodeWithText("문맥 뜻 · 짐").assertExists()
         ui.runOnIdle { assertEquals(listOf(Source("train", 0, bag)), lookups) }
     }
 
@@ -479,9 +479,9 @@ class ChatScreenTest {
         original.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val glyph = layouts.single().getBoundingBox(1)
         original.performTouchInput { click(glyph.center) }
-        ui.onNodeWithText("急いで").assertExists()
+        ui.onNodeWithText("急いで · 서두르다").assertExists()
         ui.onNodeWithText("急ぐ").assertExists()
-        ui.onNodeWithText("서두르다").assertExists()
+        ui.onNodeWithText("서두르다").assertDoesNotExist()
         ui.onNodeWithText("急ぐ 저장").performClick()
         ui.onNodeWithContentDescription("단어장에 담기").assertDoesNotExist()
         ui.runOnIdle {
