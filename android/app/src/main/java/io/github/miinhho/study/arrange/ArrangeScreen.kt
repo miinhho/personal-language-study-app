@@ -96,19 +96,13 @@ internal fun SentenceQuestion(
         ) {
             Text(sentence.title, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             sentence.previous?.let { prior ->
-                Surface(color = colors.surfaceContainer, shape = RoundedCornerShape(4.dp, 16.dp, 16.dp, 16.dp)) {
-                    Column(Modifier.padding(14.dp)) {
-                        Text(prior.text, style = script, fontWeight = FontWeight.Medium)
-                        Text(prior.translation, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant)
-                    }
+                ContextBubble(prior.mine) {
+                    Text(prior.text, style = script, fontWeight = FontWeight.Medium)
+                    Text(prior.translation, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall)
                 }
             }
-            Surface(
-                modifier = Modifier.align(Alignment.End), color = colors.primaryContainer,
-                shape = RoundedCornerShape(16.dp, 4.dp, 16.dp, 16.dp),
-            ) {
-                Text(sentence.line.translation, Modifier.padding(14.dp), fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            ContextBubble(sentence.line.mine) {
+                Text(sentence.line.translation, fontSize = 17.sp, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.height(1.dp))
             if (intervals == null) {
@@ -165,6 +159,18 @@ internal fun SentenceQuestion(
 }
 
 @Composable
+private fun ColumnScope.ContextBubble(mine: Boolean, content: @Composable ColumnScope.() -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.align(if (mine) Alignment.End else Alignment.Start),
+        color = if (mine) colors.primaryContainer else colors.surfaceContainer,
+        shape = RoundedCornerShape(if (mine) 16.dp else 4.dp, if (mine) 4.dp else 16.dp, 16.dp, 16.dp),
+    ) {
+        Column(Modifier.padding(14.dp), content = content)
+    }
+}
+
+@Composable
 private fun Arrow() {
     Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp),
         tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -208,7 +214,7 @@ private fun Piece(
     label: String,
     selected: Boolean = false,
     hidden: Boolean = false,
-    action: (() -> Unit)?,
+    action: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(12.dp)
@@ -219,7 +225,7 @@ private fun Piece(
     }
     Box(
         Modifier.clip(shape).then(tile)
-            .then(if (hidden || action == null) Modifier else Modifier.clickable(role = Role.Button, onClick = action))
+            .then(if (hidden) Modifier else Modifier.clickable(role = Role.Button, onClick = action))
             .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
