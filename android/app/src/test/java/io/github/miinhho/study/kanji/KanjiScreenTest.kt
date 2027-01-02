@@ -4,7 +4,7 @@ import android.app.Application
 import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import io.github.miinhho.study.model.Source
@@ -36,13 +36,17 @@ class KanjiScreenTest {
             }
         }
         ui.onNodeWithText("짐 하").assertDoesNotExist()
-        ui.onAllNodesWithText("한자 저장", substring = true)[1].performClick()
-        ui.onNodeWithText("저장됨", substring = true).performClick()
+        ui.onNodeWithText("荷").performClick()
+        assertEquals("荷", opened)
+        assertEquals(null, saved.value)
+        ui.onNodeWithContentDescription("物 한자 저장").performClick()
+        ui.onNodeWithContentDescription("物 저장됨").assertExists()
+        ui.onNodeWithText("物").performClick()
         assertEquals("物", opened)
-        ui.onNodeWithText("한자 저장", substring = true).assertExists()
+        ui.onNodeWithContentDescription("荷 한자 저장").assertExists()
     }
 
-    @Test fun listPairsTheSelectedWordWithItsOwnMeaningEvenForASingleDictionaryCandidate() {
+    @Test fun listShowsTheCharacterGlossIndependentlyOfTheWord() {
         val use = Usage(0, 2, "使う", "使う", "use", "쓰다")
         val source = Source("station", 0, use)
         val info = CharacterInfo("使", "하여금 사", emptyList(), emptyList())
@@ -51,10 +55,10 @@ class KanjiScreenTest {
         ui.setContent {
             StudyTheme("ja") { KanjiList(Shelf(listOf(entry), null), emptySet(), {}, {}, {}) }
         }
-        ui.onNodeWithText("使う").assertExists()
-        ui.onNodeWithText("쓰다").assertExists()
+        ui.onNodeWithText("使う").assertDoesNotExist()
+        ui.onNodeWithText("쓰다").assertDoesNotExist()
         ui.onNodeWithText("복습 완료").assertExists()
-        ui.onNodeWithText("하여금 사", substring = true).assertDoesNotExist()
+        ui.onNodeWithText("하여금 사").assertExists()
     }
 
     @Test fun meaningAndExamplesAreHiddenUntilExplicitReveal() {
@@ -64,15 +68,23 @@ class KanjiScreenTest {
             StudyTheme("ja") {
                 KanjiQuestion(ReviewUiState.Card(word, 0, 1, emptyList(), answer.value), {}, {
                     answer.value = ReviewAnswer(null, null, listOf("한 번 더", "한 번 더", "한 번 더", "8일"))
-                }, {}) { Text("荷物") }
+                }, {}) {
+                    CharacterAnswer(CharacterInfo("荷", "연 하, 연꽃 하", listOf("に", "になう", "はす"), listOf("カ")))
+                    Text("荷物")
+                }
             }
         }
         ui.onNodeWithText("荷").assertExists()
         ui.onNodeWithText("짐 하").assertDoesNotExist()
         ui.onNodeWithText("荷物").assertDoesNotExist()
+        ui.onNodeWithText("연 하, 연꽃 하").assertDoesNotExist()
+        ui.onNodeWithText("カ").assertDoesNotExist()
         ui.onNodeWithText("정답 보기").performClick()
         ui.onNodeWithText("짐 하").assertDoesNotExist()
         ui.onNodeWithText("荷物").assertExists()
+        ui.onNodeWithText("연 하, 연꽃 하").assertExists()
+        ui.onNodeWithText("に、になう、はす").assertExists()
+        ui.onNodeWithText("カ").assertExists()
         ui.onNodeWithText("정답 보기").assertDoesNotExist()
     }
 }

@@ -50,6 +50,7 @@ import io.github.miinhho.study.model.Progress
 import io.github.miinhho.study.model.ReviewPhase
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Usage
+import io.github.miinhho.study.model.StudyItem
 import io.github.miinhho.study.model.Word
 import io.github.miinhho.study.ui.StudyTheme
 import java.time.LocalDate
@@ -110,6 +111,32 @@ class BooksUiTest {
             )
         }
         BookSearchRoute(model, term, folder, word)
+    }
+
+    @Test fun listPairsReadingAndMeaningWithTheDisplayedFormOnly() {
+        val usage = Usage(0, 3, "拭けば", "拭く", "wipe", "닦으면")
+        val item = StudyItem(0, 3, "wipe", reading = "ふけば", lemmaReading = "ふく")
+        val original = Source("kitchen", 0, usage, item)
+        var source by mutableStateOf(original)
+        ui.setContent {
+            StudyTheme("ja") {
+                val entry = word.copy(lemma = source.usage.lemma, sources = listOf(source))
+                io.github.miinhho.study.books.WordRow(entry.label()) {}
+            }
+        }
+        ui.onNodeWithText("拭けば").assertExists()
+        ui.onNodeWithText("ふけば").assertExists()
+        ui.onNodeWithText("닦으면").assertExists()
+        ui.runOnIdle { source = original.copy(study = item.copy(baseMeaning = "닦다")) }
+        ui.onNodeWithText("拭く").assertExists()
+        ui.onNodeWithText("ふく").assertExists()
+        ui.onNodeWithText("닦다").assertExists()
+        ui.onNodeWithText("닦으면").assertDoesNotExist()
+        ui.runOnIdle {
+            source = original.copy(usage = usage.copy(sense = "manual:selection", meaning = "테이블을 닦으면 돼?"), study = null)
+        }
+        ui.onNodeWithText("拭けば").assertExists()
+        ui.onNodeWithText("테이블을 닦으면 돼?", substring = true).assertDoesNotExist()
     }
 
     private val word = Word("w", "ja", "向かう", "towards", "향하다", 1, "2026-12-20", emptyList())
@@ -212,7 +239,7 @@ class BooksUiTest {
         }
         ui.onNodeWithText("乗った · 탔다").performClick()
         ui.runOnIdle { assertEquals(entry.id, selected) }
-        ui.onNodeWithText("표현 상세").assertIsDisplayed()
+        ui.onNodeWithContentDescription("단어장 분류").assertIsDisplayed()
         ui.onNodeWithText("乗る").assertIsDisplayed()
         ui.onNodeWithText("乗りたい · 타고 싶다").assertIsDisplayed()
         ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("乗った · 탔다"))
@@ -329,11 +356,11 @@ class BooksUiTest {
                 }
             }
         }
-        awaitResult("저장됨 · 단어장 분류")
+        awaitResult(word.lemma)
         assertEquals(0, folders.subscriptionCount.value)
         assertEquals(1, practices.subscriptionCount.value)
         assertEquals(1, progress.subscriptionCount.value)
-        ui.onNodeWithText("저장됨 · 단어장 분류").performClick()
+        ui.onNodeWithContentDescription("단어장 분류").performClick()
         awaitResult("전체 표현에 저장됨")
         awaitResult("여행")
         assertEquals(0, practices.subscriptionCount.value)

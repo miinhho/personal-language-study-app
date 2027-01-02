@@ -10,8 +10,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.intl.Locale
-import androidx.compose.ui.text.intl.LocaleList
+import io.github.miinhho.study.ui.forLanguage
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.miinhho.study.ScreenState
@@ -78,16 +79,20 @@ internal fun WordContent(
         ExpressionDetail(
             word.lang, word.lemma, word.lemmaMeaning,
             word.sources, state.examples, close, state.learnerExample, open,
-        ) {
-            OutlinedButton(onClick = if (reviewing) close else pick, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
-                Text(if (reviewing) "평가로 돌아가기" else "저장됨 · 단어장 분류")
-            }
-        }
+            action = {
+                if (!reviewing) IconButton(pick) { Icon(Icons.Outlined.Layers, "단어장 분류") }
+            },
+            footer = if (!reviewing) null else {
+                { OutlinedButton(onClick = close, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
+                    Text("평가로 돌아가기")
+                } }
+            },
+        )
         return
     }
     var creating by rememberSaveable(word.id) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp)) {
-        val original = LocalTextStyle.current.copy(localeList = LocaleList(Locale(word.lang)))
+        val original = LocalTextStyle.current.forLanguage(word.lang)
         Text("단어장 선택", fontSize = 20.sp, fontWeight = FontWeight.Bold)
         LazyColumn(Modifier.weight(1f, fill = false)) {
             item(key = "lemma", contentType = "lemma") {

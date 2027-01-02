@@ -2,8 +2,12 @@ package io.github.miinhho.study.kanji
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -20,14 +24,14 @@ import kotlinx.coroutines.flow.map
 
 private class Environment(
     val model: StudyViewModel,
-    val detail: (String) -> Unit,
+    val detail: (String, Source?) -> Unit,
     val dictionary: KanjiDictionary,
 )
 
 private val LocalKanji = staticCompositionLocalOf<Environment?> { null }
 
 @Composable
-internal fun KanjiProvider(model: StudyViewModel, detail: (String) -> Unit, content: @Composable () -> Unit) {
+internal fun KanjiProvider(model: StudyViewModel, detail: (String, Source?) -> Unit, content: @Composable () -> Unit) {
     val assets = LocalContext.current.assets
     val dictionary = remember(assets) { KanjiDictionary(assets) }
     val env = remember(model, detail, dictionary) { Environment(model, detail, dictionary) }
@@ -42,7 +46,7 @@ internal fun rememberShelf(model: StudyViewModel) = checkNotNull(LocalKanji.curr
 @Composable
 internal fun KanjiRows(source: Source) {
     val env = LocalKanji.current ?: return
-    val glyphs = remember(source) { source.usage.kanjiGlyphs() }
+    val glyphs = remember(source) { source.kanjiGlyphs() }
     if (glyphs.isEmpty()) return
     val rows = remember(env.model, source) {
         env.model.queries.kanji().map { saved ->
@@ -50,12 +54,31 @@ internal fun KanjiRows(source: Source) {
         }.flowOn(Dispatchers.IO)
     }
     ScreenState(rows, loading = {}) { items ->
-        KanjiChoices(items, env.detail) { info ->
-            val writes = env.model.writes
-            writes.submit {
-                writes.collectKanji(source, info.glyph, info.meaning.ifBlank { "훈음 미등록" })
-            }
+        KanjiChoices(items, { glyph ->
+            env.detail(glyph, source.takeUnless { items.any { (info, saved) -> info.glyph == glyph && saved } })
+        }) { info -> env.model.saveGlyph(source, info) }
+    }
+}
+
+internal fun StudyViewModel.saveGlyph(source: Source, info: CharacterInfo) {
+    writes.submit { writes.collectKanji(source, info.glyph, info.meaning.ifBlank { "훈음 미등록" }) }
+}
+
+@Composable
+internal fun rememberCharacter(glyph: String) = checkNotNull(LocalKanji.current).dictionary.let { dictionary ->
+    remember(dictionary, glyph) {
+        kotlinx.coroutines.flow.flow { emit(dictionary[glyph]) }.flowOn(Dispatchers.IO)
+    }
+}
+
+@Composable
+internal fun GlyphBookmark(info: CharacterInfo, saved: Boolean, save: () -> Unit) {
+    if (saved) {
+        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.Bookmark, "${info.glyph} 저장됨", tint = MaterialTheme.colorScheme.primary)
         }
+    } else {
+        IconButton(save) { Icon(Icons.Outlined.BookmarkBorder, "${info.glyph} 한자 저장") }
     }
 }
 
@@ -65,30 +88,27 @@ internal fun KanjiChoices(
     detail: (String) -> Unit,
     save: (CharacterInfo) -> Unit,
 ) {
-    Column {
-        items.forEach { (info, saved) ->
-            HorizontalDivider()
-            Row(
-                Modifier.fillMaxWidth().padding(vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(info.glyph, Modifier.padding(end = 14.dp), style = japaneseText(), fontSize = 26.sp)
-                Column(Modifier.weight(1f)) {
-                    if (info.shortReading.isNotBlank()) {
-                        Text(info.shortReading, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("한자", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        for (pair in items.chunked(2)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                for ((info, saved) in pair) {
+                    Row(
+                        Modifier.weight(1f).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp)),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            Modifier.weight(1f).heightIn(min = 58.dp)
+                                .clickable(onClickLabel = "한자 상세") { detail(info.glyph) }.padding(start = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(info.glyph, style = japaneseText(), fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                            Chevron()
+                        }
+                        GlyphBookmark(info, saved) { save(info) }
                     }
                 }
-                if (saved) {
-                    FilledTonalButton({ detail(info.glyph) }) {
-                        Icon(Icons.Default.Check, null, Modifier.size(16.dp))
-                        Text(" 저장됨")
-                    }
-                } else {
-                    TextButton({ save(info) }) {
-                        Icon(Icons.Default.Add, null, Modifier.size(16.dp))
-                        Text(" 한자 저장")
-                    }
-                }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }

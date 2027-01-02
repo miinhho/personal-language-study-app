@@ -470,11 +470,14 @@ class NavigationTest {
         ui.onNodeWithText("시간에 맞추다", substring = true).assertDoesNotExist()
         ui.onNodeWithText("정답 보기").performClick()
         awaitText("間に合う　시간에 맞추다")
-        ui.onNodeWithText("사이 간", substring = true).assertDoesNotExist()
-        ui.onNodeWithText("한자 상세").performClick()
-        awaitText("사전 훈음")
-        ui.onNodeWithText("사전 훈음").performClick()
+        awaitText("음독")
         ui.onNodeWithText("사이 간", substring = true).assertExists()
+        ui.onNodeWithText("한자 상세").performScrollTo().performClick()
+        awaitText("이 한자 복습")
+        ui.onNodeWithText("사이 간", substring = true).assertExists()
+        ui.onNodeWithText("이 한자 복습").performClick()
+        awaitText("다시")
+        ui.onNodeWithText("정답 보기").assertDoesNotExist()
     }
 
     @Test

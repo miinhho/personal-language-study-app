@@ -1,6 +1,8 @@
 package io.github.miinhho.study.expression
 
-import io.github.miinhho.study.ui.pronunciation
+import io.github.miinhho.study.ui.forLanguage
+import io.github.miinhho.study.ui.baseMeaning
+import io.github.miinhho.study.ui.lemmaReading
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -39,7 +41,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.miinhho.study.model.Source
@@ -47,8 +48,6 @@ import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.kanji.KanjiRows
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.ui.contextLabel
-import io.github.miinhho.study.ui.lemmaRuby
-import io.github.miinhho.study.ui.GroupWrap
 
 @Composable
 internal fun BoxScope.ExpressionBackdrop(dismiss: () -> Unit) {
@@ -89,7 +88,7 @@ internal fun ExpressionSheet(
         Column(
             Modifier.padding(start = 22.dp, end = 22.dp, top = 11.dp, bottom = 23.dp),
         ) {
-            val original = LocalTextStyle.current.copy(localeList = LocaleList(lang))
+            val original = LocalTextStyle.current.forLanguage(lang)
             val scroll = key(use.sense, use.start, use.end) { rememberScrollState() }
             Column(Modifier.weight(1f, fill = false).padding(bottom = 12.dp).verticalScroll(scroll)) {
                 Row(verticalAlignment = Alignment.Top) {
@@ -102,17 +101,17 @@ internal fun ExpressionSheet(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            val ruby = utterance?.lemmaRuby(use).orEmpty()
+                            val reading = source?.lemmaReading(utterance)
                             Text(
                                 use.lemma, style = original,
                                 fontWeight = if (manual) FontWeight.Medium else FontWeight.Bold,
                                 fontSize = if (manual) 18.sp else 26.sp,
                                 lineHeight = if (manual) 28.sp else 36.sp,
                             )
-                            if (ruby.isNotEmpty()) {
-                                Text(GroupWrap(use.lemma, ruby).pronunciation(), style = original, fontSize = 14.sp)
+                            if (!reading.isNullOrBlank() && reading != use.lemma) {
+                                Text(reading, style = original, fontSize = 14.sp)
                             }
-                            val base = use.baseMeaning
+                            val base = source?.baseMeaning ?: use.baseMeaning
                             val context = use.contextLabel(base)
                             val meaning = if (manual && wholeLine) "문장 뜻 · ${use.meaning}" else base ?: context
                             if (meaning != null) {
@@ -157,7 +156,7 @@ internal fun ExpressionSheet(
         ) {
             Surface(Modifier.fillMaxSize()) {
                 ExpressionDetail(
-                    lang, use.lemma, use.baseMeaning, listOf(source), mapOf(source to utterance), { expanded = false },
+                    lang, use.lemma, source.baseMeaning, listOf(source), mapOf(source to utterance), { expanded = false },
                 ) {
                     SaveExpression(use, collectionAction, saving) {
                         expanded = false

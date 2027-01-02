@@ -62,7 +62,7 @@ internal fun BookSearch(
             contentType = { _, _ -> "word" },
         ) { index, match ->
             if (index > 0 || state.folders.isNotEmpty()) HorizontalDivider()
-            WordRow(match) { selected(); word(match.id) }
+            WordRow(match, showContext = true) { selected(); word(match.id) }
         }
         if (state.folders.isEmpty() && state.words.isEmpty()) item(key = "empty", contentType = "empty") {
             EmptyBook("검색 결과가 없어요.")

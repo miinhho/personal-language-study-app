@@ -18,8 +18,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.intl.Locale
-import androidx.compose.ui.text.intl.LocaleList
+import io.github.miinhho.study.ui.forLanguage
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.miinhho.study.data.WordLabel
@@ -74,23 +74,35 @@ internal fun FolderRow(
 }
 
 @Composable
-internal fun WordRow(word: WordLabel, checked: Boolean? = null, click: () -> Unit) {
+internal fun WordRow(
+    word: WordLabel,
+    checked: Boolean? = null,
+    showContext: Boolean = false,
+    click: () -> Unit,
+) {
     val usage = word.original
+    val manual = word.sense.startsWith("manual:") || usage?.sense?.startsWith("manual:") == true
+    val base = word.study?.baseMeaning?.ifBlank { null } ?: word.baseMeaning
+    val raw = base.isNullOrBlank() && usage != null && !showContext
+    val title = if (raw) checkNotNull(usage).surface else word.lemma
+    val reading = if (raw) word.study?.reading else word.study?.lemmaReading
+    val meaning = if (manual) null else if (raw) usage?.meaning else base
     BookRow(checked, click) {
+        val style = LocalTextStyle.current.forLanguage(word.lang)
         Column(Modifier.weight(1f)) {
-            Text(
-                word.lemma, fontSize = if (checked == null) 16.sp else 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                style = LocalTextStyle.current.copy(localeList = LocaleList(Locale(word.lang))),
-            )
-            val base = word.baseMeaning
-            for (meaning in listOfNotNull(base, usage?.contextLabel(base))) {
-                Text(
-                    meaning, Modifier.padding(top = 4.dp), fontSize = 13.sp,
-                    lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = LocalTextStyle.current.copy(localeList = LocaleList(Locale(word.lang))),
-                )
+            Text(title, fontSize = 18.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, style = style)
+            if (!reading.isNullOrBlank() && reading != title) {
+                Text(reading, fontSize = 14.sp, lineHeight = 21.sp, style = style,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            if (showContext) usage?.contextLabel(base)?.let {
+                Text(it, fontSize = 13.sp, lineHeight = 19.sp, style = style,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (!meaning.isNullOrBlank()) {
+            Text(meaning, Modifier.weight(0.85f, fill = false), textAlign = TextAlign.End,
+                fontSize = 15.sp, lineHeight = 23.sp)
         }
     }
 }

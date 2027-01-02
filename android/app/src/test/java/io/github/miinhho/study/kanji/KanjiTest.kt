@@ -4,6 +4,7 @@ import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Ruby
 import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.StudyItem
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
 import org.junit.Assert.assertEquals
@@ -12,11 +13,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class KanjiTest {
-    private val original = Source("station", 1, Usage(0, 2, "荷物", "荷物", "bag", "짐"))
+    private val original = Source("station", 1, Usage(0, 2, "荷物", "荷物", "bag", "짐"),
+        StudyItem(0, 2, "bag", glyphs = listOf("荷", "物")))
     private val saved = Word("id", "ja", "荷", "kanji:荷", "짐 하", 1, "2026-12-20", listOf(original))
 
     @Test fun aLaterLookupAddsContextToOnlyTheCollectedCharacter() {
-        val packing = Source("trip", 0, Usage(2, 5, "荷造り", "荷造り", "pack", "짐 싸기"))
+        val packing = Source("trip", 0, Usage(2, 5, "荷造り", "荷造り", "pack", "짐 싸기"),
+            StudyItem(2, 5, "pack", reading = "にづくり", glyphs = listOf("荷")))
         val line = Line(false, "もう荷造りは終わった？", "벌써 짐 다 쌌어?", listOf(packing.usage),
             ruby = listOf(Ruby(2, 4, "にづく"), Ruby(6, 7, "お")))
         val practice = Practice("trip", "ja", "여행 전날", "", "", 0, listOf(line))
@@ -53,16 +56,16 @@ class KanjiTest {
     }
 
     @Test fun kanaSpellingLinksToItsKanjiHeadwordWithoutChangingTheSource() {
-        val kana = Source("lesson", 0, Usage(2, 4, "とき", "時", "time", "때"))
+        val kana = Source("lesson", 0, Usage(2, 4, "とき", "時", "time", "때"),
+            StudyItem(2, 4, "time", glyphs = listOf("時")))
         val line = Line(false, "そのとき", "그때", listOf(kana.usage))
         val practice = Practice("lesson", "ja", "", "", "", 0, listOf(line))
         val time = Word("time", "ja", "時", "kanji:時", "때 시", 1, "2026-12-20", listOf(kana))
-        assertEquals(setOf("時"), kana.usage.kanjiGlyphs())
+        assertEquals(listOf("時"), kana.kanjiGlyphs())
         val example = relatedWords(listOf(time), listOf(kana), listOf(practice)).getValue("時").single()
         assertEquals(kana, example.source)
         assertEquals(line, example.line)
         assertEquals("とき", example.usage.surface)
-        assertEquals(listOf("時", "計"), kana.usage.copy(surface = "時けい", lemma = "時計").kanjiGlyphs().toList())
     }
 
     @Test fun irregularReadingBelongsToTheWholeWord() {
@@ -79,7 +82,9 @@ class KanjiTest {
         assertEquals("", Encounter(partial, practice).reading)
     }
 
-    @Test fun uniqueGlyphsKeepOrderAcrossSurrogatePairsAndSkipIterationMarks() {
-        assertEquals(listOf("𠮷", "荷", "物"), glyphs("𠮷・荷物々・𠮷かな").toList())
+    @Test fun missingStudyDataDoesNotInventLinksFromSpelling() {
+        val other = original.copy(practiceId = "hotel", study = null)
+        val old = saved.copy(sources = listOf(original.copy(study = null)))
+        assertEquals(old.sources, relatedWords(listOf(old), listOf(other), emptyList()).getValue("荷").map { it.source })
     }
 }

@@ -1,6 +1,8 @@
 package io.github.miinhho.study.expression
 
-import io.github.miinhho.study.ui.ExpressionHeading
+import io.github.miinhho.study.audio.PronunciationButton
+import io.github.miinhho.study.ui.forLanguage
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -11,8 +13,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.intl.Locale
-import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.miinhho.study.model.Line
@@ -22,7 +22,7 @@ import io.github.miinhho.study.audio.rememberPronunciationSpeech
 import io.github.miinhho.study.ui.TopBar
 import io.github.miinhho.study.ui.WordExample
 import io.github.miinhho.study.ui.contextLabel
-import io.github.miinhho.study.ui.lemmaRuby
+import io.github.miinhho.study.ui.lemmaReading
 import io.github.miinhho.study.ui.openLabel
 
 @Composable
@@ -35,52 +35,60 @@ internal fun ExpressionDetail(
     close: () -> Unit,
     other: Source? = null,
     open: ((String, Int) -> Unit)? = null,
-    footer: @Composable () -> Unit,
+    action: @Composable () -> Unit = {},
+    footer: (@Composable () -> Unit)? = null,
 ) {
     val first = sources.firstOrNull()
-    val ruby = first?.let { examples[it]?.lemmaRuby(it.usage) }.orEmpty()
+    val reading = first?.lemmaReading(examples[first])
     val speech = rememberPronunciationSpeech(lang)
     Column(Modifier.fillMaxSize()) {
-        TopBar("표현 상세", close)
+        TopBar("", close, action)
         LazyColumn(
-            Modifier.weight(1f).padding(horizontal = 22.dp),
+            Modifier.weight(1f).padding(horizontal = 21.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            contentPadding = PaddingValues(vertical = 12.dp),
+            contentPadding = PaddingValues(vertical = 16.dp),
         ) {
             item {
-                ExpressionHeading(lang, lemma, ruby, true, speech, 1f)
+                val style = LocalTextStyle.current.forLanguage(lang)
+                Text(lemma, style = style, textAlign = TextAlign.Center, fontSize = 40.sp,
+                    lineHeight = 54.sp, fontWeight = FontWeight.Bold)
+                if (!reading.isNullOrBlank() && reading != lemma) {
+                    Text(reading, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 17.sp, textAlign = TextAlign.Center)
+                }
                 if (!meaning.isNullOrBlank()) {
-                    Text(meaning, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                    Text(meaning, Modifier.padding(top = 12.dp), fontSize = 22.sp, lineHeight = 30.sp,
+                        fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                 }
-                Spacer(Modifier.height(16.dp))
-                if (lang == "ja" && first != null) KanjiRows(first)
+                if (first?.usage?.sense?.startsWith("manual:") != true) {
+                    PronunciationButton(speech, reading ?: lemma, 1f)
+                }
+                Spacer(Modifier.height(20.dp))
             }
-            itemsIndexed(sources + listOfNotNull(other)) { index, source ->
-                if (index == 0 || source == other) {
-                    Text(
-                        if (source == other) "다른 예문" else "만난 문장",
-                        Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                    )
-                }
+            itemsIndexed(sources + listOfNotNull(other)) { _, source ->
                 val use = source.usage
-                use.contextLabel(meaning)?.let { label ->
-                    Text(
-                        label, Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                        style = LocalTextStyle.current.copy(localeList = LocaleList(Locale(lang))),
-                    )
+                val line = examples[source]
+                val title = when {
+                    source == other -> "다른 예문"
+                    use.sense.startsWith("manual:") -> "원문에서 선택한 부분"
+                    else -> "예문"
                 }
-                examples[source]?.let { line ->
-                    WordExample(lang, line, use)
-                    if (open != null) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                    if (open != null && line != null) {
                         TextButton(onClick = { open(source.practiceId, source.line) }) {
                             Text(if (source == other) "내 대사 보기" else source.openLabel)
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(16.dp))
                         }
                     }
                 }
+                val context = use.contextLabel(meaning)
+                if (line != null) WordExample(lang, line, use, context)
+                else if (context != null) Text(context)
+                Spacer(Modifier.height(20.dp))
             }
+            if (lang == "ja" && first != null) item { KanjiRows(first) }
         }
-        Box(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 12.dp)) { footer() }
+        if (footer != null) Box(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 12.dp)) { footer() }
     }
 }

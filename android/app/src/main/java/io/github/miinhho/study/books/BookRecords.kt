@@ -5,6 +5,7 @@ import io.github.miinhho.study.model.Event
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
+import io.github.miinhho.study.ui.lemmaMeaning
 import java.text.Collator
 import java.time.LocalDate
 import java.time.YearMonth
@@ -30,7 +31,7 @@ internal fun monthRows(month: YearMonth): List<List<LocalDate?>> {
 }
 
 internal fun Word.label(usage: Usage? = original?.usage) =
-    WordLabel(id, lang, lemma, sense, meaning, day, collectedAt, usage, sources.firstNotNullOfOrNull { it.usage.baseMeaning })
+    WordLabel(id, lang, lemma, sense, meaning, day, collectedAt, usage, lemmaMeaning, study = sources.find { it.usage == usage }?.study)
 
 internal data class ReviewEntry(val eventId: String, val word: WordLabel)
 

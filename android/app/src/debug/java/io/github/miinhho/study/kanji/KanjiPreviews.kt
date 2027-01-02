@@ -40,6 +40,7 @@ internal fun PersonalKanjiBook() = StudyTheme("ja") {
 internal fun KanjiAnswer() = StudyTheme("ja") {
     val answer = ReviewAnswer(null, null, listOf("한 번 더", "한 번 더", "한 번 더", "8일"))
     KanjiQuestion(ReviewUiState.Card(saved, 0, 1, emptyList(), answer), {}, {}, {}) {
+        CharacterAnswer(load)
         WordHeading(luggage, "荷")
         WordHeading(packing, "荷")
     }
