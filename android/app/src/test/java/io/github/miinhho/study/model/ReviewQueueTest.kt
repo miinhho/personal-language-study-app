@@ -28,12 +28,19 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], application = Application::class)
 class ReviewQueueTest {
     @Test
-    fun sharedWordRemainsInBothFoldersUntilLearningFinishes() = runBlocking {
+    fun sharedWordRemainsInBothFoldersUntilLearningFinishes() =
+        checkSharedWord("practice-ja-v2.json", listOf(Ruby(0, 1, "おく")))
+
+    @Test
+    fun sharedLegacyWordKeepsItsScheduleWithoutInferredRuby() =
+        checkSharedWord("practice-ja.json", emptyList())
+
+    private fun checkSharedWord(fixture: String, expectedRuby: List<Ruby>) = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), StudyDatabase::class.java).build()
         val foreground = Job()
         try {
             val repository = StudyRepository(db)
-            val practice = Json.decodeFromString<Practice>(File("../../contracts/practice-ja.json").readText())
+            val practice = Json.decodeFromString<Practice>(File("../../contracts/$fixture").readText())
             repository.receive(practice)
             val id = repository.collect(Source(practice.id, 0, practice.lines.first().uses.first()))
             repository.createFolder("ja", "Travel", id)
@@ -48,7 +55,7 @@ class ReviewQueueTest {
             )
             suspend fun ReviewViewModel.current() = withTimeout(10_000) { state.first() }
             val session = review(null)
-            val card = ReviewUiState.Card(word, 0, 1, listOf(Ruby(0, 1, "ま"), Ruby(2, 3, "あ")))
+            val card = ReviewUiState.Card(word, 0, 1, expectedRuby)
             assertEquals(card, session.current())
             assertEquals(ReviewUiState.Complete(0, false), review("missing", word.collectedAt).current())
             for (folder in folders) assertEquals(card, review(folder.id, word.collectedAt).current())
