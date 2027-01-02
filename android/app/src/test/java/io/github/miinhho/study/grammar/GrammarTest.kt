@@ -47,7 +47,7 @@ class GrammarTest {
         )
         for ((id, expected) in published) {
             val source = requireNotNull(grammarPractice(id)) { "Missing published grammar source $id" }
-            val payload = Json.encodeToString(source).toByteArray()
+            val payload = Json.encodeToString(source.copy(study = null)).toByteArray()
             val actual = MessageDigest.getInstance("SHA-256").digest(payload).joinToString("") { "%02x".format(it) }
             assertEquals("Changed published grammar source $id", expected, actual)
         }

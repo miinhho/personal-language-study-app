@@ -32,7 +32,11 @@ import io.github.miinhho.study.data.StudyDatabase
 import io.github.miinhho.study.data.StudyRepository
 import io.github.miinhho.study.model.GenerationSettings
 import io.github.miinhho.study.model.Line
+import io.github.miinhho.study.model.Piece
 import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Study
+import io.github.miinhho.study.model.StudyItem
+import io.github.miinhho.study.model.StudyLine
 import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.ThemeMode
@@ -426,7 +430,15 @@ class NavigationTest {
 
     @Test
     fun sentenceReviewStartsFromASavedExpressionWithoutCompletingTheDialogue() = withLibrary {
-        val practice = Json.decodeFromString<Practice>(File("../../contracts/practice.json").readText())
+        val core = Json.decodeFromString<Practice>(File("../../contracts/practice.json").readText())
+        val practice = core.copy(
+            lines = core.lines.map { it.copy(chunks = emptyList()) },
+            study = Study(listOf(
+                StudyLine(listOf(StudyItem(10, 17, "en:arrive")), emptyList(), emptyList(),
+                    listOf(Piece(3, 9), Piece(10, 17))),
+                StudyLine(emptyList(), emptyList(), emptyList()),
+            )),
+        )
         runBlocking {
             repo.receive(practice)
             repo.collect(Source(practice.id, 0, practice.lines.first().uses.single()))
