@@ -664,6 +664,10 @@ class NavigationTest {
     fun themeAppliesToBothLanguagesAfterRestart() = withLibrary {
         ui.setContent { StudyRoot(model) {} }
         awaitText("전체 보기")
+        ui.onNodeWithText("EN").performClick()
+        ui.waitUntil(10_000) {
+            ui.onAllNodes(hasText("EN") and isSelected()).fetchSemanticsNodes().isNotEmpty()
+        }
         ui.onNodeWithContentDescription("설정").performClick()
         awaitDescription("영어 새 실습 설정")
         ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("시스템"))
