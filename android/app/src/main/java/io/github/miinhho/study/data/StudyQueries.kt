@@ -163,7 +163,10 @@ internal class StudyQueries(
                     SearchExample(source.usage, lines[source.practiceId to source.line])
                 }
                 val label = with(word) {
-                    WordLabel(id, lang, lemma, sense, meaning, day, collectedAt, examples.firstOrNull()?.usage)
+                    WordLabel(
+                        id, lang, lemma, sense, meaning, day, collectedAt,
+                        examples.firstOrNull()?.usage, examples.firstNotNullOfOrNull { it.usage.baseMeaning },
+                    )
                 }
                 SearchEntry(label, examples)
             }

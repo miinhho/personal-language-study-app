@@ -113,12 +113,16 @@ internal data class WordLabel(
     val day: String,
     val collectedAt: Long,
     @Embedded(prefix = "original_") val original: Usage?,
+    val baseMeaning: String? = original?.baseMeaning,
 )
 
 private const val LABELS = """
-    SELECT w.*, s.start AS original_start, s.end AS original_end, s.surface AS original_surface,
+    SELECT w.id, w.lang, w.lemma, w.sense, w.meaning, w.collectedAt, w.day,
+           s.start AS original_start, s.end AS original_end, s.surface AS original_surface,
            s.lemma AS original_lemma, s.sense AS original_sense, s.meaning AS original_meaning,
-           s.baseMeaning AS original_baseMeaning
+           s.baseMeaning AS original_baseMeaning,
+           COALESCE(s.baseMeaning, (SELECT baseMeaning FROM sources
+              WHERE wordId = w.id AND baseMeaning IS NOT NULL ORDER BY rowid LIMIT 1)) AS baseMeaning
     FROM words w LEFT JOIN sources s ON s.rowid = (SELECT MIN(rowid) FROM sources WHERE wordId = w.id)
 """
 

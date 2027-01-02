@@ -108,8 +108,8 @@ internal suspend fun exchange(repository: StudyRepository, relay: Relay): Boolea
     // Freeze the legacy queue before draining it. Continuous playback can
     // no longer postpone the switch by appending new legacy records.
     val store = repository.batches
-    if (!store.frozen() && relay.batches?.activate() == true) store.freezeLegacy()
-    if (store.frozen() && relay.batches?.receive(repository) != true) valid = false
+    if (!store.negotiated() && relay.batches?.activate() == true) store.activate()
+    if (store.negotiated() && relay.batches?.receive(repository) != true) valid = false
     return publishPending(repository, relay, onlyNew = false) && valid
 }
 
@@ -118,6 +118,15 @@ internal suspend fun exchange(repository: StudyRepository, relay: Relay): Boolea
 internal suspend fun publishPending(repository: StudyRepository, relay: Relay, onlyNew: Boolean): Boolean {
     val store = repository.batches
     if (!store.frozen()) return publishLegacy(repository, relay, onlyNew)
+    // Offline collection can close the local queue before the PC advertises v2.
+    // Never send a batch until the relay knows it must retain recovery guards.
+    if (!store.negotiated()) {
+        if (!onlyNew || relay.batches?.activate() != true) {
+            publishLegacy(repository, relay, onlyNew = false)
+            return false
+        }
+        store.activate()
+    }
     // An urgent wake-up may be the first chance to consume the final V1 ACK.
     if (!store.active()) {
         if (!publishLegacy(repository, relay, onlyNew = false)) return false
