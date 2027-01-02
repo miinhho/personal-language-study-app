@@ -1,5 +1,6 @@
 package io.github.miinhho.study.settings
 
+import io.github.miinhho.study.ui.LanguageSelector
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -30,11 +31,17 @@ import androidx.compose.ui.unit.dp
 import io.github.miinhho.study.model.GenerationSettings
 
 @Composable
-internal fun GenerationOptions(state: SettingsUiState, submit: (String, GenerationSettings) -> Unit) {
+internal fun GenerationOptions(state: SettingsUiState, language: (String) -> Unit, submit: (String, GenerationSettings) -> Unit) {
     val japanese = state.lang == "ja"
     val name = if (japanese) "일본어" else "영어"
     val plan = if (japanese) state.japanese else state.english
-    Section("$name 실습")
+    Row(
+        Modifier.fillMaxWidth().padding(top = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Section("$name 학습", Modifier.weight(1f))
+        LanguageSelector(state.lang, language)
+    }
     // A restored plan invalidates a draft. Reading another practice does not.
     key(state.lang, plan.config.daily, plan.config.unreadLimit) {
         GenerationOption(name, plan) { submit(state.lang, it) }

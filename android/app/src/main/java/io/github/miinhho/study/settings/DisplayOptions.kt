@@ -15,8 +15,7 @@ import io.github.miinhho.study.model.ThemeMode
 
 @Composable
 internal fun ThemePicker(theme: ThemeMode, changeTheme: (ThemeMode) -> Unit) {
-    Section("앱 공통")
-    Text("테마", Modifier.padding(vertical = 8.dp))
+    Section("테마", Modifier.padding(top = 12.dp, bottom = 8.dp))
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
         ThemeMode.entries.forEachIndexed { index, mode ->
             SegmentedButton(

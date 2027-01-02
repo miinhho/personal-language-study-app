@@ -45,11 +45,11 @@ internal fun EntryProviderScope<NavKey>.toolsEntries(
         PageSurface({ nav.active(route) }) {
             var editing by rememberSaveable { mutableStateOf(lang) }
             val vm = viewModel(key = editing) { SettingsViewModel(editing, data, model.settingsFor(editing), model.theme) }
-            SettingsRoute(vm.state, { nav.leave(route) }, editing, { editing = it }) { state ->
+            SettingsRoute(vm.state, { nav.leave(route) }, editing) { state ->
                 val status by Sync.status.collectAsStateWithLifecycle()
                 SettingsContent(state, status, { model.change(state.lang, it) },
                     writes::submitGeneration, connect,
-                    changeTheme = model::selectTheme, openSync = route.sync) {
+                    changeTheme = model::selectTheme, openSync = route.sync, language = { editing = it }) {
                     RestoreRoute(model.restore, status, writes::requestRestore, writes::cancelRestore)
                 }
             }

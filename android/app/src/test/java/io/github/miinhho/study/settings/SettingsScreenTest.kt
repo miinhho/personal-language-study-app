@@ -82,8 +82,8 @@ class SettingsScreenTest {
         var backCount = 0
         ui.setContent {
             StudyTheme("en") {
-                SettingsRoute(states, { backCount++ }, "en", {}) {
-                    SettingsContent(it, SyncState(SyncPhase.SYNCED), {}, { _, _ -> }, {}, {}, false)
+                SettingsRoute(states, { backCount++ }, "en") {
+                    SettingsContent(it, SyncState(SyncPhase.SYNCED), {}, { _, _ -> }, {}, {}, false, {})
                 }
             }
         }
@@ -259,6 +259,9 @@ class SettingsScreenTest {
     @Test
     fun bothLanguagesCanBeEditedIndependentlyWithoutChangingTodaysUnreadCounts() {
         showSettings()
+        val theme = ui.onNodeWithText("다크").assertIsDisplayed().fetchSemanticsNode()
+        val language = ui.onNodeWithText("JA").assertIsDisplayed().fetchSemanticsNode()
+        check(theme.boundsInRoot.bottom <= language.boundsInRoot.top)
         ui.onNodeWithText("JA").performClick()
         ui.onNodeWithContentDescription("일본어 새 실습 설정").performClick()
         ui.onNodeWithContentDescription("하루 목표").performTextReplacement("0")

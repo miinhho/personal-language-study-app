@@ -24,11 +24,10 @@ import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.ThemeMode
 import io.github.miinhho.study.sync.SyncState
 import io.github.miinhho.study.ui.TopBar
-import io.github.miinhho.study.ui.LanguageSelector
 import io.github.miinhho.study.ui.StudyTheme
 import kotlinx.coroutines.flow.Flow
 
-private enum class SettingsSection { Generation, Language, Playback, Theme, Sync, Analytics, Feedback, About }
+private enum class SettingsSection { Theme, Generation, Language, Playback, Sync, Analytics, Feedback, About }
 
 @Composable
 internal fun SettingsScreen(
@@ -43,25 +42,21 @@ internal fun SettingsScreen(
     language: (String) -> Unit = {},
     restore: @Composable () -> Unit = {},
 ) {
-    SettingsLayout(back, state.lang, language) {
-        SettingsContent(state, status, change, submitGeneration, connect, changeTheme, openSync, restore)
+    SettingsLayout(back) {
+        SettingsContent(state, status, change, submitGeneration, connect, changeTheme, openSync, language, restore)
     }
 }
 
 @Composable
 private fun SettingsLayout(
     back: () -> Unit,
-    lang: String,
-    language: (String) -> Unit,
     content: @Composable () -> Unit,
 ) {
     var page by rememberSaveable { mutableStateOf<AboutPage?>(null) }
     val holder = rememberSaveableStateHolder()
     BackHandler(enabled = page != null) { page = null }
     Column(Modifier.fillMaxSize()) {
-        TopBar(page?.title ?: "학습 설정", { if (page != null) page = null else back() }) {
-            if (page == null) LanguageSelector(lang, language)
-        }
+        TopBar(page?.title ?: "학습 설정", { if (page != null) page = null else back() })
         when (page) {
             AboutPage.Sources -> VocabularySources()
             AboutPage.Licenses -> LibraryLicenses()
@@ -77,11 +72,10 @@ internal fun SettingsRoute(
     states: Flow<SettingsUiState>,
     back: () -> Unit,
     lang: String,
-    language: (String) -> Unit,
     content: @Composable (SettingsUiState) -> Unit,
 ) {
     StudyTheme(lang, dark = MaterialTheme.colorScheme.background.luminance() < 0.5f) {
-        SettingsLayout(back, lang, language) {
+        SettingsLayout(back) {
             ScreenState(states, content = content)
         }
     }
@@ -96,15 +90,16 @@ internal fun SettingsContent(
     connect: () -> Unit,
     changeTheme: (ThemeMode) -> Unit,
     openSync: Boolean,
+    language: (String) -> Unit,
     restore: @Composable () -> Unit = {},
 ) {
-    val start = if (openSync) SettingsSection.Sync else SettingsSection.Generation
+    val start = if (openSync) SettingsSection.Sync else SettingsSection.Theme
     val scroll = rememberLazyListState(initialFirstVisibleItemIndex = start.ordinal)
     LazyColumn(state = scroll, contentPadding = PaddingValues(start = 21.dp, end = 21.dp, bottom = 24.dp)) {
         items(SettingsSection.entries, key = { it.name }, contentType = { it }) { section ->
             when (section) {
                 SettingsSection.Theme -> ThemePicker(state.theme, changeTheme)
-                SettingsSection.Generation -> GenerationOptions(state, submitGeneration)
+                SettingsSection.Generation -> GenerationOptions(state, language, submitGeneration)
                 SettingsSection.Language -> LanguageOptions(state.lang, state.settings, change)
                 SettingsSection.Playback -> PlaybackOptions(state.settings, change)
                 SettingsSection.Sync -> {
@@ -129,9 +124,9 @@ internal fun SettingsContent(
 }
 
 @Composable
-internal fun Section(title: String) {
+internal fun Section(title: String, modifier: Modifier = Modifier.padding(top = 24.dp, bottom = 4.dp)) {
     Text(
-        title, Modifier.padding(top = 24.dp, bottom = 4.dp).semantics { heading() },
+        title, modifier.semantics { heading() },
         fontSize = 17.sp, fontWeight = FontWeight.Bold,
     )
 }
