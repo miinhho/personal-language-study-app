@@ -3,6 +3,11 @@ package lexicon
 import (
 	"context"
 	"database/sql"
+	"sync"
+	"unicode/utf16"
+
+	"github.com/ikawaha/kagome-dict/ipa"
+	"github.com/ikawaha/kagome/v2/tokenizer"
 )
 
 // Numeric headwords (e.g. ７時 for 七時) admit conversational variants.
@@ -76,4 +81,32 @@ func ExtendedStem(ctx context.Context, db *sql.DB, surface, sense, kana, suffix 
 		return "", nil
 	}
 	return full, err
+}
+
+var JapaneseTokenizer = sync.OnceValues(func() (*tokenizer.Tokenizer, error) {
+	return tokenizer.New(ipa.Dict(), tokenizer.OmitBosEos())
+})
+
+// AuxiliaryBoundary checks the original sentence. A dictionary prefix such
+// as 入れた may end inside an auxiliary (入れたくない).
+func AuxiliaryBoundary(text string, start, end int) (bool, error) {
+	t, err := JapaneseTokenizer()
+	if err != nil {
+		return false, err
+	}
+	offset := 0
+	for _, tok := range t.Tokenize(text) {
+		next := offset + len(utf16.Encode([]rune(tok.Surface)))
+		if next > start {
+			pos := tok.POS()
+			if offset < start || len(pos) == 0 || pos[0] != "助動詞" || next > end {
+				return false, nil
+			}
+			if next == end {
+				return true, nil
+			}
+		}
+		offset = next
+	}
+	return false, nil
 }

@@ -102,7 +102,7 @@ func TestPartialStemRequiresFullWrittenAndSpokenInflection(t *testing.T) {
 	db := lessontest.Lexicon(t)
 	_, err := db.Exec(`INSERT INTO senses VALUES ('enter','ja','入る','enter','はいる'),('put','ja','入れる','put in','いれる');
  INSERT INTO forms VALUES ('入れ','','put',-2),('いれ','','put',-2),
- ('入れない','','enter',-1),('はいれない','','enter',-1),('入れない','','put',0),('いれない','','put',0);`)
+ ('入れない','','enter',-1),('はいれない','','enter',-1),('入れない','','put',0),('いれない','','put',0),('入れた','','put',0),('いれた','','put',0);`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,6 +114,7 @@ func TestPartialStemRequiresFullWrittenAndSpokenInflection(t *testing.T) {
 		{"入れない。", "[入|い]れない。", true},
 		{"入れ方", "[入|い]れ[方|かた]", false},
 		{"入れ、", "[入|い]れ、", false},
+		{"入れたくない", "[入|い]れたくない", false},
 		{"入れながら", "[入|い]れながら", false},
 	} {
 		line := wire.Line{Text: tc.text, Uses: []wire.Usage{{Surface: "入れ", End: 2, Lemma: "入れる", Sense: "put"}}}

@@ -141,7 +141,13 @@ func CheckAlignedReading(ctx context.Context, db *sql.DB, path string, line wire
 					return fmt.Errorf("check stem %q: %w", u.Surface, err)
 				}
 				if full != "" {
-					return Invalid(path, "use the full inflection %q instead of the stem %q. Look up the full form and verify the sense against its reading", full, u.Surface)
+					boundary, err := lexicon.AuxiliaryBoundary(line.Text, u.End, u.Start+len(utf16.Encode([]rune(full))))
+					if err != nil {
+						return err
+					}
+					if boundary {
+						return Invalid(path, "check the stem %q in context. Look up %q and verify the full range, sense and reading", u.Surface, full)
+					}
 				}
 			}
 			conflict, err := lexicon.ConflictingInflection(ctx, db, u.Surface, u.Sense, foldKana(actual))

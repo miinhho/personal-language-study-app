@@ -267,12 +267,17 @@ func DecodeEvent(data []byte) (Event, error) {
 			Source struct {
 				Line  *int `json:"line"`
 				Usage struct {
-					Start *int `json:"start"`
+					Start       *int    `json:"start"`
+					BaseMeaning *string `json:"baseMeaning"`
 				} `json:"usage"`
 			} `json:"source"`
 		}
 		if err := json.Unmarshal(data, &required); err != nil {
 			return Event{}, err
+		}
+		// Android distinguishes an explicit empty string from a missing or null meaning.
+		if base := required.Source.Usage.BaseMeaning; base != nil && !filled(*base) {
+			return Event{}, errors.New("empty source base meaning")
 		}
 		if required.Source.Line == nil || required.Source.Usage.Start == nil {
 			return Event{}, errors.New("missing source line or selection start")

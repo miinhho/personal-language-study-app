@@ -4,11 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"regexp"
-	"sync"
 	"unicode/utf16"
 
-	"github.com/ikawaha/kagome-dict/ipa"
-	"github.com/ikawaha/kagome/v2/tokenizer"
 	"github.com/miinhho/personal-language-study-app/backend/internal/lexicon"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
@@ -22,9 +19,6 @@ type WordHint struct {
 	Lemma   string `json:"lemma,omitempty"`
 }
 
-var japanese = sync.OnceValues(func() (*tokenizer.Tokenizer, error) {
-	return tokenizer.New(ipa.Dict(), tokenizer.OmitBosEos())
-})
 var englishWord = regexp.MustCompile(`[\p{Latin}]+(?:['’][\p{Latin}]+)*`)
 
 func missingWords(ctx context.Context, db *sql.DB, lang string, lines []wire.Line) ([]WordHint, error) {
@@ -55,7 +49,7 @@ func missingWords(ctx context.Context, db *sql.DB, lang string, lines []wire.Lin
 			return false
 		}
 		if lang == "ja" {
-			t, err := japanese()
+			t, err := lexicon.JapaneseTokenizer()
 			if err != nil {
 				return nil, err
 			}
