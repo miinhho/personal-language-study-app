@@ -14,7 +14,15 @@ data class Practice(
     val createdAt: Long,
     val lines: List<Line>,
     val tags: List<String> = emptyList(),
-)
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val study: Study? = null,
+) {
+    fun studyFor(source: Source): StudyItem? =
+        if (source.practiceId == id) study?.item(source.line, source.usage) else null
+
+    fun source(line: Int, usage: Usage) = Source(id, line, usage, study?.item(line, usage))
+}
 
 @Serializable
 data class Line(
@@ -59,7 +67,13 @@ data class Progress(
 )
 
 @Serializable
-data class Source(val practiceId: String, val line: Int, val usage: Usage)
+data class Source(
+    val practiceId: String,
+    val line: Int,
+    val usage: Usage,
+    // An offline projection, never part of a collection or lookup event.
+    @kotlinx.serialization.Transient val study: StudyItem? = null,
+)
 
 data class Word(
     val id: String,

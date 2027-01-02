@@ -31,8 +31,8 @@ class DialogueTest {
     )
 
     @Test
-    fun selectionKeepsTheOriginalCardAcrossSentenceEndingsOnly() {
-        assertEquals(arrive, practice.rangeSource(0, 4, 12)?.usage)
+    fun selectionPreservesEveryIncludedOrExcludedTerminator() {
+        assertEquals("make it!", practice.rangeSource(0, 4, 12)?.usage?.surface)
         val text = "🚆この電車で合っていますか？！"
         fun card(end: Int): Usage {
             val quote = text.substring(2, end)
@@ -44,8 +44,8 @@ class DialogueTest {
         }
         val short = card(text.length - 2)
         val full = card(text.length)
-        assertEquals(short, select(full.end, short))
-        assertEquals(full, select(short.end, full))
+        assertEquals(full.surface, select(full.end, short).surface)
+        assertEquals(short.surface, select(short.end, full).surface)
         assertEquals(full, select(full.end, short, full))
         assertTrue(select(full.end - 1, short, full).sense.startsWith("manual:"))
         assertTrue(select(short.end - 1, short).sense.startsWith("manual:"))
@@ -129,7 +129,8 @@ class DialogueTest {
         val pick = requireNotNull(sample.tapSource(0, 3))
         assertEquals(word, pick.usage)
         assertEquals(request, sample.alternatives(pick).single().usage)
-        assertEquals(request, sample.rangeSource(0, 2, text.length)?.usage)
+        assertEquals(request, sample.rangeSource(0, 2, text.lastIndex)?.usage)
+        assertEquals(text.substring(2), sample.rangeSource(0, 2, text.length)?.usage?.surface)
         assertEquals(text, sample.wholeLine(0).usage.surface)
     }
 

@@ -10,8 +10,6 @@ private val alignedBases = Regex("[\\p{IsHan}々〇0-9０-９A-Za-zＡ-Ｚａ-�
 private val alignedKana = Regex("ー*[ぁ-ゖ][ぁ-ゖー]*")
 private val kanaSound = Regex("[\\p{IsHiragana}\\p{IsKatakana}]")
 
-internal fun String.hasRubyBase() = alignedBases.containsMatchIn(this)
-
 internal fun Line.validateRuby() {
     val spans = requireNotNull(ruby)
     val boundaries = expressions.flatMap { listOf(it.start, it.end) }.toSet()
@@ -19,7 +17,7 @@ internal fun Line.validateRuby() {
         var cursor = 0
         fun literal(end: Int) {
             val gap = text.substring(cursor, end)
-            require(!gap.hasRubyBase())
+            require(!alignedBases.containsMatchIn(gap))
             append(gap)
         }
         for (span in spans) {

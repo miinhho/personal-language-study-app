@@ -11,6 +11,7 @@ fun Practice.validate() {
     require(lines.any { it.mine } && lines.any { !it.mine } && lines.any { it.uses.isNotEmpty() })
     val aligned = payloadVersion == 2L
     require(!aligned || lang == "ja")
+    require(study == null || study.lines.size == lines.size)
     lines.forEachIndexed { index, line ->
         require(line.text.isNotBlank() && line.translation.isNotBlank())
         var cursor = 0
@@ -41,5 +42,6 @@ fun Practice.validate() {
             previous = chunk
         }
         if (aligned) line.validateRuby()
+        study?.lines?.get(index)?.validate(line, lang)
     }
 }

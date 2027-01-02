@@ -3,6 +3,8 @@ package io.github.miinhho.study.sync
 import android.app.Application
 import androidx.room.Room
 import io.github.miinhho.study.Diagnostics
+import io.github.miinhho.study.arrange.sentenceDeck
+import io.github.miinhho.study.expression.rangeSource
 import io.github.miinhho.study.data.EventRow
 import io.github.miinhho.study.data.OutboxRow
 import io.github.miinhho.study.data.PracticeRow
@@ -40,6 +42,65 @@ class ExchangeTest {
     private val sample = Envelope("en-train", 1, File("../../contracts/practice.json").readText(), false)
 
     @After fun close() = db.close()
+
+    @Test fun backfillUpdatesExistingSourcesWithoutRewritingHistoryOrResettingReview() = runBlocking {
+        val payload = File("../../contracts/practice-study-ja.json").readText()
+        val practice = decodePractice(payload)
+        val core = practice.copy(study = null)
+        local.receive(core)
+        val original = core.source(0, core.lines.first().uses.single())
+        val id = local.collect(original)
+        val sent = local.pending().single()
+        local.acknowledge(sent.id)
+        local.grade(id, 3)
+        val manual = requireNotNull(core.rangeSource(0, 4, 6))
+        val manualId = local.collect(manual)
+        val pending = local.pending()
+        val memory = requireNotNull(local.queries.wordById("ja", id).first()?.memory)
+        assertTrue(local.queries.sentenceDeck("ja").first().isEmpty())
+        val relay = FakeRelay(listOf(Envelope(core.id, 2, payload, false)))
+        assertTrue(exchange(local, relay))
+        assertEquals(setOf(core.id), relay.acks)
+        assertEquals(pending, local.pending())
+        assertEquals(pending.map { it.id }.toSet(), relay.events.keys)
+        assertTrue(relay.events.values.none { "\"study\"" in requireNotNull(it.payload) })
+        local.receive(practice)
+        local.receive(core)
+        assertEquals(practice, local.queries.practices("ja").first().single())
+
+        val queries = StudyRepository(db).queries
+        val word = requireNotNull(queries.wordById("ja", id).first())
+        assertEquals(memory, word.memory)
+        val study = requireNotNull(word.original?.study)
+        assertEquals("おくる", study.lemmaReading)
+        assertEquals(study, queries.wordLabels("ja").first().single { it.id == id }.study)
+        assertEquals(study, queries.searchEntries("ja").first().single { it.label.id == id }.examples.single().study)
+        assertEquals(study, queries.encounters().first().single { it.id == sent.id }.source?.study)
+        val selection = requireNotNull(queries.wordById("ja", manualId).first()?.original)
+        assertEquals(manual.usage, selection.usage)
+        assertEquals(listOf("日"), selection.study?.glyphs)
+        assertEquals("", selection.study?.reading)
+        assertEquals(listOf("今日も", "送るね。"), queries.sentenceDeck("ja").first().getValue(id).pieces)
+        assertEquals(practice, queries.practice("ja", practice.id).first())
+    }
+
+    @Test fun mismatchedStudyIsRejectedBeforeAcknowledgement() = runBlocking {
+        val practice = decodePractice(File("../../contracts/practice-study-ja.json").readText())
+        val study = requireNotNull(practice.study)
+        val first = study.lines.first()
+        val item = first.uses.single()
+        for (invalid in listOf(
+            first.copy(uses = listOf(item.copy(sense = "wrong"))),
+            first.copy(glyphs = first.glyphs.map { it.copy(start = 1) }),
+            first.copy(chunks = emptyList()),
+        )) {
+            val changed = practice.copy(study = study.copy(lines = listOf(invalid) + study.lines.drop(1)))
+            val relay = FakeRelay(listOf(Envelope(practice.id, 2, Json.encodeToString(changed), false)))
+            assertFalse(exchange(local, relay))
+            assertTrue(relay.acks.isEmpty())
+        }
+        assertTrue(local.queries.practices("ja").first().isEmpty())
+    }
 
     @Test fun alignedAndLegacyJapaneseReplayFromRoomAndCollectionsStayV1() = runBlocking {
         val old = File("../../contracts/practice-ja.json").readText()

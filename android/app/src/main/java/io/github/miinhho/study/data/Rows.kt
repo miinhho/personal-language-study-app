@@ -23,6 +23,13 @@ internal data class PracticeRow(
     @ColumnInfo(defaultValue = "0") val grammar: Boolean = false,
 )
 
+// A PC backfill can arrive after the original practice and all of its cards.
+@Entity(
+    tableName = "practice_study",
+    foreignKeys = [ForeignKey(PracticeRow::class, ["id"], ["practiceId"])],
+)
+internal data class StudyRow(@PrimaryKey val practiceId: String, val payload: String)
+
 @Entity(
     tableName = "progress",
     primaryKeys = ["practiceId"],

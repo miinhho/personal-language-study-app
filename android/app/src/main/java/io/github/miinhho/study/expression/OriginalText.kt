@@ -119,7 +119,7 @@ internal fun OriginalText(
                         listOf(CustomAccessibilityAction(CollectLabel, ::collectSelection))
                     } else line.expressions.map {
                         CustomAccessibilityAction("${it.surface} 뜻 보기") {
-                            select(Source(practice.id, index, it))
+                            select(practice.source(index, it))
                             true
                         }
                     }

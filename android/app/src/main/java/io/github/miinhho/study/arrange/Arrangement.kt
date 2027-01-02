@@ -6,8 +6,6 @@ import io.github.miinhho.study.textbook.grammarLessonId
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Source
-import io.github.miinhho.study.model.Usage
-import io.github.miinhho.study.model.expressions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -32,10 +30,6 @@ internal data class Sentence(
     }
 }
 
-private fun Usage.overlaps(other: Usage) = start < other.end && other.start < end
-
-// Keep the chosen occurrence intact. Other annotations can overlap each other,
-// so prefer whole phrases outside it, then the remaining dictionary entries.
 internal fun Practice.sentence(source: Source): Sentence? {
     try {
         checkSource(source)
@@ -43,38 +37,9 @@ internal fun Practice.sentence(source: Source): Sentence? {
         return null
     }
     val line = lines[source.line]
-    val target = source.usage
-    // Native selection can end in the middle of an unmarked word. It is a
-    // valid saved card, but not evidence for splitting a sentence there.
-    if (target.sense.startsWith("manual:")) {
-        val spans = line.expressions
-        if (target.start != 0 && spans.none { it.start == target.start }) return null
-        if (target.end != line.text.length && spans.none { it.end == target.end }) return null
-    }
-    fun cutsSpan(use: Usage): Boolean = line.ruby.orEmpty().any {
-        use.start > it.start && use.start < it.end || use.end > it.start && use.end < it.end
-    } || line.uses.any {
-        use.overlaps(it) && (use.start > it.start || use.end < it.end)
-    }
-    if (cutsSpan(target) || !target.surface.codePoints().anyMatch(Character::isLetterOrDigit)) return null
-    val selected = mutableListOf(target)
-    for (chunk in line.chunks.sortedByDescending { it.end - it.start }) {
-        if (selected.none { it.overlaps(chunk) } && !cutsSpan(chunk)) selected.add(chunk)
-    }
-    val anchors = selected + line.uses.filter { word -> selected.none { it.overlaps(word) } }
-    val pieces = buildList<String> {
-        fun appendRange(start: Int, end: Int) {
-            val text = line.text.substring(start, end).trim()
-            if (text.codePoints().anyMatch(Character::isLetterOrDigit)) add(text)
-        }
-        var cursor = 0
-        for (use in anchors.sortedBy { it.start }) {
-            appendRange(cursor, use.start)
-            appendRange(use.start, use.end)
-            cursor = use.end
-        }
-        appendRange(cursor, line.text.length)
-    }
+    val spans = study?.lines?.get(source.line)?.pieces ?: return null
+    if (spans.none { it.start <= source.usage.start && it.end >= source.usage.end }) return null
+    val pieces = spans.map { line.text.substring(it.start, it.end) }
     if (pieces.distinct().size < 2) return null
     val previous = if (grammarLessonId(id) == null) lines.getOrNull(source.line - 1) else null
     return Sentence(source, title, previous, line, pieces)
