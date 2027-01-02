@@ -41,6 +41,7 @@ uv run --locked python -m study_pipeline --language ja --reuse-only
 
 새로 계산한 벡터는 `data/lexicon.sqlite.encoding.sqlite`에 최대 512건씩 저장한다. 중단 후 같은 명령을 실행하면 모델과 입력이 일치하고 체크섬이 유효한 벡터부터 재사용한다. 원본 처리와 이웃 검색은 반복될 수 있다.
 임시 파일은 사전 교체가 끝나면 삭제한다. `--stage`로 후보만 만들면 파일을 유지하며, Windows에서는 문맥 조회와 서비스 상태 복원까지 확인한 뒤 정리한다. 이후 다른 빌드가 내용을 변경한 파일은 삭제하지 않는다.
+서비스 없이 직접 게시한 뒤 임시 파일 삭제만 실패했다면 `uv run --locked python -m study_pipeline --finish`로 정리를 재시도한다. Windows 서비스가 관리하는 사전은 `UpdateLexicon`을 다시 실행한다.
 동시에 하나만 구축할 수 있다. 강제 종료로 `data/lexicon.sqlite.building`이 남으면 먼저 진행 중인 구축 작업이 없는지 확인한 뒤 빈 잠금 폴더를 지운다.
 
 임시 사전에서 언어별 의미 수, 기존 의미 ID·언어·기본형·독음·풀이 보존, 참조 무결성과 벡터 길이·정규화를 검사한다.

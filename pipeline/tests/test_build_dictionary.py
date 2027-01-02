@@ -442,6 +442,7 @@ def test_checkpoint_survives_staging_and_windows_rollback_until_commit(dictionar
     original = cache.read_bytes()
     model.calls.clear()
     build.rebuild(path, publish=stage, defer_cleanup=True)
+    build.rebuild(path, reuse_only=True)
     assert cache.read_bytes() == original
     path.unlink()  # Uninstall the first publication as a failed Windows restart would.
     build.rebuild(path, stage=stage)

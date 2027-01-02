@@ -218,7 +218,8 @@ def refresh_dictionary(destination, language, reuse_only, stage):
         raise ValueError("No published dictionary to reuse")
     if not stale and not language:
         print("Dictionary already current:", destination)
-        return state
+        # A Windows installer may still be checking the new service before commit.
+        return
     refresh = set(LANGUAGES) if "schema" in stale else stale.intersection(LANGUAGES)
     if language:
         refresh.add(language)
