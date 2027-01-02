@@ -29,7 +29,6 @@ internal class SentenceReviewModel(
         session.observe(
             summaries = data.reviewSchedule(lang).map { rows -> rows.filter { it.id in deck } },
             wordById = { data.wordById(lang, it) },
-            practiceById = { null },
             examples = flowOf(ReviewExamples(emptyList(), emptyMap())),
             clock = clock,
             settings = settings,

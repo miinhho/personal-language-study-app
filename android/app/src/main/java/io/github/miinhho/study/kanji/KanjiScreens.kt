@@ -243,14 +243,14 @@ private fun Usage.savedWord(glyph: String?, primary: Color = MaterialTheme.color
     }
 }
 
-private val Usage.savedMeaning get() = if (sense.startsWith("manual:")) "문장 뜻 · $meaning" else meaning
-
 @Composable
 internal fun WordHeading(example: Encounter, glyph: String? = null) {
     Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             val usage = example.usage
-            Text(usage.savedWord(glyph) + AnnotatedString("　" + usage.savedMeaning), fontWeight = FontWeight.SemiBold)
+            val label = usage.savedWord(glyph)
+            val title = if (usage.sense.startsWith("manual:")) label else label + AnnotatedString("　" + usage.meaning)
+            Text(title, fontWeight = FontWeight.SemiBold)
             if (example.reading.isNotEmpty()) Text(example.reading, style = japaneseText(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
         }

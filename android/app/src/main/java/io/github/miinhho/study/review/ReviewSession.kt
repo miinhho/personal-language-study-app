@@ -14,7 +14,7 @@ import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Word
 import io.github.miinhho.study.model.currentPhase
 import io.github.miinhho.study.model.learnerExample
-import io.github.miinhho.study.ui.lemmaRuby
+import io.github.miinhho.study.ui.lemmaReading
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -81,15 +81,11 @@ private fun WordSummary.priority(now: Long) = when {
     else -> 2
 }
 
-private suspend fun Word.promptRuby(practiceById: suspend (String) -> Practice?): List<Ruby> {
+private fun Word.promptRuby(): List<Ruby> {
     val source = original ?: return emptyList()
-    if (lang != "ja") return emptyList()
-    source.study?.let { study ->
-        return if (study.lemmaReading.isBlank() || study.lemmaReading == lemma) emptyList()
-        else listOf(Ruby(0, lemma.length, study.lemmaReading))
-    }
-    val practice = practiceById(source.practiceId) ?: return emptyList()
-    return practice.lines.getOrNull(source.line)?.lemmaRuby(source.usage).orEmpty()
+    val reading = source.lemmaReading ?: return emptyList()
+    if (lang != "ja" || reading == lemma || source.usage.lemma != lemma) return emptyList()
+    return listOf(Ruby(0, lemma.length, reading))
 }
 
 internal class ReviewSession(
@@ -125,7 +121,6 @@ internal class ReviewSession(
     fun observe(
         summaries: Flow<List<WordSummary>>,
         wordById: (String) -> Flow<Word?>,
-        practiceById: suspend (String) -> Practice?,
         examples: Flow<ReviewExamples>,
         clock: Flow<Long>,
         settings: Flow<Settings>,
@@ -142,7 +137,7 @@ internal class ReviewSession(
                 val prompt = wordById(id).filterNotNull().filter {
                     it.memory?.lastReview == turn.card.lastReview
                 }.map { word ->
-                    ReviewUiState.Card(word, turn.completed, turn.total, word.promptRuby(practiceById))
+                    ReviewUiState.Card(word, turn.completed, turn.total, word.promptRuby())
                 }
                 combine(prompt, revealed) { front, shown ->
                     front to (shown == turn.card.key)

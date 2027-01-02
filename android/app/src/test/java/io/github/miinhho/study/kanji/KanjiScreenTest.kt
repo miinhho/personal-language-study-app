@@ -46,6 +46,20 @@ class KanjiScreenTest {
         ui.onNodeWithContentDescription("荷 한자 저장").assertExists()
     }
 
+    @Test fun allowsSavingAReadingWithoutInventingAMeaning() {
+        val readingOnly = CharacterInfo("㐰", "", emptyList(), emptyList(), listOf("シン"))
+        val unknown = CharacterInfo("𱍊", "", emptyList(), emptyList())
+        var saved: CharacterInfo? = null
+        ui.setContent {
+            StudyTheme("ja") {
+                KanjiChoices(listOf(readingOnly to false, unknown to false), {}, { saved = it })
+            }
+        }
+        ui.onNodeWithContentDescription("𱍊 한자 저장").assertDoesNotExist()
+        ui.onNodeWithContentDescription("㐰 한자 저장").performClick()
+        assertEquals(readingOnly, saved)
+    }
+
     @Test fun listShowsTheCharacterGlossIndependentlyOfTheWord() {
         val use = Usage(0, 2, "使う", "使う", "use", "쓰다")
         val source = Source("station", 0, use)

@@ -49,7 +49,6 @@ private class KanjiReviewModel(
             queue.filter { it.id == id }
         },
         wordById = { data.wordById("ja", it) },
-        practiceById = { null },
         examples = flowOf(ReviewExamples(emptyList(), emptyMap())),
         clock = studyClock,
         settings = settings,

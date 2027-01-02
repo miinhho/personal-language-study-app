@@ -17,6 +17,8 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onLast
@@ -357,7 +359,7 @@ class ChatScreenTest {
         val buttons = ui.onAllNodesWithContentDescription("문장 전체 담기")
         buttons.assertCountEquals(1)
         buttons[0].performScrollTo().assertIsDisplayed().performClick()
-        ui.onNodeWithText("문장 뜻 · 서둘러!").assertIsDisplayed()
+        ui.onNode(hasClickAction() and hasText("서둘러!") and hasText("急いで！")).assertIsDisplayed()
         ui.onNodeWithText("急いで！ 저장").performClick()
 
         ui.onNode(hasScrollToIndexAction()).performScrollToKey("train:1")
@@ -365,7 +367,7 @@ class ChatScreenTest {
         ui.onNodeWithText("はい。").assertIsDisplayed()
         // LazyColumn can dispose the first bubble once the second expands.
         buttons.onLast().performScrollTo().assertIsDisplayed().performClick()
-        ui.onNodeWithText("문장 뜻 · 네.").assertIsDisplayed()
+        ui.onNode(hasClickAction() and hasText("네.") and hasText("はい。")).assertIsDisplayed()
         ui.onNodeWithText("はい。 저장").performClick()
         ui.runOnIdle {
             assertEquals(
@@ -449,7 +451,7 @@ class ChatScreenTest {
         original.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val glyph = layouts.single().getBoundingBox(0)
         original.performTouchInput { click(glyph.center.copy(x = glyph.right - glyph.width / 4)) }
-        ui.onNodeWithText("문맥 뜻 · 짐").assertExists()
+        ui.onNodeWithText("짐").assertExists()
         ui.runOnIdle { assertEquals(listOf(Source("train", 0, bag)), lookups) }
     }
 
@@ -614,7 +616,7 @@ class ChatScreenTest {
         show()
         ui.onNodeWithText("急いで！").chooseExpression(0, 2)
         ui.onNodeWithText("急い").assertExists()
-        ui.onNodeWithText("문장 뜻 · 서둘러!").assertDoesNotExist()
+        ui.onNode(hasClickAction() and hasText("서둘러!") and hasText("急い")).assertDoesNotExist()
         ui.onNodeWithText("急い 저장").performClick()
         ui.runOnIdle {
             assertEquals(listOf(Source("train", 0, Usage(0, 2, "急い", "急い", "manual:train:0:0:2", "서둘러!"))), saved)

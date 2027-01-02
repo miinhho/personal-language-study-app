@@ -20,7 +20,7 @@ internal data class CharacterInfo(
     val on: List<String>,
     val other: List<String> = emptyList(),
 ) {
-    val shortReading get() = listOfNotNull(kun.firstOrNull(), on.firstOrNull(), other.firstOrNull()).joinToString(" · ")
+    val hasAnswer get() = meaning.isNotBlank() || kun.isNotEmpty() || on.isNotEmpty() || other.isNotEmpty()
 }
 
 internal data class Encounter(val source: Source, val practice: Practice?) {

@@ -33,6 +33,7 @@ import io.github.miinhho.study.model.ReviewScheduler
 import io.github.miinhho.study.model.Ruby
 import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.StudyItem
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
 import io.github.miinhho.study.model.currentPhase
@@ -71,7 +72,6 @@ class ReviewScreenTest {
         val ticks = MutableStateFlow(now)
         val groups = MutableStateFlow(folders)
         val examples = MutableStateFlow(ReviewExamples(practices, emptyMap()))
-        val lookups = mutableListOf<String>()
 
         @Composable
         fun Screen(
@@ -94,10 +94,6 @@ class ReviewScreenTest {
                         }
                     },
                     wordById = { id -> collection.map { words -> words.find { it.id == id } } },
-                    practiceById = { id ->
-                        lookups.add(id)
-                        practices.find { it.id == id }
-                    },
                     examples = examples,
                     clock = ticks,
                     settings = flowOf(Settings(reduceMotion = true)),
@@ -141,7 +137,6 @@ class ReviewScreenTest {
         }
         ui.runOnIdle {
             assertEquals(0, library.examples.subscriptionCount.value)
-            assertEquals(emptyList<String>(), library.lookups)
         }
         ui.onNodeWithText("읽는 법").assertDoesNotExist()
         ui.onNodeWithText("내 대사 보기").assertDoesNotExist()
@@ -250,7 +245,7 @@ class ReviewScreenTest {
     }
 
     @Test
-    fun manualRangeRevealsOnlyTheLabeledSentenceTranslation() {
+    fun manualRangeRevealsTranslationOnlyWithTheExample() {
         val line = Line(false, "Which platform?", "몇 번 승강장이야?", emptyList())
         val practice = Practice("p", "en", "승강장", "여행", "역", 1L, listOf(line))
         val source = requireNotNull(practice.rangeSource(0, 6, 14))
@@ -260,8 +255,7 @@ class ReviewScreenTest {
             StudyTheme("en") { library.Screen() }
         }
         ui.onNodeWithText("정답 보기").performClick()
-        ui.onNodeWithText("문장 뜻 · ${line.translation}").assertExists()
-        ui.onNodeWithText(line.translation).assertDoesNotExist()
+        ui.onNodeWithText(line.translation).assertExists()
         ui.onNodeWithText(line.text).assertExists()
     }
 
@@ -288,7 +282,8 @@ class ReviewScreenTest {
             "きゅーあーるコードです。", ruby = listOf(Ruby(0, 2, "きゅーあーる")),
         )
         val practice = Practice("code", "ja", "코드", "일상", "결제", 1L, listOf(line))
-        val word = Word("qr", "ja", "QR", "qr", "큐알", 1L, "2026-12-25", listOf(Source(practice.id, 0, usage)))
+        val item = StudyItem(0, 2, "qr", "큐알", lemmaReading = "きゅーあーる")
+        val word = Word("qr", "ja", "QR", "qr", "큐알", 1L, "2026-12-25", listOf(Source(practice.id, 0, usage, item)))
         val library = Library("ja", 100L, listOf(word), practices = listOf(practice))
         ui.setContent { StudyTheme("ja") { library.Screen() } }
         ui.onNodeWithText("읽는 법").performClick()
@@ -305,10 +300,12 @@ class ReviewScreenTest {
             ruby = listOf(Ruby(0, 2, "きょう"), Ruby(3, 5, "あした")),
         )
         val practice = Practice("days", "ja", "주말", "일상", "일정", 1L, listOf(line))
-        fun word(usage: Usage) = Word(
-            usage.sense, "ja", usage.lemma, usage.sense, usage.meaning, 1L, "2026-12-25",
-            listOf(Source(practice.id, 0, usage)),
-        )
+        fun word(usage: Usage): Word {
+            val reading = if (usage == first) "きょう" else "あした"
+            val item = StudyItem(usage.start, usage.end, usage.sense, usage.meaning, lemmaReading = reading)
+            return Word(usage.sense, "ja", usage.lemma, usage.sense, usage.meaning, 1L, "2026-12-25",
+                listOf(Source(practice.id, 0, usage, item)))
+        }
         val library = Library("ja", 100L, listOf(word(first), word(second)), practices = listOf(practice))
         val grades = mutableListOf<String>()
         ui.setContent {
@@ -334,10 +331,9 @@ class ReviewScreenTest {
         ui.onNodeWithText(first.meaning, substring = true).assertDoesNotExist()
         ui.onNodeWithText("정답 보기").performClick()
         ui.onNodeWithContentDescription(line.reading).assertExists()
-        ui.onNodeWithText("문맥 뜻 · 오늘").assertExists()
+        ui.onNodeWithText("오늘").assertExists()
         ui.onNodeWithText("좋음").performClick()
         ui.runOnIdle {
-            assertEquals(listOf(practice.id), library.lookups)
             assertEquals(listOf(first.sense), grades)
             library.collection.value = listOf(word(second))
         }
@@ -345,7 +341,7 @@ class ReviewScreenTest {
         ui.onNodeWithContentDescription("あした").assertDoesNotExist()
         ui.onNodeWithText("정답 보기").performClick()
         ui.onNodeWithContentDescription("あした").assertExists()
-        ui.onNodeWithText("문맥 뜻 · 내일").assertExists()
+        ui.onNodeWithText("내일").assertExists()
     }
 
     @Test

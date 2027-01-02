@@ -53,16 +53,16 @@ internal fun ReviewPrompt(
             val line = answer.line
             val learnerExample = answer.learnerExample
             val base = word.lemmaMeaning
-            val context = source?.usage?.contextLabel(base)
-            for (label in listOfNotNull(base, context)) {
+            val label = base ?: source?.usage?.contextLabel(null)
+            if (label != null) {
                 Text(
                     label, Modifier.padding(top = 12.dp),
                     color = if (label == base) colors.primary else colors.onSurface,
                     fontSize = 20.sp, lineHeight = 30.sp, textAlign = TextAlign.Center,
                     fontWeight = FontWeight.SemiBold,
                 )
+                Spacer(Modifier.height(20.dp))
             }
-            if (base != null || context != null) Spacer(Modifier.height(20.dp))
             if (source != null && line != null) {
                 WordExample(word.lang, line, source.usage)
             }

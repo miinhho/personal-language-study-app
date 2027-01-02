@@ -101,7 +101,7 @@ internal fun ExpressionSheet(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            val reading = source?.lemmaReading(utterance)
+                            val reading = source?.lemmaReading
                             Text(
                                 use.lemma, style = original,
                                 fontWeight = if (manual) FontWeight.Medium else FontWeight.Bold,
@@ -112,8 +112,11 @@ internal fun ExpressionSheet(
                                 Text(reading, style = original, fontSize = 14.sp)
                             }
                             val base = source?.baseMeaning ?: use.baseMeaning
-                            val context = use.contextLabel(base)
-                            val meaning = if (manual && wholeLine) "문장 뜻 · ${use.meaning}" else base ?: context
+                            val meaning = when {
+                                manual -> use.meaning.takeIf { wholeLine }
+                                base != null -> base
+                                else -> use.contextLabel(null)
+                            }
                             if (meaning != null) {
                                 Text(
                                     meaning,
@@ -122,9 +125,6 @@ internal fun ExpressionSheet(
                                     },
                                     fontSize = 16.sp,
                                 )
-                            }
-                            if (base != null && context != null) {
-                                Text(context, style = original, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
                             }
                         }
                         if (canOpen) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)

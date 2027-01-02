@@ -7,7 +7,6 @@ import io.github.miinhho.study.model.Memory
 import io.github.miinhho.study.model.Settings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 
 internal class ReviewViewModel(
     lang: String,
@@ -22,7 +21,6 @@ internal class ReviewViewModel(
     val state: Flow<ReviewUiState> = session.observe(
         summaries = data.reviewSchedule(lang, folderId),
         wordById = { data.wordById(lang, it) },
-        practiceById = { data.practice(lang, it).first() },
         examples = combine(data.sourcePractices(lang), data.progress(lang)) { practices, progress ->
             ReviewExamples(practices, progress)
         },

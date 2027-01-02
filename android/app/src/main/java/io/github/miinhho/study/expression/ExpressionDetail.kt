@@ -39,7 +39,7 @@ internal fun ExpressionDetail(
     footer: (@Composable () -> Unit)? = null,
 ) {
     val first = sources.firstOrNull()
-    val reading = first?.lemmaReading(examples[first])
+    val reading = first?.lemmaReading
     val speech = rememberPronunciationSpeech(lang)
     Column(Modifier.fillMaxSize()) {
         TopBar("", close, action)

@@ -6,8 +6,8 @@ import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
-import io.github.miinhho.study.model.Ruby
-import io.github.miinhho.study.ui.lemmaRuby
+import io.github.miinhho.study.ui.lemmaReading
+import io.github.miinhho.study.model.StudyItem
 import io.github.miinhho.study.ui.lemmaMeaning
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -67,8 +67,10 @@ class BookRecordsTest {
     @Test
     fun inflectedReadingCannotStandInForTheDictionaryReading() {
         val usage = Usage(0, 2, "来て", "来る", "come", "와")
-        val line = Line(false, "来て", "와", listOf(usage), ruby = listOf(Ruby(0, 1, "き")))
-        assertTrue(line.lemmaRuby(usage).isEmpty())
+        val item = StudyItem(0, 2, usage.sense, "오다", reading = "きて")
+        val source = Source("station", 0, usage, item)
+        assertEquals(null, source.lemmaReading)
+        assertEquals("くる", source.copy(study = item.copy(lemmaReading = "くる")).lemmaReading)
     }
 
     @Test

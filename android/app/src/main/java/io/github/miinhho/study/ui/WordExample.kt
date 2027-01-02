@@ -70,7 +70,7 @@ fun WordExample(lang: String, line: Line, usage: Usage? = null, context: String?
         )
         if (usage != null) {
             Text(
-                if (usage.sense.startsWith("manual:")) "문장 뜻 · ${line.translation}" else line.translation,
+                line.translation,
                 Modifier.padding(top = 7.dp),
                 fontSize = 13.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

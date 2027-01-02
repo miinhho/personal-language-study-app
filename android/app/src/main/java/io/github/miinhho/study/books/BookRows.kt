@@ -84,9 +84,9 @@ internal fun WordRow(
     val manual = word.sense.startsWith("manual:") || usage?.sense?.startsWith("manual:") == true
     val base = word.study?.baseMeaning?.ifBlank { null } ?: word.baseMeaning
     val raw = base.isNullOrBlank() && usage != null && !showContext
-    val title = if (raw) checkNotNull(usage).surface else word.lemma
+    val title = if (raw) usage.surface else word.lemma
     val reading = if (raw) word.study?.reading else word.study?.lemmaReading
-    val meaning = if (manual) null else if (raw) usage?.meaning else base
+    val meaning = if (manual) null else if (raw) usage.meaning else base
     BookRow(checked, click) {
         val style = LocalTextStyle.current.forLanguage(word.lang)
         Column(Modifier.weight(1f)) {

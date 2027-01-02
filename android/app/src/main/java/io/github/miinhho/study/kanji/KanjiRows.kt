@@ -51,6 +51,7 @@ internal fun KanjiRows(source: Source) {
     val rows = remember(env.model, source) {
         env.model.queries.kanji().map { saved ->
             glyphs.map { glyph -> env.dictionary[glyph] to saved.any { it.lemma == glyph } }
+                .filter { (info, collected) -> info.hasAnswer || collected }
         }.flowOn(Dispatchers.IO)
     }
     ScreenState(rows, loading = {}) { items ->
@@ -61,7 +62,7 @@ internal fun KanjiRows(source: Source) {
 }
 
 internal fun StudyViewModel.saveGlyph(source: Source, info: CharacterInfo) {
-    writes.submit { writes.collectKanji(source, info.glyph, info.meaning.ifBlank { "훈음 미등록" }) }
+    writes.submit { writes.collectKanji(source, info.glyph, info.meaning) }
 }
 
 @Composable
@@ -77,7 +78,7 @@ internal fun GlyphBookmark(info: CharacterInfo, saved: Boolean, save: () -> Unit
         Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
             Icon(Icons.Filled.Bookmark, "${info.glyph} 저장됨", tint = MaterialTheme.colorScheme.primary)
         }
-    } else {
+    } else if (info.hasAnswer) {
         IconButton(save) { Icon(Icons.Outlined.BookmarkBorder, "${info.glyph} 한자 저장") }
     }
 }
@@ -88,6 +89,7 @@ internal fun KanjiChoices(
     detail: (String) -> Unit,
     save: (CharacterInfo) -> Unit,
 ) {
+    if (items.isEmpty()) return
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("한자", fontSize = 16.sp, fontWeight = FontWeight.Bold)
         for (pair in items.chunked(2)) {
