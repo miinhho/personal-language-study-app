@@ -70,7 +70,7 @@ func (a *serverAdapter) generate(ctx context.Context, prompt string) (string, er
 			lemma = word.ja
 		}
 		meaning := soakKorean[word.en]
-		use := map[string]any{"surface": lemma, "lemma": lemma, "sense": sense, "meaning": meaning}
+		use := map[string]any{"surface": lemma, "lemma": lemma, "sense": sense, "meaning": meaning, "baseMeaning": meaning}
 		line := func(text, translation, annotated string, mine bool, uses, chunks []any) map[string]any {
 			if uses == nil {
 				uses = []any{}

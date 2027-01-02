@@ -53,7 +53,8 @@ func TestEditorMustResolveAllDefects(t *testing.T) {
 	}{
 		{"repair title", true, `{"decision":"correct","reason":"제목 번역","changes":{"title":"약속 잡기"}}`, true},
 		{"approve broken title", true, approveLesson, false},
-		{"definition for another word", false, `{"decision":"correct","reason":"verb","changes":{"lines":[{"line":1,"cards":[{"surface":"bank on","meaning":"의지하다","gloss":"rail vehicle"}]}]}}`, false},
+		{"definition for another word", false, `{"decision":"correct","reason":"verb","changes":{"lines":[{"line":1,"cards":[{"surface":"bank on","meaning":"의지하다","baseMeaning":"의지하다","gloss":"rail vehicle"}]}]}}`, false},
+		{"rebind without base meaning", false, `{"decision":"correct","reason":"verb","changes":{"lines":[{"line":1,"cards":[{"surface":"bank on","meaning":"의지하다","gloss":"rely on"}]}]}}`, false},
 		{"invented sense", false, `{"decision":"correct","reason":"verb","changes":{"lines":[{"line":1,"cards":[{"surface":"bank on","meaning":"믿다","sense":"invented"}]}]}}`, false},
 		{"two edits at one range", false, `{"decision":"correct","reason":"verb","changes":{"lines":[{"line":1,"cards":[{"surface":"bank on","meaning":"믿다"},{"surface":"bank on","start":6,"meaning":"기대다"}]}]}}`, false},
 		{"unquoted phrase", false, `{"decision":"correct","reason":"object","changes":{"lines":[{"line":1,"cards":[{"surface":"bank on her","meaning":"그녀를 믿다"}]}]}}`, false},
@@ -188,10 +189,11 @@ func TestContextualCorrectionReachesSavedCard(t *testing.T) {
 		}
 		_, data, ok := strings.Cut(prompt, "Review data: ")
 		var input struct {
-			Pairs []struct{ Word, WordAnswer, Phrase, PhraseAnswer string } `json:"meaningPairs"`
+			Errors string                                                    `json:"validationErrors"`
+			Pairs  []struct{ Word, WordAnswer, Phrase, PhraseAnswer string } `json:"meaningPairs"`
 		}
 		// Use the JSON names supplied to the editor.
-		if !ok || json.Unmarshal([]byte(data), &input, json.MatchCaseInsensitiveNames(true)) != nil || len(input.Pairs) != 1 {
+		if !ok || json.Unmarshal([]byte(data), &input, json.MatchCaseInsensitiveNames(true)) != nil || len(input.Pairs) != 1 || !strings.Contains(input.Errors, "baseMeaning") {
 			t.Fatal(data)
 		}
 		pair := input.Pairs[0]
@@ -231,7 +233,7 @@ func TestReviewBindsDictionaryWordAtOneOccurrence(t *testing.T) {
 		if calls == 1 {
 			draft := lesson.Draft{Category: editorialCategory(t, prompt), Title: "공구 찾기", Situation: "작업실에서 본 공구를 이야기한다.", Lines: []lesson.Line{
 				{Mine: true, Text: "I saw a saw.", Translation: "톱을 봤어.",
-					Uses:   []lesson.Use{{Surface: "saw", Start: new(8), Lemma: "saw", Sense: "tool", Meaning: "톱"}},
+					Uses:   []lesson.Use{{Surface: "saw", Start: new(8), Lemma: "saw", Sense: "tool", Meaning: "톱", BaseMeaning: "톱"}},
 					Chunks: []lesson.Chunk{{Surface: "saw", Start: new(2), Meaning: "봤어"}, {Surface: "saw a saw", Meaning: "톱을 봤어"}}},
 				{Text: "Where?", Translation: "어디서?", Uses: []lesson.Use{}, Chunks: []lesson.Chunk{}},
 			}}
@@ -246,7 +248,7 @@ func TestReviewBindsDictionaryWordAtOneOccurrence(t *testing.T) {
 	p := reviewedPractice(t, db)
 	wantWords := []wire.Usage{
 		{Start: 2, End: 5, Surface: "saw", Lemma: "see", Sense: "vision", Meaning: "봤어", BaseMeaning: "보다"},
-		{Start: 8, End: 11, Surface: "saw", Lemma: "saw", Sense: "tool", Meaning: "톱"},
+		{Start: 8, End: 11, Surface: "saw", Lemma: "saw", Sense: "tool", Meaning: "톱", BaseMeaning: "톱"},
 	}
 	wantChunks := []wire.Usage{{Start: 2, End: 11, Surface: "saw a saw", Lemma: "saw a saw", Sense: wire.ChunkSense(p.ID, 0, 2, 11), Meaning: "톱을 봤어"}}
 	if !slices.Equal(p.Lines[0].Uses, wantWords) || !slices.Equal(p.Lines[0].Chunks, wantChunks) {

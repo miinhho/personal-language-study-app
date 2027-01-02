@@ -54,7 +54,7 @@ func Draft(category string) lesson.Draft {
 	return lesson.Draft{Title: "도움을 부탁할 때", Category: category, Situation: "친구에게 도움을 부탁하는 상황",
 		Lines: []lesson.Line{
 			{Mine: true, Text: "I can bank on you.", Translation: "너를 믿고 의지할 수 있어.",
-				Uses:   []lesson.Use{{Surface: "bank on", Lemma: "bank on", Sense: "bank", Meaning: "의지하다"}},
+				Uses:   []lesson.Use{{Surface: "bank on", Lemma: "bank on", Sense: "bank", Meaning: "의지하다", BaseMeaning: "의지하다"}},
 				Chunks: []lesson.Chunk{{Surface: "bank on you", Meaning: "너를 믿고 의지하다"}}},
 			{Text: "Sure.", Translation: "물론이지.", Uses: []lesson.Use{}, Chunks: []lesson.Chunk{}},
 		}}

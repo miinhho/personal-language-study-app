@@ -197,6 +197,10 @@ func TestApprovedDraftRetriesPublicationWithoutRepeatingReview(t *testing.T) {
 	if err != nil || json.Unmarshal([]byte(raw), &pending) != nil || !pending.Approved || pending.Draft == nil {
 		t.Fatal(raw, err)
 	}
+	// A checkpoint approved before baseMeaning was introduced must still publish unchanged.
+	if _, err := db.Exec(`UPDATE pending_reviews SET payload=json_remove(payload,'$.Draft.lines[0].uses[0].baseMeaning')`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := db.Exec("DROP TRIGGER fail_once"); err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +208,7 @@ func TestApprovedDraftRetriesPublicationWithoutRepeatingReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	var deliveries int
-	if err := db.QueryRow("SELECT count(*) FROM outbox WHERE id=?", pending.ID).Scan(&deliveries); err != nil || deliveries != 1 || writes != 3 || reviews != 3 {
+	if err := db.QueryRow("SELECT count(*) FROM outbox WHERE id=? AND json_type(payload,'$.lines[0].uses[0].baseMeaning') IS NULL", pending.ID).Scan(&deliveries); err != nil || deliveries != 1 || writes != 3 || reviews != 3 {
 		t.Fatal(err, deliveries, writes, reviews)
 	}
 }
