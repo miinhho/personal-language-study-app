@@ -1,5 +1,6 @@
 package io.github.miinhho.study.chat
 
+import io.github.miinhho.study.audio.Speech
 import io.github.miinhho.study.model.Line
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,20 +19,6 @@ internal data class Playback(
 ) {
     fun canReplay(lines: List<Line>) = !playing && offset == lines[line].text.length &&
         (line == lines.lastIndex || finished.size == lines.size)
-}
-
-internal interface Speech {
-    fun speak(
-        text: String,
-        speed: Float,
-        started: () -> Unit,
-        range: (Int) -> Unit,
-        done: () -> Unit,
-        interrupted: () -> Unit,
-        error: () -> Unit,
-    )
-    fun stop()
-    fun close()
 }
 
 // TTS has no pause API. Restart at the last UTF-16 word boundary supplied by the engine.

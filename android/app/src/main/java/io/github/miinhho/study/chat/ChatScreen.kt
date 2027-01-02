@@ -1,5 +1,8 @@
 package io.github.miinhho.study.chat
 
+import io.github.miinhho.study.expression.rememberTarget
+import io.github.miinhho.study.expression.CollectionAction
+import io.github.miinhho.study.expression.ExpressionSelection
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.SnackbarDuration
@@ -168,12 +171,7 @@ internal fun ChatScreen(
                 saving = true
                 scope.launch(start = CoroutineStart.UNDISPATCHED) {
                     val id = try {
-                        // Choosing folders for a known expression must not silently add a new example.
-                        when {
-                            target.id == null -> collect(source)
-                            target.action == CollectionAction.AddExample && action == ChatAction.Save -> collect(source)
-                            else -> target.id
-                        }
+                        target.resolve(source, action == ChatAction.Save, collect)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {

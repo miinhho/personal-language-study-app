@@ -1,5 +1,6 @@
 package io.github.miinhho.study.chat
 
+import io.github.miinhho.study.expression.ExpressionObservation
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

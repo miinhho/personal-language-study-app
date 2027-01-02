@@ -2,7 +2,7 @@ package io.github.miinhho.study.data
 
 import android.database.sqlite.SQLiteConstraintException
 import androidx.room.withTransaction
-import io.github.miinhho.study.grammar.grammarPractice
+import io.github.miinhho.study.textbook.grammarPractice
 import io.github.miinhho.study.model.Kanji
 import io.github.miinhho.study.model.Event
 import io.github.miinhho.study.model.Folder

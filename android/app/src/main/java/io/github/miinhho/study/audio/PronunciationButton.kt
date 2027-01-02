@@ -1,4 +1,4 @@
-package io.github.miinhho.study.review
+package io.github.miinhho.study.audio
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
@@ -19,11 +19,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import io.github.miinhho.study.chat.AndroidSpeech
-import io.github.miinhho.study.chat.Speech
 
 @Composable
-internal fun rememberReviewSpeech(lang: String): Speech {
+internal fun rememberPronunciationSpeech(lang: String): Speech {
     val context = LocalContext.current.applicationContext
     val speech = remember(context, lang) { AndroidSpeech(context, lang) }
     DisposableEffect(speech) {

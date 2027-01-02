@@ -1,4 +1,4 @@
-package io.github.miinhho.study.chat
+package io.github.miinhho.study.expression
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -16,12 +16,22 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 
+internal sealed interface ExpressionAction {
+    data class Select(val source: Source?) : ExpressionAction
+    data object Save : ExpressionAction
+    data object PickFolder : ExpressionAction
+}
+
 internal enum class CollectionAction(val label: String) {
     Checking("저장 여부 확인 중…"), Retry("저장 여부 다시 확인"),
     Save("바로 저장"), AddExample("이 예문도 담기"), Open("저장한 표현 보기"),
 }
 
-internal data class CollectionTarget(val action: CollectionAction, val id: String? = null)
+internal data class CollectionTarget(val action: CollectionAction, val id: String? = null) {
+    // Assigning a folder to an existing expression must not add a new example.
+    suspend fun resolve(source: Source, saveExample: Boolean, collect: suspend (Source) -> String): String =
+        if (id == null || (saveExample && action == CollectionAction.AddExample)) collect(source) else id
+}
 
 internal class ExpressionSelection(val source: Source) {
     private var lookedUp = false

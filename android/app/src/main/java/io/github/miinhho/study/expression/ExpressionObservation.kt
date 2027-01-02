@@ -1,4 +1,4 @@
-package io.github.miinhho.study.chat
+package io.github.miinhho.study.expression
 
 // The sheet can be visible before its scrollable definition enters the viewport.
 internal class ExpressionObservation(private val send: (String, Array<out Pair<String, Any>>) -> Unit) {

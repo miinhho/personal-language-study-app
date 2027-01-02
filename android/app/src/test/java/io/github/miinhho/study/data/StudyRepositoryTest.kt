@@ -3,9 +3,9 @@ package io.github.miinhho.study.data
 import android.app.Application
 import android.database.sqlite.SQLiteException
 import androidx.room.Room
-import io.github.miinhho.study.chat.CollectionAction
-import io.github.miinhho.study.chat.ExpressionSelection
-import io.github.miinhho.study.chat.wholeLine
+import io.github.miinhho.study.expression.CollectionAction
+import io.github.miinhho.study.expression.ExpressionSelection
+import io.github.miinhho.study.expression.wholeLine
 import io.github.miinhho.study.model.Fsrs
 import io.github.miinhho.study.model.Event
 import io.github.miinhho.study.model.GenerationSettings

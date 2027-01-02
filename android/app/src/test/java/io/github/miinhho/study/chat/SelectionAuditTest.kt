@@ -1,5 +1,6 @@
 package io.github.miinhho.study.chat
 
+import io.github.miinhho.study.expression.rangeSource
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.validate
 import java.io.File

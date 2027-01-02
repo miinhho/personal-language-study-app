@@ -51,7 +51,7 @@ internal class StudyNavigator(
     }
 
     fun openSource(id: String, line: Int?) {
-        val lesson = io.github.miinhho.study.grammar.grammarLessonId(id)
+        val lesson = io.github.miinhho.study.textbook.grammarLessonId(id)
         if (lesson == null) openChat(id, line) else openLesson(lesson, line)
     }
 

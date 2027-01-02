@@ -21,7 +21,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.SavedStateHandle
-import io.github.miinhho.study.chat.rangeSource
+import io.github.miinhho.study.expression.rangeSource
 import io.github.miinhho.study.data.WordSummary
 import io.github.miinhho.study.model.Folder
 import io.github.miinhho.study.model.Line
