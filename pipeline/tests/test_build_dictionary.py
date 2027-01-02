@@ -360,7 +360,26 @@ def test_legacy_graph_requires_verified_inputs_and_scores(dictionary, monkeypatc
     build.rebuild(path)
     model.calls.clear()
     with closing(sqlite3.connect(path)) as db, db:
-        db.execute("DROP TABLE build_manifest")
+        # Restore the uncompressed pre-manifest format with the original FP32 cache.
+        db.executescript("""
+            CREATE TABLE legacy_relations AS SELECT * FROM relations;
+            CREATE TABLE legacy_forms AS SELECT * FROM forms;
+            DROP VIEW relations;
+            DROP VIEW forms;
+            ALTER TABLE legacy_relations RENAME TO relations;
+            ALTER TABLE legacy_forms RENAME TO forms;
+            DROP TABLE edges;
+            DROP TABLE relation_kinds;
+            DROP TABLE aliases;
+            DROP TABLE sense_keys;
+            DROP TABLE build_manifest;
+            PRAGMA user_version=0;
+        """)
+        for sid, blob in db.execute("SELECT sense,vector FROM embeddings").fetchall():
+            db.execute(
+                "UPDATE embeddings SET vector=? WHERE sense=?",
+                (np.frombuffer(blob, dtype="<f2").astype("<f4").tobytes(), sid),
+            )
         if damage == "edge":
             db.execute("UPDATE relations SET score=0.9 WHERE source='ja1'")
         elif damage == "missing":

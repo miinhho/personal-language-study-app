@@ -17,6 +17,8 @@ from .english import english
 from .japanese import japanese
 from .lexicon import SCHEMA
 from .neighbors import DEFAULT_K, edges
+from .packing import BY_LEMMA, pack
+from .publication import candidate_path, dictionary_target, existing_tables, publish_pending
 from .sources import DATA, DICTIONARIES, EMBEDDER, inflection_resources, prepare, verify
 from .validation import check_neighbors, check_sample, check_scores, validate
 
@@ -67,36 +69,6 @@ def copy_language(db, lang):
             (RESOURCE,),
         )
     return count
-
-
-def existing_tables(path: Path) -> set[str]:
-    if not path.exists():
-        return set()
-    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
-        rows = db.execute(
-            "SELECT type,name FROM sqlite_schema WHERE type != 'index' AND name NOT GLOB 'sqlite_*'"
-        )
-        tables = set()
-        for kind, name in rows:
-            if kind != "table":
-                raise ValueError(f"Unexpected {kind} in {path}. Preserve it and check the path.")
-            tables.add(name)
-        return tables
-
-
-def dictionary_target(path: Path):
-    # Replacing the main file cannot safely replace a live SQLite journal.
-    if any(Path(str(path) + suffix).exists() for suffix in ("-wal", "-shm", "-journal")):
-        raise ValueError(f"SQLite sidecar at {path}. Close the database before rebuilding.")
-    if not path.exists():
-        return None
-    stat = path.stat()
-    tables = existing_tables(path)
-    # The first editions predate usage hints and full embedding coverage.
-    core = {"senses", "forms", "relations", "provenance"}
-    if tables and not core <= tables <= core | {"embeddings", "usage_hints", "build_manifest"}:
-        raise ValueError(f"Not a standalone dictionary: {path}. Preserve it and check the path.")
-    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
 
 
 def check_identity(db, previous, expected):
@@ -154,6 +126,14 @@ def previous_vectors(db, rows, state, destination):
         }
 
 
+def copy_neighbors(db, lang):
+    db.execute(
+        """INSERT INTO relations SELECT r.* FROM old.relations r
+        JOIN old.senses s ON s.id=r.source WHERE s.lang=? AND r.kind='embedding'""",
+        (lang,),
+    )
+
+
 def add_language(db, cache, model, lang, destination, tables, state, manifest):
     rows = sense_inputs(db, lang)
     previous = {}
@@ -164,11 +144,23 @@ def add_language(db, cache, model, lang, destination, tables, state, manifest):
             not state or state["encoder"] == manifest["encoder"]
         ):
             old_rows = sense_inputs(db, lang, "old")
-            previous = previous_vectors(db, old_rows, state, destination)
+            if "storage" in state:
+                # A rounded vector cannot become an encoder cache entry or seed a new graph.
+                if rows == old_rows and state["search"] == manifest["search"]:
+                    db.execute(
+                        """INSERT INTO embeddings SELECT e.* FROM old.embeddings e
+                        JOIN old.senses s ON s.id=e.sense WHERE s.lang=?""",
+                        (lang,),
+                    )
+                    copy_neighbors(db, lang)
+                    manifest[lang + ".graph"] = state[lang + ".graph"]
+                    return
+            else:
+                previous = previous_vectors(db, old_rows, state, destination)
     vectors = encode(cache, model, rows, previous)
     db.executemany(
         "INSERT INTO embeddings VALUES(?,?)",
-        ((row[0], v.tobytes()) for row, v in zip(rows, vectors, strict=True)),
+        ((row[0], v.astype("<f2").tobytes()) for row, v in zip(rows, vectors, strict=True)),
     )
     key = lang + ".graph"
     manifest[key] = graph_key(manifest["search"], rows, vectors)
@@ -196,11 +188,7 @@ def add_language(db, cache, model, lang, destination, tables, state, manifest):
                 print(lang, "rebuilding invalid neighbors:", error, flush=True)
                 reusable = False
     if reusable:
-        db.execute(
-            """INSERT INTO relations SELECT r.* FROM old.relations r
-            JOIN old.senses s ON s.id=r.source WHERE s.lang=? AND r.kind='embedding'""",
-            (lang,),
-        )
+        copy_neighbors(db, lang)
     else:
         if model is None:
             raise ValueError(f"{lang} requires a full neighbor search")
@@ -253,7 +241,7 @@ def build_staged(staged, destination, state, manifest, refresh, tables, reuse_on
                     expected[lang] = import_sources(db, lang)
                 else:
                     expected[lang] = copy_language(db, lang)
-            db.execute("CREATE INDEX by_lemma ON senses(lang,lemma)")
+            db.execute(BY_LEMMA)
         check_identity(db, tables, expected)
         cache_path = destination.parent / "encoder-cache-v2.sqlite"
         model = None if reuse_only else Encoder(fetch=True)
@@ -261,43 +249,28 @@ def build_staged(staged, destination, state, manifest, refresh, tables, reuse_on
             for lang in LANGUAGES:
                 with db:
                     add_language(db, cache, model, lang, destination, tables, state, manifest)
-        db.execute("CREATE INDEX by_similarity ON relations(source,score DESC)")
+        pack(db)
         validate(db, DEFAULT_K)
         with db:
             seal(db, manifest)
 
 
-def publish_pending(staged, destination):
-    # An operator may have installed a newer dictionary while this file
-    # waited for a Windows reader to close. Never replace that new file.
-    if (
-        staged.name != "next.sqlite"
-        or staged.parent.parent != destination.parent
-        or not staged.parent.name.startswith(f"{destination.stem}-pending-")
-    ):
-        raise ValueError("Expected a pending dictionary next to the publication")
-    original = dictionary_target(destination)
-    candidate = dictionary_target(staged)
-    if not candidate:
-        raise ValueError("Missing pending dictionary")
-    with closing(sqlite3.connect(staged.as_uri() + "?mode=ro", uri=True)) as db:
-        state = read_manifest(db)
-    if state.get("destination") != digest(original):
-        raise ValueError("Dictionary changed since this candidate was built")
-    if not dependencies(DEFAULT_K).items() <= state.items():
-        raise ValueError("Build inputs changed since this candidate was built")
-    if dictionary_target(destination) != original or dictionary_target(staged) != candidate:
-        raise ValueError("Dictionary changed during verification")
-    staged.replace(destination)
-
-
-def rebuild(destination: Path, *, language=None, reuse_only=False, publish=None):
+def rebuild(destination: Path, *, language=None, reuse_only=False, publish=None, stage=None):
     if language is not None and language not in LANGUAGES:
         raise ValueError("Expected en or ja")
     if destination.is_symlink():
         raise ValueError("Choose a dictionary file, not a symbolic link")
     destination = destination.resolve()
     destination.parent.mkdir(exist_ok=True)
+    if stage is not None:
+        if (
+            publish is not None
+            or stage.absolute() != candidate_path(destination)
+            or stage.is_symlink()
+        ):
+            raise ValueError("Expected a new sibling .next.sqlite candidate")
+        if stage.exists() or dictionary_target(stage):
+            raise ValueError("Candidate already exists")
     lock = destination.with_name(destination.name + ".building")
     try:
         lock.mkdir()
@@ -305,14 +278,14 @@ def rebuild(destination: Path, *, language=None, reuse_only=False, publish=None)
         raise ValueError(f"Another build may be running. Check {lock}") from exc
     try:
         if publish is not None:
-            publish_pending(publish.resolve(), destination)
+            publish_pending(publish.absolute(), destination)
         else:
-            refresh_dictionary(destination, language, reuse_only)
+            refresh_dictionary(destination, language, reuse_only, stage)
     finally:
         lock.rmdir()
 
 
-def refresh_dictionary(destination, language, reuse_only):
+def refresh_dictionary(destination, language, reuse_only, stage):
     original = dictionary_target(destination)
     tables = existing_tables(destination)
     state = {}
@@ -349,6 +322,10 @@ def refresh_dictionary(destination, language, reuse_only):
             raise ValueError("Build inputs changed during processing")
         if dictionary_target(destination) != original:
             raise ValueError(f"Dictionary changed during build: {destination}")
+        if stage is not None:
+            # Linking on the same filesystem fails atomically if a file already exists.
+            stage.hardlink_to(staged)
+            return
         try:
             staged.replace(destination)
         except PermissionError as exc:

@@ -8,6 +8,7 @@ from importlib.resources import files
 from .conversation import RESOURCE
 from .encoder import encoder_id
 from .lexicon import SCHEMA
+from .packing import PACK_SQL, PHYSICAL_TABLES, STORAGE_VERSION
 from .sources import DICTIONARIES, ENGLISH_MORPHOLOGY, JAPANESE_MORPHOLOGY, inflection_resources
 
 LANGUAGES = ("en", "ja")
@@ -27,6 +28,7 @@ def dependencies(k):
     root = files(__package__)
     result = {
         "schema": digest(SCHEMA),
+        "storage": digest((STORAGE_VERSION, PACK_SQL)),
         "encoder": encoder_id(),
         "search": digest(("flat-ip:distinct-lemma:exclude-own-v1", k, version("faiss-cpu"))),
     }
@@ -56,7 +58,10 @@ def graph_key(search, rows, vectors):
 def content_digest(db):
     """Cover the actual tables, including forms and native relations, without a graph search."""
     key = sha256()
-    for table in ("senses", "forms", "usage_hints", "provenance", "relations", "embeddings"):
+    tables = ("senses", "forms", "usage_hints", "provenance", "relations", "embeddings")
+    if db.execute("PRAGMA user_version").fetchone() == (STORAGE_VERSION,):
+        tables = PHYSICAL_TABLES
+    for table in tables:
         key.update(table.encode())
         # Scan in physical order: rowid for ordinary tables and primary key
         # for WITHOUT ROWID. Avoid sorting the complete set of vector blobs.
