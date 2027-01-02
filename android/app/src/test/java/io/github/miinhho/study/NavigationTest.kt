@@ -357,7 +357,7 @@ class NavigationTest {
     @Test
     fun returningToTheOriginalPreservesTheReviewAndItsDetail() = withLibrary {
         val dialogue = Json.decodeFromString<Practice>(File("../../contracts/practice-ja.json").readText())
-        val lesson = io.github.miinhho.study.grammar.lessons.first().lesson
+        val lesson = io.github.miinhho.study.textbook.lessons.first().lesson
         runBlocking {
             repo.receive(dialogue)
             val writes = StudyWrites(repo, this) {}
