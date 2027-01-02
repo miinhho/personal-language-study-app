@@ -34,6 +34,18 @@ class KanjiTest {
         assertFalse(entry.matches("飲"))
     }
 
+    @Test fun repeatedLookupCollapsesOnlyAtTheSamePositionAndPreviewsShowOneWord() {
+        val otherPractice = original.copy(practiceId = "hotel")
+        val otherLine = original.copy(line = 0)
+        val otherOffset = original.copy(usage = original.usage.copy(start = 3, end = 5))
+        val repeated = otherPractice.copy(usage = original.usage.copy(sense = "luggage"))
+        val recent = listOf(otherPractice, repeated, otherLine, otherOffset)
+        val examples = relatedWords(listOf(saved), recent, emptyList()).getValue("荷")
+        assertEquals(listOf(otherPractice, otherLine, otherOffset, original), examples.map { it.source })
+        val entry = KanjiEntry(saved, CharacterInfo("荷", "짐 하", listOf("に"), listOf("カ")), examples)
+        assertEquals(otherPractice, entry.previewWords.single().source)
+    }
+
     @Test fun kanaSpellingLinksToItsKanjiHeadwordWithoutChangingTheSource() {
         val kana = Source("lesson", 0, Usage(2, 4, "とき", "時", "time", "때"))
         val line = Line(false, "そのとき", "그때", listOf(kana.usage))

@@ -122,7 +122,7 @@ private fun LazyListScope.characters(cards: List<KanjiEntry>, detail: (String) -
             }
             Column(Modifier.weight(1f)) {
                 Text(entry.word.meaning, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(entry.examples.joinToString("　", limit = 4) { it.usage.surface },
+                Text(entry.previewWords.joinToString("　", limit = 4) { it.usage.surface },
                     style = japaneseText(), fontSize = 14.sp, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Chevron()

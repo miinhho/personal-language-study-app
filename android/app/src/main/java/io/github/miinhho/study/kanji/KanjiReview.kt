@@ -82,7 +82,7 @@ internal fun KanjiReview(
                     KanjiQuestion(state, back, { vm.session.reveal(memory) }, { model.writes.grade(memory, it) }) {
                         ScreenState(rememberShelf(model), loading = {}) { shelf ->
                             val entry = shelf.cards.find { it.word.id == state.word.id }
-                            for (example in entry?.examples.orEmpty().take(2)) {
+                            for (example in entry?.previewWords.orEmpty().take(2)) {
                                 Box(Modifier.clickable(enabled = example.line != null) { openSource(example.source) }) {
                                     WordHeading(example, state.word.lemma)
                                 }

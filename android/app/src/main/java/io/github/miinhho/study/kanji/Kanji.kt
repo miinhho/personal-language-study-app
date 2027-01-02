@@ -59,10 +59,14 @@ internal data class Encounter(val source: Source, val practice: Practice?) {
 }
 
 internal data class KanjiEntry(val word: Word, val info: CharacterInfo, val examples: List<Encounter>) {
+    val previewWords = examples.distinctBy { it.usage.surface }
+
     fun matches(query: String) = query in info.glyph || query in word.meaning ||
         (info.on + info.kun).any { query in it } ||
         examples.any { query in it.usage.surface || query in it.usage.lemma || query in it.usage.meaning || query in it.reading }
 }
+
+private data class Occurrence(val practiceId: String, val line: Int, val start: Int, val end: Int)
 
 internal fun relatedWords(
     saved: List<Word>,
@@ -70,16 +74,15 @@ internal fun relatedWords(
     practices: List<Practice>,
 ): Map<String, List<Encounter>> {
     val byId = practices.associateBy { it.id }
-    val grouped = saved.associate { it.lemma to mutableListOf<Encounter>() }
-    for (source in (recent + saved.flatMap { it.sources }).distinct()) {
+    val grouped = saved.associate { it.lemma to linkedMapOf<Occurrence, Encounter>() }
+    for (source in recent + saved.flatMap { it.sources }) {
         for (glyph in source.usage.kanjiGlyphs()) {
             val matches = grouped[glyph] ?: continue
-            matches.add(Encounter(source, byId[source.practiceId]))
+            val position = Occurrence(source.practiceId, source.line, source.usage.start, source.usage.end)
+            matches.getOrPut(position) { Encounter(source, byId[source.practiceId]) }
         }
     }
-    return grouped.mapValues { (_, origins) ->
-        origins.distinctBy { Triple(it.usage.surface, it.usage.meaning, it.reading) }
-    }
+    return grouped.mapValues { (_, origins) -> origins.values.toList() }
 }
 
 internal fun StudyQueries.entries(dictionary: KanjiDictionary) =
