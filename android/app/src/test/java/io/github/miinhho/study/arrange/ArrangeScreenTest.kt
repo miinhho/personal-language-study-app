@@ -46,6 +46,22 @@ class ArrangeScreenTest {
     }
 
     @Test
+    fun sourceOrderShowsOneCompleteAnswerIncludingEmojiSpacingAndPunctuation() {
+        val line = Line(true, "🚆  Wait,  please!", "기다려 주세요!", emptyList())
+        val question = Sentence(0, line, listOf("Wait", "please"))
+        ui.setContent {
+            StudyTheme("en") { ArrangeScreen("en", "기차", listOf(question), {}, {}) }
+        }
+        ui.onNodeWithText("Wait").performClick()
+        ui.onNodeWithText("please").performClick()
+        ui.onNodeWithText("원문과 비교").performClick()
+        ui.onNodeWithText("원문과 같은 순서").assertIsDisplayed()
+        ui.onNodeWithText(line.text).assertIsDisplayed()
+        ui.onNodeWithText("Wait").assertDoesNotExist()
+        ui.onNodeWithText("please").assertDoesNotExist()
+    }
+
+    @Test
     fun anotherWordOrderCanBeComparedRestoredAndRetriedWithoutLosingSourceIndex() {
         val original = "I already ate."
         val questions = listOf(
@@ -70,6 +86,8 @@ class ArrangeScreenTest {
         tap("already")
         tap("원문과 비교")
         restoration.emulateSavedInstanceStateRestore()
+        ui.onNodeWithText("대화 속 원문").assertIsDisplayed()
+        ui.onNodeWithText("ate").assertIsDisplayed()
         ui.onNodeWithText(original).performScrollTo().assertIsDisplayed()
         ui.onNodeWithText("대화에서 보기").performScrollTo().performClick()
         ui.runOnIdle { assertEquals(2, opened) }

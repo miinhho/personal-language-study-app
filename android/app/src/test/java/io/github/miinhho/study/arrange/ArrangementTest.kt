@@ -43,12 +43,14 @@ class ArrangementTest {
     @Test
     fun japaneseNumbersAreNotSplitAtDecimalOrThousandsSeparators() {
         val lines = listOf(
-            Line(true, "今日は1,500円です。", "오늘은 천오백 엔이에요.", emptyList()),
-            Line(false, "あと1.5キロです。", "1.5km 남았어요.", emptyList()),
+            Line(true, "今日は1,500円です。", "오늘은 천오백 엔이에요.", listOf(Usage(0, 2, "今日", "今日", "today", "오늘"))),
+            Line(false, "あと1.5キロです。", "1.5km 남았어요.", listOf(Usage(0, 2, "あと", "あと", "left", "남은"))),
             Line(true, "はい、１，５００円です。", "네, 천오백 엔이에요.", emptyList()),
         )
         val questions = practice.copy(lang = "ja", lines = lines).arrangements(completed).toList()
-        assertEquals(listOf("はい", "１，５００円です"), questions.single().pieces)
+        assertEquals(listOf("今日", "は1,500円です"), questions[0].pieces)
+        assertEquals(listOf("あと", "1.5キロです"), questions[1].pieces)
+        assertEquals(listOf("はい", "１，５００円です"), questions[2].pieces)
     }
 
     @Test
@@ -74,6 +76,14 @@ class ArrangementTest {
         val question = practice.copy(lang = "ja", lines = listOf(line)).arrangements(completed).single()
         assertEquals(listOf("食器", "は", "もう", "洗った", "よ"), question.pieces)
         assertEquals(line, question.line)
+    }
+
+    @Test
+    fun matchingUsesVisibleOrderEvenWhenDuplicateTilesTradePlaces() {
+        val line = Line(true, "行こう、もう行こう！", "가자, 이제 가자!", emptyList())
+        val question = Sentence(0, line, listOf("行こう", "もう", "行こう"))
+        assertTrue(question.matchesOriginal(listOf(2, 1, 0)))
+        assertFalse(question.matchesOriginal(listOf(1, 2, 0)))
     }
 
     @Test

@@ -102,24 +102,30 @@ private fun ColumnScope.Exercise(
             sentence.line.translation, Modifier.padding(top = 12.dp, bottom = 22.dp),
             fontWeight = FontWeight.Bold, fontSize = 21.sp, lineHeight = 30.sp,
         )
-        // Reserve a stable answer area so the next tile never moves under a finger.
-        val answerArea = if (comparing) Modifier else {
-            Modifier.height(if (pieces.size > 6) 160.dp else 104.dp).verticalScroll(answerScroll)
-        }
-        FlowRow(
-            Modifier.fillMaxWidth().then(answerArea),
-            horizontalArrangement = spacing, verticalArrangement = spacing,
-        ) {
-            for (id in picks) {
-                Piece(lang, pieces[id], selected = true, action = if (comparing) null else {
-                    { picks = picks - id }
-                })
+        val sameOrder = comparing && sentence.matchesOriginal(picks)
+        if (!sameOrder) {
+            // Reserve a stable answer area so the next tile never moves under a finger.
+            val answerArea = if (comparing) Modifier else {
+                Modifier.height(if (pieces.size > 6) 160.dp else 104.dp).verticalScroll(answerScroll)
             }
+            FlowRow(
+                Modifier.fillMaxWidth().then(answerArea),
+                horizontalArrangement = spacing, verticalArrangement = spacing,
+            ) {
+                for (id in picks) {
+                    Piece(lang, pieces[id], selected = true, action = if (comparing) null else {
+                        { picks = picks - id }
+                    })
+                }
+            }
+            HorizontalDivider(Modifier.padding(top = 6.dp, bottom = 22.dp))
         }
-        HorizontalDivider(Modifier.padding(top = 6.dp, bottom = 22.dp))
         if (comparing) {
             // Different word orders may be valid. Keep the learner's sequence visible alongside the source.
-            Text("대화 속 원문", Modifier.padding(bottom = 10.dp), style = MaterialTheme.typography.titleSmall)
+            Text(
+                if (sameOrder) "원문과 같은 순서" else "대화 속 원문",
+                Modifier.padding(bottom = 10.dp), style = MaterialTheme.typography.titleSmall,
+            )
             WordExample(lang, sentence.line)
             TextButton(onClick = original) { Text("대화에서 보기") }
         } else {

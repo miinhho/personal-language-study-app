@@ -4,7 +4,10 @@ import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Progress
 
-internal data class Sentence(val index: Int, val line: Line, val pieces: List<String>)
+internal data class Sentence(val index: Int, val line: Line, val pieces: List<String>) {
+    // Equal tiles are interchangeable. Only the source order has known punctuation and spacing.
+    fun matchesOriginal(picks: List<Int>): Boolean = picks.map(pieces::get) == pieces
+}
 
 internal fun Practice.canArrange(progress: Progress?): Boolean = arrangements(progress).any()
 
@@ -40,7 +43,7 @@ private fun Line.englishPieces(): List<String> {
 }
 
 private val phraseBreak = Regex(
-    """[\s、。！？「」『』!?]+|(?!(?<=\p{Nd})[，．,.](?=\p{Nd}))[，．,.]|""" +
+    """[\s、。！？「」『』!?]+|(?<!\p{Nd})[，．,.]|[，．,.](?!\p{Nd})|""" +
         """(?<=[はをがでにへと])(?=[\p{IsHan}\p{IsKatakana}])""",
 )
 
@@ -64,7 +67,7 @@ private fun Line.japanesePieces(): List<String> {
 
 internal fun Sentence.shuffle(): List<Int> {
     val order = pieces.indices.shuffled().toMutableList()
-    if (order.map(pieces::get) == pieces) {
+    if (matchesOriginal(order)) {
         val other = pieces.indexOfFirst { it != pieces.first() }
         java.util.Collections.swap(order, 0, other)
     }
