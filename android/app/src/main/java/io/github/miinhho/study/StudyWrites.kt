@@ -1,5 +1,7 @@
 package io.github.miinhho.study
 
+import io.github.miinhho.study.analytics.CollectionOutcome
+import io.github.miinhho.study.analytics.GradeOutcome
 import io.github.miinhho.study.analytics.UxContext
 import io.github.miinhho.study.data.StudyRepository
 import io.github.miinhho.study.model.GenerationSettings
@@ -74,10 +76,14 @@ internal class StudyWrites(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            visit?.emit("grade_result", "result" to "error")
+            visit?.emit(GradeOutcome.Error)
             throw error
         }
-        visit?.emit("grade_result", "result" to result.name.lowercase())
+        visit?.emit(when (result) {
+            StudyRepository.GradeResult.SAVED -> GradeOutcome.Saved
+            StudyRepository.GradeResult.STALE -> GradeOutcome.Stale
+            StudyRepository.GradeResult.NOT_DUE -> GradeOutcome.NotDue
+        })
         if (result == StudyRepository.GradeResult.NOT_DUE) {
             notices.emit("복습 시간이 아직 안 됐어요. 기기 시각을 확인해 주세요.")
         }
@@ -95,10 +101,14 @@ internal class StudyWrites(
             throw cancelled
         } catch (error: Exception) {
             diagnostics.report(Incident.COLLECT, error)
-            visit?.emit("collection_result", "result" to "error")
+            visit?.emit(CollectionOutcome.Error)
             throw error
         }
-        visit?.emit("collection_result", "result" to result.second)
+        visit?.emit(when (result.second) {
+            StudyRepository.CollectionResult.NEW_WORD -> CollectionOutcome.NewWord
+            StudyRepository.CollectionResult.NEW_EXAMPLE -> CollectionOutcome.NewExample
+            StudyRepository.CollectionResult.DUPLICATE -> CollectionOutcome.Duplicate
+        })
         result.first
     }.await()
 }

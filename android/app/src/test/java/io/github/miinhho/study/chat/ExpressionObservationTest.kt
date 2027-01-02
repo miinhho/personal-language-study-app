@@ -1,16 +1,19 @@
 package io.github.miinhho.study.chat
 
 import io.github.miinhho.study.expression.ExpressionObservation
+import io.github.miinhho.study.analytics.ExpressionShown
+import io.github.miinhho.study.analytics.MeaningExposed
+import io.github.miinhho.study.analytics.StudyEvent
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ExpressionObservationTest {
     @Test fun aDefinitionMayEnterTheViewportAfterTheSheetIsShown() {
-        val events = mutableListOf<String>()
-        val observation = ExpressionObservation { name, _ -> events.add(name) }
+        val events = mutableListOf<StudyEvent>()
+        val observation = ExpressionObservation { events.add(it) }
         repeat(2) { observation.shown(false, false, false) }
-        assertEquals(listOf("expression_shown"), events)
+        assertEquals(listOf(ExpressionShown.Lexical), events)
         repeat(2) { observation.visible() }
-        assertEquals(listOf("expression_shown", "meaning_exposed"), events)
+        assertEquals(listOf(ExpressionShown.Lexical, MeaningExposed), events)
     }
 }

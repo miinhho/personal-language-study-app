@@ -1,5 +1,6 @@
 package io.github.miinhho.study.data
 
+import io.github.miinhho.study.data.StudyRepository.CollectionResult
 import io.github.miinhho.study.data.StudyRepository.GradeResult
 import io.github.miinhho.study.model.Folder
 import io.github.miinhho.study.model.Kanji
@@ -12,7 +13,7 @@ import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.delay
 
-internal suspend fun LearningTransaction.collect(source: Source, kanji: Kanji?): Pair<String, String> {
+internal suspend fun LearningTransaction.collect(source: Source, kanji: Kanji?): Pair<String, CollectionResult> {
     val practice = dao.sourcePractice(source.practiceId)
     practice.checkSource(source)
     val event = event(practice.lang, "collect")
@@ -25,9 +26,9 @@ internal suspend fun LearningTransaction.collect(source: Source, kanji: Kanji?):
         dao.save(MemoryRow(Memory(id, phase = ReviewPhase.NEW)))
     }
     val row = SourceRow(id, practice.id, source.line, source.usage)
-    if (dao.addSource(row) == -1L) return id to "duplicate"
+    if (dao.addSource(row) == -1L) return id to CollectionResult.DUPLICATE
     record(event.copy(practiceId = practice.id, wordId = id, source = source, kanji = kanji, memory = dao.memory(id)))
-    return id to if (existing == null) "new_word" else "new_example"
+    return id to if (existing == null) CollectionResult.NEW_WORD else CollectionResult.NEW_EXAMPLE
 }
 
 internal suspend fun LearningTransaction.createFolder(lang: String, name: String, wordId: String?) {

@@ -4,7 +4,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AllowedTest {
-    private val common = eventProperties(UxContext("ja", Ux.id(), 0), emptyArray())
+    private val common = eventProperties(UxContext("ja", Ux.id(), 0) { _, _ -> }, emptyMap())
+
+    @Test fun allTypedEventsSurviveTheSdkAllowlist() {
+        val events = buildList<StudyEvent> {
+            addAll(VisitStart.entries)
+            addAll(PlaybackControl.entries)
+            addAll(ExpressionShown.entries)
+            add(MeaningExposed)
+            addAll(CollectionOutcome.entries)
+            addAll(GradeOutcome.entries)
+            for (scope in SearchScope.entries) {
+                add(SearchResultOpened(scope))
+                add(SearchResultsShown(scope, true))
+                add(SearchResultsShown(scope, false))
+            }
+        }
+        for (event in events) {
+            val (name, fields) = event.payload()
+            assertEquals(common + fields, safeFields(name, common + fields))
+        }
+    }
 
     @Test fun requiresValidContextAndRejectsRetiredEvents() {
         assertEquals(common, safeFields("practice_opened", common + ("source" to "secret")))

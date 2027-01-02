@@ -76,7 +76,7 @@ internal fun ExpressionSheet(
     var expanded by rememberSaveable(source?.practiceId, line, use.start, use.end) { mutableStateOf(false) }
     val visit = LocalStudyVisit.current
     val exposure = remember(visit, line, use, wholeLine) {
-        ExpressionObservation { event, props -> visit?.emit(event, *props) }
+        ExpressionObservation { event -> visit?.emit(event) }
     }
     Surface(
         modifier.fillMaxWidth().onGloballyPositioned {
