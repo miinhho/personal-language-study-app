@@ -31,7 +31,10 @@ class ReviewExpressionTest {
         val entries = io.github.miinhho.study.kanji.glyphs("発表する・再発・芸・弁").associateWith { dictionary[it].meaning }
         assertTrue("に" in dictionary["荷"].kun)
         assertTrue("カ" in dictionary["荷"].on)
+        assertEquals(listOf("シン"), dictionary["㐰"].on)
         assertEquals(dictionary["㐰"].on, dictionary["㐱"].on)
+        assertTrue(dictionary["𱍊"].shortReading.isEmpty())
+        assertTrue(dictionary["𱍊"].meaning.isEmpty())
         assertEquals(listOf("発", "表", "再", "芸", "弁"), entries.keys.toList())
         assertTrue(entries.getValue("発").orEmpty().contains("일어날 발"))
         assertTrue(entries.getValue("芸").orEmpty().contains("재주 예"))

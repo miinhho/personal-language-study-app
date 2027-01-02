@@ -34,6 +34,13 @@ class KanjiTest {
         assertFalse(entry.matches("飲"))
     }
 
+    @Test fun irregularReadingBelongsToTheWholeWord() {
+        val usage = Usage(0, 2, "今日", "今日", "today", "오늘")
+        val line = Line(false, "今日", "오늘", listOf(usage), ruby = listOf(Ruby(0, 2, "きょう")))
+        val practice = Practice("date", "ja", "", "", "", 0, listOf(line))
+        assertEquals("きょう", Encounter(Source("date", 0, usage), practice).reading)
+    }
+
     @Test fun aPartialSelectionNeverInheritsTheReadingOfTheCompound() {
         val line = Line(false, "荷物", "짐", listOf(original.usage), ruby = listOf(Ruby(0, 2, "にもつ")))
         val practice = Practice("station", "ja", "", "", "", 0, listOf(line))
