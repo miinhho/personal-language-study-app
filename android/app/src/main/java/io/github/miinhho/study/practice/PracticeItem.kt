@@ -22,6 +22,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +58,7 @@ internal fun PracticeItem(
     practice: PracticeListItem,
     open: (String) -> Unit,
     bookmark: (String) -> Unit,
+    arrange: ((String) -> Unit)? = null,
 ) {
     val palette = MaterialTheme.colorScheme
     Row(
@@ -77,7 +79,11 @@ internal fun PracticeItem(
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
-        if (practice.completed) {
+        if (practice.canArrange && arrange != null) {
+            TextButton(onClick = { arrange(practice.id) }) {
+                Text("문장 배열", fontSize = 13.sp)
+            }
+        } else if (practice.completed) {
             Icon(Icons.Outlined.CheckCircle, "학습 완료", Modifier.size(18.dp), palette.primary)
         }
         BookmarkAction(practice.saved) { bookmark(practice.id) }
