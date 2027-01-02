@@ -58,48 +58,53 @@ colors:
     divider: "#53413B"
 typography:
   page:
-    fontFamily: sans-serif
+    fontFamily: Noto Sans KR
     fontSize: 29px
     fontWeight: 700
     lineHeight: 38px
     letterSpacing: -0.55px
   cover:
-    fontFamily: sans-serif
+    fontFamily: Noto Sans KR
     fontSize: 23px
     fontWeight: 700
     lineHeight: 31px
     letterSpacing: -0.45px
   body:
-    fontFamily: sans-serif
+    fontFamily: Noto Sans KR
     fontSize: 16px
     lineHeight: 25px
     letterSpacing: 0px
   supporting:
-    fontFamily: sans-serif
+    fontFamily: Noto Sans KR
     fontSize: 14px
     lineHeight: 22px
     letterSpacing: 0px
   dialogue-en:
-    fontFamily: sans-serif
+    fontFamily: Noto Sans
     fontSize: 18px
     fontWeight: 500
     lineHeight: 28px
   dialogue-ja:
-    fontFamily: sans-serif
+    fontFamily: Noto Sans JP
     fontSize: 18px
     fontWeight: 500
     lineHeight: 28px
   dialogue-ja-ruby:
-    fontFamily: sans-serif
+    fontFamily: Noto Sans JP
     fontSize: 18px
     fontWeight: 500
     lineHeight: 37px
   translation:
-    fontFamily: sans-serif
+    fontFamily: Noto Sans KR
     fontSize: 13px
     lineHeight: 21px
-  review:
-    fontFamily: sans-serif
+  review-en:
+    fontFamily: Noto Sans
+    fontSize: 34px
+    fontWeight: 700
+    lineHeight: 51px
+  review-ja:
+    fontFamily: Noto Sans JP
     fontSize: 34px
     fontWeight: 700
     lineHeight: 51px
@@ -198,11 +203,11 @@ components:
   review-en:
     backgroundColor: "{colors.en.background}"
     textColor: "{colors.en.ink}"
-    typography: "{typography.review}"
+    typography: "{typography.review-en}"
   review-ja:
     backgroundColor: "{colors.ja.background}"
     textColor: "{colors.ja.ink}"
-    typography: "{typography.review}"
+    typography: "{typography.review-ja}"
 ---
 
 ## Overview
@@ -219,7 +224,7 @@ components:
 
 ## Typography
 
-Android 시스템 글꼴을 쓰고 학습 원문과 기본형에 해당 언어를 지정한다. 한국어 기본형 안내와 일본어 표제어가 한 줄에 있으면 표제어에만 일본어를 적용한다. 일본어 대화에서 후리가나가 있는 발화는 행간을 37sp로 넓힌다. 한자나 숫자 묶음의 바로 위에 9sp로 읽기를 가운데 정렬하고, 가나만 있는 부분은 그대로 둔다. 번역은 원문보다 작게 같은 말풍선에 놓는다.
+한국어 안내와 번역은 Noto Sans KR, 영어 표현은 Noto Sans, 일본어 표현과 한자는 Noto Sans JP를 쓴다. 원문과 기본형에는 해당 언어를 지정한다. 일본어 대화에서 후리가나가 있는 발화는 행간을 37sp로 넓힌다. 한자나 숫자 묶음의 바로 위에 9sp로 읽기를 가운데 정렬하고, 가나만 있는 부분은 그대로 둔다. 번역은 원문보다 작게 같은 말풍선에 놓는다.
 
 표지의 한국어 제목은 단어 단위로 줄바꿈하고 세 줄을 넘으면 줄인다. 접근성 이름에는 전체 제목을 남긴다. 대화 본문과 복습 예문은 잘라내지 않는다.
 
@@ -245,14 +250,16 @@ Android 시스템 글꼴을 쓰고 학습 원문과 기본형에 해당 언어�
 
 ## Voice & Content Strategy
 
-한국어 안내는 지금 할 수 있는 행동을 짧게 말한다. ‘이 예문도 담기’와 ‘저장한 표현 보기’를 구분한다. 문장 전체를 담을 때는 번역에 ‘문장 뜻’을 붙인다. 일부만 선택한 경우 그 구간에 대응하는 뜻만 보여 준다. 요청을 저장한 상태와 PC에 반영된 상태를 구분한다.
+한국어 안내는 지금 할 수 있는 행동을 짧게 말한다. ‘이 예문도 담기’와 ‘저장한 표현 보기’를 구분한다. 문장 번역은 원문 바로 아래에 두고, 일부만 선택한 경우 그 구간에 대응하는 뜻만 보여 준다. 요청을 저장한 상태와 PC에 반영된 상태를 구분한다.
 
 ## Components
 
 - [실습 표지](../../android/app/src/main/java/io/github/miinhho/study/practice/PracticeScreen.kt)는 왼쪽에 분류·제목·시작 화살표, 오른쪽 아래에 [활동별 고정 그림](../../contracts/category-covers.json)을 둔다. 언어별 색을 적용하고 모르는 분류는 말풍선으로 나타낸다.
 - [대화](../../android/app/src/main/java/io/github/miinhho/study/chat/ChatContent.kt)는 왼쪽 상대방과 오른쪽 내 역할을 정렬과 색으로 구별한다. 현재 재생 중인 발화에만 파형과 가는 윤곽을 쓴다.
 - [최근 수집과 달력](../../android/app/src/main/java/io/github/miinhho/study/books/CalendarScreen.kt)은 수집 0~4건을 다섯 단계로 표시하고 4건 이상은 같은 색을 쓴다. 수집량이 많을수록 라이트에서는 진해지고 다크에서는 밝아진다. 어두운 칸에는 흰 숫자, 밝은 칸에는 검은 숫자를 놓는다. 선택은 테두리, 오늘은 밑줄, 수집 없이 공부한 날은 점으로 구분한다.
-- [복습](../../android/app/src/main/java/io/github/miinhho/study/review/ReviewScreen.kt)은 표현을 가운데 크게 놓는다. 일본어는 한자·숫자 묶음 위에 16sp 후리가나 자리를 미리 두어 읽기를 켜도 표현이 움직이지 않게 한다. 정답을 펼치면 문맥 뜻과 실제 발화가 이어지고, 예문 안의 해당 구간을 굵게 표시하고 언어별 강조색을 쓴다.
+- [단어 목록](../../android/app/src/main/java/io/github/miinhho/study/ui/WordRow.kt)에는 표현과 읽기를 왼쪽에, 뜻을 오른쪽에 둔다. [표현 상세](../../android/app/src/main/java/io/github/miinhho/study/expression/ExpressionDetail.kt)는 기본형·읽기·뜻을 위에서부터 가운데 정렬한다. 예문에서 선택 구간을 강조하고 그 아래에 한자를 둔다. 글자를 열어 보는 동작과 북마크로 저장하는 동작을 구분한다.
+- [한자 상세](../../android/app/src/main/java/io/github/miinhho/study/kanji/KanjiScreens.kt)는 글자 아래에 훈음을 두고 분류별로 읽기를 나열한다. 한자 복습의 정답도 같은 순서로 표시한다.
+- [복습](../../android/app/src/main/java/io/github/miinhho/study/review/ReviewScreen.kt)은 표현을 가운데 크게 놓는다. 일본어는 기본형 위에 16sp 후리가나 자리를 미리 두어 읽기를 켜도 표현이 움직이지 않게 한다. 정답을 펼치면 뜻과 실제 발화가 이어지고, 예문 안의 해당 구간을 굵게 표시하고 언어별 강조색을 쓴다.
 
 ## Do's and Don'ts
 
