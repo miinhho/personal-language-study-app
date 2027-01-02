@@ -210,8 +210,8 @@ func (m *manuscript) record(ctx context.Context, stage, output string) error {
 func (m *manuscript) validate(ctx context.Context, draft lesson.Draft) (wire.Practice, string, error) {
 	j := m.job
 	build := draft.Practice
-	if j.Approved && m.lang == "ja" && len(draft.Lines) > 0 && draft.Lines[0].Annotated == "" {
-		// An already reviewed v1 checkpoint must be retried without another model call.
+	if j.Approved {
+		// Retry the original approved version without another model call.
 		build = draft.ExistingPractice
 	}
 	p, err := build(ctx, m.lex, m.lang, j.ID, j.CreatedAt, j.Assignment.Category)
