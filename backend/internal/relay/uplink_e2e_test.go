@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -27,10 +28,14 @@ func testUplink(t *testing.T) {
 	post := func(n int, multipart bool) *firestore.DocumentRef {
 		ref := r.user.Collection(uplinkCollection).Doc(fmt.Sprintf("%s-%d", stream, n))
 		body := fmt.Sprintf(`{"stream":%q,"batchNo":%d,"records":[{"id":"event-%d","kind":"generation","lang":"en","at":1798156800000,"day":"2026-12-25","generation":{"daily":0,"unreadLimit":20},"stream":%q,"sequence":%d}],"activityMax":{}}`, stream, n, n, stream, n)
+		// Pad with JSON whitespace so a valid batch spans two parts.
+		if multipart {
+			body = strings.Repeat(" ", transferPartBytes) + body
+		}
 		fields := map[string]any{"version": 2, "acked": false, "digest": fmt.Sprintf("%x", sha256.Sum256([]byte(body)))}
 		if multipart {
 			fields["count"] = 2
-			for i, part := range []string{body[:12], body[12:]} {
+			for i, part := range []string{body[:transferPartBytes], body[transferPartBytes:]} {
 				_, err := ref.Collection("parts").Doc(fmt.Sprint(i)).Create(ctx, map[string]any{"data": []byte(part)})
 				check(t, err)
 			}
@@ -112,14 +117,34 @@ func testUplink(t *testing.T) {
 	// No later message exists to expose this missing part as a sequence gap.
 	// The generation worker ignores ErrInvalidEvent for legacy records only.
 	last := post(3, true)
-	_, err = last.Collection("parts").Doc("1").Delete(ctx)
+	tail := last.Collection("parts").Doc("1")
+	saved, err := tail.Get(ctx)
 	check(t, err)
-	if err := r.pull(ctx); !errors.Is(err, delivery.ErrIncompleteRestore) || errors.Is(err, delivery.ErrInvalidEvent) {
-		t.Fatal("incomplete final batch did not block generation", err)
-	}
-	doc, err = last.Get(ctx)
+	_, err = tail.Delete(ctx)
 	check(t, err)
-	if doc.Data()["acked"] != false {
-		t.Fatal("confirmed an incomplete batch")
+	assertRejected := func() {
+		t.Helper()
+		if err := r.pull(ctx); !errors.Is(err, delivery.ErrIncompleteRestore) || errors.Is(err, delivery.ErrInvalidEvent) {
+			t.Fatal("invalid final batch did not block generation", err)
+		}
+		doc, err := last.Get(ctx)
+		check(t, err)
+		if doc.Data()["acked"] != false {
+			t.Fatal("confirmed an invalid batch")
+		}
+		var stored bool
+		check(t, db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM uplink_batches WHERE stream=? AND batch_no=3)
+			OR EXISTS(SELECT 1 FROM events WHERE id='event-3')`, stream).Scan(&stored))
+		if stored {
+			t.Fatal("stored an invalid batch or its event")
+		}
 	}
+	assertRejected()
+
+	// Move one space into the final part without changing the bytes or digest.
+	_, err = last.Collection("parts").Doc("0").Set(ctx, map[string]any{"data": []byte(strings.Repeat(" ", transferPartBytes-1))})
+	check(t, err)
+	_, err = tail.Create(ctx, map[string]any{"data": append([]byte(" "), saved.Data()["data"].([]byte)...)})
+	check(t, err)
+	assertRejected()
 }

@@ -47,7 +47,6 @@ import io.github.miinhho.study.books.ExpressionDetail
 import io.github.miinhho.study.kanji.KanjiRows
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.ui.contextLabel
-import io.github.miinhho.study.ui.lemmaMeaning
 import io.github.miinhho.study.ui.lemmaRuby
 import io.github.miinhho.study.ui.GroupWrap
 import io.github.miinhho.study.review.pronunciation
@@ -114,21 +113,20 @@ internal fun ExpressionSheet(
                             if (ruby.isNotEmpty()) {
                                 Text(GroupWrap(use.lemma, ruby).pronunciation(), style = original, fontSize = 14.sp)
                             }
-                            if (!manual || wholeLine) {
-                                val meaning = if (manual) "문장 뜻 · ${use.meaning}" else use.lemmaMeaning ?: use.meaning
+                            val base = use.baseMeaning
+                            val context = use.contextLabel(base)
+                            val meaning = if (manual && wholeLine) "문장 뜻 · ${use.meaning}" else base ?: context
+                            if (meaning != null) {
                                 Text(
                                     meaning,
                                     Modifier.padding(vertical = 4.dp).onGloballyPositioned {
-                                        if (!manual && meaning.isNotBlank() && !it.boundsInWindow().isEmpty) exposure.visible()
+                                        if (!manual && use.meaning.isNotBlank() && !it.boundsInWindow().isEmpty) exposure.visible()
                                     },
                                     fontSize = 16.sp,
                                 )
-                                if (!manual && (use.surface != use.lemma || use.meaning != meaning)) {
-                                    Text(
-                                        if (use.meaning == meaning) use.surface else use.contextLabel,
-                                        style = original, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp,
-                                    )
-                                }
+                            }
+                            if (base != null && context != null) {
+                                Text(context, style = original, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
                             }
                         }
                         if (canOpen) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
@@ -160,7 +158,7 @@ internal fun ExpressionSheet(
         ) {
             Surface(Modifier.fillMaxSize()) {
                 ExpressionDetail(
-                    lang, use.lemma, use.lemmaMeaning, listOf(source), mapOf(source to utterance), { expanded = false },
+                    lang, use.lemma, use.baseMeaning, listOf(source), mapOf(source to utterance), { expanded = false },
                 ) {
                     SaveExpression(use, collectionAction, saving) {
                         expanded = false

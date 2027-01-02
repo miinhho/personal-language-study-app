@@ -13,7 +13,6 @@ import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Ruby
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Usage
-import io.github.miinhho.study.model.displayRuby
 import io.github.miinhho.study.model.rubyFor
 import io.github.miinhho.study.model.validate
 import java.io.File
@@ -56,7 +55,7 @@ class ExchangeTest {
         assertEquals(legacy, stored[legacy.id])
         assertEquals(practice, stored[practice.id])
         val line = stored.getValue(practice.id).lines.first()
-        assertEquals(listOf(Ruby(3, 4, "いま"), Ruby(4, 5, "おく")), line.displayRuby())
+        assertEquals(listOf(Ruby(3, 4, "いま"), Ruby(4, 5, "おく")), line.ruby.orEmpty())
         assertEquals(emptyList<Ruby>(), stored.getValue(practice.id).lines.last().ruby)
         assertEquals(listOf(Ruby(0, 1, "いま"), Ruby(1, 2, "おく")), line.rubyFor(line.chunks.single()))
 

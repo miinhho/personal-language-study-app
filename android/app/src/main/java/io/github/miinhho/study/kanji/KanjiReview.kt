@@ -122,10 +122,6 @@ internal fun KanjiQuestion(
                 ) {
                     Text(card.word.lemma, style = japaneseText(), fontSize = 64.sp)
                     if (answer != null) {
-                        card.word.savedGloss?.let { gloss ->
-                            Text(gloss, Modifier.padding(vertical = 14.dp), color = MaterialTheme.colorScheme.primary,
-                                fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                        }
                         examples()
                     }
                 }

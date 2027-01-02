@@ -6,6 +6,7 @@ import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Memory
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.ReviewScheduler
+import io.github.miinhho.study.model.Ruby
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
@@ -31,6 +32,7 @@ internal fun JapanesePhraseAnswer() {
     val line = Line(
         true, "今から荷物を預けてもいいですか？", "지금부터 짐을 맡겨도 될까요?", listOf(usage),
         "いまからにもつをあずけてもいいですか？",
+        ruby = listOf(Ruby(0, 1, "いま"), Ruby(3, 5, "にもつ"), Ruby(6, 7, "あず")),
     )
     val word = Word(
         "luggage", "ja", usage.lemma, usage.sense, usage.meaning, 1L, "2026-12-25",
@@ -103,7 +105,8 @@ private fun PreviewReview(lang: String, revealed: Boolean, memory: Memory? = nul
         Usage(13, 20, "make it", "make it", "arrive", "시간 안에 도착하다")
     }
     val line = if (ja) {
-        Line(true, "急いで駅に向かってるよ。", "서둘러 역으로 가고 있어.", listOf(usage), "いそいでえきにむかってるよ。")
+        Line(true, "急いで駅に向かってるよ。", "서둘러 역으로 가고 있어.", listOf(usage), "いそいでえきにむかってるよ。",
+            ruby = listOf(Ruby(0, 1, "いそ"), Ruby(3, 4, "えき"), Ruby(5, 6, "む")))
     } else {
         Line(true, "Can we still make it by six?", "우리 여섯 시까지 갈 수 있을까?", listOf(usage))
     }

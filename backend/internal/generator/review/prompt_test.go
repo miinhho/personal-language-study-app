@@ -23,7 +23,7 @@ func TestReviewCardReadings(t *testing.T) {
 	lex := lessontest.Lexicon(t)
 	draft := lesson.Draft{Title: "마감일", Category: "업무", Situation: "동료에게 마감일을 맞출 수 있는지 묻는다.", Lines: []lesson.Line{
 		{Mine: true, Text: "1日までに間に合う？", Annotated: "[1日|ついたち]までに[間|ま]に[合|あ]う？", Translation: "1일까지 맞출 수 있어?",
-			Uses:   []lesson.Use{{Surface: "間に合う", Lemma: "間に合う", Sense: "arrive", Meaning: "시간에 맞다"}},
+			Uses:   []lesson.Use{{Surface: "間に合う", Lemma: "間に合う", Sense: "arrive", Meaning: "시간에 맞다", BaseMeaning: "시간에 맞다"}},
 			Chunks: []lesson.Chunk{{Surface: "1日", Meaning: "1일"}, {Surface: "1日までに間に合う", Meaning: "1일까지 맞추다"}}},
 		{Text: "1日あればね。", Annotated: "[1日|いちにち]あればね。", Translation: "하루만 있으면 돼.",
 			Uses: []lesson.Use{}, Chunks: []lesson.Chunk{{Surface: "1日", Meaning: "하루"}}},

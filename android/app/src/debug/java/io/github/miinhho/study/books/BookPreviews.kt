@@ -65,7 +65,8 @@ private fun bookSample(lang: String = "ja"): BookSample {
                 add(
                     Word(
                         id, lang, lemma, id, meaning, time - (i + 1L) * 86_400_000L,
-                        today.minusDays(i + 1L).toString(), emptyList(),
+                        today.minusDays(i + 1L).toString(),
+                        listOf(Source(id, 0, Usage(0, lemma.length, lemma, lemma, id, meaning, baseMeaning = meaning))),
                         Memory(id, due = if (i < 4) time else time + 100_000L),
                     ),
                 )

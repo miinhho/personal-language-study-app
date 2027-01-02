@@ -19,6 +19,7 @@ import (
 )
 
 const batchSize = 64
+const transferPartBytes = 256 * 1024
 const ackRetention = 7 * 24 * time.Hour
 
 type relay struct {

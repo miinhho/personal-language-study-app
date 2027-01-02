@@ -381,6 +381,25 @@ class NavigationTest {
     }
 
     @Test
+    fun reopeningTheSameWordFromTheSourceKeepsTheKanjiReview() = withLibrary {
+        val lesson = io.github.miinhho.study.grammar.lessons.first().lesson
+        val word = WordDetail("word", reviewing = false)
+        val original = listOf<NavKey>(Home, word, Glyph("間"), GlyphReview("間"))
+        val stack = original.toMutableList()
+        runBlocking {
+            val nav = StudyNavigator(stack, StudyWrites(repo, this) {})
+            nav.openSource(lesson.id, 0)
+            nav.openWord(word.id)
+            val reopened = stack.last() as WordDetail
+            assertEquals(word.copy(visit = 1), reopened)
+            nav.leave(reopened)
+            assertEquals(Lesson(lesson.id, 0), stack.last())
+            nav.back()
+            assertEquals(original, stack)
+        }
+    }
+
+    @Test
     fun openingTheReviewedGlyphAgainFromTheOriginalKeepsTheAnswer() = withLibrary {
         val review = GlyphReview("間")
         val original = listOf<NavKey>(Home, Glyph("間"), review)
@@ -458,7 +477,7 @@ class NavigationTest {
         runBlocking {
             repo.receive(practice)
             repo.collect(source)
-            repo.collectKanji(source, "間", "사이")
+            repo.collectKanji(source, "間", "사이 간")
         }
         start(model, "ja")
         ui.onNodeWithText("복습").performClick()
@@ -466,6 +485,14 @@ class NavigationTest {
         ui.onNode(hasText("단어·표현") and hasText("1")).assertExists()
         ui.onNode(hasText("한자") and hasText("1")).performClick()
         awaitText("정답 보기")
+        ui.onNodeWithText("시간에 맞추다", substring = true).assertDoesNotExist()
+        ui.onNodeWithText("정답 보기").performClick()
+        awaitText("間に合う　시간에 맞추다")
+        ui.onNodeWithText("사이 간", substring = true).assertDoesNotExist()
+        ui.onNodeWithText("한자 상세").performClick()
+        awaitText("사전 훈음")
+        ui.onNodeWithText("사전 훈음").performClick()
+        ui.onNodeWithText("사이 간", substring = true).assertExists()
     }
 
     @Test

@@ -70,9 +70,5 @@ func enrichedPractice(ctx context.Context, lex *sql.DB, p wire.Practice, edit le
 		}
 		draft.Lines[i].Uses, draft.Lines[i].Chunks = line.Uses, line.Chunks
 	}
-	convert := draft.Practice
-	if p.Version() == wire.Version {
-		convert = draft.ExistingPractice
-	}
-	return convert(ctx, lex, p.Lang, rand.Text(), time.Now().UnixMilli(), p.Category)
+	return draft.ExistingPractice(ctx, lex, p.Lang, rand.Text(), time.Now().UnixMilli(), p.Category)
 }
