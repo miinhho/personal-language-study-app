@@ -5,36 +5,21 @@ from contextlib import closing
 from pathlib import Path
 
 from .artifacts import dependencies, digest, read_manifest
+from .lexicon import SCHEMA
 from .neighbors import DEFAULT_K
-from .packing import validate_layout
-from .validation import is_compact
 
 
-def existing_tables(path: Path) -> set[str]:
-    if not path.exists():
-        return set()
-    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
-        if is_compact(db):
-            validate_layout(db)
-            # Callers operate on the same public columns in either layout.
-            return {
-                "senses",
-                "forms",
-                "relations",
-                "provenance",
-                "embeddings",
-                "usage_hints",
-                "build_manifest",
-            }
-        rows = db.execute(
-            "SELECT type,name FROM sqlite_schema WHERE type != 'index' AND name NOT GLOB 'sqlite_*'"
-        )
-        tables = set()
-        for kind, name in rows:
-            if kind != "table":
-                raise ValueError(f"Unexpected {kind} in {path}. Preserve it and check the path.")
-            tables.add(name)
-        return tables
+def check_schema(db):
+    sql = """SELECT type,name,sql FROM sqlite_schema
+        WHERE name NOT GLOB 'sqlite_*' ORDER BY type,name"""
+    with closing(sqlite3.connect(":memory:")) as expected:
+        expected.executescript(SCHEMA)
+        if (
+            db.execute(sql).fetchall() != expected.execute(sql).fetchall()
+            or db.execute("PRAGMA user_version").fetchone()
+            != expected.execute("PRAGMA user_version").fetchone()
+        ):
+            raise ValueError("Not a standalone current dictionary. Keep the original file.")
 
 
 def dictionary_target(path: Path):
@@ -44,11 +29,6 @@ def dictionary_target(path: Path):
     if not path.exists():
         return None
     stat = path.stat()
-    tables = existing_tables(path)
-    # The first editions predate usage hints and full embedding coverage.
-    core = {"senses", "forms", "relations", "provenance"}
-    if tables and not core <= tables <= core | {"embeddings", "usage_hints", "build_manifest"}:
-        raise ValueError(f"Not a standalone dictionary: {path}. Preserve it and check the path.")
     return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
 
 
@@ -72,6 +52,7 @@ def publish_pending(staged, destination):
     if not candidate:
         raise ValueError("Missing pending dictionary")
     with closing(sqlite3.connect(staged.as_uri() + "?mode=ro", uri=True)) as db:
+        check_schema(db)
         state = read_manifest(db)
         if db.execute("PRAGMA integrity_check").fetchone() != ("ok",):
             raise ValueError("Corrupt candidate")

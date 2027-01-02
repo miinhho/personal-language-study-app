@@ -5,64 +5,40 @@ from operator import itemgetter
 
 import numpy as np
 
-from .packing import STORAGE_VERSION
+from .lexicon import SCORE_SCALE
+
+# Two unit vectors rounded to binary16 (relative error <= 2**-11) and
+# renormalized, plus the FAISS margin used before rounding.
+SCORE_TOLERANCE = 1.1e-3
 
 
-def is_compact(db):
-    return db.execute("PRAGMA user_version").fetchone() == (STORAGE_VERSION,)
-
-
-def score_tolerance(compact):
-    # Two unit vectors rounded to binary16 (relative error <= 2**-11)
-    # and renormalized. Allow the original FAISS comparison margin too.
-    return 1.1e-3 if compact else 2e-5
-
-
-def matrix(blobs, *, compact=False, dtype=np.float32):
-    storage = np.dtype("<f2" if compact else "<f4")
-    if any(not isinstance(blob, bytes) or len(blob) != 384 * storage.itemsize for blob in blobs):
-        raise ValueError(f"Expected 384 {storage} values per embedding")
+def stored_matrix(blobs):
+    """Decode the published vectors into unit float32 rows for cosine search."""
+    if any(not isinstance(blob, bytes) or len(blob) != 768 for blob in blobs):
+        raise ValueError("Expected 384 float16 values per embedding")
     vectors = (
-        np.frombuffer(b"".join(blobs), dtype=storage)
-        .reshape(len(blobs), 384)
-        .astype(dtype, copy=False)
+        np.frombuffer(b"".join(blobs), dtype="<f2").reshape(len(blobs), 384).astype(np.float32)
     )
     squared = np.einsum("ij,ij->i", vectors, vectors)
-    if not np.allclose(squared, 1.0, atol=1.1e-3 if compact else 4e-5, rtol=0):
+    if not np.allclose(squared, 1.0, atol=1.1e-3, rtol=0):
         raise ValueError("Nonfinite or unnormalized embedding")
-    if compact:
-        vectors = vectors / np.sqrt(squared[:, None])
-    return vectors
+    return vectors / np.sqrt(squared[:, None])
 
 
-def check_neighbors(db, expected_k=None, *, only=None):
-    # Start at senses. A missing embedding with no edges must fail too.
+def check_neighbors(db, expected_k=None):
     senses = {
-        sid: (lang, lemma)
-        for sid, lang, lemma in db.execute(
-            "SELECT id,lang,lemma FROM senses WHERE ?1 IS NULL OR lang=?1", (only,)
-        )
+        sid: (lang, lemma) for sid, lang, lemma in db.execute("SELECT id,lang,lemma FROM senses")
     }
-    if db.execute(
-        """SELECT 1 FROM senses s LEFT JOIN embeddings e ON e.sense=s.id
-                     WHERE (?1 IS NULL OR s.lang=?1) AND e.sense IS NULL LIMIT 1""",
-        (only,),
-    ).fetchone():
+    if db.execute("""SELECT 1 FROM senses s LEFT JOIN embeddings e ON e.sense=s.id
+                     WHERE e.sense IS NULL LIMIT 1""").fetchone():
         raise ValueError("Incomplete embeddings")
     counts = {}
     if expected_k is not None:
         for lang, n in db.execute("SELECT lang,count(DISTINCT lemma) FROM senses GROUP BY lang"):
             counts[lang] = min(expected_k, n - 1)
     # Scan in primary key order instead of millions of independent target lookups.
-    if only is None:
-        rows = db.execute("SELECT source,target,kind FROM relations ORDER BY source")
-    else:
-        rows = db.execute(
-            """SELECT source,target,kind FROM relations
-            WHERE source IN (SELECT id FROM senses WHERE lang=?) AND kind='embedding'
-            ORDER BY source""",
-            (only,),
-        )
+    rows = db.execute("""SELECT source,target,k.name FROM relations r
+                         JOIN relation_kinds k ON k.id=r.kind ORDER BY source""")
     seen = set()
     for source, links in groupby(rows, itemgetter(0)):
         lang, lemma = senses[source]
@@ -88,12 +64,12 @@ def check_neighbors(db, expected_k=None, *, only=None):
         raise ValueError("Incomplete neighbors")
 
 
-def check_scores(db, lang, rows, vectors, *, compact=False):
+def check_scores(db, lang, rows, vectors):
     positions = {row[0]: i for i, row in enumerate(rows)}
     edges = db.execute(
-        """SELECT source,target,score FROM relations
-           WHERE source IN (SELECT id FROM senses WHERE lang=?) AND kind='embedding'""",
-        (lang,),
+        """SELECT source,target,score_scaled / ? FROM relations
+           WHERE source IN (SELECT id FROM senses WHERE lang=?) AND kind=(SELECT id FROM relation_kinds WHERE name='embedding')""",
+        (float(SCORE_SCALE), lang),
     )
     count = 0
     for batch in batched(edges, 4096):
@@ -101,7 +77,7 @@ def check_scores(db, lang, rows, vectors, *, compact=False):
         src = [positions[sid] for sid in sources]
         dst = [positions[sid] for sid in targets]
         actual = np.einsum("ij,ij->i", vectors[src], vectors[dst])
-        stale = ~np.isclose(actual, saved, atol=score_tolerance(compact), rtol=0)
+        stale = ~np.isclose(actual, saved, atol=SCORE_TOLERANCE, rtol=0)
         if stale.any():
             i = int(np.argmax(stale))
             raise ValueError(f"Stale neighbor score for {sources[i]} -> {targets[i]}")
@@ -109,18 +85,17 @@ def check_scores(db, lang, rows, vectors, *, compact=False):
     print(lang, len(rows), "vectors,", count, "neighbor scores verified")
 
 
-def check_sample(db, rows, vectors, *, compact=False):
+def check_sample(db, rows, vectors, *, tolerance=SCORE_TOLERANCE):
     """Compare saved edges to exhaustive cosine scores, allowing ties near the cutoff."""
-    tolerance = score_tolerance(compact)
     indices = np.linspace(0, len(rows) - 1, min(16, len(rows)), dtype=int)
     scores = vectors[indices] @ vectors.T
     positions = {row[0]: i for i, row in enumerate(rows)}
     for i, values in zip(indices, scores, strict=True):
         source, lemma = rows[i][:2]
         hits = db.execute(
-            """SELECT target,score FROM relations
-                         WHERE source=? AND kind='embedding'""",
-            (source,),
+            """SELECT target,score_scaled / ? FROM relations
+                         WHERE source=? AND kind=(SELECT id FROM relation_kinds WHERE name='embedding')""",
+            (float(SCORE_SCALE), source),
         ).fetchall()
         if not hits:
             raise ValueError("Incomplete neighbors")
@@ -144,10 +119,9 @@ def validate(db, k):
     ):
         raise ValueError("Corrupt graph")
     check_neighbors(db, k)
-    missing = db.execute("""SELECT s.id FROM senses s LEFT JOIN usage_hints h ON h.sense=s.id
+    missing = db.execute("""SELECT s.public_id FROM senses s LEFT JOIN usage_hints h ON h.sense=s.id
                             WHERE h.sense IS NULL LIMIT 1""").fetchone()
     if missing:
         raise ValueError(f"Missing usage hints for {missing[0]}")
-    compact = is_compact(db)
     for batch in batched(db.execute("SELECT vector FROM embeddings"), 2048):
-        matrix([v for (v,) in batch], compact=compact)
+        stored_matrix([v for (v,) in batch])
