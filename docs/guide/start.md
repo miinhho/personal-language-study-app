@@ -50,7 +50,7 @@ if ($LASTEXITCODE) { throw '예문용 사전 생성 실패' }
 
 ## 한자 자료와 이용 조건
 
-앱에는 [libhangul의 한자 훈음](https://github.com/libhangul/libhangul/tree/7aa71a1477093f8e26598e702bb74a08d880bf51/data/hanja), [OpenCC의 일본 신자체 대응표](https://github.com/BYVoid/OpenCC/tree/85cd9bb77114a9457f16e9cfddc2cb2cce7d96d9/data/dictionary), [Unicode 17.0.0 Unihan의 일본어 읽기 kJapanese](https://github.com/unicode-org/unicodetools/blob/243a758f24ad7d9a900235c580d3ac97de8668e8/unicodetools/data/ucd/17.0.0/Unihan/kJapanese.txt)가 포함됩니다. 한자 자료는 빌드할 때나 조회할 때 따로 내려받지 않습니다.
+앱에는 [libhangul의 한자 훈음](https://github.com/libhangul/libhangul/tree/7aa71a1477093f8e26598e702bb74a08d880bf51/data/hanja), [OpenCC의 일본 신자체 대응표](https://github.com/BYVoid/OpenCC/tree/85cd9bb77114a9457f16e9cfddc2cb2cce7d96d9/data/dictionary), [Unicode 17.0.0 Unihan의 일본어 읽기 kJapanese](https://github.com/unicode-org/unicodetools/blob/243a758f24ad7d9a900235c580d3ac97de8668e8/unicodetools/data/ucd/17.0.0/Unihan/kJapanese.txt)가 포함됩니다. 훈독과 음독은 같은 판본의 `kJapaneseKun`과 `kJapaneseOn`으로 구분하고, 한쪽으로 확정할 수 없는 읽기도 함께 제공합니다. 한자 자료는 빌드할 때나 조회할 때 따로 내려받지 않습니다.
 
 한자 자료를 갱신하려면 `pipeline`에서 `uv run --locked python -m study_pipeline.kanji`를 실행하세요. 원본과 이용 조건 파일을 `pipeline/data`에 받아 SHA-256을 확인한 뒤 `android/app/src/main/assets`의 `kanji.tsv`와 `kanji-notices.txt`를 다시 만듭니다.
 

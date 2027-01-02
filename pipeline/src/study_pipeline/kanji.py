@@ -1,4 +1,5 @@
 from study_pipeline import sources
+from study_pipeline.morphology.japanese import HIRAGANA
 
 SOURCES = {
     "hanja.txt": (
@@ -16,6 +17,14 @@ SOURCES = {
     "kJapanese.txt": (
         "https://raw.githubusercontent.com/unicode-org/unicodetools/243a758f24ad7d9a900235c580d3ac97de8668e8/unicodetools/data/ucd/17.0.0/Unihan/kJapanese.txt",
         "18238d3e59ea3aadeb478f45cdb3ee1dd2b4b61e776a7c2e976dcdab5e897362",
+    ),
+    "kJapaneseKun.txt": (
+        "https://raw.githubusercontent.com/unicode-org/unicodetools/243a758f24ad7d9a900235c580d3ac97de8668e8/unicodetools/data/ucd/17.0.0/Unihan/kJapaneseKun.txt",
+        "638365ae4c9ba2a83ef6c3cd4bd37b118884ae367d4feb9bd6bc587c986269d1",
+    ),
+    "kJapaneseOn.txt": (
+        "https://raw.githubusercontent.com/unicode-org/unicodetools/243a758f24ad7d9a900235c580d3ac97de8668e8/unicodetools/data/ucd/17.0.0/Unihan/kJapaneseOn.txt",
+        "a6e02f7982f01d4e2fd2082501bfd86e47887f65f60f91411685d7ccb826733f",
     ),
     "Unicode-LICENSE": (
         "https://raw.githubusercontent.com/unicode-org/unicodetools/243a758f24ad7d9a900235c580d3ac97de8668e8/LICENSE",
@@ -47,30 +56,64 @@ def korean_glosses(hanja: str, variants: str) -> dict[str, str]:
     return {glyph: " · ".join(dict.fromkeys(values)) for glyph, values in combined.items()}
 
 
-def japanese_readings(japanese: str) -> dict[str, tuple[str, str]]:
-    readings = {}
-    for line in japanese.splitlines():
-        points, kana = line.split("\t")
-        kun, on = [], []
-        for reading in kana.split():
-            if "ぁ" <= reading[0] <= "ゖ":
-                kun.append(reading)
-            elif "ァ" <= reading[0] <= "ヺ":
-                on.append(reading)
-            else:
-                raise ValueError(f"Unclassified kJapanese reading: {line}")
+def unihan(text: str):
+    for line in text.splitlines():
+        points, values = line.split("\t")
         bounds = points.split("..")
         for point in range(int(bounds[0], 16), int(bounds[-1], 16) + 1):
-            readings[chr(point)] = (" ".join(kun), " ".join(on))
-    return readings
+            yield chr(point), values.split()
 
 
-def rows(hanja: str, variants: str, japanese: str):
+# Unihan records kJapanese in kana but kJapaneseKun and kJapaneseOn in romaji.
+ROMAJI = dict(
+    zip(
+        "あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをん"
+        "がぎぐげござじずぜぞだぢづでどばびぶべぼぱぴぷぺぽ",
+        (
+            "A I U E O KA KI KU KE KO SA SHI SU SE SO TA CHI TSU TE TO NA NI NU NE NO "
+            "HA HI FU HE HO MA MI MU ME MO YA YU YO RA RI RU RE RO WA WO N "
+            "GA GI GU GE GO ZA JI ZU ZE ZO DA JI ZU DE DO BA BI BU BE BO PA PI PU PE PO"
+        ).split(),
+        strict=True,
+    )
+)
+
+
+def romaji(kana: str) -> str:
+    result = ""
+    for char in kana.translate(HIRAGANA):
+        if char in "ゃゅょ" and result.endswith("I"):
+            glide = "" if result.endswith(("SHI", "CHI", "JI")) else "Y"
+            result = result[:-1] + glide + {"ゃ": "A", "ゅ": "U", "ょ": "O"}[char]
+        elif char == "ー" and result:
+            result += result[-1]
+        else:
+            # An unsupported spelling will never match a romanized reading.
+            result += ROMAJI.get(char, char)
+    return result
+
+
+def rows(hanja: str, variants: str, japanese: str, kun_source: str, on_source: str):
     glosses = korean_glosses(hanja, variants)
-    readings = japanese_readings(japanese)
+    readings = dict(unihan(japanese))
+    kun = dict(unihan(kun_source))
+    on = dict(unihan(on_source))
     for glyph in sorted(glosses.keys() | readings.keys()):
-        kun, on = readings.get(glyph, ("", ""))
-        yield "\t".join((glyph, glosses.get(glyph, ""), kun, on)).rstrip("\t") + "\n"
+        kun_readings, on_readings, other = [], [], []
+        for kana in readings.get(glyph, []):
+            key = romaji(kana)
+            is_kun = key in kun.get(glyph, ())
+            is_on = key in on.get(glyph, ())
+            # Keep missing and conflicting classifications visible without a label.
+            if is_kun == is_on:
+                other.append(kana)
+            elif is_kun:
+                kun_readings.append(kana)
+            else:
+                on_readings.append(kana)
+        groups = (kun_readings, on_readings, other)
+        fields = [glyph, glosses.get(glyph, ""), *(" ".join(group) for group in groups)]
+        yield "\t".join(fields).rstrip("\t") + "\n"
 
 
 def build():
@@ -80,7 +123,15 @@ def build():
         return (sources.DATA / name).read_text(encoding="utf8")
 
     hanja = read("hanja.txt")
-    table = "".join(rows(hanja, read("JPShinjitaiCharacters.txt"), read("kJapanese.txt")))
+    table = "".join(
+        rows(
+            hanja,
+            read("JPShinjitaiCharacters.txt"),
+            read("kJapanese.txt"),
+            read("kJapaneseKun.txt"),
+            read("kJapaneseOn.txt"),
+        )
+    )
     copyright = "\n".join(
         line.removeprefix("# ") for line in hanja.split("\n\n", 1)[0].splitlines()
     )
@@ -88,7 +139,7 @@ def build():
         f"libhangul hanja.txt · single characters extracted\n{copyright}\n\n"
         "OpenCC JPShinjitaiCharacters.txt · mapped Japanese variants to Korean glosses\n"
         f"{read('OpenCC-LICENSE')}\n\n"
-        "Unicode 17.0.0 Unihan · kJapanese (expanded ranges, separated kun and on readings)\n"
+        "Unicode 17.0.0 Unihan · kJapanese (expanded ranges), classified with kJapaneseKun and kJapaneseOn\n"
         f"{read('Unicode-LICENSE')}"
     )
     assets = sources.DATA.parents[1] / "android/app/src/main/assets"

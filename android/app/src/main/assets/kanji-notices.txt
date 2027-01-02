@@ -85,7 +85,7 @@ END OF TERMS AND CONDITIONS
 
 
 
-Unicode 17.0.0 Unihan · kJapanese (expanded ranges, separated kun and on readings)
+Unicode 17.0.0 Unihan · kJapanese (expanded ranges), classified with kJapaneseKun and kJapaneseOn
 UNICODE LICENSE V3
 
 COPYRIGHT AND PERMISSION NOTICE
