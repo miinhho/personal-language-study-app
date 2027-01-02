@@ -68,7 +68,7 @@ internal fun StudyApp(lang: String, reduceMotion: Boolean, model: StudyViewModel
             StudyTab.REVIEW -> SearchReview
         })
 
-        KanjiProvider(model, { nav.go(Glyph(it)) }) {
+        KanjiProvider(model, nav::openGlyph) {
             StudyNavigation(
                 reduceMotion = reduceMotion,
                 backStack = stack,
@@ -133,7 +133,7 @@ private fun HomeContent(
             }
         }
         StudyTab.KANJI -> KanjiHome(model, { nav.go(Glyph(it)) }, { nav.go(GlyphReview(it)) })
-        StudyTab.GRAMMAR -> GrammarHome(model) { nav.go(Lesson(it)) }
+        StudyTab.GRAMMAR -> GrammarHome(model) { nav.openLesson(it) }
         StudyTab.REVIEW -> {
             val vm = viewModel(key = "reviewHome:$lang") { ReviewHomeViewModel(lang, data, studyClock) }
             TabContent(vm.state) {

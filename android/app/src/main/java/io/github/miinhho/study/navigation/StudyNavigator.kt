@@ -16,7 +16,7 @@ import kotlinx.serialization.Serializable
 @Serializable internal data class WordDetail(val id: String, val reviewing: Boolean) : NavKey
 @Serializable internal data class Glyph(val glyph: String, val reviewing: Boolean = false) : NavKey
 @Serializable internal data class GlyphReview(val glyph: String?) : NavKey
-@Serializable internal data class Lesson(val id: String, val example: Int? = null) : NavKey
+@Serializable internal data class Lesson(val id: String, val example: Int? = null, val visit: Int = 0) : NavKey
 @Serializable internal data class Arrange(val id: String) : NavKey
 @Serializable internal data object SearchGrammar : NavKey
 @Serializable internal data object SearchKanji : NavKey
@@ -52,15 +52,37 @@ internal class StudyNavigator(
 
     fun openSource(id: String, line: Int?) {
         val lesson = io.github.miinhho.study.grammar.grammarLessonId(id)
-        if (lesson == null) openChat(id, line) else go(Lesson(lesson, line))
+        if (lesson == null) openChat(id, line) else openLesson(lesson, line)
+    }
+
+    // Returning to an existing source must never discard a question or its revealed answer.
+    private fun sessionAbove(source: NavKey): Boolean =
+        stack.indexOfLast { it is Review || it is GlyphReview || it is Arrange } > stack.lastIndexOf(source)
+
+    fun openGlyph(value: String) {
+        val reviewing = stack.lastOrNull { it is GlyphReview } as? GlyphReview
+        val inReview = reviewing != null && (reviewing.glyph == value || Glyph(value, reviewing = true) in stack)
+        go(Glyph(value, reviewing = inReview))
+    }
+
+    fun reviewGlyph(route: Glyph, value: String?) {
+        if (!active(route)) return
+        val ongoing = stack.lastOrNull { it is GlyphReview }
+        if (route.reviewing && ongoing != null) go(ongoing) else go(GlyphReview(value))
+    }
+
+    fun openLesson(id: String, example: Int? = null) {
+        val previous = stack.lastOrNull { it is Lesson && it.id == id && it.example == example } as? Lesson
+        if (previous == null) go(Lesson(id, example))
+        else if (sessionAbove(previous)) go(previous.copy(visit = previous.visit + 1))
+        else go(previous)
     }
 
     fun openChat(id: String, line: Int? = null) {
         val previous = stack.lastOrNull { it is Chat && it.id == id } as? Chat
         val sameScreen = previous == stack.last()
         if (sameScreen && line == null) return
-        if (stack.last() is Arrange && previous != null) {
-            // Keep the exercise and its answer intact when comparing with the original dialogue.
+        if (previous != null && sessionAbove(previous)) {
             go(Chat(id, line, visit = previous.visit + 1))
         } else if (previous == null) {
             go(Chat(id, line))

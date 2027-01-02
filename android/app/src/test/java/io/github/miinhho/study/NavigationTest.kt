@@ -40,6 +40,11 @@ import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.navigation.Arrange
 import io.github.miinhho.study.navigation.Chat
 import io.github.miinhho.study.navigation.Home
+import io.github.miinhho.study.navigation.Glyph
+import io.github.miinhho.study.navigation.GlyphReview
+import io.github.miinhho.study.navigation.Lesson
+import io.github.miinhho.study.navigation.Review
+import io.github.miinhho.study.navigation.WordDetail
 import io.github.miinhho.study.navigation.Search
 import io.github.miinhho.study.navigation.StudyNavigator
 import io.github.miinhho.study.ui.StudyTheme
@@ -347,6 +352,48 @@ class NavigationTest {
         assertEquals("generation", event.kind)
         assertEquals("ja", event.lang)
         assertEquals(GenerationSettings(3, 21), event.generation)
+    }
+
+    @Test
+    fun returningToTheOriginalPreservesTheReviewAndItsDetail() = withLibrary {
+        val dialogue = Json.decodeFromString<Practice>(File("../../contracts/practice-ja.json").readText())
+        val lesson = io.github.miinhho.study.grammar.lessons.first().lesson
+        runBlocking {
+            repo.receive(dialogue)
+            val writes = StudyWrites(repo, this) {}
+            for (source in listOf(Chat(dialogue.id, 0), Lesson(lesson.id, 0))) {
+                val id = if (source is Chat) dialogue.id else lesson.id
+                for (path in listOf(
+                    listOf(Glyph("間"), GlyphReview("間")),
+                    listOf(Glyph("間"), GlyphReview("間"), Glyph("間", reviewing = true)),
+                    listOf(Review(null), WordDetail("word", reviewing = true)),
+                )) {
+                    val original = listOf<NavKey>(Home, source) + path
+                    val stack = original.toMutableList()
+                    val nav = StudyNavigator(stack, writes)
+                    nav.openSource(id, 0)
+                    assertEquals(if (source is Chat) Chat(id, 0, 1) else Lesson(id, 0, 1), stack.last())
+                    nav.back()
+                    assertEquals(original, stack)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun openingTheReviewedGlyphAgainFromTheOriginalKeepsTheAnswer() = withLibrary {
+        val review = GlyphReview("間")
+        val original = listOf<NavKey>(Home, Glyph("間"), review)
+        val stack = original.toMutableList()
+        runBlocking {
+            val nav = StudyNavigator(stack, StudyWrites(repo, this) {})
+            nav.go(Chat("ja-train", 0))
+            nav.openGlyph("間")
+            val detail = stack.last() as Glyph
+            assertTrue(detail.reviewing)
+            nav.reviewGlyph(detail, "間")
+            assertEquals(original, stack)
+        }
     }
 
     @Test

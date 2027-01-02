@@ -36,7 +36,7 @@ internal fun EntryProviderScope<NavKey>.learningEntries(
     entry<Glyph> { route ->
         PageSurface({ nav.active(route) }) {
             KanjiDetail(model, route.glyph, { nav.leave(route) }, {
-                if (route.reviewing) nav.leave(route) else nav.go(GlyphReview(it))
+                nav.reviewGlyph(route, it)
             }, ::source)
         }
     }
@@ -48,14 +48,14 @@ internal fun EntryProviderScope<NavKey>.learningEntries(
     }
     entry<SearchGrammar> { route ->
         PageSurface({ nav.active(route) }) {
-            GrammarSearchScreen(model, { nav.leave(route) }) { nav.go(Lesson(it)) }
+            GrammarSearchScreen(model, { nav.leave(route) }) { nav.openLesson(it) }
         }
     }
     entry<Lesson> { route ->
         PageSurface({ nav.active(route) }) {
             GrammarLessonScreen(route.id, route.example, model, { nav.leave(route) }, {
                 nav.leave(route)
-                nav.go(Lesson(it))
+                nav.openLesson(it)
             }, showWord, pickFolder)
         }
     }
