@@ -148,7 +148,7 @@ PC는 실습의 `category`에 분류 이름을 보낸다. Android는 [새 실습
 
 ### 교재와 한자 수집 (0.2.0)
 
-[한자 수집 예시](collect-kanji.json)의 `source.usage`에는 선택한 단어가 그대로 남는다. 일본어 `collect`에만 `kanji`를 덧붙일 수 있다. `glyph`는 표기 또는 기본형에 들어 있는 한자 한 글자이고 `meaning`은 저장 시점의 훈음이다. `kanji`가 없으면 기존 단어 수집이다. 글자별로 고유한 `wordId`를 발급하고 다른 위치에서 같은 글자를 수집하면 그 ID에 용례를 추가한다. `grade`는 기존 형식을 사용한다. 폴더에는 단어만 넣는다.
+[한자 수집 예시](collect-kanji.json)의 `source.usage`에는 선택한 단어가 그대로 남는다. 일본어 `collect`에만 `kanji`를 덧붙일 수 있다. `glyph`는 표기 또는 기본형에 들어 있는 한자 한 글자이고 `meaning`은 저장 시점의 훈음이다. 0.3.0부터 읽기만 있는 한자는 `"meaning":""`을 보낸다. 필드 생략과 `null`은 허용하지 않는다. `kanji`가 없으면 기존 단어 수집이다. 글자별로 고유한 `wordId`를 발급하고 다른 위치에서 같은 글자를 수집하면 그 ID에 용례를 추가한다. `grade`는 기존 형식을 사용한다. 폴더에는 단어만 넣는다.
 
 교재 예문의 `practiceId`는 [공유 교재](../backend/internal/grammar/resources/textbook.json)의 판본별 ID다. 앱과 PC는 같은 자료로 줄 번호·UTF-16 범위·의미를 대조한다. 교재는 `activityMax`와 실습 배포 목록에서 제외한다. 복원 시 앱이 ID로 원문을 찾아 수집 기록과 함께 저장한다. 예문이나 용례를 바꾸려면 새 ID를 발급하고 이전 판본도 양쪽에서 계속 읽을 수 있게 보존한다.
 

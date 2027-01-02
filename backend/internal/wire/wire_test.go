@@ -371,3 +371,19 @@ func TestSourceBaseMeaningRejectsExplicitEmptyString(t *testing.T) {
 		}
 	}
 }
+
+func TestKanjiMeaningRequiresString(t *testing.T) {
+	var e Event
+	fixture(t, "collect-kanji", &e)
+	e.Kanji.Meaning = ""
+	raw, err := jsonv2.Marshal(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, replacement := range []string{"", `,"meaning":null`, `,"meaning":" "`} {
+		bad := strings.Replace(string(raw), `,"meaning":""`, replacement, 1)
+		if decoded, err := DecodeEvent([]byte(bad)); err == nil && decoded.Validate() == nil {
+			t.Errorf("accepted invalid kanji field %q", replacement)
+		}
+	}
+}

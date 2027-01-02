@@ -161,8 +161,16 @@ func TestBatchRequiresReplayableCollections(t *testing.T) {
 }
 
 func TestTextbookWordAndKanjiRoundTripIndependently(t *testing.T) {
+	t.Run("with meaning", func(t *testing.T) { checkKanjiHistory(t, false) })
+	t.Run("reading only", func(t *testing.T) { checkKanjiHistory(t, true) })
+}
+
+func checkKanjiHistory(t *testing.T, readingOnly bool) {
 	db := publishedPractice(t, "practice-ja")
 	character := sequenced(t, "collect-kanji", 1)
+	if readingOnly {
+		character.Kanji.Meaning = ""
+	}
 	word := sequenced(t, "collect-kanji", 2)
 	word.ID, word.WordID, word.Memory.WordID, word.Kanji = "student-collect", "student", "student", nil
 	grade := sequenced(t, "grade-ja", 3)
