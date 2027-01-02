@@ -73,9 +73,10 @@ internal fun GrammarLessonScreen(
             return@ReadingState
         }
         LessonVisit(id, example, active) { visit ->
-            LaunchedEffect(id, example) {
-                // A detour from a vocabulary card must not replace the reader's own bookmark.
-                if (example == null && settings.grammarLast != id) model.change("ja") { copy(grammarLast = id) }
+            LaunchedEffect(id, example, active) {
+                // A fast A → B → A can still observe A while B is queued in DataStore.
+                // Let the serialized edit order decide, excluding example detours.
+                if (active && example == null) model.change("ja") { copy(grammarLast = id) }
             }
             var selection by remember { mutableStateOf<ExpressionSelection?>(null) }
             val snackbar = remember { SnackbarHostState() }

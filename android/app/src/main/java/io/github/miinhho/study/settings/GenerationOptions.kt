@@ -40,7 +40,7 @@ internal fun GenerationOptions(state: SettingsUiState, language: (String) -> Uni
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Section("$name 학습", Modifier.weight(1f))
-        LanguageSelector(state.lang, language, reduceMotion = state.reduceSwitchMotion)
+        LanguageSelector(state.lang, language)
     }
     // A restored plan invalidates a draft. Reading another practice does not.
     key(state.lang, plan.config.daily, plan.config.unreadLimit) {

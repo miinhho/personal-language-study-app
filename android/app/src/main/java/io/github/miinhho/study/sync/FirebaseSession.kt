@@ -108,14 +108,14 @@ internal class FirebaseSession private constructor(
     }
 
     companion object {
-        fun create(context: Context): FirebaseSession? {
+        fun create(context: Context, emulatorKey: String = "demo-study-local-only"): FirebaseSession? {
             val options = FirebaseOptions.Builder()
             val uid: String
             if (BuildConfig.DEBUG) {
                 uid = "study-owner"
                 options.setApplicationId("1:1234567890:android:1234567890abcdef")
                     .setProjectId("demo-study")
-                    .setApiKey("demo-study-local-only")
+                    .setApiKey(emulatorKey)
             } else {
                 uid = context.getString(R.string.study_owner_uid)
                 val project = context.getString(R.string.study_project_id)

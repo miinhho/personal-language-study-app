@@ -106,7 +106,7 @@ internal fun StudyApp(
                     PageSurface({ nav.active(route) }) {
                         val result = key(lang, tab) { homeResult(lang, tab, model) }
                         if (result != null) SideEffect { timing.ready(lang, result.isSuccess) }
-                        HomeFrame(lang, tab, ::language, ::switchTab, ::search, { nav.go(Preferences()) }, reduceSwitchMotion) {
+                        HomeFrame(lang, tab, ::language, ::switchTab, ::search, { nav.go(Preferences()) }) {
                             HomeBody(lang, tab, result, reduceSwitchMotion) { key, page ->
                                 tabs.SaveableStateProvider(key) {
                                     HomeContent(page, nav, ::showWord, ::create, ::switchTab)
