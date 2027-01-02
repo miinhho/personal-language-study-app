@@ -1,14 +1,12 @@
 package io.github.miinhho.study.chat
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.tooling.preview.Preview
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.Usage
-import io.github.miinhho.study.ui.LocalFeedback
 import io.github.miinhho.study.ui.StudyTheme
 
 private val train = Practice(
@@ -60,14 +58,6 @@ fun ChatCompletedPreview() {
             station.copy(lines = station.lines.takeLast(2)), Settings(), true,
             rememberUpdatedState(Playback(line = 1, offset = station.lines.last().text.length)), completed = true,
         ) {}
-    }
-}
-
-@Preview(widthDp = 320, heightDp = 640, fontScale = 1.3f)
-@Composable
-fun FeedbackChatPreview() {
-    CompositionLocalProvider(LocalFeedback provides {}) {
-        ChatListeningPreview()
     }
 }
 

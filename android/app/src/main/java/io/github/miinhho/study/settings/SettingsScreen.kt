@@ -1,5 +1,8 @@
 package io.github.miinhho.study.settings
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -22,7 +25,7 @@ import io.github.miinhho.study.sync.SyncState
 import io.github.miinhho.study.ui.TopBar
 import kotlinx.coroutines.flow.Flow
 
-private enum class SettingsSection { Theme, Generation, Language, Playback, Sync, Analytics, Sources }
+private enum class SettingsSection { Theme, Generation, Language, Playback, Sync, Analytics, Feedback, About }
 
 @Composable
 internal fun SettingsScreen(
@@ -43,9 +46,18 @@ internal fun SettingsScreen(
 
 @Composable
 private fun SettingsLayout(back: () -> Unit, content: @Composable () -> Unit) {
+    var page by rememberSaveable { mutableStateOf<AboutPage?>(null) }
+    val holder = rememberSaveableStateHolder()
+    BackHandler(enabled = page != null) { page = null }
     Column(Modifier.fillMaxSize()) {
-        TopBar("학습 설정", back)
-        content()
+        TopBar(page?.title ?: "학습 설정", { if (page != null) page = null else back() })
+        when (page) {
+            AboutPage.Sources -> VocabularySources()
+            AboutPage.Licenses -> LibraryLicenses()
+            null -> holder.SaveableStateProvider("settings") {
+                CompositionLocalProvider(LocalOpenAbout provides { page = it }, content = content)
+            }
+        }
     }
 }
 
@@ -94,7 +106,8 @@ internal fun SettingsContent(
                         TextButton({ Ux.setEnabled(false) }) { Text("수집 중지 다시 시도") }
                     }
                 }
-                SettingsSection.Sources -> DictionarySources()
+                SettingsSection.Feedback -> FeedbackOptions()
+                SettingsSection.About -> AppInfo()
             }
         }
     }

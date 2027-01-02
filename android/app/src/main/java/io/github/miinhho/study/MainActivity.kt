@@ -22,7 +22,7 @@ import com.google.firebase.appdistribution.FirebaseAppDistribution
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.miinhho.study.model.ThemeMode
 import io.github.miinhho.study.sync.Sync
-import io.github.miinhho.study.ui.LocalFeedback
+import io.github.miinhho.study.ui.FeedbackHost
 import io.github.miinhho.study.ui.StudyTheme
 import kotlinx.coroutines.launch
 
@@ -36,9 +36,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val feedback = if (BuildConfig.PRIVATE_DISTRIBUTION) ::startFeedback else null
         setContent {
-            CompositionLocalProvider(LocalFeedback provides feedback) {
-                StudyRoot(model) { lifecycleScope.launch { Sync.connect(this@MainActivity) } }
-            }
+            StudyRoot(model, feedback) { lifecycleScope.launch { Sync.connect(this@MainActivity) } }
         }
     }
 
@@ -47,7 +45,7 @@ class MainActivity : ComponentActivity() {
             // App Distribution handles tester sign-in independently of study sync.
             FirebaseAppDistribution.getInstance().openStudyFeedback(attachScreen)
         } catch (_: RuntimeException) {
-            Toast.makeText(this, "의견 작성 화면을 열 수 없어요. 잠시 후 다시 시도해 주세요.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "피드백 작성 화면을 열 수 없어요. 잠시 후 다시 시도해 주세요.", Toast.LENGTH_LONG).show()
         }
     }
 }
@@ -65,7 +63,7 @@ internal fun FirebaseAppDistribution.openStudyFeedback(attachScreen: Boolean) {
 }
 
 @Composable
-internal fun StudyRoot(model: StudyViewModel, connect: () -> Unit) {
+internal fun StudyRoot(model: StudyViewModel, feedback: ((Boolean) -> Unit)? = null, connect: () -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
     val dark = when (state?.theme) {
         ThemeMode.LIGHT -> false
@@ -85,7 +83,7 @@ internal fun StudyRoot(model: StudyViewModel, connect: () -> Unit) {
         Box(Modifier.fillMaxSize().safeDrawingPadding()) {
             val preferences = state
             if (preferences == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
-            else StudyApp(preferences.lang, preferences.reduceMotion, model, connect)
+            else FeedbackHost(feedback) { StudyApp(preferences.lang, preferences.reduceMotion, model, connect) }
         }
     }
 }

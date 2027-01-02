@@ -2,7 +2,8 @@ package io.github.miinhho.study.ui
 
 import android.app.Application
 import android.net.Uri
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.Column
+import io.github.miinhho.study.settings.FeedbackOptions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.google.firebase.appdistribution.FirebaseAppDistribution
@@ -21,7 +22,7 @@ class FeedbackButtonTest {
     @get:Rule val ui = createComposeRule()
 
     @Test
-    fun homeKeepsSearchAndSettingsAndDoesNotCaptureUntilRequested() {
+    fun manualFeedbackOnlyCapturesWhenRequestedForThatReport() {
         // Observe which SDK overload the UI actually selects without an account.
         val requests = mutableListOf<List<Any?>>()
         val api = FirebaseAppDistribution::class.java
@@ -32,18 +33,16 @@ class FeedbackButtonTest {
         } as FirebaseAppDistribution
         ui.setContent {
             StudyTheme("ja") {
-                CompositionLocalProvider(LocalFeedback provides { sdk.openStudyFeedback(it) }) {
-                    HomeFrame("ja", false) {}
+                FeedbackHost({ sdk.openStudyFeedback(it) }) {
+                    Column { FeedbackOptions() }
                 }
             }
         }
-        ui.onNodeWithContentDescription("검색").assertIsDisplayed()
-        ui.onNodeWithContentDescription("설정").assertIsDisplayed()
-        val feedback = ui.onNodeWithContentDescription("의견 보내기")
+        val feedback = ui.onNodeWithText("피드백 보내기")
         val attach = ui.onNodeWithText("현재 화면 첨부")
         feedback.assertIsDisplayed().performClick()
         attach.assertIsOff().performClick()
-        ui.onNodeWithText("취소").performClick()
+        ui.onNodeWithContentDescription("닫기").performClick()
         feedback.performClick()
         attach.assertIsOff()
         ui.onNodeWithText("작성하기").performClick()
@@ -56,27 +55,28 @@ class FeedbackButtonTest {
     }
 
     @Test
-    fun feedbackFromAnotherScreenLeavesTheBackStackAlone() {
-        var back = 0
-        var requests = 0
+    fun shakePreferencePersistsWithoutLaunchingFeedback() {
+        val active = androidx.compose.runtime.mutableStateOf(true)
         ui.setContent {
             StudyTheme("en") {
-                CompositionLocalProvider(LocalFeedback provides { requests++ }) {
-                    TopBar("대화", { back++ })
+                if (active.value) FeedbackHost({ error("unexpected launch") }) {
+                    Column { FeedbackOptions() }
                 }
             }
         }
-        ui.onNodeWithContentDescription("의견 보내기").performClick()
-        ui.onNodeWithText("작성하기").performClick()
-        ui.runOnIdle {
-            assertEquals(0, back)
-            assertEquals(1, requests)
-        }
+        val shake = ui.onNodeWithText("흔들어서 피드백 보내기")
+        shake.assertIsOff().performClick().assertIsOn()
+        ui.runOnIdle { active.value = false }
+        shake.assertDoesNotExist()
+        ui.runOnIdle { active.value = true }
+        shake.assertIsOn().performClick().assertIsOff()
+        ui.onNodeWithText("현재 화면 첨부").assertDoesNotExist()
     }
 
     @Test
     fun buildWithoutTesterSdkDoesNotOfferFeedback() {
-        ui.setContent { StudyTheme("en") { HomeFrame("en", false) { TopBar("설정", {}) } } }
-        ui.onAllNodesWithContentDescription("의견 보내기").assertCountEquals(0)
+        ui.setContent { StudyTheme("en") { FeedbackHost(null) { FeedbackOptions() } } }
+        ui.onNodeWithText("피드백 보내기").assertDoesNotExist()
+        ui.onNodeWithText("흔들어서 피드백 보내기").assertDoesNotExist()
     }
 }

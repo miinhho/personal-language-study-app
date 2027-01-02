@@ -62,7 +62,7 @@ internal fun SyncOptions(status: SyncState, connect: () -> Unit) {
 
 @Composable
 internal fun DictionarySources() {
-    Section("어휘 자료 출처")
+    Section("사전")
     Text("사전의 뜻을 바탕으로 문맥에 맞게 풀이했어요.", style = MaterialTheme.typography.bodyMedium)
     SourceLink("Open English WordNet Community", "https://en-word.net/")
     SourceLink("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/")
@@ -72,7 +72,7 @@ internal fun DictionarySources() {
 }
 
 @Composable
-private fun SourceLink(label: String, url: String) {
+internal fun SourceLink(label: String, url: String) {
     val links = LocalUriHandler.current
     var unavailable by rememberSaveable(url) { mutableStateOf(false) }
     TextButton(onClick = {

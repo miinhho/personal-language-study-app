@@ -8,6 +8,7 @@ plugins {
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
     alias(libs.plugins.crashlytics)
+    alias(libs.plugins.aboutLibraries)
 }
 
 val privateDistribution = providers.gradleProperty("studyDistribution")
