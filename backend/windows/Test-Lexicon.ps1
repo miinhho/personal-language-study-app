@@ -7,13 +7,17 @@ $windows = Join-Path $sandbox 'backend\windows'
 $active = Join-Path $data 'lexicon.sqlite'
 $candidate = Join-Path $data 'lexicon.next.sqlite'
 $journal = Join-Path $data 'lexicon.update.json'
-$config = @{generate=$true; lexicon=$active}
+$config = @{generate=$true; lexicon=$active; project='test-project'}
 $exe = 'Invoke-TestReader'
 $script:running = $true
 $script:stops = 0
 
 function Get-StudyTask { return $true }
 function Assert-StudyDatabase {}
+function Get-StudyCredentials($project) {
+    if ($project -ne $config.project) { throw 'Unexpected project.' }
+    if ($failure -eq 'credentials') { throw 'Missing ADC.' }
+}
 function Test-StudyResume { return $script:running }
 function Stop-Study { $script:stops++; $script:running = $false }
 function Start-Study {
@@ -64,6 +68,9 @@ try {
     $failure = 'candidate'
     Assert-UpdateFailure '*No context ranking*'
     if ($script:stops) { throw 'Stopped a healthy service before reader verification.' }
+    $failure = 'credentials'
+    Assert-UpdateFailure '*Missing ADC*'
+    if ($script:stops -or [IO.File]::Exists($journal)) { throw 'Attempted shutdown without credentials.' }
     $failure = 'publish'
     Assert-UpdateFailure '*Publish failed*'
     $failure = 'reader'

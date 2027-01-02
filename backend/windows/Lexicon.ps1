@@ -44,6 +44,7 @@ function Update-StudyLexicon {
         if ($change.old -isnot [string] -or $change.new -isnot [string] -or
             $change.old -notmatch '^[A-F0-9]{64}$' -or $change.new -notmatch '^[A-F0-9]{64}$' -or
             $change.resume -isnot [bool]) { throw 'Invalid dictionary update record.' }
+        if ($change.resume) { $null = Get-StudyCredentials $config.project }
         $current = Get-LexiconHash $active
         if ($current -eq $change.old) {
             # Interrupted before replacement or just after rollback.
@@ -72,6 +73,7 @@ function Update-StudyLexicon {
                 [IO.File]::Move($draft, $backup)
             }
             $change = @{ old=$old; new=$new; resume=(Test-StudyResume) }
+            if ($change.resume) { $null = Get-StudyCredentials $config.project }
             $current = $old
             [IO.File]::WriteAllText($draft, ($change | ConvertTo-Json))
             [IO.File]::Move($draft, $journal)
