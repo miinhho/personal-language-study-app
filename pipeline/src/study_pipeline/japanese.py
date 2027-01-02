@@ -4,7 +4,7 @@ import sqlite3
 
 import ijson
 
-from .lexicon import ALIAS, DERIVED_ALIAS, EDGE, STEM_ALIAS, clean, key
+from .lexicon import ALIAS, DERIVED_ALIAS, STEM_ALIAS, add_relations, clean, insert_sense, key
 from .morphology.japanese import lookup_forms
 
 
@@ -38,7 +38,7 @@ def japanese(db: sqlite3.Connection, stream, labels: dict[str, str]):
                 raise ValueError(f"No valid reading for {word['id']} sense {number}")
             lemma, reading = forms[0]
             gloss = "; ".join(clean(g["text"]) for g in sense["gloss"] if g["lang"] == "eng")
-            sid = key("ja", f"{word['id']}:{number}:{gloss}")
+            public_id = key("ja", f"{word['id']}:{number}:{gloss}")
             if "uk" in sense["misc"] and not any(k["common"] for k in word["kanji"]):
                 # Common loanwords may have only a rare ateji as their written form.
                 lemma = reading
@@ -46,7 +46,7 @@ def japanese(db: sqlite3.Connection, stream, labels: dict[str, str]):
             if sense["field"]:
                 domain = ", ".join(labels[tag] for tag in sense["field"])
                 gloss = f"[{domain}] {gloss}"
-            db.execute("INSERT INTO senses VALUES(?,'ja',?,?,?)", (sid, lemma, gloss, reading))
+            sid = insert_sense(db, public_id, "ja", lemma, gloss, reading)
             db.executemany(
                 "INSERT OR IGNORE INTO forms VALUES(?,?,?,?)",
                 [(form, r, sid, number) for form, r in forms],
@@ -72,6 +72,11 @@ def japanese(db: sqlite3.Connection, stream, labels: dict[str, str]):
                     kana = clean(ref[1]) if len(ref) > 1 and isinstance(ref[1], str) else None
                     links.append((sid, kind, spelling, kana, ordinal))
 
+    add_relations(db, _edges(db, links))
+    return count
+
+
+def _edges(db, links):
     # Never attach ambiguous cross-references to an arbitrary sense.
     for sid, kind, spelling, kana, ordinal in links:
         targets = db.execute(
@@ -82,5 +87,4 @@ def japanese(db: sqlite3.Connection, stream, labels: dict[str, str]):
             (spelling, kana, kana, ordinal, ordinal),
         ).fetchall()
         if len(targets) == 1 and targets[0][0] != sid:
-            db.execute(EDGE, (sid, targets[0][0], kind))
-    return count
+            yield sid, targets[0][0], kind

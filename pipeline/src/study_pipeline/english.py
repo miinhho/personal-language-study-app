@@ -6,13 +6,13 @@ from dataclasses import dataclass
 from itertools import permutations, product
 from xml.etree.ElementTree import iterparse
 
-from .lexicon import ALIAS, EDGE, clean, key
+from .lexicon import ALIAS, add_relations, clean, key
 from .morphology.english import EnglishMorphology
 
 
 @dataclass(frozen=True, slots=True)
 class Sense:
-    id: str
+    id: int
     lemma: str
     pos: str
     group: str
@@ -82,6 +82,9 @@ def _edges(antonyms, senses, groups, members):
 
 
 def english(db: sqlite3.Connection, stream, scowl=()):
+    # OEWN definitions come after the entries that reference them. Allocate local
+    # IDs while parsing so aliases and links can use the same objects at insertion.
+    first_id = db.execute("SELECT coalesce(max(id),0)+1 FROM senses").fetchone()[0]
     senses = {}
     groups = {}
     members = defaultdict(list)
@@ -101,7 +104,7 @@ def english(db: sqlite3.Connection, stream, scowl=()):
                     (r.attrib["relType"], r.attrib["target"]) for r in node.findall("SenseRelation")
                 ]
                 instruments = _instruments(links) if pos == "v" else ()
-                sense = Sense(key("en", source), lemma, pos, group, instruments)
+                sense = Sense(first_id + len(senses), lemma, pos, group, instruments)
                 if source in senses:
                     raise ValueError(f"Duplicate OEWN sense {source}")
                 senses[source] = sense
@@ -122,11 +125,10 @@ def english(db: sqlite3.Connection, stream, scowl=()):
         element.clear()
 
     db.executemany(
-        "INSERT INTO senses VALUES(?,'en',?,?,'')",
+        "INSERT INTO senses VALUES(?,?,'en',?,?,'')",
         (
-            (s.id, s.lemma, groups[group].definition)
-            for group, items in members.items()
-            for s in items
+            (s.id, key("en", source), s.lemma, groups[s.group].definition)
+            for source, s in senses.items()
         ),
     )
     # Examples may contain a synonym of the target, not the target itself.
@@ -139,5 +141,5 @@ def english(db: sqlite3.Connection, stream, scowl=()):
         ),
     )
     db.executemany(ALIAS, _aliases(EnglishMorphology(scowl, supplied), senses, groups, members))
-    db.executemany(EDGE, _edges(antonyms, senses, groups, members))
+    add_relations(db, _edges(antonyms, senses, groups, members))
     return len(senses)
