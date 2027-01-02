@@ -173,6 +173,11 @@ internal class StudyQueries(
         }.flowOn(Dispatchers.Default)
     }
 
+    // Keep collection order without observing memory changes on every grade.
+    fun savedSources(lang: String): Flow<List<SourceRow>> =
+        dao.searchOccurrences(lang).map { rows -> rows.mapNotNull { it.source } }
+            .distinctUntilChanged().flowOn(Dispatchers.Default)
+
     fun searchEntries(lang: String) = searchable.getValue(lang)
 
     private val plans =

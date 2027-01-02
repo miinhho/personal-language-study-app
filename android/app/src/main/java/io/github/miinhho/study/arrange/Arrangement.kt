@@ -1,75 +1,90 @@
 package io.github.miinhho.study.arrange
 
+import io.github.miinhho.study.data.StudyQueries
+import io.github.miinhho.study.data.checkSource
+import io.github.miinhho.study.grammar.grammarLessonId
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
-import io.github.miinhho.study.model.Progress
+import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.Usage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 
-internal data class Sentence(val index: Int, val line: Line, val pieces: List<String>) {
-    // Equal tiles are interchangeable. Only the source order has known punctuation and spacing.
-    fun matchesOriginal(picks: List<Int>): Boolean = picks.map(pieces::get) == pieces
-}
+internal data class Sentence(
+    val source: Source,
+    val title: String,
+    val previous: Line?,
+    val line: Line,
+    val pieces: List<String>,
+) {
+    fun matchesOriginal(picks: List<Int>) = picks.map(pieces::get) == pieces
 
-internal fun Practice.canArrange(progress: Progress?): Boolean = arrangements(progress).any()
-
-internal fun Practice.arrangements(progress: Progress?): Sequence<Sentence> {
-    if (progress?.practiceId != id || progress.completedAt == null) return emptySequence()
-    return lines.asSequence().mapIndexedNotNull { index, line ->
-        val pieces = if (lang == "ja") line.japanesePieces() else line.englishPieces()
-        if (pieces.distinct().size < 2) null else Sentence(index, line, pieces)
-    }
-}
-
-private val englishWord = Regex(
-    """(?:\p{L}\.){2,}|""" + // Dotted abbreviations such as "p.m."
-        """(?:\p{Sc}(?=\d))?[\p{L}\p{N}][\p{L}\p{M}\p{N}]*""" +
-        """(?:(?:['’‑-]|(?<=\d)[.,:](?=\d))[\p{L}\p{M}\p{N}]+)*(?:(?<=\d)%)?""",
-)
-
-private fun Line.englishPieces(): List<String> {
-    val words = englishWord.findAll(text).toList()
-    // A marked phrase can group words, but an annotation inside "don't" must not split it.
-    val pieces = mutableListOf<String>()
-    var i = 0
-    while (i < words.size) {
-        val start = words[i].range.first
-        val phrase = uses.firstOrNull { it.start == start }
-        var end = words[i++].range.last + 1
-        if (phrase != null) {
-            while (i < words.size && words[i].range.last < phrase.end) end = words[i++].range.last + 1
+    fun shuffle(): List<Int> {
+        val order = pieces.indices.shuffled().toMutableList()
+        if (matchesOriginal(order)) {
+            java.util.Collections.swap(order, 0, pieces.indexOfFirst { it != pieces.first() })
         }
-        pieces += text.substring(start, end)
+        return order
     }
-    return if (pieces.size > 1) pieces else words.map { it.value }
 }
 
-private val phraseBreak = Regex(
-    """[\s、。！？「」『』!?]+|(?<!\p{Nd})[，．,.]|[，．,.](?!\p{Nd})|""" +
-        """(?<=[はをがでにへと])(?=[\p{IsHan}\p{IsKatakana}])""",
-)
+private fun Usage.overlaps(other: Usage) = start < other.end && other.start < end
 
-private fun Line.japanesePieces(): List<String> {
-    // Word iterators can split 行こう into 行 and こう. Keep unmarked spans intact
-    // except at punctuation or a particle followed by a new kanji or katakana phrase.
-    val boundaries = sortedSetOf(0, text.length)
-    for (gap in phraseBreak.findAll(text)) {
-        boundaries += gap.range.first
-        boundaries += gap.range.last + 1
+// Keep the chosen occurrence intact. Other annotations can overlap each other,
+// so prefer whole phrases outside it, then the remaining dictionary entries.
+internal fun Practice.sentence(source: Source): Sentence? {
+    try {
+        checkSource(source)
+    } catch (_: IllegalArgumentException) {
+        return null
     }
-    for (use in uses) {
-        boundaries.subSet(use.start, use.end).clear()
-        boundaries += use.start
-        boundaries += use.end
+    val line = lines[source.line]
+    val target = source.usage
+    fun cutsSpan(use: Usage): Boolean = line.ruby.orEmpty().any {
+        use.start > it.start && use.start < it.end || use.end > it.start && use.end < it.end
+    } || line.uses.any {
+        use.overlaps(it) && (use.start > it.start || use.end < it.end)
     }
-    for (span in ruby.orEmpty()) boundaries.subSet(span.start + 1, span.end).clear()
-    return boundaries.zipWithNext { start, end -> text.substring(start, end) }
-        .filter { it.codePoints().anyMatch(Character::isLetterOrDigit) }
+    if (cutsSpan(target) || !target.surface.codePoints().anyMatch(Character::isLetterOrDigit)) return null
+    val selected = mutableListOf(target)
+    for (chunk in line.chunks.sortedByDescending { it.end - it.start }) {
+        if (selected.none { it.overlaps(chunk) } && !cutsSpan(chunk)) selected.add(chunk)
+    }
+    val anchors = selected + line.uses.filter { word -> selected.none { it.overlaps(word) } }
+    val pieces = buildList {
+        fun appendRange(start: Int, end: Int) {
+            val text = line.text.substring(start, end).trim()
+            if (text.codePoints().anyMatch(Character::isLetterOrDigit)) add(text)
+        }
+        var cursor = 0
+        for (use in anchors.sortedBy { it.start }) {
+            appendRange(cursor, use.start)
+            appendRange(use.start, use.end)
+            cursor = use.end
+        }
+        appendRange(cursor, line.text.length)
+    }
+    if (pieces.distinct().size < 2) return null
+    val previous = if (grammarLessonId(id) == null) lines.getOrNull(source.line - 1) else null
+    return Sentence(source, title, previous, line, pieces)
 }
 
-internal fun Sentence.shuffle(): List<Int> {
-    val order = pieces.indices.shuffled().toMutableList()
-    if (matchesOriginal(order)) {
-        val other = pieces.indexOfFirst { it != pieces.first() }
-        java.util.Collections.swap(order, 0, other)
-    }
-    return order
-}
+internal fun StudyQueries.sentenceDeck(lang: String): Flow<Map<String, Sentence>> =
+    combine(savedSources(lang), sourcePractices(lang)) { rows, practices ->
+        val byId = practices.associateBy { it.id }
+        val deck = mutableMapOf<String, Sentence>()
+        for (row in rows) {
+            if (row.wordId in deck) continue
+            val sentence = byId[row.practiceId]?.sentence(row.source()) ?: continue
+            deck[row.wordId] = sentence
+        }
+        deck
+    }.distinctUntilChanged().flowOn(Dispatchers.Default)
+
+internal fun StudyQueries.sentenceReviewCount(lang: String, clock: Flow<Long>): Flow<Int?> =
+    combine(sentenceDeck(lang), wordSummaries(lang), clock) { deck, words, now ->
+        if (deck.isEmpty()) null else words.count { it.id in deck && it.canStudy(now) }
+    }.distinctUntilChanged().flowOn(Dispatchers.Default)
