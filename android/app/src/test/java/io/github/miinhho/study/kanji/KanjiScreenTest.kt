@@ -1,0 +1,60 @@
+package io.github.miinhho.study.kanji
+
+import android.app.Application
+import androidx.compose.material3.Text
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import io.github.miinhho.study.model.Word
+import io.github.miinhho.study.review.ReviewAnswer
+import io.github.miinhho.study.review.ReviewUiState
+import io.github.miinhho.study.ui.StudyTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
+class KanjiScreenTest {
+    @get:Rule val ui = createComposeRule()
+
+    @Test fun choosingTheSecondCharacterDoesNotSaveTheFirst() {
+        val load = CharacterInfo("荷", "짐 하", listOf("に"), listOf("カ"))
+        val goods = CharacterInfo("物", "물건 물", listOf("もの"), listOf("ブツ"))
+        val saved = mutableStateOf<CharacterInfo?>(null)
+        var opened = ""
+        ui.setContent {
+            StudyTheme("ja") {
+                KanjiChoices(listOf(load, goods).map { it to (saved.value == it) }, { opened = it }, { saved.value = it })
+            }
+        }
+        ui.onAllNodesWithText("한자 저장", substring = true)[1].performClick()
+        ui.onNodeWithText("저장됨", substring = true).performClick()
+        assertEquals("物", opened)
+        ui.onNodeWithText("한자 저장", substring = true).assertExists()
+    }
+
+    @Test fun meaningAndExamplesAreHiddenUntilExplicitReveal() {
+        val word = Word("id", "ja", "荷", "kanji:荷", "짐 하", 0, "2026-12-20", emptyList())
+        val answer = mutableStateOf<ReviewAnswer?>(null)
+        ui.setContent {
+            StudyTheme("ja") {
+                KanjiQuestion(ReviewUiState.Card(word, 0, 1, emptyList(), answer.value), {}, {
+                    answer.value = ReviewAnswer(null, null, listOf("1분", "6분", "10분", "8일"))
+                }, {}) { Text("荷物") }
+            }
+        }
+        ui.onNodeWithText("荷").assertExists()
+        ui.onNodeWithText("짐 하").assertDoesNotExist()
+        ui.onNodeWithText("荷物").assertDoesNotExist()
+        ui.onNodeWithText("정답 보기").performClick()
+        ui.onNodeWithText("짐 하").assertExists()
+        ui.onNodeWithText("荷物").assertExists()
+        ui.onNodeWithText("정답 보기").assertDoesNotExist()
+    }
+}

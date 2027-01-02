@@ -27,7 +27,11 @@ class ReviewExpressionTest {
 
     @Test fun packagedMeaningsResolveJapaneseFormsInReadingOrder() {
         val assets = org.robolectric.RuntimeEnvironment.getApplication().assets
-        val entries = kanjiMeanings("発表する・再発・芸・弁", assets.open("kanji.tsv"))
+        val dictionary = io.github.miinhho.study.kanji.KanjiDictionary(assets)
+        val entries = io.github.miinhho.study.kanji.glyphs("発表する・再発・芸・弁").associateWith { dictionary[it].meaning }
+        assertTrue("に" in dictionary["荷"].kun)
+        assertTrue("カ" in dictionary["荷"].on)
+        assertEquals(dictionary["㐰"].on, dictionary["㐱"].on)
         assertEquals(listOf("発", "表", "再", "芸", "弁"), entries.keys.toList())
         assertTrue(entries.getValue("発").orEmpty().contains("일어날 발"))
         assertTrue(entries.getValue("芸").orEmpty().contains("재주 예"))
