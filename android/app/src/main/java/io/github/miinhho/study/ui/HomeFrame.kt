@@ -8,7 +8,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.Article
+import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
@@ -104,7 +104,7 @@ private fun HomeTabs(lang: String, selected: StudyTab, switchTab: (StudyTab) -> 
                         StudyTab.PRACTICE -> Icon(Icons.Outlined.ChatBubbleOutline, null)
                         StudyTab.BOOKS -> Icon(Icons.AutoMirrored.Outlined.MenuBook, null)
                         StudyTab.KANJI -> Text("字", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                        StudyTab.GRAMMAR -> Icon(Icons.Outlined.Article, null)
+                        StudyTab.GRAMMAR -> Icon(Icons.AutoMirrored.Outlined.Article, null)
                         StudyTab.REVIEW -> Icon(Icons.Outlined.Replay, null)
                     }
                 },

@@ -85,10 +85,7 @@ internal fun StudyApp(lang: String, reduceMotion: Boolean, model: StudyViewModel
                     }
                     practiceEntries(lang, model, nav, filters, ::showWord, ::pickFolder)
                     learningEntries(lang, model, nav, ::showWord, ::pickFolder)
-                    libraryEntries(lang, model, nav, ::showWord, ::pickFolder, ::create) {
-                        switchTab(StudyTab.BOOKS)
-                        nav.go(Home)
-                    }
+                    libraryEntries(lang, model, nav, ::showWord, ::pickFolder, ::create)
                     toolsEntries(lang, model, nav, ::showWord, connect)
                 },
             )

@@ -74,7 +74,7 @@ internal fun KanjiReview(
                     Text(if (state.completed == 0) "지금 복습할 한자가 없어요" else "한자 ${state.completed}개 복습 완료",
                         fontWeight = FontWeight.Bold, fontSize = 21.sp)
                 }
-                ReviewButton("완료", back)
+                ReviewButton("마치기", back)
             }
             is ReviewUiState.Card -> {
                 val memory = state.word.memory ?: Memory(state.word.id)
@@ -122,7 +122,7 @@ internal fun KanjiQuestion(
                 ) {
                     Text(card.word.lemma, style = japaneseText(), fontSize = 64.sp)
                     if (answer != null) {
-                        Text(card.word.meaning, Modifier.padding(vertical = 14.dp),
+                        Text(card.word.meaning.compactGloss(), Modifier.padding(vertical = 14.dp),
                             color = MaterialTheme.colorScheme.primary, fontSize = 21.sp, fontWeight = FontWeight.Bold)
                         examples()
                     }

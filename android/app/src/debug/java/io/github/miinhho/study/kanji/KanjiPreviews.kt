@@ -34,7 +34,7 @@ internal fun PersonalKanjiBook() = StudyTheme("ja") {
 @Preview(widthDp = 320, heightDp = 660, fontScale = 1.2f)
 @Composable
 internal fun KanjiAnswer() = StudyTheme("ja") {
-    val answer = ReviewAnswer(null, null, listOf("1분", "6분", "10분", "8일"))
+    val answer = ReviewAnswer(null, null, listOf("한 번 더", "한 번 더", "한 번 더", "8일"))
     KanjiQuestion(ReviewUiState.Card(saved, 0, 1, emptyList(), answer), {}, {}, {}) {
         WordHeading(packing, "荷")
         WordHeading(luggage, "荷")

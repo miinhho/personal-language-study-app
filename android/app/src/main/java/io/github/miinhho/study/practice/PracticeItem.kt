@@ -78,12 +78,13 @@ internal fun PracticeItem(
                 style = TextStyle(localeList = LocaleList(Locale(practice.lang))),
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-        }
-        if (practice.canArrange && arrange != null) {
-            TextButton(onClick = { arrange(practice.id) }) {
-                Text("문장 배열", fontSize = 13.sp)
+            if (practice.canArrange && arrange != null) {
+                TextButton(onClick = { arrange(practice.id) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+                    Text("문장 배열", fontSize = 13.sp)
+                }
             }
-        } else if (practice.completed) {
+        }
+        if (practice.completed && (!practice.canArrange || arrange == null)) {
             Icon(Icons.Outlined.CheckCircle, "학습 완료", Modifier.size(18.dp), palette.primary)
         }
         BookmarkAction(practice.saved) { bookmark(practice.id) }

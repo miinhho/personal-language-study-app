@@ -12,6 +12,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class KanjiTest {
+    @Test fun compactGlossKeepsEachSourceCharacter() {
+        assertEquals("보낼 송", "보낼 송, 가질 송, 줄 송".compactGloss())
+        assertEquals("뒤 후 · 임금 후", "뒤 후, 늦을 후 · 임금 후".compactGloss())
+    }
+
     private val original = Source("station", 1, Usage(0, 2, "荷物", "荷物", "bag", "짐"))
     private val saved = Word("id", "ja", "荷", "kanji:荷", "짐 하", 1, "2026-12-20", listOf(original))
 

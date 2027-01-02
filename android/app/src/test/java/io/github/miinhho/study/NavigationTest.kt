@@ -549,13 +549,13 @@ class NavigationTest {
         ui.onNodeWithText(line.text).chooseExpression(0, 4)
         awaitText("저장됨 · 단어장 분류")
         ui.onNodeWithText(use.lemma).performClick()
-        awaitText("원래 대화 보기")
-        ui.onNodeWithText("원래 대화 보기").performScrollTo().performClick()
+        awaitText("원문 보기")
+        ui.onNodeWithText("원문 보기").performScrollTo().performClick()
         awaitDescription("전체 2문장 중 1번째 문장")
         ui.waitUntil(10_000) { storedLine() == 0 }
         ui.onNodeWithContentDescription("뒤로").performClick()
-        awaitText("원문 보기")
-        ui.onNodeWithText("원문 보기").assertExists()
+        awaitText("다시")
+        ui.onNodeWithText("좋음").assertExists()
     }
 
     @Test

@@ -45,7 +45,7 @@ class KanjiScreenTest {
         ui.setContent {
             StudyTheme("ja") {
                 KanjiQuestion(ReviewUiState.Card(word, 0, 1, emptyList(), answer.value), {}, {
-                    answer.value = ReviewAnswer(null, null, listOf("1분", "6분", "10분", "8일"))
+                    answer.value = ReviewAnswer(null, null, listOf("한 번 더", "한 번 더", "한 번 더", "8일"))
                 }, {}) { Text("荷物") }
             }
         }

@@ -35,6 +35,9 @@ internal class KanjiDictionary(private val assets: AssetManager) {
     }
 }
 
+// Keep the first gloss from each distinct source character. Details retain every gloss.
+internal fun String.compactGloss() = split(" · ").joinToString(" · ") { it.substringBefore(", ") }
+
 internal data class CharacterInfo(
     val glyph: String,
     val meaning: String,

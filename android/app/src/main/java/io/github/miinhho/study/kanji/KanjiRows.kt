@@ -76,7 +76,7 @@ internal fun KanjiChoices(
             ) {
                 Text(info.glyph, Modifier.padding(end = 14.dp), style = japaneseText(), fontSize = 26.sp)
                 Column(Modifier.weight(1f)) {
-                    if (info.meaning.isNotBlank()) Text(info.meaning, fontSize = 15.sp)
+                    if (info.meaning.isNotBlank()) Text(info.meaning.compactGloss(), fontSize = 15.sp)
                     if (info.shortReading.isNotBlank()) {
                         Text(info.shortReading, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

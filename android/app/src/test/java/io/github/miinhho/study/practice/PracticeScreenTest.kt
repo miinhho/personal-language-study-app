@@ -101,7 +101,8 @@ class PracticeScreenTest {
             state = state.copy(progress = mapOf(train.id to state.progress.getValue(train.id).copy(completedAt = 200)))
         }
         ui.onNodeWithText("이어하기").assertDoesNotExist()
-        ui.onNodeWithText("완료한 실습 보기").performClick()
+        ui.onNodeWithText("완료한 실습 보기").assertDoesNotExist()
+        ui.onNodeWithText("완료한 실습").performScrollTo().performClick()
         ui.runOnIdle { assertEquals(1, filter) }
     }
 

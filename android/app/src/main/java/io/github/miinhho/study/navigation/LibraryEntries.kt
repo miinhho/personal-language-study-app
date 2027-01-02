@@ -21,7 +21,6 @@ internal fun EntryProviderScope<NavKey>.libraryEntries(
     showWord: (String) -> Unit,
     pickFolder: (String) -> Unit,
     create: (String, String?) -> Unit,
-    toBooks: () -> Unit,
 ) {
     val data = model.queries
     val writes = model.writes
@@ -53,7 +52,7 @@ internal fun EntryProviderScope<NavKey>.libraryEntries(
             }
             ScreenState(vm.state) {
                 val visit = studyVisit(lang, "review_started", nav.active(route) && it is ReviewUiState.Card)
-                ReviewScreen(it, vm::reveal, { nav.leave(route) }, toBooks,
+                ReviewScreen(it, vm::reveal, { nav.leave(route) },
                     nav::openSource, { memory, rating -> writes.grade(memory, rating, visit) }, showWord)
             }
         }

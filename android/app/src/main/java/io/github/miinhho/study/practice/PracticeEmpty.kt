@@ -40,7 +40,7 @@ internal fun PracticeEmpty(counts: PracticeCounts, filter: Int, settings: (() ->
     PracticeMessage(label, settings != null, icon) {
         if (counts.pending > 0) {
             TextButton(onClick = { switch(0) }) { Text("할 실습 보기") }
-        } else if (counts.completed > 0) {
+        } else if (settings == null && counts.completed > 0) {
             TextButton(onClick = { switch(1) }) { Text("완료한 실습 보기") }
         }
     }
