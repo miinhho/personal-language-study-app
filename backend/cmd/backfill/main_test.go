@@ -81,6 +81,28 @@ func TestBackfillPreservesOriginalAndLearningHistory(t *testing.T) {
 	if queued != 2 {
 		t.Fatalf("new deliveries = %d", queued)
 	}
+	// A V1 receipt can outlive the backfill. It cannot confirm the V2
+	// delivery, and must remain until the new payload is acknowledged.
+	legacy, err := json.Marshal(ja)
+	check(err)
+	if ok, err := delivery.CanPrunePractice(ctx, db, ja.ID, string(legacy)); err != nil || ok {
+		t.Fatal("premature cleanup", err)
+	}
+	exec("UPDATE outbox SET acked_at=2")
+	if ok, err := delivery.HasAcknowledgedPractice(ctx, db, ja.ID, string(legacy)); err != nil || ok {
+		t.Fatal("accepted stale ACK", err)
+	}
+	if ok, err := delivery.CanPrunePractice(ctx, db, ja.ID, string(legacy)); err != nil || !ok {
+		t.Fatal("retained matching legacy receipt", err)
+	}
+	changed := ja
+	changed.Title += "!"
+	different, err := json.Marshal(changed)
+	check(err)
+	if ok, err := delivery.CanPrunePractice(ctx, db, ja.ID, string(different)); err != nil || ok {
+		t.Fatal("pruned unrelated receipt", err)
+	}
+
 	exec("DELETE FROM downlink_v2; DELETE FROM outbox")
 	backup, restored := filepath.Join(dir, "backup.db"), filepath.Join(dir, "restored.db")
 	check(database.Backup(ctx, path, backup))
