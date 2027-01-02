@@ -96,12 +96,12 @@ def refresh_sources(db, source, languages):
     db.execute("DETACH DATABASE fresh")
 
 
-def update_graph(db, lang, destination, state, manifest, reuse_only):
+def update_graph(db, lang, destination, state, manifest, reuse_only) -> bool:
     rows = sense_inputs(db, lang)
     key = lang + ".graph"
     manifest[key] = graph_key(manifest, rows)
     if manifest[key] == state.get(key):
-        return
+        return False
     if reuse_only:
         raise ValueError(f"{lang} requires a full neighbor search")
     blobs = resolve_vectors(destination, state, manifest, lang, rows)
@@ -128,6 +128,7 @@ def update_graph(db, lang, destination, state, manifest, reuse_only):
             ),
         )
         check_sample(db, local, vectors)
+    return True
 
 
 def build_staged(staged, destination, state, manifest, refresh, reuse_only):
@@ -143,8 +144,13 @@ def build_staged(staged, destination, state, manifest, refresh, reuse_only):
             with closing(sqlite3.connect(source)) as incoming:
                 import_languages(incoming, sorted(refresh), reuse_only)
             refresh_sources(db, source, refresh)
+        rebuilt = False
         for lang in LANGUAGES:
-            update_graph(db, lang, destination, state, manifest, reuse_only)
+            if update_graph(db, lang, destination, state, manifest, reuse_only):
+                rebuilt = True
+        if rebuilt:
+            # Replacing a language's edges leaves gaps inside occupied B-tree pages.
+            db.execute("VACUUM")
         validate(db, DEFAULT_K)
         with db:
             db.executemany(
