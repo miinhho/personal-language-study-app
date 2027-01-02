@@ -271,6 +271,34 @@ class ChatScreenTest {
     }
 
     @Test
+    @Config(qualifiers = "w360dp-h720dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun enablingLongTranslationsKeepsTheLoopingLineInView() {
+        val sample = practice.copy(
+            lines = listOf(
+                practice.lines.first().copy(translation = "막차가 곧 출발하니까 지금 바로 서둘러야 해요. ".repeat(35)),
+                practice.lines.last(),
+                practice.lines.first(),
+            ),
+        )
+        val playback = mutableStateOf(Playback(line = 1, playing = true, repeating = true))
+        val settings = mutableStateOf(Settings(translation = false, reduceMotion = true))
+        ui.setContent {
+            StudyTheme("ja") {
+                ChatContent(sample, settings.value, false, playback) { action ->
+                    if (action == ChatAction.ToggleTranslation) settings.value = settings.value.copy(translation = true)
+                }
+            }
+        }
+        ui.onNodeWithText("はい。").assertIsDisplayed()
+        ui.onNodeWithContentDescription("한국어 번역").assertIsOff().performClick()
+        ui.onNodeWithContentDescription("한국어 번역").assertIsOn()
+        ui.onNodeWithText("はい。").assertIsDisplayed()
+        ui.onNodeWithText("네.").assertIsDisplayed()
+        ui.onNodeWithContentDescription("문장 일시정지").assertIsDisplayed()
+    }
+
+    @Test
     fun bubbleSpeakerRequestsOnlyThatLineAndBottomPlayRequestsTheDialogue() {
         val actions = mutableListOf<ChatAction>()
         val playback = mutableStateOf(Playback())

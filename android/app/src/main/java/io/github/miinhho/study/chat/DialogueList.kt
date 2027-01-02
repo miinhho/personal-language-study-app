@@ -50,7 +50,11 @@ internal fun DialogueList(
     val revealed = rememberSaveable(practice.id, settings.mask) { mutableStateOf(emptyList<Int>()) }
     val focus = selected?.line ?: playback.line
     val previousLine = remember(practice.id) { mutableStateOf<Int?>(null) }
-    LaunchedEffect(playback.line, selected?.line, playback.playing) {
+    // A repeated line can move out of view without a playback event when earlier bubbles expand.
+    LaunchedEffect(
+        playback.line, selected?.line, playback.playing,
+        settings.translation, settings.mask, settings.furigana,
+    ) {
         val moved = previousLine.value != playback.line
         previousLine.value = playback.line
         // Closing a sheet or pausing for a native selection must not scroll back to the speaker.
