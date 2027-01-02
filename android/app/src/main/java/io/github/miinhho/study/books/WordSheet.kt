@@ -169,9 +169,9 @@ internal fun ExpressionDetail(
                     )
                 }
                 val use = source.usage
-                if (!use.sense.startsWith("manual:") && (use.surface != lemma || use.meaning != meaning)) {
+                use.contextLabel(meaning)?.let { label ->
                     Text(
-                        use.contextLabel, Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                        label, Modifier.fillMaxWidth().padding(bottom = 8.dp),
                         style = LocalTextStyle.current.copy(localeList = LocaleList(Locale(lang))),
                     )
                 }

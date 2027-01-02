@@ -35,13 +35,6 @@ internal class KanjiDictionary(private val assets: AssetManager) {
     }
 }
 
-internal val Word.savedGloss: String?
-    get() = original?.let { contextualGloss(lemma, it.usage, meaning) }
-        ?: meaning.takeIf { original == null && "," !in it && " · " !in it }
-
-internal fun otherGlosses(meanings: String, selected: String?): List<String> =
-    glossCandidates(meanings).filterNot { it == selected }
-
 internal data class CharacterInfo(
     val glyph: String,
     val meaning: String,
@@ -66,10 +59,9 @@ internal data class Encounter(val source: Source, val practice: Practice?) {
 }
 
 internal data class KanjiEntry(val word: Word, val info: CharacterInfo, val examples: List<Encounter>) {
-    val gloss = word.savedGloss
     val previewWords = examples.sortedByDescending { it.source == word.original }.distinctBy { it.usage.surface }
 
-    fun matches(query: String) = query in info.glyph || query in word.meaning || query in gloss.orEmpty() ||
+    fun matches(query: String) = query in info.glyph || query in info.meaning ||
         (info.on + info.kun).any { query in it } ||
         examples.any { query in it.usage.surface || query in it.usage.lemma || query in it.usage.meaning || query in it.reading }
 }
@@ -82,12 +74,15 @@ internal fun relatedWords(
     practices: List<Practice>,
 ): Map<String, List<Encounter>> {
     val byId = practices.associateBy { it.id }
+    val originals = saved.associate { it.lemma to it.original }
     val grouped = saved.associate { it.lemma to linkedMapOf<Occurrence, Encounter>() }
     for (source in recent + saved.flatMap { it.sources }) {
         for (glyph in source.usage.kanjiGlyphs()) {
             val matches = grouped[glyph] ?: continue
             val position = Occurrence(source.practiceId, source.line, source.usage.start, source.usage.end)
-            matches.getOrPut(position) { Encounter(source, byId[source.practiceId]) }
+            if (position !in matches || source == originals[glyph]) {
+                matches[position] = Encounter(source, byId[source.practiceId])
+            }
         }
     }
     return grouped.mapValues { (_, origins) -> origins.values.toList() }

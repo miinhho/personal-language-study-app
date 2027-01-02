@@ -8,19 +8,16 @@ import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
 import io.github.miinhho.study.model.rubyFor
 
-internal val Usage.lemmaMeaning: String?
-    get() = if (sense.startsWith("manual:")) null
-    else baseMeaning?.takeIf { it.isNotBlank() } ?: meaning.takeIf { lemma == surface && it.isNotBlank() }
-
 internal val Word.lemmaMeaning: String?
-    get() {
-        if (sense.startsWith("manual:")) return null
-        val explicit = sources.firstNotNullOfOrNull { it.usage.baseMeaning?.takeIf(String::isNotBlank) }
-        return explicit ?: original?.usage?.lemmaMeaning ?: meaning.takeIf { original == null }
-    }
+    get() = sources.firstNotNullOfOrNull { it.usage.baseMeaning }
 
-internal val Usage.contextLabel: String
-    get() = if (meaning.isBlank()) surface else "$surface · $meaning"
+// Even when the spelling matches the headword, a translation can be specific to the sentence.
+internal fun Usage.contextLabel(base: String?): String? = when {
+    sense.startsWith("manual:") || (surface == lemma && meaning == base) -> null
+    meaning.isBlank() -> surface
+    surface == lemma -> "문맥 뜻 · $meaning"
+    else -> "$surface · $meaning"
+}
 
 // Identical kanji can change reading between forms, e.g. 来て and 来る.
 internal fun Line.lemmaRuby(use: Usage): List<Ruby> =
