@@ -50,7 +50,8 @@ internal fun EntryProviderScope<NavKey>.practiceEntries(
                         { line, offset, finished -> writes.position(id, line, offset, finished) },
                         { kind, line, source -> writes.log(id, kind, line, source) },
                         { writes.collect(it, visit) }, showWord, pickFolder,
-                        { updated -> model.change(lang) { copy(speed = updated.speed) } }, { nav.go(Preferences()) }, vm::observeWord,
+                        { model.change(lang, it) }, { nav.go(Preferences()) }, vm::observeWord,
+                        arrange = { nav.go(Arrange(it)) },
                     )
                 }
             }

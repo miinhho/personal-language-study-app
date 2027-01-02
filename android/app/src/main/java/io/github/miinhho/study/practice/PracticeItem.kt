@@ -13,7 +13,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material3.HorizontalDivider
@@ -102,17 +101,9 @@ internal fun Spotlight(
     ) {
         Column(Modifier.padding(start = 18.dp, end = 6.dp, bottom = 18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    Icons.Outlined.AutoAwesome,
-                    null, Modifier.size(16.dp), palette.primary,
-                )
                 Text(
-                    when {
-                        !practice.unread -> "이어서 학습하기"
-                        suggestion.related -> "관심 있는 주제의 대화"
-                        else -> "가장 최근에 만든 새 실습"
-                    },
-                    Modifier.weight(1f).padding(start = 6.dp), color = palette.primary,
+                    if (practice.unread) "새 실습" else "이어하기",
+                    Modifier.weight(1f), color = palette.primary,
                     fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
                 )
                 BookmarkAction(practice.saved, bookmark)

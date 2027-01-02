@@ -271,7 +271,7 @@ class NavigationTest {
                 awaitText("이 기기의 새 실습 11편")
                 assertTrue(reads.toString(), reads.none { it.contains("FROM progress p JOIN") })
                 ui.onNodeWithContentDescription("뒤로").performClick()
-                awaitText("이어서 · 일상")
+                awaitText("이어하기")
                 ui.onNodeWithText("외출 11").assertIsDisplayed()
                 ui.onAllNodes(hasScrollToIndexAction())[0].performScrollToNode(hasContentDescription("할 실습 12"))
                 ui.onNodeWithContentDescription("할 실습 12").assertIsDisplayed()

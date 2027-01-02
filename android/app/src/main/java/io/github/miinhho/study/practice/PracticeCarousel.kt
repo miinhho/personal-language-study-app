@@ -150,7 +150,7 @@ internal fun Cover(practice: PracticeCard, open: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Spacer(Modifier.size(6.dp).background(ink, CircleShape))
                     Text(
-                        if (practice.resume) "이어서 · ${practice.category}" else practice.category,
+                        practice.category,
                         Modifier.padding(start = 6.dp), fontSize = 11.sp, lineHeight = 15.sp,
                         fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
@@ -168,7 +168,17 @@ internal fun Cover(practice: PracticeCard, open: () -> Unit) {
                 )
                 Spacer(Modifier.weight(1f))
                 Spacer(Modifier.height(15.dp))
-                StartArrow(ink, background)
+                Row(
+                    Modifier.background(ink, CircleShape).padding(horizontal = 13.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Text(
+                        if (practice.resume) "이어하기" else "시작하기",
+                        color = background, fontSize = 13.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold,
+                    )
+                    Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(17.dp), background)
+                }
             }
         }
     }

@@ -31,6 +31,7 @@ internal data class PracticeUiState(
     val highlights: List<PracticeCard>,
     val categoryRows: List<List<Pair<String, Int>>>,
     val counts: PracticeCounts,
+    val recent: PracticeListItem?,
 )
 
 internal class PracticeViewModel(lang: String, data: StudyQueries, clock: Flow<Long>) : ViewModel() {
@@ -57,7 +58,7 @@ internal class HomeRecommendations(private val lang: String) {
             // Position changes alone don't affect recommendations. Reopening sets the resume priority.
             if (records != null && records.size == progress.size && records.all { (id, old) ->
                     val current = progress[id]
-                    current != null && (old.completedAt == null) == (current.completedAt == null) &&
+                    current != null && old.completedAt == current.completedAt &&
                         old.firstAt == current.firstAt && old.lastAt == current.lastAt &&
                         (old.savedAt == null) == (current.savedAt == null)
                 }) {

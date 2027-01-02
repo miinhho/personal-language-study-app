@@ -17,7 +17,7 @@ internal data class BrowseSelection(
     val order: PracticeOrder = PracticeOrder.DEFAULT,
 )
 
-internal data class SpotlightExample(val text: String, val keyword: String?, val related: Boolean)
+internal data class SpotlightExample(val text: String, val keyword: String?)
 
 internal data class BrowseEntry(val practice: PracticeListItem, val section: String?)
 

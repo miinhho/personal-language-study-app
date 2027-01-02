@@ -75,6 +75,8 @@ class ChatScreenTest {
     private val folders = mutableListOf<String>()
     private val opened = mutableListOf<String>()
     private val completionRequests = mutableListOf<Boolean>()
+    private val arrangements = mutableListOf<String>()
+    private val preferences = mutableStateOf(Settings(mask = true, reduceMotion = true))
     private val progress = mutableStateOf<Progress?>(null)
 
     private fun show(
@@ -88,7 +90,7 @@ class ChatScreenTest {
         },
     ) {
         ui.setContent {
-            val state = ChatUiState(sample, progress.value, Settings(mask = true, reduceMotion = true))
+            val state = ChatUiState(sample, progress.value, preferences.value)
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale ?: density.fontScale)) {
                 StudyTheme("ja") {
@@ -98,13 +100,52 @@ class ChatScreenTest {
                         collect = save,
                         word = { opened.add(it) },
                         picker = { folders.add(it) },
-                        settings = {},
+                        settings = { transform -> preferences.value = transform(preferences.value) },
                         openSettings = {},
                         observeWord = observeWord,
+                        arrange = { arrangements.add(it) },
                     )
                 }
             }
         }
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h740dp-mdpi")
+    fun turningOffTranslationsKeepsTheSpeakingPromptUntilRevealed() {
+        show()
+        val mask = ui.onNodeWithContentDescription("내 대사 가리기")
+        val translation = ui.onNodeWithContentDescription("한국어 번역")
+        translation.assertIsOn().performClick()
+        translation.assertIsOff()
+        mask.assertIsOn()
+        ui.onNodeWithText("서둘러!").assertDoesNotExist()
+        ui.onNodeWithText("네.").assertIsDisplayed()
+        ui.onNodeWithText("はい。").assertDoesNotExist()
+        ui.onNodeWithText("대사 보기").performClick()
+        ui.onNodeWithText("はい。").assertIsDisplayed()
+        ui.onNodeWithText("네.").assertDoesNotExist()
+        mask.performClick()
+        mask.assertIsOff().performClick()
+        ui.onNodeWithText("はい。").assertDoesNotExist()
+        ui.onNodeWithText("네.").assertIsDisplayed()
+        translation.assertIsOff().performClick()
+        ui.onNodeWithText("서둘러!").assertIsDisplayed()
+    }
+
+    @Test
+    fun arrangementUsesThisDialogueAndDisappearsOnUndo() {
+        val sample = practice.copy(lang = "en", lines = listOf(Line(false, "Hurry up!", "서둘러!", emptyList())))
+        progress.value = Progress(sample.id, completedAt = 20)
+        show(sample = sample)
+        ui.onNode(hasScrollToIndexAction()).performScrollToKey("completion")
+        ui.onNodeWithText("문장 배열").performScrollTo().performClick()
+        ui.runOnIdle {
+            assertEquals(listOf(sample.id), arrangements)
+            progress.value = Progress(sample.id)
+        }
+        ui.onNodeWithText("문장 배열").assertDoesNotExist()
+        ui.onNodeWithText("실습 완료").assertExists()
     }
 
     @Test

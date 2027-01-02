@@ -1,5 +1,6 @@
 package io.github.miinhho.study.practice
 
+import io.github.miinhho.study.arrange.canArrange
 import io.github.miinhho.study.model.Event
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
@@ -13,10 +14,7 @@ import java.util.Locale
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
-internal data class Suggestion(
-    val related: Boolean,
-    val example: Line,
-) {
+internal data class Suggestion(val example: Line) {
     val exampleKeyword get() = (example.uses.firstOrNull() ?: example.chunks.firstOrNull())?.lemma
 }
 
@@ -41,14 +39,20 @@ internal data class PracticeListItem(
     val unread: Boolean,
     val saved: Boolean,
     val completed: Boolean,
+    val canArrange: Boolean = false,
 )
 
-internal fun Practice.listItem(progress: Progress?, excerpt: String = lines.first().text) =
+internal fun Practice.listItem(
+    progress: Progress?,
+    excerpt: String = lines.first().text,
+    checkArrangement: Boolean = false,
+) =
     PracticeListItem(
         id, title, lang, excerpt,
         unread = progress?.firstAt == null && progress?.completedAt == null,
         saved = progress?.savedAt != null,
         completed = progress?.completedAt != null,
+        canArrange = checkArrangement && canArrange(progress),
     )
 
 internal class BrowsePage(
@@ -68,6 +72,7 @@ internal class PracticeCatalog(
     val all = if (category == null) ready else ready.filter { it.category == category }
     private val byCompletion = all.partition { progress[it.id]?.completedAt != null }
     private val completed = byCompletion.first
+    private val completionOrder = compareByDescending<Practice> { progress[it.id]?.completedAt }.then(latest)
     val pending = byCompletion.second
     private val byStart by lazy { pending.partition { progress[it.id]?.firstAt != null } }
     private val ongoing by lazy {
@@ -85,13 +90,16 @@ internal class PracticeCatalog(
         highlights.map { PracticeCard(it.id, it.title, it.category, it.coverScene(), resume = progress[it.id]?.firstAt != null) },
         categoryRows,
         counts,
+        completed.minWithOrNull(completionOrder)
+            ?.let { it.listItem(progress[it.id], checkArrangement = true) }
+            ?.takeIf { it.canArrange },
     )
 
     fun display(selection: BrowseSelection, events: List<Event>): BrowseUiState {
         val subset = if (selection.category == null) this
             else PracticeCatalog(ready, progress, date, zone, selection.category)
         val page = subset.browse(selection.tab, selection.order, events)
-        val spotlight = page.spotlight?.let { SpotlightExample(it.example.text, it.exampleKeyword, it.related) }
+        val spotlight = page.spotlight?.let { SpotlightExample(it.example.text, it.exampleKeyword) }
         var previousDay: String? = null
         val entries = page.entries.mapIndexed { index, practice ->
             val day = page.history?.lastDay(practice)
@@ -103,7 +111,7 @@ internal class PracticeCatalog(
                 else -> day
             }
             previousDay = day
-            BrowseEntry(practice.listItem(progress[practice.id]), section)
+            BrowseEntry(practice.listItem(progress[practice.id], checkArrangement = selection.tab == 1), section)
         }
         return BrowseUiState(selection, subset.counts, entries, spotlight)
     }
@@ -138,7 +146,7 @@ internal class PracticeCatalog(
         val example = practice.lines.firstOrNull { it.mine && it.hasExpressions() }
             ?: practice.lines.firstOrNull { it.hasExpressions() }
             ?: practice.lines.first()
-        return Suggestion(practice.id in relatedIds, example)
+        return Suggestion(example)
     }
 
     private val byDay by lazy {
@@ -186,7 +194,7 @@ internal class PracticeCatalog(
         }
         val comparator = when (order) {
             PracticeOrder.DEFAULT -> when (filter) {
-                1 -> compareByDescending<Practice> { progress[it.id]?.completedAt }
+                1 -> return pool.sortedWith(completionOrder)
                 2 -> compareByDescending<Practice> { progress[it.id]?.savedAt }
                 else -> return withResume(today + earlier).toList()
             }

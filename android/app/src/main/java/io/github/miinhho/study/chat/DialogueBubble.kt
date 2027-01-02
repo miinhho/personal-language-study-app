@@ -25,10 +25,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -50,7 +46,8 @@ internal fun DialogueBubble(
     practice: Practice,
     index: Int,
     line: Line,
-    mask: Boolean,
+    hidden: Boolean,
+    reveal: () -> Unit,
     furigana: Boolean,
     translation: Boolean,
     active: Boolean,
@@ -62,8 +59,6 @@ internal fun DialogueBubble(
     val mine = line.mine
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(if (mine) 19.dp else 5.dp, if (mine) 5.dp else 19.dp, 19.dp, 19.dp)
-    var revealed by rememberSaveable(mask) { mutableStateOf(false) }
-    val hidden = mine && mask && !revealed
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
@@ -87,7 +82,8 @@ internal fun DialogueBubble(
                     .padding(horizontal = 15.dp, vertical = 13.dp),
             ) {
                 if (hidden) {
-                    TextButton({ revealed = true }) { Text("•••　대사 보기") }
+                    Text(line.translation, color = colors.onPrimaryContainer, fontSize = 15.sp, lineHeight = 23.sp)
+                    TextButton(reveal, Modifier.align(Alignment.End)) { Text("대사 보기") }
                 } else {
                     OriginalText(practice, index, selected, furigana) { action(ChatAction.Select(it)) }
                     if (translation) {
