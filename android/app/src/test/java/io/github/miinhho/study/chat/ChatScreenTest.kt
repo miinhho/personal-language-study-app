@@ -31,6 +31,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Ruby
 import io.github.miinhho.study.model.Progress
 import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.Source
@@ -66,7 +67,7 @@ class ChatScreenTest {
     private val practice = Practice(
         "train", "ja", "막차", "이동", "역 앞", 1,
         listOf(
-            Line(false, "急いで！", "서둘러!", listOf(hurry), "いそいで！"),
+            Line(false, "急いで！", "서둘러!", listOf(hurry), "いそいで！", ruby = listOf(Ruby(0, 1, "いそ"))),
             Line(true, "はい。", "네.", emptyList()),
         ),
     )
@@ -456,7 +457,7 @@ class ChatScreenTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun tapOnRightHalfOfFirstKanjiKeepsOriginalWordRange() {
         val bag = Usage(0, 2, "荷物", "荷物", "bag", "짐")
-        val line = Line(false, "荷物です。", "짐입니다.", listOf(bag), "にもつです。")
+        val line = Line(false, "荷物です。", "짐입니다.", listOf(bag), "にもつです。", ruby = listOf(Ruby(0, 2, "にもつ")))
         show(sample = practice.copy(lines = listOf(line, practice.lines.last())))
         val original = ui.onNodeWithText("です。", substring = true)
         val layouts = mutableListOf<TextLayoutResult>()
