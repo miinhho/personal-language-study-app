@@ -50,12 +50,10 @@ internal fun KanjiRows(source: Source) {
         }.flowOn(Dispatchers.IO)
     }
     ScreenState(rows, loading = {}) { items ->
-        KanjiChoices(items, env.detail, source = source) { info ->
+        KanjiChoices(items, env.detail) { info ->
             val writes = env.model.writes
             writes.submit {
-                writes.collectKanji(source, info.glyph, info.meaning.ifBlank {
-                    info.shortReading.ifBlank { "훈음 미등록" }
-                })
+                writes.collectKanji(source, info.glyph, info.meaning.ifBlank { "훈음 미등록" })
             }
         }
     }
@@ -65,7 +63,6 @@ internal fun KanjiRows(source: Source) {
 internal fun KanjiChoices(
     items: List<Pair<CharacterInfo, Boolean>>,
     detail: (String) -> Unit,
-    source: Source,
     save: (CharacterInfo) -> Unit,
 ) {
     Column {
@@ -77,8 +74,6 @@ internal fun KanjiChoices(
             ) {
                 Text(info.glyph, Modifier.padding(end = 14.dp), style = japaneseText(), fontSize = 26.sp)
                 Column(Modifier.weight(1f)) {
-                    val gloss = contextualGloss(info.glyph, source.usage, info.meaning)
-                    if (!gloss.isNullOrBlank()) Text(gloss, fontSize = 15.sp)
                     if (info.shortReading.isNotBlank()) {
                         Text(info.shortReading, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

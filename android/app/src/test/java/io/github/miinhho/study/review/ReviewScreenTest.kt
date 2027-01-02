@@ -55,6 +55,11 @@ class ReviewScreenTest {
     @get:Rule
     val ui = createComposeRule()
 
+    private fun englishWord(id: String, lemma: String, meaning: String, at: Long = 1L): Word {
+        val use = Usage(0, lemma.length, lemma, lemma, id, meaning, baseMeaning = meaning)
+        return Word(id, "en", lemma, id, meaning, at, "1970-01-01", listOf(Source("p", 0, use)))
+    }
+
     private class Library(
         val lang: String,
         val now: Long,
@@ -105,7 +110,7 @@ class ReviewScreenTest {
 
     @Test
     fun onlyAnswerButtonRevealsMeaning() {
-        val word = Word("w", "en", "wait", "pause", "기다리다", 1L, "1970-01-01", emptyList())
+        val word = englishWord("w", "wait", "기다리다")
         val library = Library("en", 100L, listOf(word))
         ui.setContent { StudyTheme("en") { library.Screen() } }
 
@@ -153,8 +158,8 @@ class ReviewScreenTest {
     @Test
     fun newCollectionDoesNotDisplaceAnOverdueReviewAndFolderChangesDoNotCountAsGrades() {
         val memory = ReviewScheduler.grade(Memory("old"), 1, 1L)
-        val overdue = Word("old", "en", "wait", "pause", "기다리다", 1L, "1970-01-01", emptyList(), memory)
-        val fresh = Word("new", "en", "leave", "go", "떠나다", memory.due + 1, "1970-01-01", emptyList(), Memory("new"))
+        val overdue = englishWord("old", "wait", "기다리다").copy(memory = memory)
+        val fresh = englishWord("new", "leave", "떠나다", memory.due + 1).copy(memory = Memory("new"))
         val folder = Folder("f", "Travel", setOf("new", "old"))
         val library = Library("en", fresh.collectedAt, listOf(fresh, overdue), listOf(folder))
         var scope by mutableStateOf<String?>(null)
@@ -177,8 +182,8 @@ class ReviewScreenTest {
 
     @Test
     fun failingEveryCardRotatesThroughHiddenPromptsWithoutCompleting() {
-        val first = Word("a", "en", "wait", "pause", "기다리다", 1L, "1970-01-01", emptyList())
-        val second = first.copy(id = "b", lemma = "leave", meaning = "떠나다", collectedAt = 2L)
+        val first = englishWord("a", "wait", "기다리다")
+        val second = englishWord("b", "leave", "떠나다", 2L)
         val library = Library("en", 100L, listOf(first, second))
         ui.setContent {
             StudyTheme("en") {
@@ -209,8 +214,8 @@ class ReviewScreenTest {
 
     @Test
     fun returningToAnAnswerKeepsProgressAndReleasesReadsWhileAway() {
-        val first = Word("a", "en", "wait", "pause", "기다리다", 1L, "1970-01-01", emptyList())
-        val second = first.copy(id = "b", lemma = "leave", meaning = "떠나다", collectedAt = 2L)
+        val first = englishWord("a", "wait", "기다리다")
+        val second = englishWord("b", "leave", "떠나다", 2L)
         val library = Library("en", 100L, listOf(first, second))
         val saved = SavedStateHandle()
         var visible by mutableStateOf(true)
@@ -294,7 +299,7 @@ class ReviewScreenTest {
         ui.onNodeWithContentDescription("きょう").assertDoesNotExist()
         ui.onNodeWithText("읽는 법").performClick()
         ui.onNodeWithContentDescription("きょう").assertExists()
-        ui.onNodeWithText(first.meaning).assertDoesNotExist()
+        ui.onNodeWithText(first.meaning, substring = true).assertDoesNotExist()
         ui.onNodeWithText(line.text).assertDoesNotExist()
         ui.onNodeWithText("좋음").assertDoesNotExist()
         ui.runOnIdle {
@@ -308,10 +313,10 @@ class ReviewScreenTest {
         ui.onNodeWithText(first.surface).performTouchInput { click() }
         ui.onNodeWithText("한자 뜻").assertDoesNotExist()
         ui.onNodeWithText("표현 상세").assertDoesNotExist()
-        ui.onNodeWithText(first.meaning).assertDoesNotExist()
+        ui.onNodeWithText(first.meaning, substring = true).assertDoesNotExist()
         ui.onNodeWithText("정답 보기").performClick()
         ui.onNodeWithContentDescription(line.reading).assertExists()
-        ui.onNodeWithText(first.meaning).assertExists()
+        ui.onNodeWithText("문맥 뜻 · 오늘").assertExists()
         ui.onNodeWithText("좋음").performClick()
         ui.runOnIdle {
             assertEquals(listOf(practice.id), library.lookups)
@@ -322,7 +327,7 @@ class ReviewScreenTest {
         ui.onNodeWithContentDescription("あした").assertDoesNotExist()
         ui.onNodeWithText("정답 보기").performClick()
         ui.onNodeWithContentDescription("あした").assertExists()
-        ui.onNodeWithText(second.meaning).assertExists()
+        ui.onNodeWithText("문맥 뜻 · 내일").assertExists()
     }
 
     @Test
@@ -352,8 +357,8 @@ class ReviewScreenTest {
         ui.onNodeWithText(word.meaning).assertDoesNotExist()
         ui.onNodeWithText("좋음").assertDoesNotExist()
         ui.onNodeWithText("정답 보기").performClick()
-        ui.onNodeWithText(word.meaning).assertExists()
-        ui.onNodeWithText(usage.surface).assertExists()
+        ui.onNodeWithText("急いで · 서두르다").assertExists()
+        ui.onNodeWithText(word.meaning).assertDoesNotExist()
         ui.onNodeWithText(line.text).assertExists()
         ui.onNodeWithText(line.translation).assertExists()
         ui.onNodeWithText("원문 보기").performScrollTo().assertIsDisplayed().performClick()

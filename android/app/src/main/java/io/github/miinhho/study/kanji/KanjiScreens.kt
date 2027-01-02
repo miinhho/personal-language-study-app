@@ -17,6 +17,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -30,6 +31,7 @@ import androidx.compose.ui.unit.sp
 import io.github.miinhho.study.ScreenState
 import io.github.miinhho.study.StudyViewModel
 import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.review.ReviewButton
 import io.github.miinhho.study.studyClock
 import io.github.miinhho.study.ui.TopBar
@@ -123,10 +125,16 @@ private fun LazyListScope.characters(cards: List<KanjiEntry>, detail: (String) -
                 Text(entry.word.lemma, style = japaneseText(), fontSize = 29.sp, color = colors.onPrimaryContainer)
             }
             Column(Modifier.weight(1f)) {
-                Text(entry.gloss ?: entry.word.original?.usage?.meaning.orEmpty(), fontWeight = FontWeight.Bold,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(entry.previewWords.joinToString("　", limit = 4) { it.usage.surface },
-                    style = japaneseText(), fontSize = 14.sp, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                entry.word.original?.usage?.let { usage ->
+                    Text(usage.heading(entry.word.lemma), fontWeight = FontWeight.Bold,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                val others = entry.previewWords.drop(1)
+                if (others.isNotEmpty()) {
+                    Text(others.joinToString("　", limit = 3) { it.usage.surface },
+                        style = japaneseText(), fontSize = 14.sp, color = colors.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
             Chevron()
         }
@@ -154,7 +162,6 @@ internal fun KanjiDetail(
                 item {
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(glyph, style = japaneseText(), fontSize = 56.sp)
-                        entry.gloss?.let { Text(it, fontWeight = FontWeight.Bold, fontSize = 21.sp) }
                         val readings = listOf("훈독" to entry.info.kun, "음독" to entry.info.on)
                         for ((label, values) in readings) {
                             if (values.isNotEmpty()) Text("$label　${values.joinToString(" · ")}",
@@ -162,19 +169,14 @@ internal fun KanjiDetail(
                                 fontSize = 14.sp)
                         }
                     }
-                    val others = otherGlosses(entry.info.meaning, entry.gloss)
-                    if (others.isNotEmpty()) {
+                    if (entry.info.meaning.isNotBlank()) {
                         var expanded by rememberSaveable(glyph) { mutableStateOf(false) }
                         TextButton({ expanded = !expanded }, Modifier.fillMaxWidth()) {
-                            Text(if (entry.gloss == null) "한자 훈음" else "다른 훈음")
+                            Text("사전 훈음")
                             Icon(if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
                                 if (expanded) "접기" else "펼치기")
                         }
-                        if (expanded) {
-                            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                                others.forEach { Text(it, Modifier.padding(vertical = 4.dp)) }
-                            }
-                        }
+                        if (expanded) Text(entry.info.meaning, Modifier.padding(vertical = 4.dp))
                     }
                     Text("만난 단어", Modifier.padding(top = 22.dp), fontWeight = FontWeight.Bold)
                 }
@@ -209,23 +211,24 @@ internal fun KanjiDetail(
 }
 
 @Composable
+private fun Usage.heading(glyph: String?, primary: Color = MaterialTheme.colorScheme.primary) = buildAnnotatedString {
+    val word = if (glyph != null && glyph !in surface && glyph in lemma) "$surface（$lemma）" else surface
+    append(word)
+    addStyle(SpanStyle(localeList = LocaleList("ja")), 0, word.length)
+    if (glyph != null) {
+        val offset = word.indexOf(glyph)
+        if (offset >= 0) addStyle(SpanStyle(color = primary), offset, offset + glyph.length)
+    }
+    append("　")
+    if (sense.startsWith("manual:")) append("문장 뜻 · ")
+    append(meaning)
+}
+
+@Composable
 internal fun WordHeading(example: Encounter, glyph: String? = null) {
-    val primary = MaterialTheme.colorScheme.primary
     Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(buildAnnotatedString {
-                val usage = example.usage
-                val word = if (glyph != null && glyph !in usage.surface && glyph in usage.lemma) {
-                    "${usage.surface}（${usage.lemma}）"
-                } else usage.surface
-                append(word)
-                addStyle(SpanStyle(localeList = LocaleList("ja")), 0, word.length)
-                if (glyph != null) {
-                    val offset = word.indexOf(glyph)
-                    if (offset >= 0) addStyle(SpanStyle(color = primary), offset, offset + glyph.length)
-                }
-                append("　${example.usage.meaning}")
-            }, fontWeight = FontWeight.SemiBold)
+            Text(example.usage.heading(glyph), fontWeight = FontWeight.SemiBold)
             if (example.reading.isNotEmpty()) Text(example.reading,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
         }
