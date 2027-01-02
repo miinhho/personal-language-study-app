@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,15 +39,22 @@ internal fun DialogueList(
     playback: PlayingLine,
     selected: Source?,
     completed: Boolean,
+    canArrange: Boolean,
     completionPending: Boolean,
     modifier: Modifier,
     action: (ChatAction) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val list = rememberLazyListState()
+    // A fresh masking round must also hide lines currently outside the viewport.
+    val revealed = rememberSaveable(practice.id, settings.mask) { mutableStateOf(emptyList<Int>()) }
     val focus = selected?.line ?: playback.line
     val previousLine = remember(practice.id) { mutableStateOf<Int?>(null) }
-    LaunchedEffect(playback.line, selected?.line, playback.playing) {
+    // A repeated line can move out of view without a playback event when earlier bubbles expand.
+    LaunchedEffect(
+        playback.line, selected?.line, playback.playing,
+        settings.translation, settings.mask, settings.furigana,
+    ) {
         val moved = previousLine.value != playback.line
         previousLine.value = playback.line
         // Closing a sheet or pausing for a native selection must not scroll back to the speaker.
@@ -89,7 +97,8 @@ internal fun DialogueList(
             val active = playback.line == index
             DialogueBubble(
                 practice, index, line,
-                mask = settings.mask,
+                hidden = line.mine && settings.mask && index !in revealed.value,
+                reveal = { revealed.value += index },
                 furigana = settings.furigana,
                 translation = settings.translation,
                 active = active,
@@ -100,6 +109,13 @@ internal fun DialogueList(
             )
         }
         item(key = "completion", contentType = "completion") {
+            if (canArrange) {
+                Button(
+                    onClick = { action(ChatAction.Arrange) },
+                    enabled = !completionPending,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("문장 배열") }
+            }
             PracticeCompletion(completed, enabled = !completionPending) { action(ChatAction.SetCompleted(it)) }
         }
     }

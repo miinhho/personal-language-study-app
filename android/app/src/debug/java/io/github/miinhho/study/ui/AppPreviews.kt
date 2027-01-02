@@ -18,6 +18,8 @@ import io.github.miinhho.study.practice.PracticeSearchIndex
 import io.github.miinhho.study.practice.PracticeSearchUiState
 import io.github.miinhho.study.search.SearchScreen
 import io.github.miinhho.study.settings.AnalyticsOption
+import io.github.miinhho.study.settings.AppInfo
+import io.github.miinhho.study.settings.FeedbackOptions
 import io.github.miinhho.study.settings.GenerationPlan
 import io.github.miinhho.study.settings.LanguageOptions
 import io.github.miinhho.study.settings.PlaybackOptions
@@ -105,8 +107,13 @@ fun SignInPreview() {
 @Preview(widthDp = 320, heightDp = 640, fontScale = 1.3f)
 @Composable
 fun FeedbackSettingsPreview() {
-    CompositionLocalProvider(LocalFeedback provides {}) {
-        JapaneseSettings()
+    StudyTheme("ja") {
+        CompositionLocalProvider(LocalFeedback provides FeedbackActions(true, {}, {})) {
+            Column(Modifier.padding(horizontal = 21.dp)) {
+                FeedbackOptions()
+                AppInfo()
+            }
+        }
     }
 }
 
@@ -114,7 +121,7 @@ fun FeedbackSettingsPreview() {
 @Composable
 fun FeedbackDialogPreview() {
     StudyTheme("ja", dark = true) {
-        FeedbackDialog({}, {})
+        FeedbackForm({}, {})
     }
 }
 

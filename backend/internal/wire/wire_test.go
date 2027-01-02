@@ -353,3 +353,21 @@ func TestGenerationSettings(t *testing.T) {
 		t.Fatal("accepted unrelated progress on generation event")
 	}
 }
+
+func TestSourceBaseMeaningRejectsExplicitEmptyString(t *testing.T) {
+	var e Event
+	fixture(t, "collect-ja", &e)
+	data, err := jsonv2.Marshal(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		value string
+		valid bool
+	}{{"null", true}, {`"씻다"`, true}, {`""`, false}, {`" "`, false}} {
+		input := strings.Replace(string(data), `"usage":{`, `"usage":{"baseMeaning":`+tc.value+",", 1)
+		if _, err := DecodeEvent([]byte(input)); (err == nil) != tc.valid {
+			t.Errorf("%s: %v", tc.value, err)
+		}
+	}
+}

@@ -27,8 +27,9 @@ import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.miinhho.study.data.WordLabel
+import io.github.miinhho.study.ui.contextLabel
+import io.github.miinhho.study.ui.lemmaMeaning
 import io.github.miinhho.study.data.FolderSummary
-import io.github.miinhho.study.ui.BaseForm
 
 @Composable
 internal fun ReviewClock(due: Int, start: () -> Unit) {
@@ -108,19 +109,22 @@ internal fun WordRow(word: WordLabel, checked: Boolean? = null, click: () -> Uni
     BookRow(checked, click) {
         Column(Modifier.weight(1f)) {
             Text(
-                usage?.surface ?: word.lemma, fontSize = if (checked == null) 18.sp else 15.sp,
+                word.lemma, fontSize = if (checked == null) 18.sp else 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 style = LocalTextStyle.current.copy(localeList = LocaleList(Locale(word.lang))),
             )
-            val meaning = usage?.meaning ?: word.meaning
-            if (meaning.isNotBlank()) {
+            val base = word.baseMeaning ?: usage?.lemmaMeaning
+                ?: word.meaning.takeIf { usage == null && !word.sense.startsWith("manual:") }
+            val context = usage?.takeIf {
+                !word.sense.startsWith("manual:") && (it.surface != word.lemma || it.meaning != base)
+            }?.contextLabel
+            for (meaning in listOfNotNull(base, context)) {
                 Text(
-                    if (word.sense.startsWith("manual:")) "문장 뜻 · $meaning" else meaning,
-                    Modifier.padding(top = 4.dp), fontSize = 14.sp,
+                    meaning, Modifier.padding(top = 4.dp), fontSize = 14.sp,
                     lineHeight = 21.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = LocalTextStyle.current.copy(localeList = LocaleList(Locale(word.lang))),
                 )
             }
-            BaseForm(word.lang, usage)
         }
     }
 }

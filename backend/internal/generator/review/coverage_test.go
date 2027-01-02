@@ -32,3 +32,23 @@ func TestMissingWordsInsideLargerCards(t *testing.T) {
 		t.Fatal(hints, err)
 	}
 }
+
+func TestInflectionHintsKeepTheWholeQuoteAndWithholdAmbiguousLemma(t *testing.T) {
+	db := lessontest.Lexicon(t)
+	_, err := db.Exec(`INSERT INTO senses VALUES
+ ('enter','ja','入る','enter','はいる'),('put','ja','入れる','put in','いれる'),('wash','ja','洗う','wash','あらう');
+ INSERT INTO forms VALUES ('入れない','','enter',-1),('入れない','','put',0),('洗った','','wash',0);`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := []wire.Line{{Text: "お部屋に入れないんですか？"}, {Text: "洗った。"}}
+	hints, err := missingWords(t.Context(), db, "ja", lines)
+	if err != nil || !slices.Contains(hints, WordHint{1, 4, "入れない", ""}) || !slices.Contains(hints, WordHint{2, 0, "洗った", "洗う"}) {
+		t.Fatal(hints, err)
+	}
+	lines[0].Uses = []wire.Usage{{Start: 4, End: 8}}
+	hints, err = missingWords(t.Context(), db, "ja", lines[:1])
+	if err != nil || slices.ContainsFunc(hints, func(h WordHint) bool { return h.Start == 4 }) {
+		t.Fatal(hints, err)
+	}
+}

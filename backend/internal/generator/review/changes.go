@@ -29,12 +29,13 @@ type lineChange struct {
 }
 
 type cardChange struct {
-	Surface string  `json:"surface"`
-	Start   *int    `json:"start"`
-	Meaning string  `json:"meaning"`
-	Gloss   *string `json:"gloss"`
-	Chunk   bool    `json:"chunk"`
-	Remove  bool    `json:"remove"`
+	Surface     string  `json:"surface"`
+	Start       *int    `json:"start"`
+	Meaning     string  `json:"meaning"`
+	BaseMeaning string  `json:"baseMeaning,omitempty"`
+	Gloss       *string `json:"gloss"`
+	Chunk       bool    `json:"chunk"`
+	Remove      bool    `json:"remove"`
 }
 
 func (c changes) apply(ctx context.Context, db *sql.DB, lang string, draft lesson.Draft) (*lesson.Draft, error) {
@@ -128,7 +129,7 @@ func (e lineChange) planCards(lang, path, original, text string) (cardPlan, erro
 	for i, card := range e.Cards {
 		if card.Remove {
 			q := originalQuote(lang, original, card.Surface, card.Start)
-			if _, duplicate := removals[q]; duplicate || card.Gloss != nil || card.Chunk || card.Meaning != "" {
+			if _, duplicate := removals[q]; duplicate || card.Gloss != nil || card.Chunk || card.Meaning != "" || card.BaseMeaning != "" {
 				return cardPlan{}, lesson.Invalid(path, "remove %q once, without replacement fields", card.Surface)
 			}
 			removals[q] = false
@@ -252,9 +253,15 @@ func (e lineChange) editCards(ctx context.Context, db *sql.DB, lang, path, origi
 			t.use = &lesson.Use{Surface: card.Surface, Start: card.Start, Lemma: sense.Lemma, Sense: sense.ID}
 		}
 		if t.use != nil && !card.Chunk {
+			if card.BaseMeaning != "" {
+				t.use.BaseMeaning = card.BaseMeaning
+			}
 			t.use.Meaning = card.Meaning
 			uses = append(uses, *t.use)
 		} else {
+			if card.BaseMeaning != "" {
+				return lesson.Invalid(path, "only dictionary words have a baseMeaning")
+			}
 			chunks = append(chunks, lesson.Chunk{Surface: card.Surface, Start: card.Start, Meaning: card.Meaning})
 		}
 	}

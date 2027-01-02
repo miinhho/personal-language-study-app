@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-internal fun ReviewComplete(count: Int, reduceMotion: Boolean, books: () -> Unit) {
+internal fun ReviewComplete(count: Int, reduceMotion: Boolean, finish: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 16.dp)) {
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -50,7 +50,7 @@ internal fun ReviewComplete(count: Int, reduceMotion: Boolean, books: () -> Unit
                 Text("지금 복습할 표현이 없어요.", fontSize = 17.sp)
             }
         }
-        ReviewButton("단어장으로", books)
+        ReviewButton("마치기", finish)
     }
 }
 

@@ -113,11 +113,16 @@ internal data class WordLabel(
     val day: String,
     val collectedAt: Long,
     @Embedded(prefix = "original_") val original: Usage?,
+    val baseMeaning: String? = original?.baseMeaning,
 )
 
 private const val LABELS = """
-    SELECT w.*, s.start AS original_start, s.end AS original_end, s.surface AS original_surface,
-           s.lemma AS original_lemma, s.sense AS original_sense, s.meaning AS original_meaning
+    SELECT w.id, w.lang, w.lemma, w.sense, w.meaning, w.collectedAt, w.day,
+           s.start AS original_start, s.end AS original_end, s.surface AS original_surface,
+           s.lemma AS original_lemma, s.sense AS original_sense, s.meaning AS original_meaning,
+           s.baseMeaning AS original_baseMeaning,
+           COALESCE(s.baseMeaning, (SELECT baseMeaning FROM sources
+              WHERE wordId = w.id AND baseMeaning IS NOT NULL ORDER BY rowid LIMIT 1)) AS baseMeaning
     FROM words w LEFT JOIN sources s ON s.rowid = (SELECT MIN(rowid) FROM sources WHERE wordId = w.id)
 """
 
@@ -131,9 +136,10 @@ internal interface StudyDao {
     @Query("""
         SELECT w.*, s.wordId AS source_wordId, s.practiceId AS source_practiceId, s.line AS source_line,
                s.start AS source_start, s.end AS source_end, s.surface AS source_surface,
-               s.lemma AS source_lemma, s.sense AS source_sense, s.meaning AS source_meaning
+               s.lemma AS source_lemma, s.sense AS source_sense, s.meaning AS source_meaning,
+               s.baseMeaning AS source_baseMeaning
         FROM words w LEFT JOIN sources s ON s.wordId = w.id
-        WHERE w.lang = :lang
+        WHERE w.lang = :lang AND w.kanji = 0
         ORDER BY w.collectedAt DESC, w.rowid DESC, s.rowid
     """)
     fun searchOccurrences(lang: String): Flow<List<SearchOccurrence>>
@@ -153,10 +159,13 @@ internal interface StudyDao {
     @Query(
         """
         SELECT payload FROM practices NOT INDEXED
-        WHERE rowid > :after AND rowid <= :through AND lang = :lang ORDER BY rowid DESC
+        WHERE rowid > :after AND rowid <= :through AND lang = :lang AND grammar = 0 ORDER BY rowid DESC
         """,
     )
     suspend fun practices(lang: String, after: Long, through: Long): List<String>
+
+    @Query("SELECT payload FROM practices WHERE grammar = 1")
+    fun grammarSources(): Flow<List<String>>
 
     @Query("SELECT payload FROM practices WHERE id = :id")
     suspend fun practice(id: String): String?
@@ -185,11 +194,11 @@ internal interface StudyDao {
     suspend fun save(row: ProgressRow)
 
     @Transaction
-    @Query(WORD_WITH_ORIGINAL + " ORDER BY w.collectedAt DESC")
-    fun words(lang: String): Flow<List<CollectedWord>>
+    @Query(WORD_WITH_ORIGINAL + " AND w.kanji = :kanji ORDER BY w.collectedAt DESC")
+    fun words(lang: String, kanji: Boolean = false): Flow<List<CollectedWord>>
 
     @Transaction
-    @Query(WORD_WITH_ORIGINAL + MATCH_SELECTION)
+    @Query(WORD_WITH_ORIGINAL + " AND w.kanji = 0 " + MATCH_SELECTION)
     fun watchWord(lang: String, lemma: String, sense: String, contextPrefix: String?, meaning: String): Flow<CollectedWord?>
 
     @Transaction
@@ -200,12 +209,12 @@ internal interface StudyDao {
         """
         SELECT w.id, w.day, w.collectedAt, m.due, m.phase, m.lastReview, m.rating
         FROM words w LEFT JOIN memories m ON w.id = m.wordId AND m.direction = 'recognition'
-        WHERE w.lang = :lang
+        WHERE w.lang = :lang AND w.kanji = :kanji
         """,
     )
-    fun wordSummaries(lang: String): Flow<List<WordSchedule>>
+    fun wordSummaries(lang: String, kanji: Boolean = false): Flow<List<WordSchedule>>
 
-    @Query(LABELS + " WHERE w.lang = :lang ORDER BY w.collectedAt DESC, w.rowid DESC")
+    @Query(LABELS + " WHERE w.lang = :lang AND w.kanji = 0 ORDER BY w.collectedAt DESC, w.rowid DESC")
     fun wordLabels(lang: String): Flow<List<WordLabel>>
 
     @Query(LABELS + """
@@ -225,11 +234,14 @@ internal interface StudyDao {
     @Query("SELECT name FROM folders WHERE lang = :lang AND id = :folderId")
     fun folderName(lang: String, folderId: String): Flow<String?>
 
-    @Query("SELECT w.id FROM words w WHERE w.lang = :lang " + MATCH_SELECTION)
-    suspend fun findWordId(lang: String, lemma: String, sense: String, contextPrefix: String?, meaning: String): String?
+    @Query("SELECT w.id FROM words w WHERE w.lang = :lang AND w.kanji = :kanji " + MATCH_SELECTION)
+    suspend fun findWordId(lang: String, lemma: String, sense: String, contextPrefix: String?, meaning: String, kanji: Boolean = false): String?
 
     @Query("SELECT lang FROM words WHERE id = :id")
     suspend fun wordLanguage(id: String): String?
+
+    @Query("SELECT lang FROM words WHERE id = :id AND kanji = 0")
+    suspend fun folderWordLanguage(id: String): String?
 
     @Insert
     suspend fun insert(row: WordRow)
@@ -313,6 +325,13 @@ internal interface StudyDao {
     )
     suspend fun history(lang: String, after: Long, through: Long): List<String>
 
+    @Query("""
+        SELECT payload FROM events NOT INDEXED
+        WHERE rowid > :after AND rowid <= :through AND lang = 'ja' AND kind IN ('lookup', 'collect')
+        ORDER BY rowid DESC
+    """)
+    suspend fun encounters(after: Long, through: Long): List<String>
+
     @Insert
     suspend fun insert(row: EventRow)
 
@@ -360,7 +379,7 @@ internal interface StudyDao {
     @Query("""
         SELECT r.lang AS lang, COUNT(*) AS count FROM practices r
         LEFT JOIN progress p ON p.practiceId = r.id
-        WHERE p.firstAt IS NULL GROUP BY r.lang
+        WHERE p.firstAt IS NULL AND r.grammar = 0 GROUP BY r.lang
     """)
     fun unreadCounts(): Flow<List<UnreadCount>>
 }

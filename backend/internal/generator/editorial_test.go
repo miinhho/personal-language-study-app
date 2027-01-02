@@ -198,14 +198,14 @@ func TestContextualCorrectionReachesSavedCard(t *testing.T) {
 		if pair.Word != "trains" || pair.WordAnswer != "훈련한다" || pair.Phrase != "take two trains" || pair.PhraseAnswer != "기차 두 대를 타다" {
 			t.Fatal(pair)
 		}
-		return `{"decision":"correct","reason":"noun in context","changes":{"lines":[{"line":1,"cards":[{"surface":"trains","start":14,"meaning":"기차들"}]}]}}`, nil
+		return `{"decision":"correct","reason":"noun in context","changes":{"lines":[{"line":1,"cards":[{"surface":"trains","start":14,"meaning":"기차들","baseMeaning":"기차"}]}]}}`, nil
 	}}
 	if err := source.Daily(t.Context(), db, lex, "en"); !errors.Is(err, publication.ErrDailyCalls) || calls != 2 {
 		t.Fatal(err, calls)
 	}
 	p := reviewedPractice(t, db)
 	first := p.Lines[0]
-	wantWords := []wire.Usage{{Start: 14, End: 20, Surface: "trains", Lemma: "train", Sense: "train", Meaning: "기차들"}}
+	wantWords := []wire.Usage{{Start: 14, End: 20, Surface: "trains", Lemma: "train", Sense: "train", Meaning: "기차들", BaseMeaning: "기차"}}
 	wantChunks := []wire.Usage{
 		{Start: 5, End: 20, Surface: "take two trains", Lemma: "take two trains", Sense: wire.ChunkSense(p.ID, 0, 5, 20), Meaning: "기차 두 대를 타다"},
 		{Start: 22, End: 41, Surface: "The trains are late", Lemma: "The trains are late", Sense: wire.ChunkSense(p.ID, 0, 22, 41), Meaning: "기차들이 늦네"},
@@ -238,14 +238,14 @@ func TestReviewBindsDictionaryWordAtOneOccurrence(t *testing.T) {
 			raw, err := json.Marshal(draft)
 			return string(raw), err
 		}
-		return `{"decision":"correct","reason":"link the past tense of see","changes":{"lines":[{"line":1,"cards":[{"surface":"saw","start":2,"meaning":"봤어","gloss":"perceive by sight"}]}]}}`, nil
+		return `{"decision":"correct","reason":"link the past tense of see","changes":{"lines":[{"line":1,"cards":[{"surface":"saw","start":2,"meaning":"봤어","baseMeaning":"보다","gloss":"perceive by sight"}]}]}}`, nil
 	}}
 	if err := source.Daily(t.Context(), db, lex, "en"); !errors.Is(err, publication.ErrDailyCalls) || calls != 2 {
 		t.Fatal(err, calls)
 	}
 	p := reviewedPractice(t, db)
 	wantWords := []wire.Usage{
-		{Start: 2, End: 5, Surface: "saw", Lemma: "see", Sense: "vision", Meaning: "봤어"},
+		{Start: 2, End: 5, Surface: "saw", Lemma: "see", Sense: "vision", Meaning: "봤어", BaseMeaning: "보다"},
 		{Start: 8, End: 11, Surface: "saw", Lemma: "saw", Sense: "tool", Meaning: "톱"},
 	}
 	wantChunks := []wire.Usage{{Start: 2, End: 11, Surface: "saw a saw", Lemma: "saw a saw", Sense: wire.ChunkSense(p.ID, 0, 2, 11), Meaning: "톱을 봤어"}}

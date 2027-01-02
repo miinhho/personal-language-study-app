@@ -4,11 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"regexp"
-	"sync"
 	"unicode/utf16"
 
-	"github.com/ikawaha/kagome-dict/ipa"
-	"github.com/ikawaha/kagome/v2/tokenizer"
 	"github.com/miinhho/personal-language-study-app/backend/internal/lexicon"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
@@ -22,9 +19,6 @@ type WordHint struct {
 	Lemma   string `json:"lemma,omitempty"`
 }
 
-var japanese = sync.OnceValues(func() (*tokenizer.Tokenizer, error) {
-	return tokenizer.New(ipa.Dict(), tokenizer.OmitBosEos())
-})
 var englishWord = regexp.MustCompile(`[\p{Latin}]+(?:['’][\p{Latin}]+)*`)
 
 func missingWords(ctx context.Context, db *sql.DB, lang string, lines []wire.Line) ([]WordHint, error) {
@@ -55,7 +49,7 @@ func missingWords(ctx context.Context, db *sql.DB, lang string, lines []wire.Lin
 			return false
 		}
 		if lang == "ja" {
-			t, err := japanese()
+			t, err := lexicon.JapaneseTokenizer()
 			if err != nil {
 				return nil, err
 			}
@@ -63,7 +57,8 @@ func missingWords(ctx context.Context, db *sql.DB, lang string, lines []wire.Lin
 			// reading boundary. Do not suggest fragments of one ruby group.
 			start, ruby := -1, 0
 			content := false
-			for _, tok := range t.Tokenize(l.Text) {
+			tokens := t.Tokenize(l.Text)
+			for j, tok := range tokens {
 				if start < 0 {
 					start = tok.Position
 				}
@@ -81,12 +76,32 @@ func missingWords(ctx context.Context, db *sql.DB, lang string, lines []wire.Lin
 				if ruby < len(l.Ruby) && l.Ruby[ruby].Start < offsets[end] {
 					continue
 				}
-				if content && !covered(start, end) {
+				if content {
 					var base string
 					if start == tok.Position {
 						base, _ = tok.BaseForm()
 					}
-					missing = append(missing, WordHint{i + 1, offsets[start], l.Text[start:end], base})
+					// Kagome can split 入れない into 入れ and an auxiliary. Only
+					// suggest a longer range if the dictionary covers that exact form.
+					if db != nil && len(pos) > 0 && (pos[0] == "動詞" || pos[0] == "形容詞") {
+						for _, next := range tokens[j+1:] {
+							parts := next.POS()
+							if len(parts) == 0 || parts[0] != "助動詞" {
+								break
+							}
+							candidate := next.Position + len(next.Surface)
+							senses, err := lexicon.LemmaSenses(ctx, db, lang, l.Text[start:candidate], 0)
+							if err != nil {
+								return nil, err
+							}
+							if len(senses) > 0 {
+								end, base = candidate, commonLemma(senses)
+							}
+						}
+					}
+					if !covered(start, end) {
+						missing = append(missing, WordHint{i + 1, offsets[start], l.Text[start:end], base})
+					}
 				}
 				start, content = -1, false
 			}
@@ -104,15 +119,19 @@ func missingWords(ctx context.Context, db *sql.DB, lang string, lines []wire.Lin
 			if len(senses) == 0 {
 				continue
 			}
-			lemma := senses[0].Lemma
-			for _, s := range senses[1:] {
-				if s.Lemma != lemma {
-					lemma = ""
-					break
-				}
-			}
+			lemma := commonLemma(senses)
 			missing = append(missing, WordHint{i + 1, offsets[m[0]], surface, lemma})
 		}
 	}
 	return missing, nil
+}
+
+func commonLemma(senses []lexicon.Sense) string {
+	lemma := senses[0].Lemma
+	for _, s := range senses[1:] {
+		if s.Lemma != lemma {
+			return ""
+		}
+	}
+	return lemma
 }

@@ -5,6 +5,7 @@ import androidx.room.Room
 import io.github.miinhho.study.data.StudyDatabase
 import io.github.miinhho.study.data.StudyRepository
 import io.github.miinhho.study.data.TransferBatch
+import io.github.miinhho.study.model.Event
 import io.github.miinhho.study.model.Practice
 import java.io.File
 import java.io.IOException
@@ -31,6 +32,36 @@ class BatchExchangeTest {
     private val day = TimeUnit.DAYS.toMillis(1)
 
     @After fun close() = db.close()
+
+    @Test fun offlineTextbookCollectionWaitsForRemoteActivationAcrossRestart() = runBlocking {
+        val example = requireNotNull(Json.decodeFromString<Event>(File("../../contracts/collect-kanji.json").readText()).source)
+        fun database() = Room.databaseBuilder(
+            RuntimeEnvironment.getApplication(), StudyDatabase::class.java, "first-offline.db",
+        ).build()
+        val offline = database()
+        try {
+            val repo = StudyRepository(offline)
+            repo.collect(example)
+            relay.supported = false
+            assertFalse(exchange(repo, relay))
+            assertFalse(publishPending(repo, relay, onlyNew = true))
+            assertFalse(repo.batches.active())
+            assertTrue(relay.posts.isEmpty())
+            assertTrue(relay.legacy.isEmpty())
+        } finally {
+            offline.close()
+        }
+        val restarted = database()
+        try {
+            val repo = StudyRepository(restarted)
+            relay.supported = true
+            assertTrue(publishPending(repo, relay, onlyNew = true))
+            assertTrue(repo.batches.active())
+            assertEquals(1, relay.posts.size)
+        } finally {
+            restarted.close()
+        }
+    }
 
     @Test fun aLegacyWriteRacingActivationStillWaitsForItsOwnReceipt() = runBlocking {
         local.receive(practice)
@@ -129,6 +160,7 @@ class BatchExchangeTest {
 
     private class Mailbox : Relay, BatchRelay {
         override val batches get() = this
+        var supported = true
         var duringActivation: suspend () -> Unit = {}
         var legacy = emptyList<Envelope>()
         val posts = mutableListOf<TransferBatch>()
@@ -149,7 +181,7 @@ class BatchExchangeTest {
         override suspend fun activate(): Boolean {
             duringActivation()
             duringActivation = {}
-            return true
+            return supported
         }
 
         override suspend fun receive(repository: StudyRepository) = true

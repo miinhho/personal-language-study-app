@@ -216,9 +216,24 @@ class SettingsScreenTest {
         }
         ui.onNodeWithText("동기화 설정 없음").assertIsDisplayed()
         ui.onNodeWithText("동기화").assertIsDisplayed().assertIsNotEnabled()
-        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("JMdict"))
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("어휘 자료 출처"))
+        ui.onNodeWithText("어휘 자료 출처").performScrollTo().performClick()
         ui.onNodeWithText("JMdict").performScrollTo().performClick()
         ui.onNodeWithText("https://www.edrdg.org/jmdict/j_jmdict.html").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithContentDescription("뒤로").performClick()
+        ui.onNodeWithText("어휘 자료 출처").assertIsDisplayed()
+    }
+
+    @Test
+    fun appInfoOpensBundledLicenseText() {
+        showSettings()
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("오픈소스 라이선스"))
+        ui.onNodeWithText("오픈소스 라이선스").performScrollTo().performClick()
+        ui.waitUntil(5_000) { ui.onAllNodes(hasScrollToIndexAction()).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("androidx.activity:activity"))
+        ui.onNodeWithText("androidx.activity:activity").performScrollTo().performClick()
+        ui.onNodeWithText("Apache License 2.0").assertExists()
+        ui.onNodeWithText("TERMS AND CONDITIONS", substring = true).assertExists()
     }
 
     @Test

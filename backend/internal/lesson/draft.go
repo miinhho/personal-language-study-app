@@ -37,11 +37,12 @@ type Line struct {
 }
 
 type Use struct {
-	Surface string `json:"surface"`
-	Lemma   string `json:"lemma"`
-	Sense   string `json:"sense"`
-	Meaning string `json:"meaning"`
-	Start   *int   `json:"start,omitempty"`
+	Surface     string `json:"surface"`
+	Lemma       string `json:"lemma"`
+	Sense       string `json:"sense"`
+	Meaning     string `json:"meaning"`
+	BaseMeaning string `json:"baseMeaning,omitempty"`
+	Start       *int   `json:"start,omitempty"`
 }
 
 type Chunk struct {
@@ -105,7 +106,7 @@ func FromPractice(p wire.Practice) Draft {
 			l.Reading, l.Annotated = "", annotate(line)
 		}
 		for _, u := range line.Uses {
-			l.Uses = append(l.Uses, Use{Surface: u.Surface, Lemma: u.Lemma, Sense: u.Sense, Meaning: u.Meaning, Start: new(u.Start)})
+			l.Uses = append(l.Uses, Use{Surface: u.Surface, Lemma: u.Lemma, Sense: u.Sense, Meaning: u.Meaning, BaseMeaning: u.BaseMeaning, Start: new(u.Start)})
 		}
 		for _, chunk := range line.Chunks {
 			l.Chunks = append(l.Chunks, Chunk{Surface: chunk.Surface, Meaning: chunk.Meaning, Start: new(chunk.Start)})

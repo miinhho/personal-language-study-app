@@ -20,6 +20,7 @@ internal fun BrowseRoute(
     open: (String) -> Unit,
     bookmark: (String) -> Unit,
     search: () -> Unit,
+    arrange: (String) -> Unit,
 ) {
     var tab by rememberSaveable(category, filter) { mutableIntStateOf(filter) }
     var order by rememberSaveable(tab) { mutableStateOf(PracticeOrder.DEFAULT) }
@@ -29,7 +30,7 @@ internal fun BrowseRoute(
         ScreenState(pages) { state ->
             BrowseContent(
                 state, selection, open, bookmark,
-                select = { tab = it }, sort = { order = it },
+                select = { tab = it }, sort = { order = it }, arrange = arrange,
             )
         }
     }

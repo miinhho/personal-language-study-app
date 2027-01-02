@@ -6,6 +6,9 @@ import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
+import io.github.miinhho.study.model.Ruby
+import io.github.miinhho.study.ui.lemmaRuby
+import io.github.miinhho.study.ui.lemmaMeaning
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
@@ -49,6 +52,33 @@ class BookRecordsTest {
         assertEquals(listOf(ReviewEntry("d", word.label()), ReviewEntry("c", word.label())), next.graded)
         assertEquals(listOf(conversation), next.opened)
         assertTrue(history.records("2028-03-02").empty)
+    }
+
+    @Test
+    fun kanjiReviewDoesNotCreateAnEmptyActivityDayInTheWordCalendar() {
+        val day = "2028-03-02"
+        val grade = Event("k", "ja", "grade", 100L, day, wordId = "kanji")
+        val history = BookHistory(emptyList(), emptyList(), listOf(grade))
+        assertTrue(history.counts.isEmpty())
+        assertTrue(history.studyDays.isEmpty())
+        assertTrue(history.records(day).empty)
+    }
+
+    @Test
+    fun inflectedReadingCannotStandInForTheDictionaryReading() {
+        val usage = Usage(0, 2, "来て", "来る", "come", "와")
+        val line = Line(false, "来て", "와", listOf(usage), ruby = listOf(Ruby(0, 1, "き")))
+        assertTrue(line.lemmaRuby(usage).isEmpty())
+    }
+
+    @Test
+    fun explicitBaseMeaningFromANewerSourceWinsOverTheOriginalContext() {
+        val old = Usage(0, 4, "read", "read", "read", "읽었다")
+        val new = old.copy(meaning = "읽는다", baseMeaning = "읽다")
+        val saved = word.copy(lemma = old.lemma, sources = listOf(Source("a", 0, old), Source("b", 0, new)))
+        assertEquals("읽다", saved.lemmaMeaning)
+        assertEquals("읽다", saved.label().baseMeaning)
+        assertEquals("읽었다", saved.original?.usage?.meaning)
     }
 
     @Test

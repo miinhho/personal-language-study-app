@@ -1,6 +1,5 @@
 package io.github.miinhho.study.review
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -14,7 +13,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.text
@@ -33,8 +31,6 @@ import io.github.miinhho.study.model.Ruby
 import io.github.miinhho.study.ui.GroupWrap
 import io.github.miinhho.study.ui.rubyLabels
 
-private val kanji = Regex("\\p{IsHan}")
-
 @Composable
 internal fun ReviewExpression(
     lang: String,
@@ -45,12 +41,8 @@ internal fun ReviewExpression(
     speed: Float,
 ) {
     var hint by rememberSaveable { mutableStateOf(false) }
-    var details by rememberSaveable { mutableStateOf(false) }
     val wrap = remember(surface, ruby) { GroupWrap(surface, ruby) }
-    val title = if (lang == "ja" && kanji.containsMatchIn(surface)) {
-        Modifier.clickable(role = Role.Button, onClickLabel = "한자 뜻 보기") { details = true }
-    } else Modifier
-    ExpressionTitle(lang, wrap, revealed || hint, title)
+    ExpressionTitle(lang, wrap, revealed || hint, Modifier)
     Row(verticalAlignment = Alignment.CenterVertically) {
         PronunciationButton(speech, wrap.pronunciation(), speed)
         if (!revealed && ruby.isNotEmpty()) {
@@ -59,7 +51,6 @@ internal fun ReviewExpression(
             }
         }
     }
-    if (details) KanjiDetails(surface) { details = false }
 }
 
 @Composable
@@ -116,7 +107,7 @@ private fun ExpressionTitle(lang: String, wrap: GroupWrap, visible: Boolean, mod
     )
 }
 
-private fun GroupWrap.pronunciation() = buildString {
+internal fun GroupWrap.pronunciation() = buildString {
     var offset = 0
     for (span in spans) {
         append(original, offset, span.start)

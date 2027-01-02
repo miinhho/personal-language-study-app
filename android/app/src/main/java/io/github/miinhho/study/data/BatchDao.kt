@@ -1,5 +1,6 @@
 package io.github.miinhho.study.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Entity
 import androidx.room.Index
@@ -17,6 +18,8 @@ internal data class BatchCursor(
     val batchNo: Long = 0,
     val sequence: Long = 0,
     @PrimaryKey val singleton: Int = 1,
+    // Every pre-v7 cursor was created only after the remote handshake.
+    @ColumnInfo(defaultValue = "1") val negotiated: Boolean = false,
 )
 
 // One reference per history event, one replaceable position per practice,
@@ -47,7 +50,7 @@ internal interface BatchDao {
     @Query("SELECT * FROM batch_cursor WHERE singleton = 1")
     suspend fun cursor(): BatchCursor?
 
-    @Query("SELECT EXISTS(SELECT 1 FROM batch_cursor) AND NOT EXISTS(SELECT 1 FROM outbox)")
+    @Query("SELECT EXISTS(SELECT 1 FROM batch_cursor WHERE negotiated = 1) AND NOT EXISTS(SELECT 1 FROM outbox)")
     suspend fun active(): Boolean
 
     @Upsert

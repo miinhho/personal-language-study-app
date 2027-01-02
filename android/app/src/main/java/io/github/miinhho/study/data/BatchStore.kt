@@ -44,6 +44,7 @@ internal class BatchStore(private val db: StudyDatabase) {
 
     suspend fun frozen() = dao.cursor() != null
     suspend fun active() = dao.active()
+    suspend fun negotiated() = dao.cursor()?.negotiated == true
 
     // Freeze before draining: a busy phone must never keep extending v1.
     // A write racing negotiation goes into exactly one queue.
@@ -51,9 +52,11 @@ internal class BatchStore(private val db: StudyDatabase) {
         if (!frozen()) dao.save(BatchCursor(UUID.randomUUID().toString().replace("-", ""), priorDigest()))
     }
 
-    suspend fun activate(): Boolean {
+    suspend fun activate(): Boolean = db.withTransaction {
         freezeLegacy()
-        return active()
+        val cursor = checkNotNull(dao.cursor())
+        if (!cursor.negotiated) dao.save(cursor.copy(negotiated = true))
+        active()
     }
 
     // Only the events already on this phone at cutover are expected on an
@@ -93,6 +96,7 @@ internal class BatchStore(private val db: StudyDatabase) {
                 dao.put(BatchChange("record:${event.id}", ordinal, event.id))
             }
         }
+        if (practice?.let(::grammarSource) != null) return
         when (event.kind) {
             "play", "repeat", "lookup", "open", "collect" -> {
                 val slot = "activity:${requireNotNull(practice)}"

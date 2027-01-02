@@ -1,5 +1,7 @@
 package io.github.miinhho.study.model
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -36,6 +38,9 @@ data class Usage(
     val lemma: String,
     val sense: String,
     val meaning: String,
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val baseMeaning: String? = null,
 )
 
 @Serializable
@@ -75,6 +80,9 @@ data class Word(
 data class Folder(val id: String, val name: String, val wordIds: Set<String> = emptySet())
 
 @Serializable
+data class Kanji(val glyph: String, val meaning: String)
+
+@Serializable
 data class Event(
     val id: String,
     val lang: String,
@@ -95,6 +103,9 @@ data class Event(
     val generation: GenerationSettings? = null,
     val stream: String? = null,
     val sequence: Long? = null,
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val kanji: Kanji? = null,
 )
 
 @Serializable
@@ -113,6 +124,8 @@ data class Settings(
     val mask: Boolean = false,
     val speed: Float = 1f,
     val reduceMotion: Boolean = false,
+    val grammarFavorites: Set<String> = emptySet(),
+    val grammarLast: String? = null,
 ) {
     fun nextSpeed(): Float = when (speed) {
         1f -> 1.2f

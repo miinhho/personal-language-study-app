@@ -12,9 +12,10 @@ import io.github.miinhho.study.model.Ruby
 import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Word
+import io.github.miinhho.study.model.currentPhase
 import io.github.miinhho.study.model.hasRubyBase
 import io.github.miinhho.study.model.learnerExample
-import io.github.miinhho.study.model.rubyFor
+import io.github.miinhho.study.ui.lemmaRuby
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -59,8 +60,14 @@ internal class ReviewExamples(
 internal fun intervals(word: Word, now: Long): List<String> {
     val memory = word.memory ?: Memory(word.id)
     return (1..4).map { rating ->
-        val interval = ReviewScheduler.grade(memory, rating, now).due - now
-        if (interval < 86_400_000L) "${interval / 60_000}분" else "${interval / 86_400_000}일"
+        val next = ReviewScheduler.grade(memory, rating, now)
+        val interval = next.due - now
+        when {
+            // A learning step eligible for this session may be asked again immediately.
+            ReviewScheduler.canStudy(next.currentPhase, next.due, now) -> "한 번 더"
+            interval < 86_400_000L -> "${interval / 60_000}분"
+            else -> "${interval / 86_400_000}일"
+        }
     }
 }
 
@@ -77,9 +84,9 @@ private fun WordSummary.priority(now: Long) = when {
 
 private suspend fun Word.promptRuby(practiceById: suspend (String) -> Practice?): List<Ruby> {
     val source = original ?: return emptyList()
-    if (lang != "ja" || !source.usage.surface.hasRubyBase()) return emptyList()
+    if (lang != "ja" || !lemma.hasRubyBase()) return emptyList()
     val practice = practiceById(source.practiceId) ?: return emptyList()
-    return practice.lines.getOrNull(source.line)?.rubyFor(source.usage).orEmpty()
+    return practice.lines.getOrNull(source.line)?.lemmaRuby(source.usage).orEmpty()
 }
 
 internal class ReviewSession(

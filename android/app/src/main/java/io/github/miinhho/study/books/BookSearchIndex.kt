@@ -28,7 +28,8 @@ internal fun List<SearchEntry>.searchWords(
         context.ensureActive()
         if (label.lemma.matchesQuery() || label.meaning.matchesQuery()) return@mapNotNull label
         val match = examples.firstOrNull {
-            it.usage.surface.matchesQuery() || it.usage.meaning.matchesQuery()
+            it.usage.baseMeaning?.matchesQuery() == true ||
+                it.usage.surface.matchesQuery() || it.usage.meaning.matchesQuery()
         } ?: examples.firstOrNull {
             val line = it.line
             line != null && (line.text.matchesQuery() || line.translation.matchesQuery())

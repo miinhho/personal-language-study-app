@@ -26,12 +26,13 @@ func Parse(ctx context.Context, lex *sql.DB, src io.Reader) (wire.Practice, erro
 		return p, lesson.Invalid("practice", "input exceeds 500 KB")
 	}
 	type importUsage struct {
-		Start   *int   `json:"start"`
-		End     *int   `json:"end"`
-		Surface string `json:"surface"`
-		Lemma   string `json:"lemma"`
-		Sense   string `json:"sense"`
-		Meaning string `json:"meaning"`
+		Start       *int   `json:"start"`
+		End         *int   `json:"end"`
+		Surface     string `json:"surface"`
+		Lemma       string `json:"lemma"`
+		Sense       string `json:"sense"`
+		Meaning     string `json:"meaning"`
+		BaseMeaning string `json:"baseMeaning,omitempty"`
 	}
 	type importLine struct {
 		Mine        *bool         `json:"mine"`
@@ -90,7 +91,7 @@ func Parse(ctx context.Context, lex *sql.DB, src io.Reader) (wire.Practice, erro
 			if err != nil || end != *u.End {
 				return wire.Usage{}, lesson.Invalid(path, "range must match the exact UTF-16 quote")
 			}
-			use := wire.Usage{Start: start, End: end, Surface: u.Surface, Lemma: u.Lemma, Sense: u.Sense, Meaning: u.Meaning}
+			use := wire.Usage{Start: start, End: end, Surface: u.Surface, Lemma: u.Lemma, Sense: u.Sense, Meaning: u.Meaning, BaseMeaning: u.BaseMeaning}
 			if dictionary {
 				if err := lesson.CheckDictionary(ctx, lex, p.Lang, path, use); err != nil {
 					return wire.Usage{}, err

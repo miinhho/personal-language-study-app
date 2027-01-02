@@ -58,7 +58,7 @@ internal class RestoreReplay(private val dao: StudyDao, private val json: Json) 
     private suspend fun practice(event: Event): Practice {
         val id = requireNotNull(event.practiceId)
         val practice = lastPractice?.takeIf { it.id == id }
-            ?: json.decodeFromString<Practice>(requireNotNull(dao.practice(id))).also { lastPractice = it }
+            ?: dao.sourcePractice(id).also { lastPractice = it }
         require(practice.lang == event.lang)
         return practice
     }
@@ -66,9 +66,11 @@ internal class RestoreReplay(private val dao: StudyDao, private val json: Json) 
     private suspend fun replay(event: Event) {
         require(event.id.isNotBlank() && event.at > 0 && (event.lang == "en" || event.lang == "ja"))
         LocalDate.parse(event.day)
+        require(event.kind == "collect" || event.kanji == null)
         when (event.kind) {
             "open", "position", "bookmark", "play", "repeat", "completion" -> {
                 val practice = practice(event)
+                require(grammarSource(practice.id) == null)
                 val progress = requireNotNull(event.progress)
                 require(progress.practiceId == practice.id && progress.line in practice.lines.indices)
                 val text = practice.lines[progress.line].text
@@ -99,7 +101,7 @@ internal class RestoreReplay(private val dao: StudyDao, private val json: Json) 
                 require(folder.name.isNotBlank() && folder.id.isNotBlank())
                 require(dao.create(FolderRow(folder.id, event.lang, folder.name)) != -1L)
                 for (word in folder.wordIds) {
-                    require(dao.wordLanguage(word) == event.lang)
+                    require(dao.folderWordLanguage(word) == event.lang)
                     dao.insert(MembershipRow(folder.id, word))
                 }
             }
@@ -110,7 +112,7 @@ internal class RestoreReplay(private val dao: StudyDao, private val json: Json) 
                     dao.deleteFolder(folder)
                 } else {
                     val word = requireNotNull(event.wordId)
-                    require(dao.wordLanguage(word) == event.lang)
+                    require(dao.folderWordLanguage(word) == event.lang)
                     if (event.kind == "addMember") dao.insert(MembershipRow(folder, word))
                     else require(dao.remove(folder, word) == 1)
                 }
@@ -131,18 +133,18 @@ internal class RestoreReplay(private val dao: StudyDao, private val json: Json) 
         val memory = requireNotNull(event.memory)
         require(id.isNotBlank() && memory.wordId == id && memory.direction == "recognition")
         require(memory.hasConsistentPhase)
-        val use = source.usage
+        val use = source.card(event.lang, event.kanji)
         val word = dao.restoredWord(id)
         if (word == null) {
             require(memory.lastReview == null && memory.rating == 0 && memory.due == 0L)
-            dao.insert(WordRow(id, event.lang, use.lemma, use.sense, use.meaning, event.at, event.day))
+            dao.insert(WordRow(id, event.lang, use.lemma, use.sense, use.meaning, event.at, event.day, event.kanji != null))
             dao.save(MemoryRow(memory))
         } else {
-            require(word.lang == event.lang && word.lemma == use.lemma)
+            require(word.lang == event.lang && word.lemma == use.lemma && word.kanji == (event.kanji != null))
             val prefix = source.contextPrefix
             require(word.sense == use.sense || (prefix != null && word.sense.startsWith(prefix) && word.meaning == use.meaning))
             require(dao.memory(id) == memory)
         }
-        require(dao.addSource(SourceRow(id, source.practiceId, source.line, use)) != -1L)
+        require(dao.addSource(SourceRow(id, source.practiceId, source.line, source.usage)) != -1L)
     }
 }

@@ -71,3 +71,59 @@ func TestAlignedDictionaryEvidence(t *testing.T) {
 		}
 	}
 }
+
+func TestHomographicInflectionChecksTheWholeSpokenForm(t *testing.T) {
+	db := lessontest.Lexicon(t)
+	_, err := db.Exec(`INSERT INTO senses VALUES
+ ('enter','ja','入る','enter','はいる'),('put','ja','入れる','put in','いれる');
+ INSERT INTO forms VALUES ('入れない','','enter',-1),('はいれない','','enter',-1),
+ ('入れない','','put',0),('いれない','','put',0);`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		sense, kana string
+		conflict    bool
+	}{
+		{"enter", "はい", false}, {"put", "い", false}, {"put", "はい", true}, {"enter", "い", true},
+	} {
+		line := wire.Line{Text: "入れない", Uses: []wire.Usage{{Surface: "入れない", Sense: tc.sense, End: 4}}}
+		if err := lesson.Align(&line, "[入|"+tc.kana+"]れない"); err != nil {
+			t.Fatal(err)
+		}
+		err := lesson.CheckAlignedReading(t.Context(), db, "line", line)
+		if (err != nil) != tc.conflict {
+			t.Errorf("%+v: %v", tc, err)
+		}
+	}
+}
+
+func TestPartialStemRequiresFullWrittenAndSpokenInflection(t *testing.T) {
+	db := lessontest.Lexicon(t)
+	_, err := db.Exec(`INSERT INTO senses VALUES ('enter','ja','入る','enter','はいる'),('put','ja','入れる','put in','いれる');
+ INSERT INTO forms VALUES ('入れ','','put',-2),('いれ','','put',-2),
+ ('入れない','','enter',-1),('はいれない','','enter',-1),('入れない','','put',0),('いれない','','put',0),('入れた','','put',0),('いれた','','put',0);`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		text, annotated string
+		partial         bool
+	}{
+		{"入れないんですか？", "[入|はい]れないんですか？", true},
+		{"入れない。", "[入|い]れない。", true},
+		{"入れ方", "[入|い]れ[方|かた]", false},
+		{"入れ、", "[入|い]れ、", false},
+		{"入れたくない", "[入|い]れたくない", false},
+		{"入れながら", "[入|い]れながら", false},
+	} {
+		line := wire.Line{Text: tc.text, Uses: []wire.Usage{{Surface: "入れ", End: 2, Lemma: "入れる", Sense: "put"}}}
+		if err := lesson.Align(&line, tc.annotated); err != nil {
+			t.Fatal(err)
+		}
+		err := lesson.CheckAlignedReading(t.Context(), db, "line", line)
+		if tc.partial && (err == nil || !strings.Contains(err.Error(), "入れない")) || !tc.partial && err != nil {
+			t.Errorf("%s: %v", tc.annotated, err)
+		}
+	}
+}

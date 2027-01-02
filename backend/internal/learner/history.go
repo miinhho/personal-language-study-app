@@ -29,7 +29,7 @@ type OpeningTurn struct {
 // Count each recently selected dialogue once, regardless of playback loops.
 const interest = `WITH activity AS (
     SELECT practice,occurred_at FROM events
-    WHERE lang=?1 AND kind IN ('open','collect','repeat','play','lookup')
+    WHERE lang=?1 AND practice IN (SELECT id FROM practices WHERE lang=?1) AND kind IN ('open','collect','repeat','play','lookup')
     UNION ALL
     SELECT a.practice,a.last_at FROM practice_activity a
     JOIN practices p ON p.id=a.practice WHERE p.lang=?1

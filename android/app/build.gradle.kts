@@ -8,6 +8,7 @@ plugins {
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
     alias(libs.plugins.crashlytics)
+    alias(libs.plugins.aboutLibraries)
 }
 
 val privateDistribution = providers.gradleProperty("studyDistribution")
@@ -25,6 +26,7 @@ if (providers.gradleProperty("studyComposeReports").isPresent) {
 }
 
 android {
+    sourceSets.getByName("main").resources.directories.add("../../backend/internal/grammar/resources")
     // Robolectric reads Room's migration fixtures via the target APK's AssetManager.
     sourceSets.getByName("debug").assets.directories.add("schemas")
     if (studyE2E) {
@@ -130,10 +132,24 @@ abstract class PrepareKanji : DefaultTask() {
         dir.resolve("kanji.tsv").bufferedWriter().use { out ->
             glosses.forEach { (glyph, meanings) -> out.write("$glyph\t${meanings.joinToString(" · ")}\n") }
         }
+        val unicode = "unicode-org/unicodetools/243a758f24ad7d9a900235c580d3ac97de8668e8"
+        val japanese = source("$unicode/unicodetools/data/ucd/17.0.0/Unihan/kJapanese.txt",
+            "18238D3E59EA3AADEB478F45CDB3EE1DD2B4B61E776A7C2E976DCDAB5E897362")
+        val unicodeLicense = source("$unicode/LICENSE",
+            "FE5C62B543E287981DB198F2ACFA0CA732D12591A1024536DC8FD85DACD77104")
+        dir.resolve("kanji-readings.tsv").bufferedWriter().use { out ->
+            for (line in japanese.lineSequence().filter { it.isNotBlank() }) {
+                val (range, kana) = line.split('\t')
+                for (point in range.substringBefore("..").toInt(16)..range.substringAfter("..").toInt(16)) {
+                    out.write("${String(Character.toChars(point))}\t$kana\n")
+                }
+            }
+        }
         val notice = hanja.lineSequence().takeWhile { it.startsWith('#') }.joinToString("\n") { it.removePrefix("# ") }
         dir.resolve("kanji-notices.txt").writeText(
             "libhangul hanja.txt · single characters extracted\n$notice\n\n" +
-                "OpenCC JPShinjitaiCharacters.txt · mapped Japanese variants to Korean glosses\n$license",
+                "OpenCC JPShinjitaiCharacters.txt · mapped Japanese variants to Korean glosses\n$license\n\n" +
+                "Unicode 17.0.0 Unihan · kJapanese (expanded ranges)\n$unicodeLicense",
         )
     }
 }

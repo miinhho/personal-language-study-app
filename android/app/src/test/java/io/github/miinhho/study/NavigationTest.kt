@@ -37,8 +37,14 @@ import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.ThemeMode
 import io.github.miinhho.study.model.Usage
+import io.github.miinhho.study.navigation.Arrange
 import io.github.miinhho.study.navigation.Chat
 import io.github.miinhho.study.navigation.Home
+import io.github.miinhho.study.navigation.Glyph
+import io.github.miinhho.study.navigation.GlyphReview
+import io.github.miinhho.study.navigation.Lesson
+import io.github.miinhho.study.navigation.Review
+import io.github.miinhho.study.navigation.WordDetail
 import io.github.miinhho.study.navigation.Search
 import io.github.miinhho.study.navigation.StudyNavigator
 import io.github.miinhho.study.ui.StudyTheme
@@ -271,7 +277,7 @@ class NavigationTest {
                 awaitText("이 기기의 새 실습 11편")
                 assertTrue(reads.toString(), reads.none { it.contains("FROM progress p JOIN") })
                 ui.onNodeWithContentDescription("뒤로").performClick()
-                awaitText("이어서 · 일상")
+                awaitText("이어하기")
                 ui.onNodeWithText("외출 11").assertIsDisplayed()
                 ui.onAllNodes(hasScrollToIndexAction())[0].performScrollToNode(hasContentDescription("할 실습 12"))
                 ui.onNodeWithContentDescription("할 실습 12").assertIsDisplayed()
@@ -349,6 +355,152 @@ class NavigationTest {
     }
 
     @Test
+    fun returningToTheOriginalPreservesTheReviewAndItsDetail() = withLibrary {
+        val dialogue = Json.decodeFromString<Practice>(File("../../contracts/practice-ja.json").readText())
+        val lesson = io.github.miinhho.study.grammar.lessons.first().lesson
+        runBlocking {
+            repo.receive(dialogue)
+            val writes = StudyWrites(repo, this) {}
+            for (source in listOf(Chat(dialogue.id, 0), Lesson(lesson.id, 0))) {
+                val id = if (source is Chat) dialogue.id else lesson.id
+                for (path in listOf(
+                    listOf(Glyph("間"), GlyphReview("間")),
+                    listOf(Glyph("間"), GlyphReview("間"), Glyph("間", reviewing = true)),
+                    listOf(Review(null), WordDetail("word", reviewing = true)),
+                )) {
+                    val original = listOf<NavKey>(Home, source) + path
+                    val stack = original.toMutableList()
+                    val nav = StudyNavigator(stack, writes)
+                    nav.openSource(id, 0)
+                    assertEquals(if (source is Chat) Chat(id, 0, 1) else Lesson(id, 0, 1), stack.last())
+                    nav.back()
+                    assertEquals(original, stack)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun openingTheReviewedGlyphAgainFromTheOriginalKeepsTheAnswer() = withLibrary {
+        val review = GlyphReview("間")
+        val original = listOf<NavKey>(Home, Glyph("間"), review)
+        val stack = original.toMutableList()
+        runBlocking {
+            val nav = StudyNavigator(stack, StudyWrites(repo, this) {})
+            nav.go(Chat("ja-train", 0))
+            nav.openGlyph("間")
+            val detail = stack.last() as Glyph
+            assertTrue(detail.reviewing)
+            nav.reviewGlyph(detail, "間")
+            assertEquals(original, stack)
+        }
+    }
+
+    @Test
+    fun comparingWithOriginalReturnsToTheExerciseEvenWhenStartedInChat() = withLibrary {
+        val practice = Json.decodeFromString<Practice>(File("../../contracts/practice.json").readText())
+        val firstChat = Chat(practice.id, 0)
+        val exercise = Arrange(practice.id)
+        val stack = mutableListOf<NavKey>(Home, firstChat, exercise)
+        runBlocking {
+            repo.receive(practice)
+            val nav = StudyNavigator(stack, StudyWrites(repo, this) {})
+            nav.openChat(practice.id, 0)
+            assertEquals(0, (stack.last() as Chat).line)
+            nav.back()
+            assertEquals(listOf(Home, firstChat, exercise), stack)
+            nav.back()
+            assertEquals(firstChat, stack.last())
+        }
+    }
+
+    @Test
+    fun reviewOffersCompletedDialoguesWithoutScheduledCards() = withLibrary {
+        val practice = Json.decodeFromString<Practice>(File("../../contracts/practice.json").readText())
+        runBlocking {
+            repo.receive(practice)
+            repo.receive(practice.copy(id = "pending", title = "미완료 대화",
+                lines = practice.lines.map { it.copy(chunks = emptyList()) }))
+            val singleWords = practice.copy(id = "single", title = "짧은 대화", lines = listOf(
+                Line(false, "Yes.", "응.", listOf(Usage(0, 3, "Yes", "yes", "affirm", "응"))),
+                Line(true, "OK.", "알겠어.", emptyList()),
+            ))
+            repo.receive(singleWords)
+            for (id in listOf(practice.id, singleWords.id)) {
+                repo.open(id)
+                repo.setCompleted(id, true)
+            }
+        }
+        start(model)
+        ui.onNodeWithText("복습").performClick()
+        awaitText("오늘의 복습 완료")
+        ui.onNodeWithText("미완료 대화").assertDoesNotExist()
+        ui.onNodeWithText("짧은 대화").assertDoesNotExist()
+        ui.onNodeWithContentDescription("검색").performClick()
+        awaitText("검색")
+        awaitText(practice.title)
+        ui.onNodeWithText("짧은 대화").assertDoesNotExist()
+        ui.onNodeWithContentDescription("뒤로").performClick()
+        awaitText("오늘의 복습 완료")
+        ui.onNodeWithText("한자장").assertDoesNotExist()
+        ui.onNodeWithText("문법").assertDoesNotExist()
+        ui.onNodeWithText(practice.title).performClick()
+        awaitDescription("뒤로")
+        ui.onNodeWithText(practice.lines.first().translation).assertExists()
+        ui.onNodeWithContentDescription("뒤로").performClick()
+        awaitText("오늘의 복습 완료")
+    }
+
+    @Test
+    fun kanjiAndWordFromOneExampleHaveSeparateReviewCounts() = withLibrary {
+        val practice = Json.decodeFromString<Practice>(File("../../contracts/practice-ja.json").readText())
+        val source = Source(practice.id, 0, practice.lines.first().uses.first())
+        runBlocking {
+            repo.receive(practice)
+            repo.collect(source)
+            repo.collectKanji(source, "間", "사이")
+        }
+        start(model, "ja")
+        ui.onNodeWithText("복습").performClick()
+        awaitText("한자")
+        ui.onNode(hasText("단어·표현") and hasText("1")).assertExists()
+        ui.onNode(hasText("한자") and hasText("1")).performClick()
+        awaitText("정답 보기")
+    }
+
+    @Test
+    fun japaneseOnlyTabSurvivesAnEnglishVisitUntilAnExplicitTabChange() = withLibrary {
+        ui.setContent {
+            val state by model.state.collectAsStateWithLifecycle()
+            state?.let { StudyTheme(it.lang) { StudyApp(it.lang, true, model) {} } }
+        }
+        awaitText("전체 탐색")
+        ui.onNodeWithText("EN").performClick()
+        ui.waitUntil(10_000) { ui.onAllNodesWithText("문법").fetchSemanticsNodes().isEmpty() }
+        ui.onNodeWithText("복습").performClick()
+        awaitText("배열할 문장이 없어요")
+        ui.onNodeWithText("JA").performClick()
+        awaitText("문법")
+        ui.onNode(hasText("복습") and isSelected()).assertExists()
+        ui.onNodeWithText("문법").performClick()
+        awaitText("즐겨찾기")
+        ui.onNodeWithText("즐겨찾기").performClick()
+        awaitText("즐겨찾기에 담은 문법이 없어요.")
+        ui.onNodeWithText("EN").performClick()
+        awaitText("배열할 문장이 없어요")
+        ui.onNodeWithText("JA").performClick()
+        awaitText("즐겨찾기에 담은 문법이 없어요.")
+        ui.onNode(hasText("문법") and isSelected()).assertExists()
+        ui.onNodeWithText("EN").performClick()
+        awaitText("배열할 문장이 없어요")
+        ui.onNodeWithText("실습으로").performClick()
+        awaitText("전체 탐색")
+        ui.onNodeWithText("JA").performClick()
+        awaitText("문법")
+        ui.onNode(hasText("실습") and isSelected()).assertExists()
+    }
+
+    @Test
     fun hardRatingFromReviewReachesTheCollectedWord() = withLibrary {
         val practice = Json.decodeFromString<Practice>(File("../../contracts/practice.json").readText())
         val wordId = runBlocking {
@@ -356,9 +508,9 @@ class NavigationTest {
             repo.collect(Source(practice.id, 0, practice.lines.first().uses.single()))
         }
         start(model)
-        ui.onNodeWithText("단어장").performClick()
-        awaitDescription("복습 1개")
-        ui.onNodeWithContentDescription("복습 1개").performClick()
+        ui.onNodeWithText("복습").performClick()
+        awaitText("단어·표현")
+        ui.onNode(hasText("단어·표현") and hasText("1")).performClick()
         awaitText("정답 보기")
         ui.onNodeWithText("정답 보기").performClick()
         awaitText("어려움")
@@ -378,9 +530,9 @@ class NavigationTest {
             repo.open(practice.id, 1)
         }
         start(model)
-        ui.onNodeWithText("단어장").performClick()
-        awaitDescription("복습 1개")
-        ui.onNodeWithContentDescription("복습 1개").performClick()
+        ui.onNodeWithText("복습").performClick()
+        awaitText("단어·표현")
+        ui.onNode(hasText("단어·표현") and hasText("1")).performClick()
         awaitText("정답 보기")
         ui.onNodeWithText("정답 보기").performClick()
         awaitText("원문 보기")
@@ -395,15 +547,15 @@ class NavigationTest {
         ui.waitUntil(10_000) { storedLine() == 1 }
         ui.onNodeWithContentDescription("재생").assertExists()
         ui.onNodeWithText(line.text).chooseExpression(0, 4)
-        awaitText("저장한 표현 보기")
-        ui.onNodeWithText("저장한 표현 보기").performClick()
-        awaitText("원래 대화 보기")
-        ui.onNodeWithText("원래 대화 보기").performScrollTo().performClick()
+        awaitText("저장됨 · 단어장 분류")
+        ui.onNodeWithText(use.lemma).performClick()
+        awaitText("원문 보기")
+        ui.onNodeWithText("원문 보기").performScrollTo().performClick()
         awaitDescription("전체 2문장 중 1번째 문장")
         ui.waitUntil(10_000) { storedLine() == 0 }
         ui.onNodeWithContentDescription("뒤로").performClick()
-        awaitText("원문 보기")
-        ui.onNodeWithText("원문 보기").assertExists()
+        awaitText("다시")
+        ui.onNodeWithText("좋음").assertExists()
     }
 
     @Test

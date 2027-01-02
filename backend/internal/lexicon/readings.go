@@ -3,6 +3,11 @@ package lexicon
 import (
 	"context"
 	"database/sql"
+	"sync"
+	"unicode/utf16"
+
+	"github.com/ikawaha/kagome-dict/ipa"
+	"github.com/ikawaha/kagome/v2/tokenizer"
 )
 
 // Numeric headwords (e.g. ７時 for 七時) admit conversational variants.
@@ -43,4 +48,65 @@ func WrittenReading(ctx context.Context, db *sql.DB, spelling, nextKana string) 
 		return "", nil
 	}
 	return reading, err
+}
+
+// ConflictingInflection checks full forms only. The pipeline indexes written
+// and spoken inflections separately. A missing kana alias alone proves nothing.
+func ConflictingInflection(ctx context.Context, db *sql.DB, surface, sense, kana string) (bool, error) {
+	const query = `SELECT EXISTS (
+ SELECT 1 FROM forms w JOIN forms k ON k.sense=w.sense AND k.ordinal=w.ordinal
+ WHERE w.lemma=?1 AND k.lemma=?3 AND w.ordinal IN (0,-1)
+ AND w.sense<>?2
+ ) AND EXISTS (SELECT 1 FROM forms WHERE lemma=?1 AND sense=?2 AND ordinal IN (0,-1))
+ AND NOT EXISTS (SELECT 1 FROM forms WHERE lemma=?3 AND sense=?2)`
+	var conflict bool
+	err := db.QueryRowContext(ctx, query, LookupTerm(surface), sense, LookupTerm(kana)).Scan(&conflict)
+	return conflict, err
+}
+
+// ExtendedStem only examines low-priority continuative aliases. Both the
+// written form and its pronunciation must be indexed for the same sense.
+// The following kana can include additional words (入れないんですか).
+func ExtendedStem(ctx context.Context, db *sql.DB, surface, sense, kana, suffix string) (string, error) {
+	const query = `SELECT w.lemma
+ FROM forms w JOIN forms k ON k.lemma=?3||substr(w.lemma,length(?1)+1)
+   AND k.sense=w.sense AND k.ordinal=w.ordinal
+ WHERE EXISTS (SELECT 1 FROM forms WHERE lemma=?1 AND sense=?2 AND ordinal=-2)
+   AND w.lemma>?1 AND w.lemma<=?1||?4 AND w.ordinal IN (0,-1)
+   AND substr(?1||?4,1,length(w.lemma))=w.lemma
+ ORDER BY length(w.lemma) DESC LIMIT 1`
+	var full string
+	err := db.QueryRowContext(ctx, query, LookupTerm(surface), sense, LookupTerm(kana), suffix).Scan(&full)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	return full, err
+}
+
+var JapaneseTokenizer = sync.OnceValues(func() (*tokenizer.Tokenizer, error) {
+	return tokenizer.New(ipa.Dict(), tokenizer.OmitBosEos())
+})
+
+// AuxiliaryBoundary checks the original sentence. A dictionary prefix such
+// as 入れた may end inside an auxiliary (入れたくない).
+func AuxiliaryBoundary(text string, start, end int) (bool, error) {
+	t, err := JapaneseTokenizer()
+	if err != nil {
+		return false, err
+	}
+	offset := 0
+	for _, tok := range t.Tokenize(text) {
+		next := offset + len(utf16.Encode([]rune(tok.Surface)))
+		if next > start {
+			pos := tok.POS()
+			if offset < start || len(pos) == 0 || pos[0] != "助動詞" || next > end {
+				return false, nil
+			}
+			if next == end {
+				return true, nil
+			}
+		}
+		offset = next
+	}
+	return false, nil
 }

@@ -160,6 +160,43 @@ func TestBatchRequiresReplayableCollections(t *testing.T) {
 	queued(t, 2, []wire.Event{next}, nil).send(t, db, nil)
 }
 
+func TestTextbookWordAndKanjiRoundTripIndependently(t *testing.T) {
+	db := publishedPractice(t, "practice-ja")
+	character := sequenced(t, "collect-kanji", 1)
+	word := sequenced(t, "collect-kanji", 2)
+	word.ID, word.WordID, word.Memory.WordID, word.Kanji = "student-collect", "student", "student", nil
+	grade := sequenced(t, "grade-ja", 3)
+	grade.WordID, grade.Memory.WordID = character.WordID, character.WordID
+
+	forged := sequenced(t, "collect-kanji", 1)
+	forged.Kanji.Glyph = "本"
+	queued(t, 1, []wire.Event{forged}, nil).send(t, db, ErrInvalidEvent)
+	forged = sequenced(t, "collect-kanji", 1)
+	forged.Source.Usage.Meaning = "다른 뜻"
+	queued(t, 1, []wire.Event{forged}, nil).send(t, db, ErrInvalidEvent)
+	saved := queued(t, 1, []wire.Event{character, word, grade}, nil)
+	saved.send(t, db, nil)
+	saved.send(t, db, nil)
+	duplicate := sequenced(t, "collect-kanji", 4)
+	duplicate.ID, duplicate.WordID, duplicate.Memory.WordID = "second-save", "second", "second"
+	queued(t, 2, []wire.Event{duplicate}, nil).send(t, db, ErrInvalidEvent)
+	var restored []wire.Event
+	err := Restore(t.Context(), db, func(line []byte) error {
+		var entry struct{ Event *wire.Event }
+		if err := json.Unmarshal(line, &entry); err != nil {
+			return err
+		}
+		if entry.Event != nil {
+			restored = append(restored, *entry.Event)
+		}
+		return nil
+	})
+	if err != nil || len(restored) != 3 || restored[0].Kanji == nil || *restored[0].Kanji != *character.Kanji ||
+		*restored[0].Source != *word.Source || restored[1].Kanji != nil || restored[2].WordID != character.WordID {
+		t.Fatalf("restored events: %#v, %v", restored, err)
+	}
+}
+
 func TestBatchRequiresActiveFolderAndMembership(t *testing.T) {
 	db := publishedPractice(t, "practice-ja")
 	collect := sequenced(t, "collect-ja", 1)

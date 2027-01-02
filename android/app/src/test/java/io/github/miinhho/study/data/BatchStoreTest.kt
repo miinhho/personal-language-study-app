@@ -2,6 +2,7 @@ package io.github.miinhho.study.data
 
 import android.app.Application
 import androidx.room.Room
+import io.github.miinhho.study.model.Event
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Source
 import java.io.File
@@ -45,6 +46,51 @@ class BatchStoreTest {
     private fun baselineDigest(ids: List<String>): String {
         val bytes = ids.sorted().joinToString("") { "$it\n" }.toByteArray(Charsets.US_ASCII)
         return MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
+    }
+
+    @Test fun offlineTextbookLookupAndIndependentKanjiSurviveBatchRestore() = runBlocking {
+        val fixture = Json.decodeFromString<Event>(File("../../contracts/collect-kanji.json").readText())
+        val example = requireNotNull(fixture.source)
+        val kanji = requireNotNull(fixture.kanji)
+        repo.log(example.practiceId, "lookup", example.line, example)
+        assertTrue(repo.pending().isEmpty())
+        assertTrue(store.activate())
+        assertEquals(baselineDigest(emptyList()), store.baseline().second)
+        val character = repo.collectKanji(example, kanji.glyph, kanji.meaning)
+        val word = repo.collect(example)
+        assertTrue(character != word)
+        assertEquals(character, repo.collectKanji(example, kanji.glyph, kanji.meaning))
+        assertTrue(runCatching { repo.collectKanji(example, "本", "근본 본") }.isFailure)
+        assertTrue(runCatching { repo.createFolder("ja", "연습", character) }.isFailure)
+        assertEquals(StudyRepository.GradeResult.SAVED, repo.grade(character, 3))
+        store.seal()
+        restart()
+        val batch = payload(1)
+        assertTrue(batch.activityMax.isEmpty())
+        assertEquals(listOf("collect", "collect", "grade"), batch.records.map { it.kind })
+        assertEquals(kanji, batch.records.first().kanji)
+        assertEquals(3, repo.queries.encounters().first().size)
+        val restored = Room.inMemoryDatabaseBuilder(context, StudyDatabase::class.java).build()
+        try {
+            val device = StudyRepository(restored)
+            assertTrue(device.requestRestore())
+            device.applyRestore(requireNotNull(device.restoreRequest()).id, batch.records.asSequence().map {
+                """{"event":${Json.encodeToString(it)}}"""
+            })
+            val queries = device.queries
+            assertTrue(queries.practices("ja").first().isEmpty())
+            assertTrue(queries.unreadCounts().first().isEmpty())
+            assertEquals(example.practiceId, queries.sourcePractices("ja").first().single().id)
+            assertEquals(repo.queries.words("ja").first(), queries.words("ja").first())
+            assertEquals(repo.queries.kanji().first(), queries.kanji().first())
+            assertEquals(example, queries.kanji().first().single().original)
+            assertEquals(character, queries.kanjiSchedule().first().single().id)
+            assertEquals(word, queries.reviewSchedule("ja").first().single().id)
+            assertNull(queries.words("ja").first().single().memory?.lastReview)
+            assertEquals(word, queries.searchEntries("ja").first().single().label.id)
+        } finally {
+            restored.close()
+        }
     }
 
     @Test fun recoveryBaselineFreezesAtCutoverBeforeLocalOnlyActivity() = runBlocking {

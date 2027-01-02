@@ -20,10 +20,28 @@ import io.github.miinhho.study.navigation.*
 import io.github.miinhho.study.practice.PracticeScreen
 import io.github.miinhho.study.practice.PracticeViewModel
 import io.github.miinhho.study.ui.HomeFrame
+import io.github.miinhho.study.ui.StudyTab
+import io.github.miinhho.study.grammar.GrammarHome
+import io.github.miinhho.study.kanji.KanjiHome
+import io.github.miinhho.study.kanji.KanjiProvider
+import io.github.miinhho.study.review.ReviewHomeScreen
+import io.github.miinhho.study.review.ReviewHomeViewModel
 
 @Composable
 internal fun StudyApp(lang: String, reduceMotion: Boolean, model: StudyViewModel, connect: () -> Unit) {
-    var books by rememberSaveable { mutableStateOf(false) }
+    var english by rememberSaveable { mutableStateOf(StudyTab.PRACTICE) }
+    var japanese by rememberSaveable { mutableStateOf(StudyTab.PRACTICE) }
+    val tab = if (lang == "ja") japanese else english
+    fun switchTab(next: StudyTab) {
+        if (lang == "en") english = next
+        japanese = next
+    }
+    fun language(next: String) {
+        if (next == lang) return
+        // A brief visit to English must not displace a Japanese-only tab.
+        if (next == "en" && !tab.japaneseOnly) english = tab
+        model.select(next)
+    }
     val tabs = rememberSaveableStateHolder()
     val filters = rememberSaveableStateHolder()
     val messages = remember { SnackbarHostState() }
@@ -38,59 +56,89 @@ internal fun StudyApp(lang: String, reduceMotion: Boolean, model: StudyViewModel
     key(lang) {
         val stack = rememberNavBackStack(Home)
         val nav = remember(stack, writes) { StudyNavigator(stack, writes) }
-        var word by rememberSaveable { mutableStateOf<String?>(null) }
-        var picker by rememberSaveable { mutableStateOf(false) }
-        fun showWord(id: String) { picker = false; word = id }
-        fun review(id: String?) = nav.go(Review(id))
-        fun folder(id: String?) = nav.go(Folder(id))
+        var picker by rememberSaveable { mutableStateOf<String?>(null) }
+        fun showWord(id: String) = nav.go(WordDetail(id, stack.last() is Review))
+        fun pickFolder(id: String) { picker = id }
         fun create(name: String, id: String?) = writes.createFolder(lang, name, id)
-        fun settings() = nav.go(Preferences())
+        fun search() = nav.go(when (tab) {
+            StudyTab.PRACTICE -> Search(false)
+            StudyTab.BOOKS -> Search(true)
+            StudyTab.KANJI -> SearchKanji
+            StudyTab.GRAMMAR -> SearchGrammar
+            StudyTab.REVIEW -> SearchReview
+        })
 
-        StudyNavigation(
-            reduceMotion = reduceMotion,
-            backStack = stack,
-            onBack = nav::back,
-            entryProvider = entryProvider {
-                entry<Home> { route ->
-                    PageSurface({ nav.active(route) }) {
-                        HomeFrame(lang, books, model::select, { books = it }, { nav.go(Search(books)) }, ::settings) {
-                            tabs.SaveableStateProvider(lang + books) {
-                                if (books) {
-                                    val vm = viewModel(key = "books:$lang") { BooksViewModel(lang, data, studyClock) }
-                                    TabContent(vm.state) {
-                                        BooksScreen(it, ::folder, { nav.go(Calendar) }, ::review, ::create)
-                                    }
-                                } else {
-                                    val vm = viewModel(key = "practice:$lang") { PracticeViewModel(lang, data, studyClock) }
-                                    TabContent(vm.state) { state ->
-                                        PracticeScreen(state, { nav.openChat(it) }, { nav.go(Preferences(sync = true)) }) { category, filter ->
-                                            nav.go(Browse(category, filter))
-                                        }
-                                    }
+        KanjiProvider(model, nav::openGlyph) {
+            StudyNavigation(
+                reduceMotion = reduceMotion,
+                backStack = stack,
+                onBack = nav::back,
+                entryProvider = entryProvider {
+                    entry<Home> { route ->
+                        PageSurface({ nav.active(route) }) {
+                            HomeFrame(lang, tab, ::language, ::switchTab, ::search, { nav.go(Preferences()) }) {
+                                tabs.SaveableStateProvider("$lang:$tab") {
+                                    HomeContent(lang, tab, model, nav, ::showWord, ::create, ::switchTab)
                                 }
                             }
                         }
                     }
+                    practiceEntries(lang, model, nav, filters, ::showWord, ::pickFolder)
+                    learningEntries(lang, model, nav, ::showWord, ::pickFolder)
+                    libraryEntries(lang, model, nav, ::showWord, ::pickFolder, ::create)
+                    toolsEntries(lang, model, nav, ::showWord, connect)
+                },
+            )
+            picker?.let { id ->
+                key(id) {
+                    val owner = rememberViewModelStoreOwner()
+                    val vm = viewModel(owner) { WordSheetViewModel(lang, data, id) }
+                    val state = remember(vm) { vm.state(kotlinx.coroutines.flow.flowOf(true)) }
+                    WordSheet(state, id, {}, { picker = null }, nav::openSource, writes::toggleMembership, ::create)
                 }
-                practiceEntries(lang, model, nav, filters, ::showWord) { picker = true; word = it }
-                libraryEntries(lang, model, nav, ::showWord) {
-                    books = true
-                    nav.go(Home)
-                }
-                toolsEntries(lang, model, nav, ::showWord, connect)
-            },
-        )
-        word?.let { id ->
-            key(id) {
-                val owner = rememberViewModelStoreOwner()
-                val vm = viewModel(owner) { WordSheetViewModel(lang, data, id) }
-                val state = remember(vm) { vm.state(snapshotFlow { picker }) }
-                WordSheet(state, id, { picker = true }, { word = null },
-                    nav::openChat, writes::toggleMembership, ::create)
             }
         }
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { SnackbarHost(messages) }
+}
+
+@Composable
+private fun HomeContent(
+    lang: String,
+    tab: StudyTab,
+    model: StudyViewModel,
+    nav: StudyNavigator,
+    showWord: (String) -> Unit,
+    create: (String, String?) -> Unit,
+    switchTab: (StudyTab) -> Unit,
+) {
+    val data = model.queries
+    when (tab) {
+        StudyTab.BOOKS -> {
+            val vm = viewModel(key = "books:$lang") { BooksViewModel(lang, data) }
+            TabContent(vm.state) {
+                BooksScreen(it, { id -> nav.go(Folder(id)) }, { nav.go(Calendar) }, showWord, create)
+            }
+        }
+        StudyTab.PRACTICE -> {
+            val vm = viewModel(key = "practice:$lang") { PracticeViewModel(lang, data, studyClock) }
+            TabContent(vm.state) { state ->
+                PracticeScreen(state, { nav.openChat(it) }, { nav.go(Preferences(sync = true)) },
+                    arrange = { nav.go(Arrange(it)) }) { category, filter ->
+                    nav.go(Browse(category, filter))
+                }
+            }
+        }
+        StudyTab.KANJI -> KanjiHome(model, { nav.go(Glyph(it)) }, { nav.go(GlyphReview(it)) })
+        StudyTab.GRAMMAR -> GrammarHome(model) { nav.openLesson(it) }
+        StudyTab.REVIEW -> {
+            val vm = viewModel(key = "reviewHome:$lang") { ReviewHomeViewModel(lang, data, studyClock) }
+            TabContent(vm.state) {
+                ReviewHomeScreen(it, { nav.go(Review(null)) }, { nav.go(GlyphReview(null)) },
+                    { nav.go(Arrange(it)) }, { switchTab(StudyTab.PRACTICE) })
+            }
+        }
+    }
 }
 
 // The outgoing surface remains partly visible during a slide.

@@ -38,12 +38,13 @@ type Line struct {
 }
 
 type Usage struct {
-	Start   int    `json:"start"`
-	End     int    `json:"end"`
-	Surface string `json:"surface"`
-	Lemma   string `json:"lemma"`
-	Sense   string `json:"sense"`
-	Meaning string `json:"meaning"`
+	Start       int    `json:"start"`
+	End         int    `json:"end"`
+	Surface     string `json:"surface"`
+	Lemma       string `json:"lemma"`
+	Sense       string `json:"sense"`
+	Meaning     string `json:"meaning"`
+	BaseMeaning string `json:"baseMeaning,omitempty"`
 }
 
 // ChunkSense identifies a contextual selection within an immutable practice.
@@ -93,7 +94,13 @@ type Generation struct {
 	UnreadLimit int `json:"unreadLimit"`
 }
 
+type Kanji struct {
+	Glyph   string `json:"glyph"`
+	Meaning string `json:"meaning"`
+}
+
 type Event struct {
+	Kanji      *Kanji      `json:"kanji,omitempty"`
 	ID         string      `json:"id"`
 	Stream     *string     `json:"stream,omitzero"`
 	Sequence   *int64      `json:"sequence,omitzero"`
@@ -185,6 +192,9 @@ func (p Practice) Validate() error {
 		units := utf16.Encode([]rune(l.Text))
 		cursor := 0
 		for _, u := range l.Uses {
+			if u.BaseMeaning != "" && (!filled(u.BaseMeaning) || !strings.ContainsFunc(u.BaseMeaning, func(r rune) bool { return unicode.Is(unicode.Hangul, r) })) {
+				return fmt.Errorf("line %d: invalid Korean base meaning", i+1)
+			}
 			if !u.valid() || strings.HasPrefix(u.Sense, "chunk:") || strings.HasPrefix(u.Sense, "manual:") ||
 				u.Start < cursor || !u.Matches(units) {
 				return fmt.Errorf("line %d: incorrect or overlapping UTF-16 range [%d,%d)", i+1, u.Start, u.End)
@@ -196,7 +206,7 @@ func (p Practice) Validate() error {
 			return fmt.Errorf("line %d: too many chunks", i+1)
 		}
 		for j, c := range l.Chunks {
-			if !c.valid() || !c.Matches(units) || c.Lemma != c.Surface ||
+			if c.BaseMeaning != "" || !c.valid() || !c.Matches(units) || c.Lemma != c.Surface ||
 				c.Sense != ChunkSense(p.ID, i, c.Start, c.End) ||
 				!strings.ContainsFunc(c.Meaning, func(r rune) bool { return unicode.Is(unicode.Hangul, r) }) {
 				return fmt.Errorf("line %d: invalid chunk [%d,%d)", i+1, c.Start, c.End)
@@ -257,12 +267,17 @@ func DecodeEvent(data []byte) (Event, error) {
 			Source struct {
 				Line  *int `json:"line"`
 				Usage struct {
-					Start *int `json:"start"`
+					Start       *int    `json:"start"`
+					BaseMeaning *string `json:"baseMeaning"`
 				} `json:"usage"`
 			} `json:"source"`
 		}
 		if err := json.Unmarshal(data, &required); err != nil {
 			return Event{}, err
+		}
+		// Android distinguishes an explicit empty string from a missing or null meaning.
+		if base := required.Source.Usage.BaseMeaning; base != nil && !filled(*base) {
+			return Event{}, errors.New("empty source base meaning")
 		}
 		if required.Source.Line == nil || required.Source.Usage.Start == nil {
 			return Event{}, errors.New("missing source line or selection start")
@@ -320,6 +335,14 @@ func (p *Progress) validFor(e Event) bool {
 }
 
 func (e Event) Validate() error {
+	if k := e.Kanji; k != nil {
+		r, n := utf8.DecodeRuneInString(k.Glyph)
+		if e.Kind != "collect" || e.Source == nil || e.Lang != "ja" || n != len(k.Glyph) ||
+			!unicode.Is(unicode.Han, r) || !filled(k.Meaning) ||
+			(!strings.Contains(e.Source.Usage.Surface, k.Glyph) && !strings.Contains(e.Source.Usage.Lemma, k.Glyph)) {
+			return errors.New("invalid kanji selection")
+		}
+	}
 	if (e.Stream == nil) != (e.Sequence == nil) || e.Stream != nil && (!streamPattern.MatchString(*e.Stream) || *e.Sequence < 1) {
 		return errors.New("invalid event stream or sequence")
 	}

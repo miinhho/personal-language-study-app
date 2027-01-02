@@ -36,33 +36,17 @@ class BookStateTest {
             WordSummary("future", day, later, ReviewPhase.NEW, null),
             WordSummary("clock-reversed", day, later + 1, ReviewPhase.RELEARNING, now + 1),
         )
-        val state = booksState("en", flowOf(cards), flowOf(emptyList()), flowOf(now)).first()
-        assertEquals(6, state.total)
-        assertEquals(3, state.due)
+        assertEquals(3, cards.count { it.canStudy(now) })
     }
 
     @Test
-    fun collectionRefreshReadsCurrentTimeBeforeNextTick() = runBlocking {
-        val rows = MutableStateFlow(emptyList<WordSummary>())
-        var now = 10L
-        val clock = flow {
-            emit(now)
-            awaitCancellation()
+    fun homeUsesTheFourNewestLabelsAndCountsEachSavedWordOnce() = runBlocking {
+        val rows = (6 downTo 1).map { id ->
+            Word("$id", "en", "ride", "ride$id", "타다", id.toLong(), "2026-12-25", emptyList()).label()
         }
-        val states = Channel<BooksUiState>(Channel.UNLIMITED)
-        val collection = launch {
-            booksState("en", rows, flowOf(emptyList()), clock).collect { states.send(it) }
-        }
-        withTimeout(5_000L) {
-            assertEquals(0, states.receive().due)
-            now = 20L
-            rows.value = listOf(WordSummary("new", "2026-12-25", 20L), WordSummary("later", "2026-12-25", 21L))
-            val home = states.receive()
-            assertEquals(2, home.total)
-            assertEquals(1, home.due)
-            assertEquals(mapOf("2026-12-25" to 2), home.counts)
-        }
-        collection.cancelAndJoin()
+        val state = booksState("en", flowOf(rows), flowOf(emptyList())).first()
+        assertEquals(6, state.total)
+        assertEquals(rows.take(4), state.recent)
     }
 
     @Test

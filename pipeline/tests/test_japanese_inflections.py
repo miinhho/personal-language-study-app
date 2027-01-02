@@ -331,3 +331,14 @@ def test_japanese_reading_and_verb_restrictions_survive_lookup_expansion():
             SELECT f.lemma,s.gloss FROM forms f JOIN senses s ON f.sense=s.id
             WHERE f.ordinal=0 ORDER BY f.lemma
         """).fetchall() == [("にんき", "popularity"), ("ひとけ", "presence")]
+
+
+def test_same_written_inflection_preserves_distinct_spoken_forms():
+    enter = lookup_forms([("入る", "はいる")], {"v5r"}, {"v5r"})
+    put_in = lookup_forms([("入れる", "いれる")], {"v1"}, {"v1"})
+    assert {"入れない", "はいれない"} <= enter.derived
+    assert {"入れない", "いれない"} <= put_in.direct
+    assert "いれない" not in enter.derived
+    assert "はいれない" not in put_in.direct
+    assert "入れ" in put_in.stems
+    assert "入れ" not in enter.derived

@@ -482,6 +482,33 @@ class StudyRepositoryTest {
     }
 
     @Test
+    fun inflectionsAddExamplesButDistinctSensesHaveSeparateCards() = runBlocking {
+        suspend fun save(id: String, surface: String, sense: String, meaning: String, base: String?): String {
+            val use = Usage(0, surface.length, surface, "かける", sense, meaning, base)
+            val line = Line(true, "$surface。", "$meaning.", listOf(use))
+            repository.receive(practice.copy(id = id, lines = listOf(line, practice.lines.last())))
+            return repository.collect(Source(id, 0, use))
+        }
+
+        val call = save("a", "かけた", "phone", "걸었다", null)
+        repository.grade(call, 3)
+        val original = queries.words("ja").first().single()
+        assertEquals(call, save("b", "かけます", "phone", "겁니다", "걸다"))
+        val glasses = save("c", "かけた", "glasses", "썼다", "쓰다")
+        assertTrue(glasses != call)
+        val saved = queries.words("ja").first().associateBy { it.id }
+        assertEquals(2, saved.size)
+        val updated = saved.getValue(call)
+        assertEquals(original, updated.copy(sources = original.sources))
+        assertEquals(listOf("かけた", "かけます"), updated.sources.map { it.usage.surface })
+        val label = queries.wordLabels("ja").first().single { it.id == call }
+        assertNull(label.original?.baseMeaning)
+        assertEquals("걸다", label.baseMeaning)
+        assertEquals(label, queries.searchEntries("ja").first().single { it.label.id == call }.label)
+        assertNull(saved.getValue(glasses).memory?.lastReview)
+    }
+
+    @Test
     fun contextsShareOneMemoryAcrossFoldersWithoutChangingCollectionDay() = runBlocking {
         repository.receive(practice)
         repository.receive(practice.copy(id = "return"))

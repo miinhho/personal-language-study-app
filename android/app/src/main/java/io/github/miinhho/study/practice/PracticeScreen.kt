@@ -35,6 +35,7 @@ internal fun PracticeScreen(
     state: PracticeUiState,
     open: (String) -> Unit,
     settings: () -> Unit,
+    arrange: (String) -> Unit = {},
     browse: (String?, Int) -> Unit,
 ) {
     val rows = state.categoryRows
@@ -47,6 +48,24 @@ internal fun PracticeScreen(
                 PracticeEmpty(state.counts, 0, settings) { browse(null, 1) }
             } else {
                 PracticeCarousel(state.highlights, open)
+            }
+        }
+        state.recent?.let { recent ->
+            item(key = "recent", contentType = "recent") {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 21.dp).padding(top = 12.dp)
+                        .clickable(role = Role.Button) { arrange(recent.id) }.padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    val accent = MaterialTheme.colorScheme.primary
+                    Icon(Icons.Outlined.CheckCircle, null, tint = accent)
+                    Column(Modifier.weight(1f)) {
+                        Text(recent.title, style = MaterialTheme.typography.titleSmall)
+                        Text("문장 배열로 연습", style = MaterialTheme.typography.bodySmall, color = accent)
+                    }
+                    Icon(Icons.Default.ChevronRight, null, tint = accent)
+                }
             }
         }
         if (rows.isNotEmpty()) item(key = "categories", contentType = "categories") {

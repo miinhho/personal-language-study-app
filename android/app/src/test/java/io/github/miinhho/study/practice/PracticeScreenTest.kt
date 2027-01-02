@@ -24,6 +24,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
@@ -93,15 +94,40 @@ class PracticeScreenTest {
         ui.onNodeWithText("동기화 설정 열기").performClick()
         ui.runOnIdle { assertEquals(true, settingsOpened) }
         ui.runOnIdle { state = state.copy(practices = listOf(train)) }
-        ui.onNodeWithText(train.title).performClick()
-        ui.onNodeWithText("이어서 · 여행·이동").assertIsDisplayed()
+        ui.onNodeWithText("시작하기").performClick()
+        ui.onNodeWithText("이어하기").assertIsDisplayed()
         ui.onNodeWithContentDescription("할 실습 1").assertExists()
         ui.runOnIdle {
             state = state.copy(progress = mapOf(train.id to state.progress.getValue(train.id).copy(completedAt = 200)))
         }
-        ui.onNodeWithText(train.title).assertDoesNotExist()
-        ui.onNodeWithText("완료한 실습 보기").performClick()
+        ui.onNodeWithText("이어하기").assertDoesNotExist()
+        ui.onNodeWithText("완료한 실습 보기").assertDoesNotExist()
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("완료한 실습"))
+        ui.onNodeWithText("완료한 실습").performClick()
         ui.runOnIdle { assertEquals(1, filter) }
+    }
+
+    @Test
+    fun homeLinksToTheLastCompletedDialogueAndSkipsAnUnsplittableOne() {
+        val older = train.copy(id = "old")
+        var fixture by mutableStateOf(
+            PracticeFixture(
+                "ja", listOf(older, train),
+                mapOf(older.id to Progress(older.id, completedAt = 100), train.id to Progress(train.id, completedAt = 200)),
+            ),
+        )
+        var arranged: String? = null
+        ui.setContent {
+            StudyTheme("ja") {
+                PracticeScreen(fixture.catalog.home(), {}, {}, arrange = { arranged = it }) { _, _ -> }
+            }
+        }
+        ui.onNodeWithText("문장 배열로 연습").performScrollTo().performClick()
+        ui.runOnIdle {
+            assertEquals(train.id, arranged)
+            fixture = fixture.copy(practices = listOf(older, train.copy(lines = listOf(Line(true, "一", "하나", emptyList())))))
+        }
+        ui.onNodeWithText("문장 배열로 연습").assertDoesNotExist()
     }
 
     @Test

@@ -101,7 +101,7 @@ internal fun RestoreConfirmation(ready: Boolean, dismiss: () -> Unit, confirm: (
         title = { Text("PC에서 복원할까요?") },
         text = {
             Text(
-                "PC에 동기화된 영어·일본어 실습, 단어장, 복습 기록과 새 실습 설정을 가져와요.\n\n" +
+                "PC에 동기화된 실습, 단어장, 한자장, 복습 기록과 새 실습 설정을 가져와요.\n\n" +
                     "기존 기기의 동기화를 먼저 마치고 PC를 켜 두세요. 복원 전에 이 기기에서 학습을 시작하면 요청이 취소돼요.",
                 Modifier.verticalScroll(rememberScrollState()),
             )

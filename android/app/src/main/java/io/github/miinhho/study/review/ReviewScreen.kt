@@ -23,8 +23,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.miinhho.study.chat.Speech
 import io.github.miinhho.study.model.Memory
-import io.github.miinhho.study.model.ReviewPhase
-import io.github.miinhho.study.model.currentPhase
 import io.github.miinhho.study.ui.TopBar
 
 @Composable
@@ -32,17 +30,17 @@ internal fun ReviewScreen(
     state: ReviewUiState,
     reveal: (Memory) -> Unit,
     back: () -> Unit,
-    books: () -> Unit,
     open: (String, Int) -> Unit,
     grade: (Memory, Int) -> Unit,
+    showWord: (String) -> Unit = {},
 ) {
     when (state) {
-        is ReviewUiState.Complete -> ReviewComplete(state.completed, state.reduceMotion, books)
+        is ReviewUiState.Complete -> ReviewComplete(state.completed, state.reduceMotion, back)
         is ReviewUiState.Card -> {
             val speech = rememberReviewSpeech(state.word.lang)
             val memory = state.word.memory ?: Memory(state.word.id)
             key(memory.wordId, memory.lastReview) {
-                ReviewCard(state, back, { reveal(memory) }, open, { grade(memory, it) }, speech)
+                ReviewCard(state, back, { reveal(memory) }, open, { grade(memory, it) }, speech, showWord)
             }
         }
     }
@@ -56,18 +54,13 @@ internal fun ReviewCard(
     open: (String, Int) -> Unit,
     grade: (Int) -> Unit,
     speech: Speech = rememberReviewSpeech(card.word.lang),
+    showWord: (String) -> Unit = {},
 ) {
     val completed = card.completed
     val total = card.total
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().background(colors.background)) {
-        val title = when (card.word.memory?.currentPhase) {
-            ReviewPhase.LEARNING_1 -> "학습 1단계"
-            ReviewPhase.LEARNING_2 -> "학습 2단계"
-            ReviewPhase.RELEARNING -> "재학습"
-            else -> "복습"
-        }
-        TopBar(title, back)
+        TopBar("단어 복습", back)
         Column(
             Modifier.fillMaxSize().padding(horizontal = 22.dp).padding(top = 12.dp, bottom = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -81,7 +74,7 @@ internal fun ReviewCard(
                 drawStopIndicator = {},
             )
             val answer = card.answer
-            ReviewPrompt(card, open, speech, Modifier.weight(1f))
+            ReviewPrompt(card, open, speech, Modifier.weight(1f), showWord)
             if (answer == null) {
                 ReviewButton("정답 보기", reveal)
             } else {

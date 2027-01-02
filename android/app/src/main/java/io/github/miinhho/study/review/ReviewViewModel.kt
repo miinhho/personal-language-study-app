@@ -23,7 +23,7 @@ internal class ReviewViewModel(
         summaries = data.reviewSchedule(lang, folderId),
         wordById = { data.wordById(lang, it) },
         practiceById = { data.practice(lang, it).first() },
-        examples = combine(data.practices(lang), data.progress(lang)) { practices, progress ->
+        examples = combine(data.sourcePractices(lang), data.progress(lang)) { practices, progress ->
             ReviewExamples(practices, progress)
         },
         clock = clock,

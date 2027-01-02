@@ -42,9 +42,10 @@ internal fun BrowseScreen(
     search: () -> Unit,
     select: (Int) -> Unit,
     sort: (PracticeOrder) -> Unit,
+    arrange: (String) -> Unit = {},
 ) {
     BrowseLayout(selection.category, back, search) {
-        BrowseContent(state, selection, open, bookmark, select, sort)
+        BrowseContent(state, selection, open, bookmark, select, sort, arrange)
     }
 }
 
@@ -66,12 +67,13 @@ internal fun BrowseContent(
     bookmark: (String) -> Unit,
     select: (Int) -> Unit,
     sort: (PracticeOrder) -> Unit,
+    arrange: (String) -> Unit,
 ) {
     BrowseTabs(state.counts, selection.tab, select)
     key(selection.category, selection.tab, selection.order) {
         // Never expose the previous tab's actions under a new selection.
         if (selection == state.selection) {
-            BrowseResults(state, open, bookmark, select, sort)
+            BrowseResults(state, open, bookmark, select, sort, arrange)
         } else {
             PendingList("실습을 불러오는 중…")
         }
@@ -110,6 +112,7 @@ private fun BrowseResults(
     bookmark: (String) -> Unit,
     select: (Int) -> Unit,
     sort: (PracticeOrder) -> Unit,
+    arrange: (String) -> Unit,
 ) {
     val (_, tab, order) = state.selection
     val entries = state.entries
@@ -152,7 +155,7 @@ private fun BrowseResults(
                     open = { open(practice.id) }, bookmark = { bookmark(practice.id) },
                 )
             } else {
-                PracticeItem(practice, open, bookmark)
+                PracticeItem(practice, open, bookmark, arrange.takeIf { tab == 1 })
             }
         }
     }

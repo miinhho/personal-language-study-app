@@ -26,11 +26,11 @@ import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.displayRuby
 
 @Composable
-fun WordExample(lang: String, line: Line, usage: Usage) {
+fun WordExample(lang: String, line: Line, usage: Usage? = null) {
     val emphasis = SpanStyle(color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
     val text = buildAnnotatedString {
         append(line.text)
-        if (usage.start >= 0 && usage.start < usage.end && usage.end <= line.text.length &&
+        if (usage != null && usage.start >= 0 && usage.start < usage.end && usage.end <= line.text.length &&
             line.text.substring(usage.start, usage.end) == usage.surface
         ) {
             addStyle(emphasis, usage.start, usage.end)
@@ -72,10 +72,12 @@ fun WordExample(lang: String, line: Line, usage: Usage) {
                 lineHeightStyle = if (hasRuby) LineHeightStyle(LineHeightStyle.Alignment.Bottom, LineHeightStyle.Trim.None) else null,
             ),
         )
-        Text(
-            if (usage.sense.startsWith("manual:")) "문장 뜻 · ${line.translation}" else line.translation,
-            Modifier.padding(top = 7.dp),
-            fontSize = 13.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        if (usage != null) {
+            Text(
+                if (usage.sense.startsWith("manual:")) "문장 뜻 · ${line.translation}" else line.translation,
+                Modifier.padding(top = 7.dp),
+                fontSize = 13.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }

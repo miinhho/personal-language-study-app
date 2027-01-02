@@ -14,6 +14,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.miinhho.study.arrange.canArrange
 import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Word
@@ -26,7 +27,10 @@ import kotlinx.coroutines.launch
 internal sealed interface ChatAction {
     data object Back : ChatAction
     data object Settings : ChatAction
+    data object ToggleMask : ChatAction
+    data object ToggleTranslation : ChatAction
     data object Bookmark : ChatAction
+    data object Arrange : ChatAction
     data class SetCompleted(val completed: Boolean) : ChatAction
     data object Speed : ChatAction
     data object Play : ChatAction
@@ -52,9 +56,10 @@ internal fun ChatScreen(
     collect: suspend (Source) -> String,
     word: (String) -> Unit,
     picker: (String) -> Unit,
-    settings: (Settings) -> Unit,
+    settings: (Settings.() -> Settings) -> Unit,
     openSettings: () -> Unit,
     observeWord: (Source) -> Flow<Word?>,
+    arrange: (String) -> Unit = {},
 ) {
     val practice = state.practice
     if (practice == null || practice.id != practiceId) {
@@ -82,6 +87,7 @@ internal fun ChatScreen(
         settings = preferences,
         bookmarked = state.progress?.savedAt != null,
         completed = state.progress?.completedAt != null,
+        canArrange = remember(practice, state.progress?.completedAt) { practice.canArrange(state.progress) },
         completionPending = completionPending,
         playback = playback,
         selected = renderedSelection?.source,
@@ -99,7 +105,20 @@ internal fun ChatScreen(
                 selection = null
                 openSettings()
             }
+            ChatAction.ToggleMask -> {
+                if (!preferences.mask && selection?.source?.let { practice.lines[it.line].mine } == true) {
+                    focus.clearFocus()
+                    selection = null
+                }
+                settings { copy(mask = !mask) }
+            }
+            ChatAction.ToggleTranslation -> settings { copy(translation = !translation) }
             ChatAction.Bookmark -> bookmark()
+            ChatAction.Arrange -> {
+                player.pause()
+                selection = null
+                arrange(practice.id)
+            }
             is ChatAction.SetCompleted -> if (!completionPending) {
                 completionPending = true
                 if (action.completed) player.pause()
@@ -113,7 +132,7 @@ internal fun ChatScreen(
             }
             ChatAction.Speed -> {
                 val next = preferences.nextSpeed()
-                settings(preferences.copy(speed = next))
+                settings { copy(speed = next) }
                 player.changeSpeed(next)
             }
             ChatAction.Play -> player.play(speed)

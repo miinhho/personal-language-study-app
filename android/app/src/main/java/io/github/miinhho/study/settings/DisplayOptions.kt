@@ -96,7 +96,7 @@ private fun AnalysisNote(text: String) {
 }
 
 @Composable
-private fun Option(label: String, checked: Boolean, interactive: Boolean = true, change: (Boolean) -> Unit) {
+internal fun Option(label: String, checked: Boolean, interactive: Boolean = true, change: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().toggleable(checked, enabled = interactive, role = Role.Switch, onValueChange = change).heightIn(min = 56.dp),
         verticalAlignment = Alignment.CenterVertically,

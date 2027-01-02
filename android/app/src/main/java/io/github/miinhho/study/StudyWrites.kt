@@ -83,6 +83,10 @@ internal class StudyWrites(
         }
     }
 
+    suspend fun collectKanji(source: Source, glyph: String, meaning: String): String = scope.async {
+        repository.collectKanji(source, glyph, meaning)
+    }.await()
+
     // The committed outcome belongs to the originating visit even after navigation.
     suspend fun collect(source: Source, visit: UxContext? = null): String = scope.async {
         val result = try {
