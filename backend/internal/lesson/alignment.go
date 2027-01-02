@@ -128,10 +128,31 @@ func CheckAlignedReading(ctx context.Context, db *sql.DB, path string, line wire
 		if err != nil {
 			return fmt.Errorf("check reading for %q: %w", u.Surface, err)
 		}
+		actual := line.ReadingFor(u)
 		if expected == "" {
+			if u.End > 0 && u.End < len(units) && unicode.Is(unicode.Hiragana, rune(units[u.End])) {
+				end := u.End + 1
+				for end < len(units) && unicode.Is(unicode.Hiragana, rune(units[end])) {
+					end++
+				}
+				suffix := string(utf16.Decode(units[u.End:end]))
+				full, err := lexicon.ExtendedStem(ctx, db, u.Surface, u.Sense, foldKana(actual), suffix)
+				if err != nil {
+					return fmt.Errorf("check stem %q: %w", u.Surface, err)
+				}
+				if full != "" {
+					return Invalid(path, "use the full inflection %q instead of the stem %q. Look up the full form and verify the sense against its reading", full, u.Surface)
+				}
+			}
+			conflict, err := lexicon.ConflictingInflection(ctx, db, u.Surface, u.Sense, foldKana(actual))
+			if err != nil {
+				return fmt.Errorf("check inflection for %q: %w", u.Surface, err)
+			}
+			if conflict {
+				return Invalid(path, "the reading %q of %q matches a different inflected word. Look up the full written and spoken forms and verify the lemma in context", actual, u.Surface)
+			}
 			continue
 		}
-		actual := line.ReadingFor(u)
 		if foldKana(actual) != foldKana(expected) {
 			return Invalid(path, "the selected sense of %q has the attested reading %q, got %q. Check the quote, sense and pronunciation together", u.Surface, expected, actual)
 		}

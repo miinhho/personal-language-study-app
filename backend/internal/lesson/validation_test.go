@@ -205,3 +205,33 @@ func TestUnknownSenseProvidesActualDictionaryChoices(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestDictionaryMeaningsStayWithTheirOccurrences(t *testing.T) {
+	db := lessontest.Lexicon(t)
+	_, err := db.Exec(`INSERT INTO senses VALUES ('guide','en','train','teach','');
+ INSERT INTO forms VALUES ('trained','','guide',0);`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := lessontest.Draft("교통")
+	d.Lines[0].Text = "I trained on two trains."
+	d.Lines[0].Uses = []lesson.Use{
+		{Surface: "trained", Lemma: "train", Sense: "guide", Meaning: "훈련했다", BaseMeaning: "훈련하다"},
+		{Surface: "trains", Lemma: "train", Sense: "train", Meaning: "기차들", BaseMeaning: "기차"},
+	}
+	d.Lines[0].Chunks = []lesson.Chunk{{Surface: "two trains", Meaning: "기차 두 대"}}
+	p, err := d.Practice(t.Context(), db, "en", "p", 1, d.Category)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := lesson.FromPractice(p).Lines[0].Uses
+	for i, want := range d.Lines[0].Uses {
+		if got[i].Meaning != want.Meaning || got[i].BaseMeaning != want.BaseMeaning {
+			t.Fatal(got)
+		}
+	}
+	d.Lines[0].Uses[0].BaseMeaning = "teach"
+	if _, err := d.Practice(t.Context(), db, "en", "p", 1, d.Category); err == nil {
+		t.Fatal("accepted an untranslated gloss")
+	}
+}

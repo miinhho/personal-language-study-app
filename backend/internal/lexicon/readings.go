@@ -44,3 +44,36 @@ func WrittenReading(ctx context.Context, db *sql.DB, spelling, nextKana string) 
 	}
 	return reading, err
 }
+
+// ConflictingInflection checks full forms only. The pipeline indexes written
+// and spoken inflections separately. A missing kana alias alone proves nothing.
+func ConflictingInflection(ctx context.Context, db *sql.DB, surface, sense, kana string) (bool, error) {
+	const query = `SELECT EXISTS (
+ SELECT 1 FROM forms w JOIN forms k ON k.sense=w.sense AND k.ordinal=w.ordinal
+ WHERE w.lemma=?1 AND k.lemma=?3 AND w.ordinal IN (0,-1)
+ AND w.sense<>?2
+ ) AND EXISTS (SELECT 1 FROM forms WHERE lemma=?1 AND sense=?2 AND ordinal IN (0,-1))
+ AND NOT EXISTS (SELECT 1 FROM forms WHERE lemma=?3 AND sense=?2)`
+	var conflict bool
+	err := db.QueryRowContext(ctx, query, LookupTerm(surface), sense, LookupTerm(kana)).Scan(&conflict)
+	return conflict, err
+}
+
+// ExtendedStem only examines low-priority continuative aliases. Both the
+// written form and its pronunciation must be indexed for the same sense.
+// The following kana can include additional words (入れないんですか).
+func ExtendedStem(ctx context.Context, db *sql.DB, surface, sense, kana, suffix string) (string, error) {
+	const query = `SELECT w.lemma
+ FROM forms w JOIN forms k ON k.lemma=?3||substr(w.lemma,length(?1)+1)
+   AND k.sense=w.sense AND k.ordinal=w.ordinal
+ WHERE EXISTS (SELECT 1 FROM forms WHERE lemma=?1 AND sense=?2 AND ordinal=-2)
+   AND w.lemma>?1 AND w.lemma<=?1||?4 AND w.ordinal IN (0,-1)
+   AND substr(?1||?4,1,length(w.lemma))=w.lemma
+ ORDER BY length(w.lemma) DESC LIMIT 1`
+	var full string
+	err := db.QueryRowContext(ctx, query, LookupTerm(surface), sense, LookupTerm(kana), suffix).Scan(&full)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	return full, err
+}

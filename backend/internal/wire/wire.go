@@ -38,12 +38,13 @@ type Line struct {
 }
 
 type Usage struct {
-	Start   int    `json:"start"`
-	End     int    `json:"end"`
-	Surface string `json:"surface"`
-	Lemma   string `json:"lemma"`
-	Sense   string `json:"sense"`
-	Meaning string `json:"meaning"`
+	Start       int    `json:"start"`
+	End         int    `json:"end"`
+	Surface     string `json:"surface"`
+	Lemma       string `json:"lemma"`
+	Sense       string `json:"sense"`
+	Meaning     string `json:"meaning"`
+	BaseMeaning string `json:"baseMeaning,omitempty"`
 }
 
 // ChunkSense identifies a contextual selection within an immutable practice.
@@ -191,6 +192,9 @@ func (p Practice) Validate() error {
 		units := utf16.Encode([]rune(l.Text))
 		cursor := 0
 		for _, u := range l.Uses {
+			if u.BaseMeaning != "" && (!filled(u.BaseMeaning) || !strings.ContainsFunc(u.BaseMeaning, func(r rune) bool { return unicode.Is(unicode.Hangul, r) })) {
+				return fmt.Errorf("line %d: invalid Korean base meaning", i+1)
+			}
 			if !u.valid() || strings.HasPrefix(u.Sense, "chunk:") || strings.HasPrefix(u.Sense, "manual:") ||
 				u.Start < cursor || !u.Matches(units) {
 				return fmt.Errorf("line %d: incorrect or overlapping UTF-16 range [%d,%d)", i+1, u.Start, u.End)
@@ -202,7 +206,7 @@ func (p Practice) Validate() error {
 			return fmt.Errorf("line %d: too many chunks", i+1)
 		}
 		for j, c := range l.Chunks {
-			if !c.valid() || !c.Matches(units) || c.Lemma != c.Surface ||
+			if c.BaseMeaning != "" || !c.valid() || !c.Matches(units) || c.Lemma != c.Surface ||
 				c.Sense != ChunkSense(p.ID, i, c.Start, c.End) ||
 				!strings.ContainsFunc(c.Meaning, func(r rune) bool { return unicode.Is(unicode.Hangul, r) }) {
 				return fmt.Errorf("line %d: invalid chunk [%d,%d)", i+1, c.Start, c.End)

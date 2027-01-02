@@ -34,6 +34,9 @@ func Kana(s string) bool {
 }
 
 func CheckDictionary(ctx context.Context, lex *sql.DB, lang, path string, u wire.Usage) error {
+	if u.BaseMeaning != "" && !Korean(u.BaseMeaning) {
+		return Invalid(path+".baseMeaning", "provide the Korean dictionary meaning for the selected sense")
+	}
 	if !Korean(u.Meaning) || strings.TrimSpace(u.Lemma) != u.Lemma || u.Lemma == "" ||
 		strings.TrimSpace(u.Sense) != u.Sense || u.Sense == "" || strings.HasPrefix(u.Sense, "chunk:") {
 		return Invalid(path, "provide a dictionary lemma, sense ID and Korean meaning")
@@ -125,7 +128,7 @@ func (c Draft) practice(ctx context.Context, lex *sql.DB, lang, id string, creat
 			}
 			// Report a duplicate quote even if the dictionary link also needs repair.
 			seen[span{start, end}] = up
-			use := wire.Usage{Start: start, End: end, Surface: u.Surface, Lemma: u.Lemma, Sense: u.Sense, Meaning: u.Meaning}
+			use := wire.Usage{Start: start, End: end, Surface: u.Surface, Lemma: u.Lemma, Sense: u.Sense, Meaning: u.Meaning, BaseMeaning: u.BaseMeaning}
 			if err := CheckDictionary(ctx, lex, lang, up, use); err != nil {
 				var defect *Defect
 				if !errors.As(err, &defect) {
