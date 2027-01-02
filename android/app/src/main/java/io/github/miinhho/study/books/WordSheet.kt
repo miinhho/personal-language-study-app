@@ -1,5 +1,7 @@
 package io.github.miinhho.study.books
 
+import io.github.miinhho.study.analytics.KanjiOrigin
+import io.github.miinhho.study.analytics.kanjiExposure
 import io.github.miinhho.study.expression.ExpressionDetail
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -75,10 +77,11 @@ internal fun WordContent(
     create: (String, String?) -> Unit,
     reviewing: Boolean = false,
 ) {
+    val choices = if (word.lang == "ja") kanjiExposure(KanjiOrigin.Books, word.id) else null
     if (state.folders == null) {
         ExpressionDetail(
             word.lang, word.lemma, word.lemmaMeaning,
-            word.sources, state.examples, close, state.learnerExample, open,
+            word.sources, state.examples, close, state.learnerExample, open, choices,
             action = {
                 if (!reviewing) IconButton(pick) { Icon(Icons.Outlined.Layers, "단어장 분류") }
             },

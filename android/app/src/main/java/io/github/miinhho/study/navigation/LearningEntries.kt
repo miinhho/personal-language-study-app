@@ -30,7 +30,7 @@ internal fun EntryProviderScope<NavKey>.learningEntries(
         PageSurface({ nav.active(route) }) {
             KanjiDetail(model, route.glyph, { nav.leave(route) }, {
                 nav.reviewGlyph(route, it)
-            }, ::source, showWord, route.source)
+            }, ::source, showWord, route.source, route.attribution, route.reviewing, nav.active(route))
         }
     }
     entry<GlyphReview> { route ->
@@ -46,7 +46,7 @@ internal fun EntryProviderScope<NavKey>.learningEntries(
     }
     entry<Lesson> { route ->
         PageSurface({ nav.active(route) }) {
-            GrammarLessonScreen(route.id, route.example, model, { nav.leave(route) }, {
+            GrammarLessonScreen(route.id, route.example, model, nav.active(route), { nav.leave(route) }, {
                 nav.leave(route)
                 nav.openLesson(it)
             }, showWord, pickFolder)

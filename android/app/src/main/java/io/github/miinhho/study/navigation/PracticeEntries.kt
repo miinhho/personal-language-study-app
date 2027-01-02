@@ -43,11 +43,12 @@ internal fun EntryProviderScope<NavKey>.practiceEntries(
             val id = route.id
             val vm = viewModel { ChatViewModel(lang, id, data, model.settingsFor(lang)) }
             ScreenState(vm.state) { state ->
-                val visit = studyVisit(lang, VisitStart.Practice, nav.active(route) && state.practice?.id == id)
+                val entry = if (state.progress?.completedAt == null) VisitStart.Practice else VisitStart.Revisit
+                val visit = studyVisit(lang, entry, nav.active(route) && state.practice?.id == id)
                 CompositionLocalProvider(LocalStudyVisit provides visit) {
                     ChatScreen(
                         state, id, route.line, { nav.leave(route) }, { writes.bookmark(id) },
-                        { completed -> nav.setCompleted(route, completed) },
+                        { completed -> nav.setCompleted(route, completed, visit) },
                         { line, offset, finished -> writes.position(id, line, offset, finished) },
                         { kind, line, source -> writes.log(id, kind, line, source) },
                         { writes.collect(it, visit) }, showWord, pickFolder,

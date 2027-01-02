@@ -15,6 +15,7 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.Density
 import io.github.miinhho.study.model.GenerationSettings
+import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.sync.SyncPhase
 import io.github.miinhho.study.sync.SyncState
 import io.github.miinhho.study.ui.StudyTheme
@@ -101,6 +102,39 @@ class SettingsScreenTest {
         assertEquals(buttonId, back.fetchSemanticsNode().id)
         back.assertIsDisplayed().performClick()
         ui.runOnIdle { assertEquals(3, backCount) }
+    }
+
+    @Test
+    fun languageSwitchUsesOneSnapshotAndKeepsTheListMounted() {
+        val updates = Channel<SettingsUiState>(Channel.UNLIMITED)
+        val states = updates.receiveAsFlow()
+        var editing by mutableStateOf("en")
+        val changes = mutableListOf<String>()
+        ui.setContent {
+            StudyTheme("en") {
+                SettingsRoute(states, {}, editing) { selected ->
+                    SettingsContent(
+                        selected, SyncState(SyncPhase.SYNCED), { changes.add(selected.lang) },
+                        { _, _ -> }, {}, {}, false, { editing = it },
+                    )
+                }
+            }
+        }
+        // No new read after the first emission, including when switching back to EN.
+        updates.trySend(state.copy(japaneseSettings = Settings(translation = false))).getOrThrow()
+        ui.waitUntil(5_000) { ui.onAllNodesWithText("JA").fetchSemanticsNodes().isNotEmpty() }
+        val theme = ui.onNodeWithText("다크").fetchSemanticsNode().id
+        val selector = ui.onNodeWithText("JA")
+        val anchor = selector.getUnclippedBoundsInRoot().top
+        selector.performClick()
+        ui.onNodeWithText("한국어 번역").assertIsOff()
+        ui.onNodeWithText("후리가나").performClick()
+        ui.onNodeWithText("EN").performClick()
+        ui.onNodeWithText("후리가나").assertDoesNotExist()
+        ui.onNodeWithText("한국어 번역").assertIsOn().performClick()
+        assertEquals(listOf("ja", "en"), changes)
+        assertEquals(theme, ui.onNodeWithText("다크").fetchSemanticsNode().id)
+        assertEquals(anchor, selector.getUnclippedBoundsInRoot().top)
     }
 
     @Test
@@ -242,7 +276,7 @@ class SettingsScreenTest {
         ui.setContent {
             StudyTheme(state.lang) {
                 SettingsScreen(state, SyncState(SyncPhase.SYNCED), {}, { update ->
-                    state = state.copy(settings = update(state.settings))
+                    state = state.copy(japaneseSettings = update(state.settings))
                 }, { _, _ -> }, {})
             }
         }

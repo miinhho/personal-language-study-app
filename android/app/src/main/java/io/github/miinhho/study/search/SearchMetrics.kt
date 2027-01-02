@@ -2,6 +2,9 @@ package io.github.miinhho.study.search
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -42,6 +45,18 @@ internal class SearchMetrics(
         current?.emit(SearchResultOpened(scope))
         opened = true
     }
+}
+
+// Local filters have no search ViewModel. Keep the same query visit on detail/back and rotation.
+private class FilterVisit(scope: SearchScope) : ViewModel() {
+    val metrics = SearchMetrics(scope, "ja")
+}
+
+@Composable
+internal fun filterExposure(scope: SearchScope, query: String, count: Int, noData: Boolean): () -> Unit {
+    val metrics = viewModel { FilterVisit(scope) }.metrics
+    SideEffect { metrics.change(query) }
+    return searchExposure(metrics, query.trim(), count, noData)
 }
 
 @Composable

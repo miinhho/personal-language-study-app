@@ -27,8 +27,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.miinhho.study.analytics.SentenceChecked
+import io.github.miinhho.study.analytics.UxContext
 import io.github.miinhho.study.analytics.VisitStart
-import io.github.miinhho.study.analytics.studyVisit
+import io.github.miinhho.study.review.reviewVisit
 import io.github.miinhho.study.ScreenState
 import io.github.miinhho.study.StudyViewModel
 import io.github.miinhho.study.model.Memory
@@ -51,7 +53,7 @@ internal fun SentenceReview(
         SentenceReviewModel(lang, model.queries, studyClock, model.settingsFor(lang), createSavedStateHandle())
     }
     ScreenState(vm.state) { (review, sentence) ->
-        val visit = studyVisit(lang, VisitStart.Review, active && review is ReviewUiState.Card)
+        val visit = reviewVisit(lang, VisitStart.Sentence, active, review)
         when (review) {
             is ReviewUiState.Complete -> ReviewComplete(review.completed, review.reduceMotion, back)
             is ReviewUiState.Card -> {
@@ -61,7 +63,7 @@ internal fun SentenceReview(
                     SentenceQuestion(
                         lang, question, review.completed + 1, review.total, review.answer?.intervals,
                         back, { vm.session.reveal(memory) }, { model.writes.grade(memory, it, visit) },
-                        { openSource(question.source.practiceId, question.source.line) }, { showWord(memory.wordId) },
+                        { openSource(question.source.practiceId, question.source.line) }, { showWord(memory.wordId) }, visit,
                     )
                 }
             }
@@ -81,11 +83,14 @@ internal fun SentenceQuestion(
     grade: (Int) -> Unit,
     original: () -> Unit,
     detail: () -> Unit,
+    visit: UxContext? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val script = MaterialTheme.typography.bodyLarge.forLanguage(lang)
     val pieces = sentence.pieces
     val order = rememberSaveable { sentence.shuffle() }
+    var reset by rememberSaveable { mutableStateOf(false) }
+    var checked by rememberSaveable { mutableStateOf(false) }
     var picks by rememberSaveable { mutableStateOf(emptyList<Int>()) }
     val scroll = rememberScrollState()
     LaunchedEffect(intervals != null) { scroll.scrollTo(0) }
@@ -110,7 +115,10 @@ internal fun SentenceQuestion(
             }
             Spacer(Modifier.height(1.dp))
             if (intervals == null) {
-                Tiles(lang, pieces, order, picks) { picks = it }
+                Tiles(lang, pieces, order, picks, reset = {
+                    reset = true
+                    picks = emptyList()
+                }) { picks = it }
             } else {
                 Surface(onClick = original, color = colors.surfaceContainer, shape = RoundedCornerShape(16.dp)) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
@@ -138,7 +146,14 @@ internal fun SentenceQuestion(
         Column(Modifier.padding(horizontal = 18.dp).padding(bottom = 14.dp)) {
             if (intervals == null) {
                 Button(
-                    onClick = reveal, enabled = picks.size == pieces.size,
+                    onClick = {
+                        if (!checked) {
+                            checked = true
+                            visit?.emit(SentenceChecked(sentence.matchesOriginal(picks), reset))
+                        }
+                        reveal()
+                    },
+                    enabled = picks.size == pieces.size,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp), shape = RoundedCornerShape(14.dp),
                 ) { Text("정답 확인", fontWeight = FontWeight.Bold) }
             } else {
@@ -186,6 +201,7 @@ private fun Tiles(
     pieces: List<String>,
     order: List<Int>,
     picks: List<Int>,
+    reset: () -> Unit,
     change: (List<Int>) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -209,7 +225,7 @@ private fun Tiles(
             if (id !in picks) change(picks + id)
         }
     }
-    if (picks.isNotEmpty()) TextButton(onClick = { change(emptyList()) }) { Text("다시 놓기") }
+    if (picks.isNotEmpty()) TextButton(onClick = reset) { Text("다시 놓기") }
 }
 
 @Composable

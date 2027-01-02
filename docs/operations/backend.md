@@ -31,6 +31,21 @@ if ($LASTEXITCODE) { throw '빌드 실패' }
 | `not started` | 오늘 계획이 아직 없다. `today`는 지금 시작하면 적용할 설정이다. |
 | `2/3 published, 1 remaining, ACP calls=8, default limit=9` | 오늘 계획 3편 중 2편을 발행했다. 자동 생성에 8회를 썼고 기본 한도는 9회다. `-daily-calls`로 따로 정한 한도는 해당 실행에서만 `invocation limit`으로 표시한다. |
 
+## 실습당 몇 개를 저장했는지 확인하기
+
+Windows 자동 실행에 등록한 학습 DB에서 마지막으로 동기화된 기록을 읽는다. 서비스가 실행 중이어도 된다. 이 명령은 파일을 생성하거나 마이그레이션하지 않으며, 학습 원문이나 식별자를 출력하지 않는다.
+
+```powershell
+$db = (Get-Content "$env:LOCALAPPDATA/LanguageStudy/settings.json" -Raw | ConvertFrom-Json).database
+.\bin\study.exe -db $db -lang en -learning-stats
+.\bin\study.exe -db $db -lang ja -learning-stats
+```
+
+- `completedPractices`는 현재 완료 상태인 실습 수다. 완료를 취소하면 빠지고, 다시 열어 추가한 표현은 반영된다. 같은 카드를 한 실습의 여러 위치에서 담아도 한 번만 센다.
+- `words`는 사전 단어, `chunks`는 구문, `manual`은 직접 선택한 표현이다. `expressions`는 이 셋의 합이고 `kanji`는 별도로 센다. `mean`은 저장이 없는 실습까지 포함한 평균이다. 완료한 실습이 없으면 `null`이다. `histogram`에서 `"0": 3`은 해당 종류를 하나도 저장하지 않은 실습이 3편이라는 뜻이다.
+- `kanjiSources`는 한자를 저장한 원문 위치 수다. 단어를 저장하지 않고 한자만 담아도 포함한다. `kanjiSourcePairs`를 위치 수로 나누면 위치당 저장한 한자 수를 알 수 있다. 한자 후보가 보인 횟수는 이 DB에 없다.
+- `allExpressionReviews`와 `allKanjiReviews`는 완료 여부와 무관하게 해당 언어의 전체 카드에서 집계한다. 단어와 문장 복습은 같은 기억 기록을 쓴다. `firstRatings`와 `repeatRatings`는 카드별 첫 평가와 이후 평가를 점수 1~4 순서로 센 배열이다. `meanSecondsToFirstRating`은 첫 수집부터 첫 평가까지의 평균 초다. 아직 복습하지 않았거나 기기 시각 차이로 음수가 나온 카드는 시간 계산에서 빼고 표본 수를 `timedFirst`에 표시한다.
+
 ## 사전에서 뜻 찾기
 
 [사전 구축](../dictionary/build.md)을 마치면 기본 경로 `../pipeline/data/lexicon.sqlite`에서 조회할 수 있다. 다른 위치에 구축했다면 `-lexicon`으로 SQLite 파일을 지정한다. 사전은 읽기 전용이다.
@@ -247,7 +262,7 @@ Windows 작업 스케줄러에서 `Language Study - 사용자 SID` 작업을 찾
 | 정상 여부 확인 | `.\windows\Study.ps1 Status`로 자동 시작, 예약 작업 실행 여부, DB 잠금, 마지막 백업, 최근 로그와 언어별 실적을 본다. `Firestore event sync ready`는 수신 대기열 조회 성공을 뜻한다. DB 잠금만으로 연결 성공을 판단할 수 없다. |
 | PC가 꺼져 있었거나 네트워크가 끊김 | 로그인 후 수신을 재개하고 오늘 계획만 진행한다. 생성 직전 수신이 실패하면 1분 후 재확인한다. 비정상 종료되면 다음 1분 주기에 다시 시작한다. |
 | 로그인 만료 또는 Codex 업데이트 | `.\windows\Study.ps1 Stop` 후 해당 로그인을 갱신하고 `.\windows\Study.ps1 Start`로 경로와 인증을 다시 읽는다. 생성 도구가 없으면 동기화만 유지한다. |
-| 수동 가져오기, 생성, 전달, 복원 확인 | 먼저 `.\windows\Study.ps1 Stop`으로 중지하고 끝나면 `Start`한다. 상시 실행 중에도 `-check`, `-quality-stats`, `-backup`은 가능하다. |
+| 수동 가져오기, 생성, 전달, 복원 확인 | 먼저 `.\windows\Study.ps1 Stop`으로 중지하고 끝나면 `Start`한다. 상시 실행 중에도 `-check`, `-quality-stats`, `-learning-stats`, `-backup`은 가능하다. |
 | 버전 교체 | 위 명령으로 `bin/study-task.exe`를 다시 빌드한 뒤 `.\windows\Study.ps1 Update`를 실행한다. 실행 파일 변경 시 기존 버전으로 DB를 백업하고 [직전 프로그램 1개와 업데이트 전 DB 2개](recovery.md)를 보관한다. 실행 중이었다면 다시 시작한다. |
 | 자동 실행 해제 | `.\windows\Study.ps1 Uninstall`로 중지하고 예약 작업과 설치한 프로그램을 제거한다. DB·백업·설정·인증은 유지된다. |
 

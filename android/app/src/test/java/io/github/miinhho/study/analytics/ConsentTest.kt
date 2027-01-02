@@ -1,6 +1,7 @@
 package io.github.miinhho.study.analytics
 
 import android.app.Application
+import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -47,6 +48,36 @@ class ConsentTest {
 
             override fun revoke() = Unit
         }
+    }
+
+    @Test fun failedDiskWriteOnRevocationStopsCaptureAndAllowsRetry() {
+        val store = app.getSharedPreferences("study_analytics", 0)
+        var writable = true
+        val preferences = object : SharedPreferences by store {
+            override fun edit(): SharedPreferences.Editor {
+                val editor = store.edit()
+                return object : SharedPreferences.Editor by editor {
+                    override fun commit() = writable && editor.commit()
+                }
+            }
+        }
+        val application = object : Application() {
+            override fun getCacheDir(): File = app.cacheDir
+            override fun getSharedPreferences(name: String, mode: Int) = preferences
+        }
+        analytics.initialize(application)
+        analytics.setEnabled(true)
+        assertTrue(analytics.enabled.value)
+        writable = false
+        analytics.setEnabled(false)
+        assertTrue(analytics.failed.value)
+        assertFalse(analytics.enabled.value)
+        assertNull(analytics.visit("en", analytics.id()))
+        assertTrue(store.contains("installation"))
+        writable = true
+        analytics.setEnabled(false)
+        assertFalse(analytics.failed.value)
+        assertFalse(store.contains("installation"))
     }
 
     @Test fun unavailableBuildAndFailedSetupNeverIssueVisits() {
@@ -106,6 +137,31 @@ class ConsentTest {
         }
     }
 
+    @Test fun completionRequiresAnObservedStartAndIsNotRepeatedAfterBackNavigation() {
+        analytics.initialize(app)
+        analytics.setEnabled(true)
+        var visible by mutableStateOf(true)
+        var hasCard by mutableStateOf(false)
+        val completion = ReviewCompleted(VisitStart.Sentence)
+        ui.setContent {
+            val state = rememberSaveableStateHolder()
+            if (visible) state.SaveableStateProvider("review") {
+                studyVisit("en", VisitStart.Sentence, hasCard, analytics, if (hasCard) null else completion)
+            }
+        }
+        ui.runOnIdle {
+            assertTrue(sent.isEmpty())
+            hasCard = true
+        }
+        ui.runOnIdle { hasCard = false }
+        ui.runOnIdle { visible = false }
+        ui.runOnIdle { visible = true }
+        ui.runOnIdle {
+            val id = sent.first().first
+            assertEquals(listOf(id to VisitStart.Sentence, id to completion), sent)
+        }
+    }
+
     @Test fun revokingBeforeTheWriteRunsDoesNotMoveItsResultToTheNextInstallation() = runBlocking {
         analytics.initialize(app)
         assertNull(analytics.visit("ja", analytics.id()))
@@ -139,7 +195,7 @@ class ConsentTest {
             assertEquals(id, writes.collect(source, visit))
             broken = false
             assertEquals(id, writes.collect(source, visit))
-            assertEquals(listOf(visit.visitId to CollectionOutcome.Duplicate), sent)
+            assertEquals(listOf(visit.visitId to Collected(CollectionOutcome.Duplicate, "practice", "word")), sent)
         } finally {
             db.close()
         }

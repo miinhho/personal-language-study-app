@@ -77,7 +77,7 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
         }
 
     suspend fun open(practiceId: String, line: Int? = null) = write { this.open(practiceId, line) }
-    suspend fun setCompleted(practiceId: String, completed: Boolean) = write { this.setCompleted(practiceId, completed) }
+    suspend fun setCompleted(practiceId: String, completed: Boolean): Boolean = write { this.setCompleted(practiceId, completed) }
     suspend fun bookmark(practiceId: String) = write { this.bookmark(practiceId) }
     suspend fun position(practiceId: String, line: Int, offset: Int, finished: Set<Int>? = null) =
         write { this.position(practiceId, line, offset, finished) }

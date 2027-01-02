@@ -83,7 +83,9 @@ internal fun StudyRoot(model: StudyViewModel, feedback: ((Boolean) -> Unit)? = n
         Box(Modifier.fillMaxSize().safeDrawingPadding()) {
             val preferences = state
             if (preferences == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
-            else FeedbackHost(feedback) { StudyApp(preferences.lang, preferences.reduceMotion, model, connect) }
+            else FeedbackHost(feedback) {
+                StudyApp(preferences.lang, preferences.reduceMotion, model, preferences.reduceSwitchMotion, connect)
+            }
         }
     }
 }

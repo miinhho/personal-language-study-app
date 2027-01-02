@@ -156,7 +156,7 @@ fun EnglishSettings() {
 fun JapaneseSettings() {
     StudyTheme("ja") {
         val state = SettingsUiState(
-            lang = "ja", settings = Settings(mask = true),
+            lang = "ja", japaneseSettings = Settings(mask = true),
             english = GenerationPlan(GenerationSettings(daily = 0)),
             japanese = GenerationPlan(GenerationSettings(10, 100), unread = 99),
         )
@@ -192,7 +192,7 @@ fun JapaneseDisplayOptions() {
     StudyTheme("ja", dark = true) {
         Column(Modifier.padding(horizontal = 21.dp)) {
             val settings = Settings(mask = true, speed = 1.2f)
-            LanguageOptions("ja", settings, {})
+            LanguageOptions(SettingsUiState(lang = "ja", japaneseSettings = settings), {})
             PlaybackOptions(settings, {})
         }
     }

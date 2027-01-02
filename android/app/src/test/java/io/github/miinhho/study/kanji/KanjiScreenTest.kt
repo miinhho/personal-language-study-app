@@ -7,6 +7,12 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import io.github.miinhho.study.analytics.KanjiEvent
+import io.github.miinhho.study.analytics.KanjiExposure
+import io.github.miinhho.study.analytics.KanjiOrigin
+import io.github.miinhho.study.analytics.StudyEvent
+import io.github.miinhho.study.analytics.Ux
+import io.github.miinhho.study.analytics.UxContext
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
@@ -44,6 +50,25 @@ class KanjiScreenTest {
         ui.onNodeWithText("物").performClick()
         assertEquals("物", opened)
         ui.onNodeWithContentDescription("荷 한자 저장").assertExists()
+    }
+
+    @Test fun countsOneVisibleChoiceSetOnlyWhenAnUnsavedAnswerExists() {
+        val load = CharacterInfo("荷", "짐 하", emptyList(), emptyList())
+        val unknown = CharacterInfo("𱍊", "", emptyList(), emptyList())
+        val goods = CharacterInfo("物", "", listOf("もの"), emptyList())
+        val choices = mutableStateOf(listOf(load to true, unknown to false))
+        val events = mutableListOf<StudyEvent>()
+        val visit = UxContext("ja", Ux.id(), 0) { _, event -> events.add(event) }
+        val exposure = KanjiExposure(visit, KanjiOrigin.Books)
+        ui.setContent {
+            StudyTheme("ja") { KanjiChoices(choices.value, {}, {}, exposure) }
+        }
+        ui.runOnIdle {
+            assertEquals(emptyList<StudyEvent>(), events)
+            choices.value = listOf(load to false, goods to false)
+        }
+        ui.runOnIdle { choices.value = listOf(load to true, goods to false) }
+        ui.runOnIdle { assertEquals(listOf(KanjiEvent.Shown(KanjiOrigin.Books)), events) }
     }
 
     @Test fun allowsSavingAReadingWithoutInventingAMeaning() {

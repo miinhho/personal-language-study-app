@@ -81,7 +81,8 @@ class SettingsViewModelTest {
             val repository = StudyRepository(db)
             val preferences = MutableStateFlow(Settings())
             val theme = MutableStateFlow(ThemeMode.SYSTEM)
-            val viewModel = SettingsViewModel("en", repository.queries, preferences, theme)
+            val japanese = MutableStateFlow(Settings(furigana = false))
+            val viewModel = SettingsViewModel(repository.queries, preferences, japanese, theme)
             val practice = Json.decodeFromString<Practice>(File("../../contracts/practice-ja.json").readText())
             repository.receive(practice)
             repository.changeGeneration("en") { copy(daily = 0) }
@@ -98,7 +99,8 @@ class SettingsViewModelTest {
                     }
                 }.first { it.japanese.unread == 0 && it.theme == ThemeMode.DARK && !it.settings.translation }
             }
-            assertEquals("en", state.lang)
+            assertEquals(Settings(translation = false), state.englishSettings)
+            assertEquals(Settings(furigana = false), state.japaneseSettings)
             assertEquals(GenerationPlan(GenerationSettings(daily = 0)), state.english)
             assertEquals(GenerationPlan(), state.japanese)
         } finally {

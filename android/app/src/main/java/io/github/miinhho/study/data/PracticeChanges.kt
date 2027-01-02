@@ -24,15 +24,16 @@ internal suspend fun LearningTransaction.open(practiceId: String, line: Int?) {
     record(event.copy(practiceId = practiceId, progress = progress))
 }
 
-internal suspend fun LearningTransaction.setCompleted(practiceId: String, completed: Boolean) {
+internal suspend fun LearningTransaction.setCompleted(practiceId: String, completed: Boolean): Boolean {
     val old = requireNotNull(dao.progress(practiceId))
     require(old.firstAt != null)
-    if ((old.completedAt != null) == completed) return
+    if ((old.completedAt != null) == completed) return false
 
     val event = event(practice(practiceId).lang, "completion")
     val progress = old.copy(completedAt = if (completed) event.at else null)
     dao.save(ProgressRow(progress))
     record(event.copy(practiceId = practiceId, progress = progress))
+    return true
 }
 
 internal suspend fun LearningTransaction.bookmark(practiceId: String) {

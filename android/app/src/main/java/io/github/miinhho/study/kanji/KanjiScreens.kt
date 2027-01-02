@@ -1,5 +1,7 @@
 package io.github.miinhho.study.kanji
 
+import io.github.miinhho.study.analytics.SearchScope
+import io.github.miinhho.study.search.filterExposure
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -31,6 +33,8 @@ import io.github.miinhho.study.ScreenState
 import io.github.miinhho.study.R
 import io.github.miinhho.study.StudyViewModel
 import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.analytics.KanjiAttribution
+import io.github.miinhho.study.analytics.kanjiDetailExposure
 import io.github.miinhho.study.ui.WordRow
 import io.github.miinhho.study.ui.forLanguage
 import androidx.compose.ui.text.style.TextAlign
@@ -46,7 +50,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 @Composable
-private fun rememberScheduled(model: StudyViewModel) = rememberShelf(model).let { shelf ->
+internal fun rememberScheduled(model: StudyViewModel) = rememberShelf(model).let { shelf ->
     remember(shelf) {
         val due = combine(model.queries.kanjiSchedule(), studyClock) { words, now ->
             words.filter { it.canStudy(now) }.map { it.id }.toSet()
@@ -56,10 +60,8 @@ private fun rememberScheduled(model: StudyViewModel) = rememberShelf(model).let 
 }
 
 @Composable
-internal fun KanjiHome(model: StudyViewModel, detail: (String) -> Unit, review: (String?) -> Unit) {
-    ScreenState(rememberScheduled(model)) { (shelf, due) ->
-        KanjiList(shelf, due, detail, review) { KanjiRows(it) }
-    }
+internal fun KanjiHome(shelf: Shelf, due: Set<String>, detail: (String) -> Unit, review: (String?) -> Unit) {
+    KanjiList(shelf, due, detail, review) { KanjiRows(it) }
 }
 
 @Composable
@@ -116,11 +118,15 @@ internal fun KanjiSearch(model: StudyViewModel, back: () -> Unit, detail: (Strin
         LaunchedEffect(Unit) { focus.requestFocus() }
         ScreenState(rememberShelf(model)) { shelf ->
             val found = remember(query, shelf) { shelf.cards.filter { it.matches(query.trim()) } }
+            val opened = filterExposure(SearchScope.Kanji, query, found.size, shelf.cards.isEmpty())
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp)) {
                 if (found.isEmpty()) item {
                     Text(if (shelf.cards.isEmpty()) "저장한 한자가 없어요" else "검색 결과가 없어요")
                 }
-                characters(found, detail)
+                characters(found) {
+                    opened()
+                    detail(it)
+                }
             }
         }
     }
@@ -159,14 +165,22 @@ internal fun KanjiDetail(
     openSource: (Source) -> Unit,
     showWord: (String) -> Unit,
     source: Source?,
+    attribution: KanjiAttribution?,
+    reviewing: Boolean,
+    active: Boolean,
 ) {
     ScreenState(rememberCharacter(glyph)) { info ->
         ScreenState(rememberScheduled(model)) { (shelf, due) ->
             val entry = shelf.cards.find { it.word.lemma == glyph }
+            val exposure = kanjiDetailExposure(
+                attribution, reviewing, source != null && entry == null && info.hasAnswer, active,
+            )
             Column(Modifier.fillMaxSize()) {
                 TopBar("", back) {
                     if (entry != null || source != null) {
-                        GlyphBookmark(info, entry != null) { source?.let { model.saveGlyph(it, info) } }
+                        GlyphBookmark(info, entry != null) {
+                            source?.let { model.saveGlyph(it, info, exposure, detail = true) }
+                        }
                     }
                 }
                 val words = remember(model, glyph, entry) {

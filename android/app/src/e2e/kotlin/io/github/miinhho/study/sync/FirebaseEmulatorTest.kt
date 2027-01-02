@@ -42,6 +42,9 @@ import org.robolectric.annotation.LooperMode
 class FirebaseEmulatorTest {
     @get:Rule val temp = TemporaryFolder()
 
+    // Auth caches emulator listeners by API key beyond FirebaseApp.delete().
+    // Give each test its own local key while keeping the same demo project and owner.
+    private val emulatorKey = "demo-study-${UUID.randomUUID()}"
     private val bulk = System.getenv("STUDY_BULK_TEST") == "1"
     private val live = System.getenv("STUDY_LIVE_FIXTURE") == "1"
     private var liveDatabase: File? = null
@@ -49,7 +52,7 @@ class FirebaseEmulatorTest {
     @Test fun mismatchedDestinationCannotExchange() = runBlocking {
         check(BuildConfig.DEBUG) { "Requires the debug emulator configuration" }
         val context = RuntimeEnvironment.getApplication()
-        val session = requireNotNull(FirebaseSession.create(context))
+        val session = requireNotNull(FirebaseSession.create(context, emulatorKey))
         try {
             for ((project, owner) in listOf("other-project" to "study-owner", "demo-study" to "other-owner")) {
                 val db = Room.inMemoryDatabaseBuilder(context, StudyDatabase::class.java).build()
@@ -277,7 +280,7 @@ class FirebaseEmulatorTest {
         check(BuildConfig.DEBUG)
         resetTransport()
         val context = RuntimeEnvironment.getApplication()
-        val session = requireNotNull(FirebaseSession.create(context))
+        val session = requireNotNull(FirebaseSession.create(context, emulatorKey))
         val db = Room.inMemoryDatabaseBuilder(context, StudyDatabase::class.java).build()
         try {
             withTimeout(60_000L) {
@@ -314,7 +317,7 @@ class FirebaseEmulatorTest {
         if (bulk || live) return@runBlocking
         check(BuildConfig.DEBUG)
         val context = RuntimeEnvironment.getApplication()
-        val session = requireNotNull(FirebaseSession.create(context))
+        val session = requireNotNull(FirebaseSession.create(context, emulatorKey))
         val db = Room.inMemoryDatabaseBuilder(context, StudyDatabase::class.java).build()
         val local = StudyRepository(db)
         val lines = inputs()
@@ -465,7 +468,7 @@ class FirebaseEmulatorTest {
         val base = if (live) System.getenv("STUDY_LIVE_BASE_DB") else null
         if (live) prepareLiveDatabase(base)
         val context = RuntimeEnvironment.getApplication()
-        val session = requireNotNull(FirebaseSession.create(context))
+        val session = requireNotNull(FirebaseSession.create(context, emulatorKey))
         val db = Room.inMemoryDatabaseBuilder(context, StudyDatabase::class.java).build()
         try {
             withTimeout(if (bulk || live) 600_000L else 60_000L) {

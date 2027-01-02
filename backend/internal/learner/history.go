@@ -6,6 +6,19 @@ import (
 	"encoding/json"
 )
 
+// New device streams are ordered by first arrival on this PC. A device which
+// restored the previous one may have a slower clock. Inside a stream, only the
+// sender's commit sequence matters. Older apps only supplied an event time.
+const EventHistory = `
+WITH history AS (
+  SELECT id, occurred_at, json_extract(payload,'$.stream') AS stream,
+         json_extract(payload,'$.sequence') AS seq,
+         CASE WHEN json_extract(payload,'$.stream') IS NULL THEN 0 ELSE
+           min(rowid) OVER (PARTITION BY json_extract(payload,'$.stream')) END AS epoch
+    FROM events
+)
+`
+
 type GenerationHistory struct {
 	Published        int
 	Interest         string

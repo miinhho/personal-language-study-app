@@ -91,7 +91,8 @@ private fun HomeTabs(lang: String, selected: StudyTab, switchTab: (StudyTab) -> 
     val palette = MaterialTheme.colorScheme
     val colors = ShortNavigationBarItemDefaults.colors(
         selectedIconColor = palette.primary,
-        selectedTextColor = palette.primary,
+        selectedTextColorTopIconPosition = palette.primary,
+        selectedTextColorStartIconPosition = palette.primary,
         selectedIndicatorColor = palette.primaryContainer,
     )
     ShortNavigationBar(containerColor = palette.background) {

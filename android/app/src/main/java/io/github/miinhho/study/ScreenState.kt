@@ -36,9 +36,9 @@ internal fun <T : Any> Flow<T>.tabState(scope: kotlinx.coroutines.CoroutineScope
     readResults().stateIn(scope, SharingStarted.WhileSubscribed(), null)
 
 @Composable
-internal fun <T : Any> TabContent(state: StateFlow<Result<T>?>, content: @Composable (T) -> Unit) {
-    val result by state.collectAsStateWithLifecycle()
-    DisplayResult(result, content = content)
+internal fun <T : Any> readState(flow: Flow<T>): Result<T>? {
+    val results = remember(flow) { flow.readResults() }
+    return key(results) { results.collectAsStateWithLifecycle(initialValue = null).value }
 }
 
 @Composable
@@ -48,13 +48,11 @@ internal fun <T : Any> ScreenState(
     onFailure: @Composable () -> Unit = { ReadFailure() },
     content: @Composable (T) -> Unit,
 ) {
-    val results = remember(flow) { flow.readResults() }
-    val result by key(results) { results.collectAsStateWithLifecycle(initialValue = null) }
-    DisplayResult(result, loading, onFailure, content)
+    DisplayResult(readState(flow), loading, onFailure, content)
 }
 
 @Composable
-private fun <T : Any> DisplayResult(
+internal fun <T : Any> DisplayResult(
     result: Result<T>?,
     loading: @Composable () -> Unit = { Waiting() },
     onFailure: @Composable () -> Unit = { ReadFailure() },
@@ -65,7 +63,7 @@ private fun <T : Any> DisplayResult(
 }
 
 @Composable
-private fun Waiting() {
+internal fun Waiting() {
     var waiting by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         delay(180)

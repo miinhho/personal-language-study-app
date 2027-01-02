@@ -17,7 +17,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.miinhho.study.analytics.VisitStart
-import io.github.miinhho.study.analytics.studyVisit
+import io.github.miinhho.study.review.reviewVisit
 import io.github.miinhho.study.ScreenState
 import io.github.miinhho.study.StudyViewModel
 import io.github.miinhho.study.data.StudyQueries
@@ -68,7 +68,7 @@ internal fun KanjiReview(
         KanjiReviewModel(model.queries, glyph, model.settingsFor("ja"), createSavedStateHandle())
     }
     ScreenState(vm.state) { state ->
-        val visit = studyVisit("ja", VisitStart.Review, active && state is ReviewUiState.Card)
+        val visit = reviewVisit("ja", VisitStart.Kanji, active, state)
         when (state) {
             is ReviewUiState.Complete -> Column(
                 Modifier.fillMaxSize().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally,
