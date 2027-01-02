@@ -17,10 +17,11 @@ import (
 // Every Generate starts a new process and ephemeral workspace. ReviewInput
 // contains only the draft context for this call's read-only review tool.
 type Adapter struct {
-	Command     []string
-	Lexicon     string
-	Model       string
-	ReviewInput []byte
+	Command      []string
+	Lexicon      string
+	Model        string
+	ReviewInput  []byte
+	RequiredTool string
 }
 
 // adapterEnv keeps the runtime and login locations needed by the adapter.
@@ -33,7 +34,7 @@ func adapterEnv(environ []string) []string {
 		"USER": true, "LOGNAME": true, "USERNAME": true, "USERDOMAIN": true,
 		"APPDATA": true, "LOCALAPPDATA": true, "PROGRAMDATA": true,
 		"PROGRAMFILES": true, "PROGRAMFILES(X86)": true, "PROGRAMW6432": true,
-		"CODEX_PATH": true, "CODEX_HOME": true, "XDG_CONFIG_HOME": true,
+		"CODEX_HOME": true, "XDG_CONFIG_HOME": true,
 		"XDG_DATA_HOME": true, "XDG_CACHE_HOME": true, "XDG_RUNTIME_DIR": true,
 		"LANG": true, "LANGUAGE": true, "LC_ALL": true, "LC_CTYPE": true,
 		"SSL_CERT_FILE": true, "SSL_CERT_DIR": true, "NODE_EXTRA_CA_CERTS": true,
@@ -106,7 +107,7 @@ func (a Adapter) Generate(ctx context.Context, prompt string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("send ACP prompt: %w", err)
 	}
-	return readTurn(ctx, turn)
+	return readTurn(ctx, turn, a.RequiredTool)
 }
 
 func spawn(ctx context.Context, cmd *exec.Cmd) (*acp1.RemoteAgent, error) {

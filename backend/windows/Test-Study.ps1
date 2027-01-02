@@ -19,7 +19,7 @@ $db = Join-Path $profileRoot 'language-study\study.sqlite'
 $runtime = Join-Path $profileRoot 'LanguageStudy'
 $exe = Join-Path $runtime 'study.exe'
 $link = Join-Path $startup 'Language Study.lnk'
-$envBefore = $env:LOCALAPPDATA, $env:APPDATA, $env:FIRESTORE_EMULATOR_HOST, $env:Path, $env:CODEX_PATH
+$envBefore = $env:LOCALAPPDATA, $env:APPDATA, $env:FIRESTORE_EMULATOR_HOST, $env:Path
 
 function Invoke-TestStudy($action) {
     & $program $action -StartupFolder $startup @args
@@ -121,12 +121,11 @@ try {
     # Multiple installations must resolve to one executable, never a joined
     # command line. Do not launch any of these placeholder dependencies.
     $adapter = 'backend\acp\node_modules\@agentclientprotocol\codex-acp\dist\index.js'
-    foreach ($name in 'first\node.exe','second\node.exe','first\codex.exe','second\codex.exe',
+    foreach ($name in 'first\node.exe','second\node.exe',
         'pipeline\data\lexicon.sqlite',$adapter) {
         $null = New-Item -ItemType File -Path (Join-Path $folder $name) -Force
     }
     $env:Path = "$folder\first;$folder\second;$env:Path"
-    $env:CODEX_PATH = $null
     $dictionary = Join-Path $folder 'pipeline\data\lexicon.sqlite'
     $before = (Get-FileHash -LiteralPath "$runtime\settings.json").Hash
     Assert-Refused { & $program Install @install -Generate } '*Incompatible dictionary*'
@@ -145,8 +144,8 @@ try {
     $paths = Get-Content -LiteralPath "$runtime\settings.json" -Raw | ConvertFrom-Json
     if ($paths.adapter -ne (Join-Path $folder $adapter)) { throw 'Expected the backend ACP adapter.' }
     if ($paths.node -isnot [string] -or $paths.node -ne "$folder\first\node.exe" -or
-        $paths.codex -isnot [string] -or $paths.codex -ne "$folder\first\codex.exe") {
-        throw 'Expected a single Node and Codex executable in PATH order.'
+        $paths.PSObject.Properties['codex']) {
+        throw 'Expected the first Node executable and no Codex override.'
     }
     # A dictionary replaced outside the updater must also pass the new binary's checks.
     [IO.File]::Replace("$dictionary.empty", $dictionary, [NullString]::Value)
@@ -233,7 +232,7 @@ try {
             Invoke-TestStudy Uninstall
         }
     } finally {
-        $env:LOCALAPPDATA, $env:APPDATA, $env:FIRESTORE_EMULATOR_HOST, $env:Path, $env:CODEX_PATH = $envBefore
+        $env:LOCALAPPDATA, $env:APPDATA, $env:FIRESTORE_EMULATOR_HOST, $env:Path = $envBefore
         if ((Test-Path -LiteralPath $folder) -and (Resolve-Path -LiteralPath $folder).Path -eq $folder -and
             $folder.StartsWith($temp) -and !(Get-TestService)) {
             Remove-Item -LiteralPath $folder -Force -Recurse
