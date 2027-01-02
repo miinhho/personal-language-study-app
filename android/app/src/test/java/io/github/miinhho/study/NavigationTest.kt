@@ -245,7 +245,7 @@ class NavigationTest {
                 }
                 start(model, "en")
                 awaitText("외출 11")
-                checkpoint("home", 5)
+                checkpoint("home", 6) // Includes the separate study material query.
                 repeat(2) { round ->
                     ui.onNodeWithContentDescription("설정").performClick()
                     awaitDescription("영어 새 실습 설정")
@@ -486,7 +486,7 @@ class NavigationTest {
         ui.onNodeWithText("사이 간", substring = true).assertExists()
         ui.onNodeWithText("한자 상세").performScrollTo().performClick()
         awaitText("이 한자 복습")
-        ui.onNodeWithText("사이 간", substring = true).assertExists()
+        awaitText("틈 간, 사이 간")
         ui.onNodeWithText("이 한자 복습").performClick()
         awaitText("다시")
         ui.onNodeWithText("정답 보기").assertDoesNotExist()
@@ -507,9 +507,9 @@ class NavigationTest {
             ui.onNode(link).performScrollTo().performClick()
         }
         awaitText(after.lesson.form)
-        follow("이전 단원", before.lesson.title)
+        follow("이전 단원", before.lesson.goal)
         awaitText(before.lesson.form)
-        follow("다음 단원", after.lesson.title)
+        follow("다음 단원", after.lesson.goal)
         awaitText(after.lesson.form)
         ui.onNodeWithContentDescription("뒤로").performClick()
         awaitText("문법")

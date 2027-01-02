@@ -87,7 +87,7 @@ internal fun ExpressionDetail(
                 else if (context != null) Text(context)
                 Spacer(Modifier.height(20.dp))
             }
-            if (lang == "ja" && first != null) item { KanjiRows(first) }
+            if (lang == "ja" && first != null) item { KanjiRows(sources) }
         }
         if (footer != null) Box(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 12.dp)) { footer() }
     }

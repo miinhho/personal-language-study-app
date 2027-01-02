@@ -44,20 +44,29 @@ internal fun rememberShelf(model: StudyViewModel) = checkNotNull(LocalKanji.curr
 }
 
 @Composable
-internal fun KanjiRows(source: Source) {
+internal fun KanjiRows(source: Source) = KanjiRows(listOf(source))
+
+@Composable
+internal fun KanjiRows(sources: List<Source>) {
     val env = LocalKanji.current ?: return
-    val glyphs = remember(source) { source.kanjiGlyphs() }
+    val origins = remember(sources) {
+        buildMap {
+            for (source in sources) for (glyph in source.kanjiGlyphs()) putIfAbsent(glyph, source)
+        }
+    }
+    val glyphs = origins.keys
     if (glyphs.isEmpty()) return
-    val rows = remember(env.model, source) {
+    val rows = remember(env.model, origins) {
         env.model.queries.kanji().map { saved ->
             glyphs.map { glyph -> env.dictionary[glyph] to saved.any { it.lemma == glyph } }
                 .filter { (info, collected) -> info.hasAnswer || collected }
         }.flowOn(Dispatchers.IO)
     }
     ScreenState(rows, loading = {}) { items ->
+        if (items.isEmpty()) return@ScreenState
         KanjiChoices(items, { glyph ->
-            env.detail(glyph, source.takeUnless { items.any { (info, saved) -> info.glyph == glyph && saved } })
-        }) { info -> env.model.saveGlyph(source, info) }
+            env.detail(glyph, origins.getValue(glyph).takeUnless { items.any { (info, saved) -> info.glyph == glyph && saved } })
+        }) { info -> env.model.saveGlyph(origins.getValue(info.glyph), info) }
     }
 }
 

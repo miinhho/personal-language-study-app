@@ -1,7 +1,7 @@
 package io.github.miinhho.study.kanji
 
 import io.github.miinhho.study.data.StudyQueries
-import io.github.miinhho.study.books.label
+import io.github.miinhho.study.ui.label
 import io.github.miinhho.study.data.WordLabel
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice

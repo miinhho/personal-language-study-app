@@ -1,5 +1,8 @@
 package io.github.miinhho.study.books
 
+import io.github.miinhho.study.ui.WordRow
+import io.github.miinhho.study.ui.label
+
 import android.app.Application
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
@@ -121,7 +124,7 @@ class BooksUiTest {
         ui.setContent {
             StudyTheme("ja") {
                 val entry = word.copy(lemma = source.usage.lemma, sources = listOf(source))
-                io.github.miinhho.study.books.WordRow(entry.label()) {}
+                io.github.miinhho.study.ui.WordRow(entry.label()) {}
             }
         }
         ui.onNodeWithText("拭けば").assertExists()

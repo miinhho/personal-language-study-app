@@ -593,7 +593,7 @@ class ChatScreenTest {
 
     @Test
     @OptIn(ExperimentalTestApi::class)
-    fun draggingAcrossPunctuationKeepsHandlesAndSavesTheCanonicalWord() {
+    fun draggingAcrossPunctuationPreservesTheEntireSelection() {
         show()
         val text = ui.onNodeWithText("急いで！")
         for (range in listOf(TextRange(0, 3), TextRange(0, 4), TextRange(4, 0))) {
@@ -605,8 +605,13 @@ class ChatScreenTest {
         ui.onNodeWithContentDescription("단어장에 담기").assertDoesNotExist()
         ui.runOnIdle { assertEquals(emptyList<Source>(), lookups) }
         text.performCustomAccessibilityActionWithLabel("표현 담기")
-        ui.onNodeWithText("急ぐ 저장").performClick()
-        ui.runOnIdle { assertEquals(listOf(Source("train", 0, hurry)), saved) }
+        ui.onNodeWithText("急いで！ 저장").performClick()
+        ui.runOnIdle {
+            val use = saved.single().usage
+            assertEquals("急いで！", use.surface)
+            assertEquals(TextRange(0, 4), TextRange(use.start, use.end))
+            assertTrue(use.sense.startsWith("manual:"))
+        }
     }
 
     @Test

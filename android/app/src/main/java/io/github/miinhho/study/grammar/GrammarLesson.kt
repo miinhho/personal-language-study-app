@@ -185,12 +185,12 @@ internal fun Reader(
                     Box(Modifier.weight(1f)) {
                         if (previous != null) TextButton(onClick = { open(previous.lesson.id) }) {
                             Icon(Icons.AutoMirrored.Outlined.ArrowBack, "이전 단원")
-                            Text(previous.lesson.title, style = japaneseStyle())
+                            Text(previous.lesson.goal)
                         }
                     }
                     Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
                         if (next != null) TextButton(onClick = { open(next.lesson.id) }) {
-                            Text(next.lesson.title, Modifier.weight(1f, fill = false), style = japaneseStyle(),
+                            Text(next.lesson.goal, Modifier.weight(1f, fill = false),
                                 textAlign = TextAlign.End)
                             Icon(Icons.AutoMirrored.Outlined.ArrowForward, "다음 단원")
                         }

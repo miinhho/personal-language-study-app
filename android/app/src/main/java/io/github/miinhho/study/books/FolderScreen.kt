@@ -1,5 +1,7 @@
 package io.github.miinhho.study.books
 
+import io.github.miinhho.study.ui.WordRow
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed

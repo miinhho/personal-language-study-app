@@ -31,7 +31,7 @@ import io.github.miinhho.study.ScreenState
 import io.github.miinhho.study.R
 import io.github.miinhho.study.StudyViewModel
 import io.github.miinhho.study.model.Source
-import io.github.miinhho.study.books.WordRow
+import io.github.miinhho.study.ui.WordRow
 import io.github.miinhho.study.ui.forLanguage
 import androidx.compose.ui.text.style.TextAlign
 import io.github.miinhho.study.model.Usage
@@ -190,7 +190,7 @@ internal fun KanjiDetail(
                             }
                         }
                         if (others.isNotEmpty()) {
-                            item { SectionTitle("만난 표현") }
+                            item { SectionTitle("관련 표현") }
                             items(others) { example ->
                                 Box(Modifier.clickable(enabled = example.line != null) { openSource(example.source) }) {
                                     WordHeading(example, glyph)

@@ -1,5 +1,7 @@
 package io.github.miinhho.study.books
 
+import io.github.miinhho.study.ui.WordRow
+
 import io.github.miinhho.study.ui.forLanguage
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*

@@ -3,9 +3,6 @@ package io.github.miinhho.study.books
 import io.github.miinhho.study.data.WordLabel
 import io.github.miinhho.study.model.Event
 import io.github.miinhho.study.model.Practice
-import io.github.miinhho.study.model.Source
-import io.github.miinhho.study.model.Word
-import io.github.miinhho.study.ui.lemmaMeaning
 import java.text.Collator
 import java.time.LocalDate
 import java.time.YearMonth
@@ -29,9 +26,6 @@ internal fun monthRows(month: YearMonth): List<List<LocalDate?>> {
         }
     }
 }
-
-internal fun Word.label(source: Source? = original) =
-    WordLabel(id, lang, lemma, sense, meaning, day, collectedAt, source?.usage, lemmaMeaning, study = source?.study)
 
 internal data class ReviewEntry(val eventId: String, val word: WordLabel)
 

@@ -51,7 +51,7 @@ fun WordExample(lang: String, line: Line, usage: Usage? = null, context: String?
         for (span in overflow) {
             Text(
                 "${line.text.substring(span.start, span.end)} · ${span.kana}",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall.forLanguage(lang), color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         Text(
