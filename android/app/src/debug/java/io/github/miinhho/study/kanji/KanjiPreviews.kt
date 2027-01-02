@@ -12,7 +12,7 @@ import io.github.miinhho.study.ui.HomeFrame
 import io.github.miinhho.study.ui.StudyTab
 
 private val luggage = Encounter(Source("station", 0, Usage(0, 2, "荷物", "荷物", "bag", "짐")), null)
-private val load = CharacterInfo("荷", "짐 하", listOf("に"), listOf("カ"))
+private val load = CharacterInfo("荷", "연 하, 연꽃 하", listOf("に", "になう"), listOf("カ"), listOf("はす"))
 private val goods = CharacterInfo("物", "물건 물", listOf("もの"), listOf("ブツ"))
 private val saved = Word("k", "ja", "荷", "kanji:荷", "짐 하", 0, "2026-12-20", listOf(luggage.source))
 private val packing = Encounter(Source("trip", 0, Usage(0, 3, "荷造り", "荷造り", "pack",
@@ -39,8 +39,7 @@ internal fun PersonalKanjiBook() = StudyTheme("ja") {
 @Composable
 internal fun KanjiAnswer() = StudyTheme("ja") {
     val answer = ReviewAnswer(null, null, listOf("한 번 더", "한 번 더", "한 번 더", "8일"))
-    KanjiQuestion(ReviewUiState.Card(saved, 0, 1, emptyList(), answer), {}, {}, {}) {
-        CharacterAnswer(load)
+    KanjiQuestion(ReviewUiState.Card(saved, 0, 1, emptyList(), answer), load, {}, {}, {}) {
         WordHeading(luggage, "荷")
         WordHeading(packing, "荷")
     }

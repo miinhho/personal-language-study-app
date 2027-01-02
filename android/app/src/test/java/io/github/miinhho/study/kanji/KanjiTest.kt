@@ -30,7 +30,8 @@ class KanjiTest {
         assertEquals("にづくり", examples.first().reading)
         assertEquals(line, examples.first().line)
         assertEquals("", examples.last().reading)
-        val entry = KanjiEntry(saved, CharacterInfo("荷", "짐 하", listOf("に"), listOf("カ")), examples)
+        val entry = KanjiEntry(saved, CharacterInfo("荷", "연 하", listOf("に"), listOf("カ"), listOf("はす")), examples)
+        assertTrue(entry.matches("はす"))
         assertTrue(entry.matches("にづくり"))
         assertTrue(entry.matches("荷造"))
         assertTrue(entry.matches("カ"))
@@ -72,7 +73,10 @@ class KanjiTest {
         val usage = Usage(0, 2, "今日", "今日", "today", "오늘")
         val line = Line(false, "今日", "오늘", listOf(usage), ruby = listOf(Ruby(0, 2, "きょう")))
         val practice = Practice("date", "ja", "", "", "", 0, listOf(line))
-        assertEquals("きょう", Encounter(Source("date", 0, usage), practice).reading)
+        val source = Source("date", 0, usage)
+        assertEquals("", Encounter(source, practice).reading)
+        val annotated = source.copy(study = StudyItem(0, 2, "today", reading = "きょう"))
+        assertEquals("きょう", Encounter(annotated, practice).reading)
     }
 
     @Test fun aPartialSelectionNeverInheritsTheReadingOfTheCompound() {

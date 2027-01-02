@@ -82,7 +82,7 @@ internal fun ExpressionDetail(
                         }
                     }
                 }
-                val context = use.contextLabel(meaning)
+                val context = if (meaning.isNullOrBlank()) use.contextLabel(null) else null
                 if (line != null) WordExample(lang, line, use, context)
                 else if (context != null) Text(context)
                 Spacer(Modifier.height(20.dp))

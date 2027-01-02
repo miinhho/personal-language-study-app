@@ -101,7 +101,7 @@ internal fun WordRow(
             }
         }
         if (!meaning.isNullOrBlank()) {
-            Text(meaning, Modifier.weight(0.85f, fill = false), textAlign = TextAlign.End,
+            Text(meaning, Modifier.weight(0.85f), textAlign = TextAlign.End,
                 fontSize = 15.sp, lineHeight = 23.sp)
         }
     }

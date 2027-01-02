@@ -5,7 +5,6 @@ import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Word
-import io.github.miinhho.study.model.rubyFor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
@@ -28,12 +27,7 @@ internal data class Encounter(val source: Source, val practice: Practice?) {
         usage.start >= 0 && usage.end in usage.start..it.text.length &&
             it.text.substring(usage.start, usage.end) == usage.surface
     }
-    // A compound has one reading. Never guess where to split its kana.
-    val reading: String = source.study?.reading ?: line?.rubyFor(usage)?.takeIf { it.isNotEmpty() }?.let { spans ->
-        StringBuilder(usage.surface).apply {
-            spans.asReversed().forEach { replace(it.start, it.end, it.kana) }
-        }.toString()
-    }.orEmpty()
+    val reading get() = source.study?.reading.orEmpty()
 }
 
 internal data class KanjiEntry(val word: Word, val info: CharacterInfo, val examples: List<Encounter>) {

@@ -241,9 +241,12 @@ class BooksUiTest {
         ui.runOnIdle { assertEquals(entry.id, selected) }
         ui.onNodeWithContentDescription("단어장 분류").assertIsDisplayed()
         ui.onNodeWithText("乗る").assertIsDisplayed()
-        ui.onNodeWithText("乗りたい · 타고 싶다").assertIsDisplayed()
-        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("乗った · 탔다"))
-        ui.onNodeWithText("乗った · 탔다").assertIsDisplayed()
+        ui.onNodeWithText("타다").assertIsDisplayed()
+        ui.onNodeWithText("乗りたい · 타고 싶다").assertDoesNotExist()
+        ui.onNodeWithText("차를 타고 싶어.").assertIsDisplayed()
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("차에 탔어."))
+        ui.onNodeWithText("차에 탔어.").assertIsDisplayed()
+        ui.onNodeWithText("乗った · 탔다").assertDoesNotExist()
     }
 
     @Test

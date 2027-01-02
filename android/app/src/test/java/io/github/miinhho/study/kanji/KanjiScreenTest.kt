@@ -66,10 +66,10 @@ class KanjiScreenTest {
         val answer = mutableStateOf<ReviewAnswer?>(null)
         ui.setContent {
             StudyTheme("ja") {
-                KanjiQuestion(ReviewUiState.Card(word, 0, 1, emptyList(), answer.value), {}, {
+                val info = CharacterInfo("荷", "연 하, 연꽃 하", listOf("に", "になう"), listOf("カ"), listOf("はす"))
+                KanjiQuestion(ReviewUiState.Card(word, 0, 1, emptyList(), answer.value), info, {}, {
                     answer.value = ReviewAnswer(null, null, listOf("한 번 더", "한 번 더", "한 번 더", "8일"))
                 }, {}) {
-                    CharacterAnswer(CharacterInfo("荷", "연 하, 연꽃 하", listOf("に", "になう", "はす"), listOf("カ")))
                     Text("荷物")
                 }
             }
@@ -83,7 +83,8 @@ class KanjiScreenTest {
         ui.onNodeWithText("짐 하").assertDoesNotExist()
         ui.onNodeWithText("荷物").assertExists()
         ui.onNodeWithText("연 하, 연꽃 하").assertExists()
-        ui.onNodeWithText("に、になう、はす").assertExists()
+        ui.onNodeWithText("に、になう").assertExists()
+        ui.onNodeWithText("はす").assertExists()
         ui.onNodeWithText("カ").assertExists()
         ui.onNodeWithText("정답 보기").assertDoesNotExist()
     }
