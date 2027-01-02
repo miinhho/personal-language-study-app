@@ -6,7 +6,7 @@
 
 ## Android 앱 빌드
 
-[앱 설정](../../android/app/build.gradle.kts)에 맞춰 Android SDK 37.0과 JDK 21을 준비하세요. Android Studio의 SDK Manager에 표시된 SDK 경로를 `ANDROID_HOME` 또는 `android/local.properties`의 `sdk.dir`에 지정합니다. 터미널에서 빌드할 때는 `JAVA_HOME`을 JDK 설치 폴더로 설정하세요.
+[앱 설정](../../android/app/build.gradle.kts)에 맞춰 Android SDK 37.1과 JDK 21을 준비하세요. Android Studio의 SDK Manager에 표시된 SDK 경로를 `ANDROID_HOME` 또는 `android/local.properties`의 `sdk.dir`에 지정합니다. 터미널에서 빌드할 때는 `JAVA_HOME`을 JDK 설치 폴더로 설정하세요.
 
 첫 빌드에는 인터넷 연결이 필요합니다. 저장소 루트에서 Windows PowerShell을 열고 다음 명령을 실행하세요.
 

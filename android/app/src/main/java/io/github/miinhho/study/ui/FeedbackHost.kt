@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
 
 internal class FeedbackActions(
     val shake: Boolean,
@@ -38,7 +39,7 @@ internal fun FeedbackHost(start: ((Boolean) -> Unit)?, content: @Composable () -
     val actions = remember(shake, prefs) {
         FeedbackActions(shake, setShake = {
             shake = it
-            prefs.edit().putBoolean("shake", it).apply()
+            prefs.edit { putBoolean("shake", it) }
         }, open = { open = true })
     }
     CompositionLocalProvider(LocalFeedback provides actions, content = content)

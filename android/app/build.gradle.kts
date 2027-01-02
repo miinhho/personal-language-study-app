@@ -31,7 +31,7 @@ android {
     }
     namespace = "io.github.miinhho.study"
     compileSdk {
-        version = release(37) { minorApiLevel = 0 }
+        version = release(37) { minorApiLevel = 1 }
     }
     defaultConfig {
         applicationId = "io.github.miinhho.study"
@@ -110,8 +110,8 @@ tasks.withType<Test>().configureEach {
 
 dependencies {
     robolectricSdk(libs.androidTestRuntime)
-    implementation("com.squareup.okhttp3:okhttp:4.12.1")
-    implementation("com.posthog:posthog-android:4.7.1")
+    implementation(libs.okhttp)
+    implementation(libs.posthog)
     implementation(libs.room.runtime)
     ksp(libs.room.compiler)
     implementation(libs.extendedIcons)
@@ -138,6 +138,8 @@ dependencies {
     implementation(libs.navigation)
     implementation(libs.hilt)
     ksp(libs.compiler)
+    // Hilt 2.61 processes Kotlin metadata in a separate javac pass after KSP.
+    annotationProcessor(libs.kotlinMetadata)
     implementation(libs.datastore)
     implementation(libs.lifecycle)
     implementation(libs.viewmodel.compose)
