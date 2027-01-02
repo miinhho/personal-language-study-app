@@ -13,9 +13,9 @@ import (
 )
 
 func TestDownlinkPreservesUTF8BytesAcrossPartBoundary(t *testing.T) {
-	payload := strings.Repeat("a", downlinkPartBytes-1) + "夕方"
+	payload := strings.Repeat("a", transferPartBytes-1) + "夕方"
 	body, parts := downlinkBody("practice", envelope{Version: 2, Payload: payload})
-	if body["payload"] != nil || body["count"] != int64(2) || len(parts) != 2 || len(parts[0]) != downlinkPartBytes ||
+	if body["payload"] != nil || body["count"] != int64(2) || len(parts) != 2 || len(parts[0]) != transferPartBytes ||
 		string(bytes.Join(parts, nil)) != payload || body["digest"] != practiceDigest(payload) {
 		t.Fatal("split changed payload or part layout")
 	}
