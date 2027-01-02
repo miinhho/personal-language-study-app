@@ -45,6 +45,21 @@ def dependencies(k):
     return result
 
 
+def catalog_key(db, lang):
+    """Fingerprint imported data other than forms, before adding generated edges."""
+    key = sha256()
+    for query in (
+        "SELECT * FROM senses WHERE lang=? ORDER BY id",
+        """SELECT h.* FROM usage_hints h JOIN senses s ON h.sense=s.id
+           WHERE s.lang=? ORDER BY h.sense""",
+        """SELECT r.* FROM relations r JOIN senses s ON r.source=s.id
+           WHERE s.lang=? ORDER BY r.source,r.kind,r.target""",
+    ):
+        for row in db.execute(query, (lang,)):
+            key.update(repr(row).encode())
+    return key.hexdigest()
+
+
 def graph_key(search, rows, vectors):
     # The spelling determines deduplication. A single new sense can alter
     # other sources' top-k, even when all their vectors were already cached.

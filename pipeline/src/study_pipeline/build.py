@@ -10,14 +10,23 @@ from zipfile import ZipFile
 
 import ijson
 
-from .artifacts import INPUTS, LANGUAGES, dependencies, digest, graph_key, read_manifest, seal
+from .artifacts import (
+    INPUTS,
+    LANGUAGES,
+    catalog_key,
+    dependencies,
+    digest,
+    graph_key,
+    read_manifest,
+    seal,
+)
 from .conversation import RESOURCE, conversation
 from .encoder import ENCODING, Encoder, cache_key, encode
 from .english import english
 from .japanese import japanese
 from .lexicon import SCHEMA
 from .neighbors import DEFAULT_K, edges
-from .packing import BY_LEMMA, pack
+from .packing import BY_LEMMA, pack, update_aliases
 from .publication import candidate_path, dictionary_target, existing_tables, publish_pending
 from .sources import DATA, DICTIONARIES, EMBEDDER, inflection_resources, prepare, verify
 from .validation import check_neighbors, check_sample, check_scores, validate
@@ -224,7 +233,10 @@ def open_cache(path, reuse_only):
 
 
 def build_staged(staged, destination, state, manifest, refresh, tables, reuse_only):
-    with closing(sqlite3.connect(staged.as_uri(), uri=True)) as db:
+    # Import changed sources first. A forms-only update can use the published
+    # database as its base without rebuilding the other language or the graph.
+    source = staged.with_name("imports.sqlite")
+    with closing(sqlite3.connect(source.as_uri(), uri=True)) as db:
         db.execute("PRAGMA cache_size=-131072")
         db.executescript(SCHEMA)
         if tables:
@@ -239,17 +251,34 @@ def build_staged(staged, destination, state, manifest, refresh, tables, reuse_on
                 if lang in refresh:
                     require_files({k: DICTIONARIES[k] for k in INPUTS[lang]}, reuse_only)
                     expected[lang] = import_sources(db, lang)
-                else:
-                    expected[lang] = copy_language(db, lang)
+                    manifest[lang + ".catalog"] = catalog_key(db, lang)
             db.execute(BY_LEMMA)
-        check_identity(db, tables, expected)
-        cache_path = destination.parent / "encoder-cache-v2.sqlite"
-        model = None if reuse_only else Encoder(fetch=True)
-        with open_cache(cache_path, reuse_only) as cache:
+        if refresh and all(
+            state.get(k) == v for k, v in manifest.items() if k not in {*refresh, "destination"}
+        ):
+            check_identity(db, None, expected)
             for lang in LANGUAGES:
-                with db:
-                    add_language(db, cache, model, lang, destination, tables, state, manifest)
-        pack(db)
+                manifest[lang + ".graph"] = state[lang + ".graph"]
+                manifest[lang + ".catalog"] = state[lang + ".catalog"]
+            update_aliases(destination, source, staged)
+            print("Updated forms only:", sorted(refresh), flush=True)
+        else:
+            with db:
+                for lang in LANGUAGES:
+                    if lang not in refresh:
+                        expected[lang] = copy_language(db, lang)
+                        manifest[lang + ".catalog"] = catalog_key(db, lang)
+            check_identity(db, tables, expected)
+            cache_path = destination.parent / "encoder-cache-v2.sqlite"
+            model = None if reuse_only else Encoder(fetch=True)
+            with open_cache(cache_path, reuse_only) as cache:
+                for lang in LANGUAGES:
+                    with db:
+                        add_language(db, cache, model, lang, destination, tables, state, manifest)
+            pack(db)
+    if not staged.exists():
+        source.replace(staged)
+    with closing(sqlite3.connect(staged)) as db:
         validate(db, DEFAULT_K)
         with db:
             seal(db, manifest)
