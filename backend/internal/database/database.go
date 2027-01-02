@@ -41,6 +41,23 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 	return db, nil
 }
 
+// OpenReadOnly reads a live study database without initialization or migrations.
+func OpenReadOnly(ctx context.Context, path string) (*sql.DB, error) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	db, err := connect(absolute, "mode=ro&_query_only=on&_busy_timeout=5000")
+	if err != nil {
+		return nil, err
+	}
+	if err := studySchema(ctx, db); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
 func checkStudyPath(ctx context.Context, path string) error {
 	info, err := os.Stat(path)
 	if errors.Is(err, os.ErrNotExist) {

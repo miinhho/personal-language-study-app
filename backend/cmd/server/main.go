@@ -78,6 +78,7 @@ func run(ctx context.Context, args []string) (result error) {
 	var en, ja confirmedSettings
 	flags.Var(&en, "confirm-en", "English daily/unread limit shown on the device, e.g. 3/21")
 	flags.Var(&ja, "confirm-ja", "Japanese daily/unread limit shown on the device, e.g. 0/15")
+	learningStats := flags.Bool("learning-stats", false, "report synced collections and review ratings for -lang (read-only)")
 	qualityStats := flags.Bool("quality-stats", false, "report generation quality statistics for -lang from the local database")
 	pruneUpdates := flags.Bool("prune-update-backups", false, "retain two verified pre-update snapshots for an explicit -db")
 	backup := flags.String("backup", "", "write a consistent SQLite snapshot to a new file")
@@ -106,7 +107,7 @@ func run(ctx context.Context, args []string) (result error) {
 		return err
 	}
 	actions := 0
-	for _, selected := range []bool{tools, *check, *resume, *qualityStats, *pruneUpdates, *backup != "", *restore != "", *serve, *service, *stop, *sync, *hint, *redeliver, *recoverBatches, *lemma != "", *related != "", *file != "", *daily, *maintain} {
+	for _, selected := range []bool{tools, *check, *resume, *learningStats, *qualityStats, *pruneUpdates, *backup != "", *restore != "", *serve, *service, *stop, *sync, *hint, *redeliver, *recoverBatches, *lemma != "", *related != "", *file != "", *daily, *maintain} {
 		if selected {
 			actions++
 		}
@@ -196,6 +197,18 @@ func run(ctx context.Context, args []string) (result error) {
 			return errors.New("specify -owner for non-demo projects")
 		}
 		*owner = "study-owner"
+	}
+	if *learningStats {
+		db, err := database.OpenReadOnly(ctx, *path)
+		if err != nil {
+			return err
+		}
+		defer db.Close()
+		stats, err := learner.LearningStats(ctx, db, *lang)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(stats)
 	}
 	if *pruneUpdates {
 		if !explicit["db"] || len(explicit) != 2 {

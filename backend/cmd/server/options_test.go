@@ -80,3 +80,13 @@ func TestEnrichmentRequiresExplicitDestinationImportAndAdapter(t *testing.T) {
 		}
 	}
 }
+
+func TestLearningStatsNeverCreatesDatabase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "missing.sqlite")
+	if err := run(t.Context(), []string{"-learning-stats", "-db", path, "-lang", "ja"}); err == nil {
+		t.Fatal("read report from missing database")
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unexpected report database: %v", err)
+	}
+}

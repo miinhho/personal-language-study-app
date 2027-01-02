@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+
+	"github.com/miinhho/personal-language-study-app/backend/internal/learner"
 )
 
 var ErrIncompleteRestore = errors.New("incomplete or conflicting study event sequence")
@@ -18,20 +20,11 @@ var ErrLegacyRestore = fmt.Errorf("%w: update phone to restore compacted history
 // buffering a user's full study history in memory. A practice without a
 // source document fails the scan instead of silently disappearing from the backup.
 //
-// New device streams are ordered by first arrival on this PC. A device which
-// restored the previous one may have a slower clock. Inside a stream, only the
-// sender's commit sequence matters. Older apps only supplied an event time.
-const restoreOrder = `
-WITH history AS (
-  SELECT id, occurred_at, json_extract(payload,'$.stream') AS stream,
-         json_extract(payload,'$.sequence') AS seq,
-         min(rowid) OVER (PARTITION BY json_extract(payload,'$.stream')) AS first_seen
-    FROM events
-)
+const restoreOrder = learner.EventHistory + `
 SELECT o.id, 0 AS is_event, NULL AS stream, NULL AS seq, 0 AS epoch, p.created_at AS at
   FROM practices p LEFT JOIN practice_documents o ON o.id=p.id
 UNION ALL
-SELECT id, 1, stream, seq, CASE WHEN stream IS NULL THEN 0 ELSE first_seen END, occurred_at
+SELECT id, 1, stream, seq, epoch, occurred_at
   FROM history
 ORDER BY is_event, epoch, seq, at, id`
 
