@@ -15,6 +15,7 @@ import io.github.miinhho.study.model.Usage
 import java.time.Instant
 import java.time.ZoneId
 import io.github.miinhho.study.ui.HomeFrame
+import io.github.miinhho.study.ui.StudyTab
 import io.github.miinhho.study.ui.StudyTheme
 import io.github.miinhho.study.ui.TopBar
 
@@ -70,9 +71,13 @@ private fun practiceSample(lang: String): SampleCatalog {
 @Composable
 private fun PracticeSample(state: SampleCatalog) {
     StudyTheme(state.lang) {
-        HomeFrame(state.lang, false) { PracticeScreen(state.catalog().home(), {}, {}) { _, _ -> } }
+        HomeFrame(state.lang, StudyTab.PRACTICE) { PracticeScreen(state.catalog().home(), {}, {}) { _, _ -> } }
     }
 }
+
+@Preview(widthDp = 320, heightDp = 640, fontScale = 1.3f)
+@Composable
+private fun CompactPractice() = PracticeSample(practiceSample("ja"))
 
 @Preview(name = "일본어 다크", widthDp = 380, heightDp = 724, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
 @Preview(name = "추천 실습", widthDp = 380, heightDp = 724)

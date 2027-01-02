@@ -349,6 +349,76 @@ class NavigationTest {
     }
 
     @Test
+    fun reviewOffersCompletedDialoguesWithoutScheduledCards() = withLibrary {
+        val practice = Json.decodeFromString<Practice>(File("../../contracts/practice.json").readText())
+        runBlocking {
+            repo.receive(practice)
+            repo.receive(practice.copy(id = "pending", title = "미완료 대화"))
+            repo.setCompleted(practice.id, true)
+        }
+        start(model)
+        ui.onNodeWithText("복습").performClick()
+        awaitText("오늘의 복습 완료")
+        ui.onNodeWithText("미완료 대화").assertDoesNotExist()
+        ui.onNodeWithText("한자장").assertDoesNotExist()
+        ui.onNodeWithText("문법").assertDoesNotExist()
+        ui.onNodeWithText(practice.title).performClick()
+        awaitDescription("뒤로")
+        ui.onNodeWithText(practice.lines.first().translation).assertExists()
+        ui.onNodeWithContentDescription("뒤로").performClick()
+        awaitText("오늘의 복습 완료")
+    }
+
+    @Test
+    fun kanjiAndWordFromOneExampleHaveSeparateReviewCounts() = withLibrary {
+        val practice = Json.decodeFromString<Practice>(File("../../contracts/practice-ja.json").readText())
+        val source = Source(practice.id, 0, practice.lines.first().uses.first())
+        runBlocking {
+            repo.receive(practice)
+            repo.collect(source)
+            repo.collectKanji(source, "間", "사이")
+        }
+        start(model, "ja")
+        ui.onNodeWithText("복습").performClick()
+        awaitText("한자")
+        ui.onNode(hasText("단어·표현") and hasText("1")).assertExists()
+        ui.onNode(hasText("한자") and hasText("1")).performClick()
+        awaitText("정답 보기")
+    }
+
+    @Test
+    fun japaneseOnlyTabSurvivesAnEnglishVisitUntilAnExplicitTabChange() = withLibrary {
+        ui.setContent {
+            val state by model.state.collectAsStateWithLifecycle()
+            state?.let { StudyTheme(it.lang) { StudyApp(it.lang, true, model) {} } }
+        }
+        awaitText("전체 탐색")
+        ui.onNodeWithText("EN").performClick()
+        ui.waitUntil(10_000) { ui.onAllNodesWithText("문법").fetchSemanticsNodes().isEmpty() }
+        ui.onNodeWithText("복습").performClick()
+        awaitText("완료한 실습이 없어요")
+        ui.onNodeWithText("JA").performClick()
+        awaitText("문법")
+        ui.onNode(hasText("복습") and isSelected()).assertExists()
+        ui.onNodeWithText("문법").performClick()
+        awaitText("즐겨찾기")
+        ui.onNodeWithText("즐겨찾기").performClick()
+        awaitText("즐겨찾기에 담은 문법이 없어요.")
+        ui.onNodeWithText("EN").performClick()
+        awaitText("완료한 실습이 없어요")
+        ui.onNodeWithText("JA").performClick()
+        awaitText("즐겨찾기에 담은 문법이 없어요.")
+        ui.onNode(hasText("문법") and isSelected()).assertExists()
+        ui.onNodeWithText("EN").performClick()
+        awaitText("완료한 실습이 없어요")
+        ui.onNodeWithText("실습으로").performClick()
+        awaitText("전체 탐색")
+        ui.onNodeWithText("JA").performClick()
+        awaitText("문법")
+        ui.onNode(hasText("실습") and isSelected()).assertExists()
+    }
+
+    @Test
     fun hardRatingFromReviewReachesTheCollectedWord() = withLibrary {
         val practice = Json.decodeFromString<Practice>(File("../../contracts/practice.json").readText())
         val wordId = runBlocking {
@@ -356,9 +426,9 @@ class NavigationTest {
             repo.collect(Source(practice.id, 0, practice.lines.first().uses.single()))
         }
         start(model)
-        ui.onNodeWithText("단어장").performClick()
-        awaitDescription("복습 1개")
-        ui.onNodeWithContentDescription("복습 1개").performClick()
+        ui.onNodeWithText("복습").performClick()
+        awaitText("단어·표현")
+        ui.onNode(hasText("단어·표현") and hasText("1")).performClick()
         awaitText("정답 보기")
         ui.onNodeWithText("정답 보기").performClick()
         awaitText("어려움")
@@ -378,9 +448,9 @@ class NavigationTest {
             repo.open(practice.id, 1)
         }
         start(model)
-        ui.onNodeWithText("단어장").performClick()
-        awaitDescription("복습 1개")
-        ui.onNodeWithContentDescription("복습 1개").performClick()
+        ui.onNodeWithText("복습").performClick()
+        awaitText("단어·표현")
+        ui.onNode(hasText("단어·표현") and hasText("1")).performClick()
         awaitText("정답 보기")
         ui.onNodeWithText("정답 보기").performClick()
         awaitText("원문 보기")
@@ -395,8 +465,8 @@ class NavigationTest {
         ui.waitUntil(10_000) { storedLine() == 1 }
         ui.onNodeWithContentDescription("재생").assertExists()
         ui.onNodeWithText(line.text).chooseExpression(0, 4)
-        awaitText("저장한 표현 보기")
-        ui.onNodeWithText("저장한 표현 보기").performClick()
+        awaitText("저장됨 · 단어장 분류")
+        ui.onNodeWithText(use.lemma).performClick()
         awaitText("원래 대화 보기")
         ui.onNodeWithText("원래 대화 보기").performScrollTo().performClick()
         awaitDescription("전체 2문장 중 1번째 문장")

@@ -13,6 +13,15 @@ import kotlinx.serialization.Serializable
 @Serializable internal data class Search(val books: Boolean) : NavKey
 @Serializable internal data class Preferences(val sync: Boolean = false) : NavKey
 
+@Serializable internal data class WordDetail(val id: String, val reviewing: Boolean) : NavKey
+@Serializable internal data class Glyph(val glyph: String, val reviewing: Boolean = false) : NavKey
+@Serializable internal data class GlyphReview(val glyph: String?) : NavKey
+@Serializable internal data class Lesson(val id: String, val example: Int? = null) : NavKey
+@Serializable internal data class Arrange(val id: String) : NavKey
+@Serializable internal data object SearchGrammar : NavKey
+@Serializable internal data object SearchKanji : NavKey
+@Serializable internal data object SearchReview : NavKey
+
 internal class StudyNavigator(
     private val stack: MutableList<NavKey>,
     private val writes: StudyWrites,
@@ -39,6 +48,11 @@ internal class StudyNavigator(
         val saved = writes.setCompleted(route.id, completed)
         // Reopening the same practice creates an equal key for a different visit.
         if (saved && completed && stack.lastOrNull() === origin) back()
+    }
+
+    fun openSource(id: String, line: Int?) {
+        val lesson = io.github.miinhho.study.grammar.grammarLessonId(id)
+        if (lesson == null) openChat(id, line) else go(Lesson(lesson, line))
     }
 
     fun openChat(id: String, line: Int? = null) {

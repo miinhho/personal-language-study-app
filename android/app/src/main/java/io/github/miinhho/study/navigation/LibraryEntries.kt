@@ -19,10 +19,20 @@ internal fun EntryProviderScope<NavKey>.libraryEntries(
     model: StudyViewModel,
     nav: StudyNavigator,
     showWord: (String) -> Unit,
+    pickFolder: (String) -> Unit,
+    create: (String, String?) -> Unit,
     toBooks: () -> Unit,
 ) {
     val data = model.queries
     val writes = model.writes
+    entry<WordDetail> { route ->
+        PageSurface({ nav.active(route) }) {
+            val vm = viewModel { WordSheetViewModel(lang, data, route.id) }
+            val state = androidx.compose.runtime.remember(vm) { vm.state(kotlinx.coroutines.flow.flowOf(false)) }
+            WordSheet(state, route.id, { pickFolder(route.id) }, { nav.leave(route) },
+                nav::openSource, writes::toggleMembership, create, reviewing = route.reviewing)
+        }
+    }
     entry<Folder> { route ->
         PageSurface({ nav.active(route) }) {
             val vm = viewModel { FolderViewModel(lang, data, studyClock, route.id) }
@@ -33,7 +43,7 @@ internal fun EntryProviderScope<NavKey>.libraryEntries(
     entry<Calendar> { route ->
         PageSurface({ nav.active(route) }) {
             val vm = viewModel { CalendarViewModel(lang, data, studyClock) }
-            ScreenState(vm.state) { CalendarScreen(it, { nav.leave(Calendar) }, showWord, nav::openChat) }
+            ScreenState(vm.state) { CalendarScreen(it, { nav.leave(Calendar) }, showWord, nav::openSource) }
         }
     }
     entry<Review> { route ->
@@ -44,7 +54,7 @@ internal fun EntryProviderScope<NavKey>.libraryEntries(
             ScreenState(vm.state) {
                 val visit = studyVisit(lang, "review_started", nav.active(route) && it is ReviewUiState.Card)
                 ReviewScreen(it, vm::reveal, { nav.leave(route) }, toBooks,
-                    nav::openChat, { memory, rating -> writes.grade(memory, rating, visit) })
+                    nav::openSource, { memory, rating -> writes.grade(memory, rating, visit) }, showWord)
             }
         }
     }

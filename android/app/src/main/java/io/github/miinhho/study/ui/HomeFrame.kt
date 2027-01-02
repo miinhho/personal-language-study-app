@@ -8,6 +8,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Article
+import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.HorizontalDivider
@@ -30,12 +32,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+internal enum class StudyTab(val title: String, val japaneseOnly: Boolean = false) {
+    PRACTICE("실습"), BOOKS("단어장"), KANJI("한자장", true), GRAMMAR("문법", true), REVIEW("복습"),
+}
+
 @Composable
-fun HomeFrame(
+internal fun HomeFrame(
     lang: String,
-    books: Boolean,
+    tab: StudyTab,
     language: (String) -> Unit = {},
-    switchTab: (Boolean) -> Unit = {},
+    switchTab: (StudyTab) -> Unit = {},
     search: () -> Unit = {},
     settings: () -> Unit = {},
     content: @Composable () -> Unit,
@@ -52,7 +58,7 @@ fun HomeFrame(
         }
         Box(Modifier.weight(1f)) { content() }
         HorizontalDivider()
-        HomeTabs(books, switchTab)
+        HomeTabs(lang, tab, switchTab)
     }
 }
 
@@ -80,7 +86,7 @@ private fun LanguageSelector(lang: String, language: (String) -> Unit) {
 }
 
 @Composable
-private fun HomeTabs(books: Boolean, switchTab: (Boolean) -> Unit) {
+private fun HomeTabs(lang: String, selected: StudyTab, switchTab: (StudyTab) -> Unit) {
     val palette = MaterialTheme.colorScheme
     val colors = ShortNavigationBarItemDefaults.colors(
         selectedIconColor = palette.primary,
@@ -88,12 +94,21 @@ private fun HomeTabs(books: Boolean, switchTab: (Boolean) -> Unit) {
         selectedIndicatorColor = palette.primaryContainer,
     )
     ShortNavigationBar(containerColor = palette.background) {
-        for (tab in listOf(false, true)) {
+        for (tab in StudyTab.entries) {
+            if (tab.japaneseOnly && lang != "ja") continue
             ShortNavigationBarItem(
-                selected = books == tab,
+                selected = selected == tab,
                 onClick = { switchTab(tab) },
-                icon = { Icon(if (tab) Icons.AutoMirrored.Outlined.MenuBook else Icons.Outlined.ChatBubbleOutline, null) },
-                label = { Text(if (tab) "단어장" else "실습") },
+                icon = {
+                    when (tab) {
+                        StudyTab.PRACTICE -> Icon(Icons.Outlined.ChatBubbleOutline, null)
+                        StudyTab.BOOKS -> Icon(Icons.AutoMirrored.Outlined.MenuBook, null)
+                        StudyTab.KANJI -> Text("字", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        StudyTab.GRAMMAR -> Icon(Icons.Outlined.Article, null)
+                        StudyTab.REVIEW -> Icon(Icons.Outlined.Replay, null)
+                    }
+                },
+                label = { Text(tab.title) },
                 colors = colors,
             )
         }
