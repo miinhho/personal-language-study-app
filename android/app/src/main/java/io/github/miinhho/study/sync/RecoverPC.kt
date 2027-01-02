@@ -3,6 +3,7 @@ package io.github.miinhho.study.sync
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.Source
 import io.github.miinhho.study.data.StudyRepository
+import io.github.miinhho.study.data.TransferBatch
 import kotlinx.coroutines.tasks.await
 
 // Only explicit PC recovery may read acknowledged archives. A challenge
@@ -24,7 +25,8 @@ internal suspend fun recoverPC(repository: StudyRepository, user: DocumentRefere
     } else {
         require(manifest.getString("digest") == "")
     }
-    val last = when (manifest.getString("status")) {
+    val status = manifest.getString("status")
+    val last = when (status) {
         "requested" -> {
             request.firestore.runTransaction { tx ->
                 val current = tx.get(request)
@@ -41,11 +43,55 @@ internal suspend fun recoverPC(repository: StudyRepository, user: DocumentRefere
         else -> throw IllegalArgumentException("Unknown PC recovery status")
     }
     require(last in through..latest)
-    val mailbox = user.collection("pcRecovery").document(id).collection("batches")
-    for (number in through + 1..last) {
-        val batch = requireNotNull(archive.get(number))
-        require(batch.stream == stream)
-        publishBatch(mailbox.document(batch.id), batch.payload, batch.digest)
-    }
+    val mailbox = user.collection("pcRecovery")
+    RecoveryRange(id, stream, through, last).upload(
+        resume = status == "ready",
+        load = archive::get,
+        digest = { path ->
+            val doc = mailbox.document(path).get(Source.SERVER).await()
+            if (!doc.exists() || doc.metadata.hasPendingWrites()) null else requireNotNull(doc.getString("digest"))
+        },
+        publish = { path, batch -> publishBatch(mailbox.document(path), batch.payload, batch.digest) },
+    )
     return true
+}
+
+internal class RecoveryRange(
+    private val challenge: String,
+    private val stream: String,
+    private val through: Long,
+    private val last: Long,
+) {
+    suspend fun upload(
+        resume: Boolean,
+        load: suspend (Long) -> TransferBatch?,
+        digest: suspend (String) -> String?,
+        publish: suspend (String, TransferBatch) -> Unit,
+    ) {
+        fun path(number: Long) = "$challenge/batches/$stream-$number"
+        suspend fun batch(number: Long) = requireNotNull(load(number)).also {
+            require(it.stream == stream && it.batchNo == number)
+        }
+
+        // Uploads commit in order. The PC replaces bodies with receipts at the
+        // same paths and removes neither until it closes or cancels the challenge.
+        // Probe only this mailbox to resume. The PC still verifies every batch.
+        var sent = through
+        var upper = last
+        while (resume && sent < upper) {
+            val mid = upper - (upper - sent) / 2
+            val found = digest(path(mid))
+            if (found == null) {
+                upper = mid - 1
+            } else {
+                require(found == batch(mid).digest)
+                sent = mid
+            }
+        }
+        while (sent < last) {
+            val next = sent + 1
+            publish(path(next), batch(next))
+            sent = next
+        }
+    }
 }
