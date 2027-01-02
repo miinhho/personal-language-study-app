@@ -113,6 +113,10 @@ func Sync(ctx context.Context, db *sql.DB, project, uid string) error {
 		return err
 	}
 	defer closeClient()
+	// Manual-only installations also need a way to activate batch delivery.
+	if err := r.advertise(ctx); err != nil {
+		return err
+	}
 	incoming := make(chan error, 1)
 	go func() {
 		// Read requests before draining events, so a later request cannot
