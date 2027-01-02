@@ -2,6 +2,8 @@
 
 앱을 처음 열면 실습 목록이 비어 있습니다. 화면만 둘러보려면 [시안 파일](../product/wireframes/preview.html)을 내려받아 브라우저에서 열거나 Android Studio에서 `android/`를 열고 Debug 변형의 [Compose Preview](../../android/app/src/debug/java/io/github/miinhho/study)를 확인하세요. 미리보기의 대화는 앱에 저장되지 않습니다.
 
+기존 사용자는 휴대폰과 PC를 동기화하고 [PC 백업](../operations/recovery.md)을 만드세요. [기존 설치 업데이트](../operations/deployment.md#기존-설치-업데이트) 순서에 따라 Firestore 규칙과 PC 서비스를 먼저 업데이트한 뒤 같은 서명의 앱을 덮어 설치합니다. **앱을 삭제하거나 데이터를 지우지 마세요.** 휴대폰을 바꾼 경우에는 새 기기에서 학습하기 전에 [PC에서 복원](../operations/sync.md#기기를-바꿀-때)을 요청하세요.
+
 ## Android 앱 빌드
 
 [앱 설정](../../android/app/build.gradle.kts)에 맞춰 Android SDK 37.0과 JDK 21을 준비하세요. Android Studio의 SDK Manager에 표시된 SDK 경로를 `ANDROID_HOME` 또는 `android/local.properties`의 `sdk.dir`에 지정합니다. 터미널에서 빌드할 때는 `JAVA_HOME`을 JDK 설치 폴더로 설정하세요.
@@ -38,7 +40,7 @@ if ($LASTEXITCODE) { throw '예문용 사전 생성 실패' }
 
 1. [Firebase CLI 설치](../development/firebase.md#로컬-실행-준비)를 마치고 [에뮬레이터와 PC 서비스](../development/firebase.md#기기와-연결하기)를 실행합니다. 두 프로그램은 전송이 끝날 때까지 켜 두세요.
 2. [USB 연결](../operations/sync.md#실기기에서-로컬-연결하기) 후 디버그 앱의 **학습 설정 → 자료와 학습 기록 → 동기화**를 누릅니다. 실습 탭에서 EN과 JA를 번갈아 선택해 각 대화를 확인하세요.
-3. **막차에 늦을 것 같아**를 열고 “Can we make it?”에서 **make it**을 누릅니다. ‘제시간에 도착하다’라는 뜻을 확인한 뒤 [바로 저장](study.md#단어와-구절을-따로-담기)을 누르세요. USB를 분리해도 단어장에서 이 문장을 다시 볼 수 있습니다.
+3. **막차에 늦을 것 같아**를 열고 “Can we make it?”에서 **make it**을 누릅니다. ‘제시간에 도착하다’라는 뜻을 확인한 뒤 [make it 저장](study.md#단어와-구절을-따로-담기)을 누르세요. USB를 분리해도 단어장에서 이 문장을 다시 볼 수 있습니다.
 
 ## 내 대화로 공부하기
 
@@ -48,4 +50,6 @@ if ($LASTEXITCODE) { throw '예문용 사전 생성 실패' }
 
 ## 첫 빌드에서 내려받는 자료
 
-빌드 중 [libhangul의 한자 훈음](https://github.com/libhangul/libhangul/tree/7aa71a1477093f8e26598e702bb74a08d880bf51/data/hanja)과 [OpenCC의 일본 신자체 대응표](https://github.com/BYVoid/OpenCC/tree/85cd9bb77114a9457f16e9cfddc2cb2cce7d96d9/data/dictionary)를 받아 SHA-256을 확인하고 `android/.gradle/kanji`에 캐시합니다. 이후 오프라인 빌드와 앱 내 조회가 가능합니다. 일본어 복습에서 한자가 있는 표현을 누르면 **자료 출처**에서 라이선스를 볼 수 있습니다.
+빌드 중 [libhangul의 한자 훈음](https://github.com/libhangul/libhangul/tree/7aa71a1477093f8e26598e702bb74a08d880bf51/data/hanja), [OpenCC의 일본 신자체 대응표](https://github.com/BYVoid/OpenCC/tree/85cd9bb77114a9457f16e9cfddc2cb2cce7d96d9/data/dictionary), [Unicode 17.0.0 Unihan의 일본어 읽기 kJapanese](https://github.com/unicode-org/unicodetools/blob/243a758f24ad7d9a900235c580d3ac97de8668e8/unicodetools/data/ucd/17.0.0/Unihan/kJapanese.txt)를 받아 SHA-256을 확인하고 `android/.gradle/kanji`에 캐시합니다. 이후 오프라인 빌드와 앱 내 조회가 가능합니다.
+
+오른쪽 위 톱니바퀴를 누르고 **학습 설정 → 앱 정보**로 내려가세요. **앱 버전**에 버전과 빌드 번호가 표시됩니다. **어휘 자료 출처**에서 사전과 한자 자료의 이용 조건을, **오픈소스 라이선스**에서 빌드할 때 자동으로 생성한 라이브러리 고지를 볼 수 있습니다.
