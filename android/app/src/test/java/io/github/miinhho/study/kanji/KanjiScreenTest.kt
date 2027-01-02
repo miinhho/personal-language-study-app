@@ -3,6 +3,8 @@ package io.github.miinhho.study.kanji
 import android.app.Application
 import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -18,6 +20,7 @@ import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
 import io.github.miinhho.study.review.ReviewAnswer
 import io.github.miinhho.study.review.ReviewUiState
+import io.github.miinhho.study.review.intervals
 import io.github.miinhho.study.ui.StudyTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -107,7 +110,7 @@ class KanjiScreenTest {
             StudyTheme("ja") {
                 val info = CharacterInfo("荷", "연 하, 연꽃 하", listOf("に", "になう"), listOf("カ"), listOf("はす"))
                 KanjiQuestion(ReviewUiState.Card(word, 0, 1, emptyList(), answer.value), info, {}, {
-                    answer.value = ReviewAnswer(null, null, listOf("한 번 더", "한 번 더", "한 번 더", "8일"))
+                    answer.value = ReviewAnswer(null, null, intervals(word, word.collectedAt))
                 }, {}) {
                     Text("荷物")
                 }
@@ -126,5 +129,9 @@ class KanjiScreenTest {
         ui.onNodeWithText("はす").assertExists()
         ui.onNodeWithText("カ").assertExists()
         ui.onNodeWithText("정답 보기").assertDoesNotExist()
+        ui.onNode(hasText("다시") and hasText("1분")).assertIsDisplayed()
+        ui.onNode(hasText("어려움") and hasText("6분")).assertIsDisplayed()
+        ui.onNode(hasText("좋음") and hasText("10분")).assertIsDisplayed()
+        ui.onNode(hasText("쉬움") and hasText("8일")).assertIsDisplayed()
     }
 }

@@ -5,7 +5,8 @@ import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
 import io.github.miinhho.study.data.StudyRepository
-import kotlinx.coroutines.tasks.await
+import io.github.miinhho.study.analytics.Operation
+import io.github.miinhho.study.analytics.awaitResponse
 
 internal class FirestoreRelay(
     private val db: FirebaseFirestore,
@@ -33,7 +34,7 @@ internal class FirestoreRelay(
             .orderBy(FieldPath.documentId())
             .limit(PAGE_SIZE.toLong())
         val query = if (after.isEmpty()) first else first.startAfter(after)
-        return query.get(Source.SERVER).await().documents.map(::document)
+        return query.get(Source.SERVER).awaitResponse(Operation.PRACTICE_LIST).documents.map(::document)
     }
 
     // A timed-out worker may still finish its write after the next worker reads the page.
@@ -49,7 +50,7 @@ internal class FirestoreRelay(
                 }
                 else -> false
             }
-        }.await()
+        }.awaitResponse(Operation.PRACTICE_ACK)
 
     // A blind set would undo the PC's ACK on retry. Read and create atomically.
     override suspend fun publish(events: List<Envelope>): List<Envelope> =
@@ -64,5 +65,5 @@ internal class FirestoreRelay(
                 }
             }
             snapshots.values.filter { it.exists() }.map(::document)
-        }.await()
+        }.awaitResponse(Operation.RECORD_UPLOAD)
 }

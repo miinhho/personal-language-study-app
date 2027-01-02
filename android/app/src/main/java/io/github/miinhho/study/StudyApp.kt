@@ -21,7 +21,6 @@ import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
-import io.github.miinhho.study.analytics.rememberLanguageSwitch
 import io.github.miinhho.study.books.*
 import io.github.miinhho.study.grammar.Contents
 import io.github.miinhho.study.grammar.rememberReading
@@ -49,9 +48,7 @@ internal fun StudyApp(
     var english by rememberSaveable { mutableStateOf(StudyTab.PRACTICE) }
     var japanese by rememberSaveable { mutableStateOf(StudyTab.PRACTICE) }
     val tab = if (lang == "ja") japanese else english
-    val timing = rememberLanguageSwitch()
     fun switchTab(next: StudyTab) {
-        if (next != tab) timing.cancel()
         if (lang == "en") english = next
         japanese = next
     }
@@ -59,7 +56,6 @@ internal fun StudyApp(
         if (next == (model.requestedLanguage ?: lang)) return
         // A brief visit to English must not displace a Japanese-only tab.
         if (next == "en" && !tab.japaneseOnly) english = tab
-        timing.start(next, (if (next == "en") english else japanese).name.lowercase())
         model.select(next)
     }
     val tabs = rememberSaveableStateHolder()
@@ -105,7 +101,6 @@ internal fun StudyApp(
                 entry<Home> { route ->
                     PageSurface({ nav.active(route) }) {
                         val result = key(lang, tab) { homeResult(lang, tab, model) }
-                        if (result != null) SideEffect { timing.ready(lang, result.isSuccess) }
                         HomeFrame(lang, tab, ::language, ::switchTab, ::search, { nav.go(Preferences()) }) {
                             HomeBody(lang, tab, result, reduceSwitchMotion) { key, page ->
                                 tabs.SaveableStateProvider(key) {

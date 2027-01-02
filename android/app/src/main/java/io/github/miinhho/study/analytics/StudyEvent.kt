@@ -8,7 +8,6 @@ internal enum class VisitStart(val reviewType: String? = null) : StudyEvent {
 internal data class CompletionChanged(val completed: Boolean) : StudyEvent
 internal data class Collected(val outcome: CollectionOutcome, val origin: String, val kind: String) : StudyEvent
 internal data class Graded(val outcome: GradeOutcome, val type: String, val rating: Int) : StudyEvent
-internal data class LanguageChanged(val target: String, val durationMs: Int, val success: Boolean) : StudyEvent
 internal enum class PlaybackControl(val wire: String) : StudyEvent {
     Dialogue("dialogue"), Single("single"), RepeatStart("repeat_start"), SeekPlay("seek_play"),
 }
@@ -41,8 +40,8 @@ internal fun StudyEvent.payload(): Payload = when (this) {
     is KanjiEvent -> fields()
     is CompletionChanged -> Payload("practice_completion_changed",
         mapOf("state" to if (completed) "completed" else "reopened"))
-    is LanguageChanged -> Payload("language_switched", mapOf(
-        "target" to target, "duration_ms" to durationMs, "result" to if (success) "ready" else "error",
+    is ExternalRequest -> Payload("external_request", mapOf(
+        "operation" to operation.name.lowercase(), "duration_ms" to durationMs, "result" to result,
     ))
     MeaningExposed -> Payload("meaning_exposed")
     is PlaybackControl -> Payload("playback_started", mapOf("control" to wire))

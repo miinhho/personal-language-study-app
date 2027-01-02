@@ -5,7 +5,8 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
 import io.github.miinhho.study.data.StudyRepository
-import kotlinx.coroutines.tasks.await
+import io.github.miinhho.study.analytics.Operation
+import io.github.miinhho.study.analytics.awaitResponse
 
 internal class FirestoreRestore(
     private val db: FirebaseFirestore,
@@ -31,7 +32,7 @@ internal class FirestoreRestore(
                 return@runTransaction null
             }
             current
-        }.await() ?: return null
+        }.awaitResponse(Operation.RESTORE_REQUEST) ?: return null
         require(doc.get("version") == 1L || doc.get("version") == 2L)
         if (doc.get("status") == "requested") {
             if (doc.get("issue") == "incomplete") throw IncompleteHistory()
@@ -45,7 +46,7 @@ internal class FirestoreRestore(
     }
 
     override suspend fun part(id: String, index: Long): ByteArray {
-        val doc = requests.document(id).collection("parts").document(index.toString()).get(Source.SERVER).await()
+        val doc = requests.document(id).collection("parts").document(index.toString()).get(Source.SERVER).awaitResponse(Operation.RESTORE_DOWNLOAD)
         return requireNotNull(doc.getBlob("data")).toBytes()
     }
 
@@ -58,6 +59,6 @@ internal class FirestoreRestore(
                 "requested" -> if (!applied) tx.update(ref, "status", "cancelled")
             }
             Unit
-        }.await()
+        }.awaitResponse(Operation.RESTORE_FINISH)
     }
 }

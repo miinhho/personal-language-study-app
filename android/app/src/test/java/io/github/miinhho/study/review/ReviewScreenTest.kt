@@ -8,11 +8,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -378,9 +377,10 @@ class ReviewScreenTest {
         ui.onNodeWithText("원문 보기").performScrollTo().assertIsDisplayed().performClick()
         ui.runOnIdle { assertEquals(listOf("open p 0"), actions) }
 
-        ui.onAllNodesWithText("한 번 더").assertCountEquals(3)
-        ui.onNodeWithText("1분").assertDoesNotExist()
-        ui.onNodeWithText("10분").assertDoesNotExist()
+        ui.onNode(hasText("다시") and hasText("1분")).assertIsDisplayed()
+        ui.onNode(hasText("어려움") and hasText("6분")).assertIsDisplayed()
+        ui.onNode(hasText("좋음") and hasText("10분")).assertIsDisplayed()
+        ui.onNode(hasText("쉬움") and hasText("8일")).assertIsDisplayed()
         ui.onNodeWithText("다시").performClick()
         ui.onNodeWithText("복습 완료").assertDoesNotExist()
         ui.runOnIdle {
@@ -393,7 +393,7 @@ class ReviewScreenTest {
             ui.onNodeWithText("학습 ${step}단계").assertDoesNotExist()
             ui.onNodeWithText(word.meaning).assertDoesNotExist()
             ui.onNodeWithText("정답 보기").performClick()
-            ui.onAllNodesWithText("한 번 더").assertCountEquals(if (step == 1) 3 else 2)
+            ui.onNode(hasText("어려움") and hasText(if (step == 1) "6분" else "10분")).assertIsDisplayed()
             ui.onNodeWithText("좋음").performClick()
             ui.onNodeWithText("복습 완료").assertDoesNotExist()
             ui.runOnIdle {

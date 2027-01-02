@@ -25,11 +25,11 @@ private val version: Check = { it is String && versionPattern.matches(it) }
 private val common = mapOf<String, Check>(
     "schema_version" to integer(3..3),
     "app_version" to version,
-    "visit_id" to id,
-    "lang" to oneOf("en ja"),
     "environment" to oneOf("production verification"),
     "product" to oneOf("study_android"),
 )
+
+private val learningContext = common + mapOf("visit_id" to id, "lang" to oneOf("en ja"))
 
 private val optionOrigin = oneOf("practice grammar books kanji")
 private val kanjiFields = mapOf(
@@ -52,9 +52,9 @@ private val allowed = mapOf<String, Map<String, Check>>(
     "practice_opened" to mapOf("entry" to oneOf("learning completed")),
     "practice_completion_changed" to mapOf("state" to oneOf("completed reopened")),
     "grammar_opened" to mapOf("entry" to oneOf("lesson example")),
-    "language_switched" to mapOf(
-        "target" to oneOf("practice books kanji grammar settings"),
-        "duration_ms" to integer(0..60000), "result" to oneOf("ready error"),
+    "external_request" to mapOf(
+        "operation" to oneOf(Operation.entries.joinToString(" ") { it.name.lowercase() }),
+        "duration_ms" to integer(0..Int.MAX_VALUE), "result" to oneOf("success error timeout"),
     ),
     "playback_started" to mapOf("control" to oneOf("dialogue single repeat_start seek_play")),
     "expression_shown" to mapOf("meaning_kind" to oneOf("lexical sentence_translation hidden_manual empty")),
@@ -71,7 +71,8 @@ private val allowed = mapOf<String, Map<String, Check>>(
 internal fun safeFields(event: String, props: Map<String, Any>): Map<String, Any>? {
     val schema = allowed[event] ?: return null
     val result = mutableMapOf<String, Any>()
-    for ((key, valid) in common + schema) {
+    val context = if (event == "external_request") common else learningContext
+    for ((key, valid) in context + schema) {
         val value = props[key] ?: return null
         if (!valid(value)) return null
         result[key] = value

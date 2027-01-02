@@ -23,6 +23,10 @@ func RecordStage(ctx context.Context, db *sql.DB, lang, runID, stage, payload st
 	if stage != "producer" && stage != "reviewer" {
 		return errors.New("expected a producer or reviewer output")
 	}
+	return appendStage(ctx, db, lang, runID, stage, payload)
+}
+
+func appendStage(ctx context.Context, db *sql.DB, lang, runID, stage, payload string) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -58,29 +62,34 @@ func recordStage(ctx context.Context, tx *sql.Tx, lang, runID, stage, payload st
         VALUES(?,?,?,?,?,?)`, lang, runID, stage, payload, truncated, time.Now().UnixMilli()); err != nil {
 		return err
 	}
-	// Keep scene history independently of verbose model outputs.
-	if stage == "published_scene" {
-		_, err := tx.ExecContext(ctx, `DELETE FROM generation_history WHERE lang=? AND stage='published_scene'
-            AND id NOT IN (SELECT id FROM generation_history WHERE lang=? AND stage='published_scene' ORDER BY id DESC LIMIT ?)`, lang, lang, sceneRetention)
+	// Keep timing samples and published scenes from displacing model outputs.
+	if stage == "published_scene" || stage == "acp_response" {
+		limit := stageRetention
+		if stage == "published_scene" {
+			limit = sceneRetention
+		}
+		_, err := tx.ExecContext(ctx, `DELETE FROM generation_history WHERE lang=?1 AND stage=?2
+            AND id NOT IN (SELECT id FROM generation_history WHERE lang=?1 AND stage=?2 ORDER BY id DESC LIMIT ?3)`, lang, stage, limit)
 		return err
 	}
-	_, err := tx.ExecContext(ctx, `DELETE FROM generation_history WHERE lang=? AND stage!='published_scene'
-        AND id NOT IN (SELECT id FROM generation_history WHERE lang=? AND stage!='published_scene' ORDER BY id DESC LIMIT ?)`, lang, lang, stageRetention)
+	_, err := tx.ExecContext(ctx, `DELETE FROM generation_history WHERE lang=? AND stage NOT IN ('published_scene','acp_response')
+        AND id NOT IN (SELECT id FROM generation_history WHERE lang=? AND stage NOT IN ('published_scene','acp_response') ORDER BY id DESC LIMIT ?)`, lang, lang, stageRetention)
 	return err
 }
 
 // StageStat counts retained outputs. A valid JSON envelope can describe an
 // invalid model response. Only explicit review decisions count as verdicts.
 type StageStat struct {
-	Stage              string `json:"stage"`
-	Outputs            int    `json:"outputs"`
-	ValidJSON          int    `json:"validJson"`
-	Accepted           int    `json:"accepted"`
-	Rejected           int    `json:"rejected"`
-	Corrected          int    `json:"corrected"`
-	InvalidResponses   int    `json:"invalidResponses"`
-	Truncated          int    `json:"truncated"`
-	PublishedPractices int    `json:"publishedPractices,omitempty"`
+	Response           *ResponseStats `json:"response,omitempty"`
+	Stage              string         `json:"stage"`
+	Outputs            int            `json:"outputs"`
+	ValidJSON          int            `json:"validJson"`
+	Accepted           int            `json:"accepted"`
+	Rejected           int            `json:"rejected"`
+	Corrected          int            `json:"corrected"`
+	InvalidResponses   int            `json:"invalidResponses"`
+	Truncated          int            `json:"truncated"`
+	PublishedPractices int            `json:"publishedPractices,omitempty"`
 }
 
 func StageStats(ctx context.Context, db *sql.DB, lang string) ([]StageStat, error) {
@@ -90,7 +99,7 @@ func StageStats(ctx context.Context, db *sql.DB, lang string) ([]StageStat, erro
 	rows, err := db.QueryContext(ctx, `WITH outputs AS (
         SELECT stage,truncated,
           CASE WHEN NOT truncated AND json_valid(payload) THEN payload END AS data
-        FROM generation_history WHERE lang=?1
+        FROM generation_history WHERE lang=?1 AND stage!='acp_response'
     ), reports AS (
         SELECT stage,truncated,data,
           CASE WHEN stage='reviewer' THEN
@@ -120,5 +129,8 @@ func StageStats(ctx context.Context, db *sql.DB, lang string) ([]StageStat, erro
 		}
 		stats = append(stats, s)
 	}
-	return stats, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return withResponses(ctx, db, lang, stats)
 }

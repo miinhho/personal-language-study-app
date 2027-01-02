@@ -55,7 +55,7 @@ class SettingsScreenTest {
                 }
             }
         }
-        ui.onNodeWithText("PostHog로 보내요", substring = true).assertIsDisplayed()
+        ui.onNodeWithText("외부 통신 응답 시간을 PostHog로 보내요", substring = true).assertIsDisplayed()
         ui.onNodeWithText("전송 대기", substring = true).assertDoesNotExist()
         ui.onNodeWithText("자세히 보기").performClick()
         ui.onNodeWithText("전송 대기", substring = true).assertIsDisplayed()
