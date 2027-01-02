@@ -90,8 +90,9 @@ private fun BookHome(state: BookSample) {
     val home = BooksUiState(
         state.lang, state.words.size, state.words.take(4).map { it.label() },
         state.folders.map { FolderSummary(it.id, it.name, it.wordIds.size) },
+        due = state.words.count { (it.memory?.due ?: it.collectedAt) <= state.now },
     )
-    HomeFrame(state.lang, io.github.miinhho.study.ui.StudyTab.BOOKS) { BooksScreen(home, {}, {}, {}, { _, _ -> }) }
+    HomeFrame(state.lang, io.github.miinhho.study.ui.StudyTab.BOOKS) { BooksScreen(home, {}, {}, {}, { _, _ -> }, {}, {}) }
 }
 
 @Preview(widthDp = 380, heightDp = 724)

@@ -17,10 +17,9 @@ import kotlinx.serialization.Serializable
 @Serializable internal data class Glyph(val glyph: String, val reviewing: Boolean = false) : NavKey
 @Serializable internal data class GlyphReview(val glyph: String?) : NavKey
 @Serializable internal data class Lesson(val id: String, val example: Int? = null, val visit: Int = 0) : NavKey
-@Serializable internal data class Arrange(val id: String) : NavKey
+@Serializable internal data object SentenceSession : NavKey
 @Serializable internal data object SearchGrammar : NavKey
 @Serializable internal data object SearchKanji : NavKey
-@Serializable internal data object SearchReview : NavKey
 
 internal class StudyNavigator(
     private val stack: MutableList<NavKey>,
@@ -57,7 +56,7 @@ internal class StudyNavigator(
 
     // Returning to an existing source must never discard a question or its revealed answer.
     private fun sessionAbove(source: NavKey): Boolean =
-        stack.indexOfLast { it is Review || it is GlyphReview || it is Arrange } > stack.lastIndexOf(source)
+        stack.indexOfLast { it is Review || it is GlyphReview || it == SentenceSession } > stack.lastIndexOf(source)
 
     fun openGlyph(value: String) {
         val reviewing = stack.lastOrNull { it is GlyphReview } as? GlyphReview

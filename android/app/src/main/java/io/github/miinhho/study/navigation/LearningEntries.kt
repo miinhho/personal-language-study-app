@@ -1,23 +1,16 @@
 package io.github.miinhho.study.navigation
 
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.snapshotFlow
-import io.github.miinhho.study.search.SearchScreen
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import io.github.miinhho.study.PageSurface
-import io.github.miinhho.study.ScreenState
 import io.github.miinhho.study.StudyViewModel
-import io.github.miinhho.study.arrange.ArrangeRoute
+import io.github.miinhho.study.arrange.SentenceReview
 import io.github.miinhho.study.grammar.GrammarLessonScreen
 import io.github.miinhho.study.grammar.GrammarSearchScreen
 import io.github.miinhho.study.kanji.KanjiDetail
 import io.github.miinhho.study.kanji.KanjiReview
 import io.github.miinhho.study.kanji.KanjiSearch
 import io.github.miinhho.study.model.Source
-import io.github.miinhho.study.review.ExerciseResults
-import io.github.miinhho.study.review.completedExercises
-import io.github.miinhho.study.studyClock
 
 internal fun EntryProviderScope<NavKey>.learningEntries(
     lang: String,
@@ -59,21 +52,9 @@ internal fun EntryProviderScope<NavKey>.learningEntries(
             }, showWord, pickFolder)
         }
     }
-    entry<SearchReview> { route ->
+    entry<SentenceSession> { route ->
         PageSurface({ nav.active(route) }) {
-            SearchScreen(false, { nav.leave(route) }) { query ->
-                val items = remember(model, lang, query) {
-                    model.queries.completedExercises(lang, studyClock, snapshotFlow { query.value })
-                }
-                ScreenState(items) { rows ->
-                    ExerciseResults(rows) { nav.go(Arrange(it)) }
-                }
-            }
-        }
-    }
-    entry<Arrange> { route ->
-        PageSurface({ nav.active(route) }) {
-            ArrangeRoute(lang, route.id, model.queries, { nav.leave(route) }, { nav.openChat(route.id, it) })
+            SentenceReview(lang, model, { nav.leave(route) }, nav::openSource, showWord)
         }
     }
 }

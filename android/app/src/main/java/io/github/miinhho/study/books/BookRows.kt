@@ -4,12 +4,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -19,8 +17,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.text.intl.LocaleList
@@ -29,31 +25,6 @@ import androidx.compose.ui.unit.sp
 import io.github.miinhho.study.data.WordLabel
 import io.github.miinhho.study.ui.contextLabel
 import io.github.miinhho.study.data.FolderSummary
-
-@Composable
-internal fun ReviewClock(due: Int, start: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Button(
-        onClick = start,
-        modifier = Modifier.sizeIn(minWidth = 50.dp, minHeight = 44.dp).semantics {
-            contentDescription = if (due == 0) "지금 복습할 표현 없음" else "복습 ${due}개"
-        },
-        shape = RoundedCornerShape(15.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = if (due == 0) colors.primaryContainer else colors.primary,
-            contentColor = if (due == 0) colors.primary else colors.onPrimary,
-        ),
-        contentPadding = PaddingValues(horizontal = 15.dp),
-    ) {
-        if (due == 0) {
-            Icon(Icons.Default.Check, null, Modifier.size(20.dp))
-        } else {
-            Icon(Icons.Outlined.Schedule, null, Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(due.toString(), fontSize = 15.sp, fontWeight = FontWeight.Bold)
-        }
-    }
-}
 
 @Composable
 internal fun NextArrow() {
@@ -108,15 +79,15 @@ internal fun WordRow(word: WordLabel, checked: Boolean? = null, click: () -> Uni
     BookRow(checked, click) {
         Column(Modifier.weight(1f)) {
             Text(
-                word.lemma, fontSize = if (checked == null) 18.sp else 15.sp,
+                word.lemma, fontSize = if (checked == null) 16.sp else 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 style = LocalTextStyle.current.copy(localeList = LocaleList(Locale(word.lang))),
             )
             val base = word.baseMeaning
             for (meaning in listOfNotNull(base, usage?.contextLabel(base))) {
                 Text(
-                    meaning, Modifier.padding(top = 4.dp), fontSize = 14.sp,
-                    lineHeight = 21.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    meaning, Modifier.padding(top = 4.dp), fontSize = 13.sp,
+                    lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = LocalTextStyle.current.copy(localeList = LocaleList(Locale(word.lang))),
                 )
             }

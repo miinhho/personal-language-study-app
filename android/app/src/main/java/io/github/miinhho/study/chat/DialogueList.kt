@@ -39,7 +39,6 @@ internal fun DialogueList(
     playback: PlayingLine,
     selected: Source?,
     completed: Boolean,
-    canArrange: Boolean,
     completionPending: Boolean,
     modifier: Modifier,
     action: (ChatAction) -> Unit,
@@ -109,13 +108,6 @@ internal fun DialogueList(
             )
         }
         item(key = "completion", contentType = "completion") {
-            if (canArrange) {
-                Button(
-                    onClick = { action(ChatAction.Arrange) },
-                    enabled = !completionPending,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("문장 배열") }
-            }
             PracticeCompletion(completed, enabled = !completionPending) { action(ChatAction.SetCompleted(it)) }
         }
     }

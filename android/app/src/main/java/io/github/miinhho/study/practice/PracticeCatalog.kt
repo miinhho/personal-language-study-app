@@ -1,6 +1,5 @@
 package io.github.miinhho.study.practice
 
-import io.github.miinhho.study.arrange.canArrange
 import io.github.miinhho.study.model.Event
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
@@ -39,20 +38,17 @@ internal data class PracticeListItem(
     val unread: Boolean,
     val saved: Boolean,
     val completed: Boolean,
-    val canArrange: Boolean = false,
 )
 
 internal fun Practice.listItem(
     progress: Progress?,
     excerpt: String = lines.first().text,
-    checkArrangement: Boolean = false,
 ) =
     PracticeListItem(
         id, title, lang, excerpt,
         unread = progress?.firstAt == null && progress?.completedAt == null,
         saved = progress?.savedAt != null,
         completed = progress?.completedAt != null,
-        canArrange = checkArrangement && canArrange(progress),
     )
 
 internal class BrowsePage(
@@ -90,9 +86,6 @@ internal class PracticeCatalog(
         highlights.map { PracticeCard(it.id, it.title, it.category, it.coverScene(), resume = progress[it.id]?.firstAt != null) },
         categoryRows,
         counts,
-        completed.minWithOrNull(completionOrder)
-            ?.let { it.listItem(progress[it.id], checkArrangement = true) }
-            ?.takeIf { it.canArrange },
     )
 
     fun display(selection: BrowseSelection, events: List<Event>): BrowseUiState {
@@ -111,7 +104,7 @@ internal class PracticeCatalog(
                 else -> day
             }
             previousDay = day
-            BrowseEntry(practice.listItem(progress[practice.id], checkArrangement = selection.tab == 1), section)
+            BrowseEntry(practice.listItem(progress[practice.id]), section)
         }
         return BrowseUiState(selection, subset.counts, entries, spotlight)
     }
@@ -185,8 +178,6 @@ internal class PracticeCatalog(
         } else null
         return BrowsePage(entries, spotlight, history)
     }
-
-    fun arrangeable(): List<Practice> = list(1).filter { it.canArrange(progress[it.id]) }
 
     fun list(filter: Int, order: PracticeOrder = PracticeOrder.DEFAULT): List<Practice> {
         val pool = when (filter) {

@@ -226,9 +226,6 @@ class PracticeCatalogTest {
         assertTrue(catalog.pending.isEmpty())
         val recent = catalog.browse(1, PracticeOrder.DEFAULT, events)
         assertEquals(listOf(train, morning), recent.entries)
-        assertEquals(train.id, catalog.home().recent?.id)
-        val completed = catalog.display(BrowseSelection(null, 1), events)
-        assertTrue(completed.entries.all { it.practice.canArrange })
         assertEquals("2026-12-05", recent.history?.lastDay(train))
         assertEquals(null, catalog.browse(1, PracticeOrder.NEWEST, events).history)
     }

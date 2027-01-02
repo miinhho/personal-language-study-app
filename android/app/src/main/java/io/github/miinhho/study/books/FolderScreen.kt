@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import io.github.miinhho.study.ui.ReviewDoneLabel
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.outlined.Delete
@@ -62,19 +64,13 @@ internal fun FolderScreen(
         TopBar(folder?.name ?: "전체 표현", back) {
             IconButton(onClick = search) { Icon(Icons.Default.Search, "검색") }
         }
-        LazyColumn(contentPadding = PaddingValues(horizontal = 21.dp, vertical = 10.dp)) {
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 21.dp, vertical = 10.dp)) {
             item(key = "actions", contentType = "actions") {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     BookAction(Icons.Default.SwapVert, if (state.byName) "이름순" else "최신순", sort)
                     if (folder != null) {
                         Spacer(Modifier.weight(1f))
-                        ReviewClock(state.due) { review(folder.id) }
-                    }
-                }
-                if (folder != null) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         AddBookAction("표현 추가") { choosing(true) }
-                        Spacer(Modifier.weight(1f))
                         IconButton(onClick = { confirm = true }) {
                             Icon(Icons.Outlined.Delete, "단어장 삭제", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -87,6 +83,12 @@ internal fun FolderScreen(
             }
             if (words.isEmpty()) item(key = "empty", contentType = "empty") { EmptyBook("아직 저장한 표현이 없어요.") }
         }
+        if (state.due > 0) {
+            Button(onClick = { review(folderId) }, modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 50.dp)) {
+                Text("복습 ${state.due}개", fontWeight = FontWeight.Bold)
+                Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.padding(start = 8.dp))
+            }
+        } else if (words.isNotEmpty()) ReviewDoneLabel()
     }
     if (folder == null) return
     state.choices?.let { choices ->

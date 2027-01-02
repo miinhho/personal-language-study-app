@@ -9,7 +9,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.automirrored.outlined.Article
-import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.HorizontalDivider
@@ -33,7 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 internal enum class StudyTab(val title: String, val japaneseOnly: Boolean = false) {
-    PRACTICE("실습"), BOOKS("단어장"), KANJI("한자장", true), GRAMMAR("문법", true), REVIEW("복습"),
+    PRACTICE("실습"), BOOKS("단어장"), KANJI("한자장", true), GRAMMAR("문법", true),
 }
 
 @Composable
@@ -105,7 +104,6 @@ private fun HomeTabs(lang: String, selected: StudyTab, switchTab: (StudyTab) -> 
                         StudyTab.BOOKS -> Icon(Icons.AutoMirrored.Outlined.MenuBook, null)
                         StudyTab.KANJI -> Text("字", fontSize = 20.sp, fontWeight = FontWeight.Bold)
                         StudyTab.GRAMMAR -> Icon(Icons.AutoMirrored.Outlined.Article, null)
-                        StudyTab.REVIEW -> Icon(Icons.Outlined.Replay, null)
                     }
                 },
                 label = { Text(tab.title) },

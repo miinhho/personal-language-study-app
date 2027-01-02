@@ -7,6 +7,8 @@ import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Ruby
 import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.ui.StudyTheme
+import io.github.miinhho.study.ui.HomeFrame
+import io.github.miinhho.study.ui.StudyTab
 
 // Layoutlib does not expose the APK's Java resources to the preview class loader.
 private fun sampleEntry(
@@ -47,14 +49,16 @@ internal fun GrammarContentsPreview() {
         sampleEntry(5, "〜なくてはいけません", "해야 해요"),
         sampleEntry(1, "〜前に・〜後で", "앞뒤 순서 정하기", chapter = "시간과 경험"),
     )
-    StudyTheme("ja") { Contents(Settings(), entries, {}) }
+    StudyTheme("ja") {
+        HomeFrame("ja", StudyTab.GRAMMAR) { Contents(Settings(grammarLast = permission.lesson.id), entries, {}) }
+    }
 }
 
 @Preview(widthDp = 360, heightDp = 720)
 @Composable
 internal fun GrammarReaderPreview() {
     StudyTheme("ja") {
-        Reader(permission, ongoing, null, Settings(), null, {}, {}, {}, {})
+        Reader(permission, ongoing, null, Settings(), null, {}, {}, {})
     }
 }
 
@@ -75,6 +79,6 @@ internal fun GrammarLongPreview() {
         chapter = "문장 확장하기",
     )
     StudyTheme("ja", dark = true) {
-        Reader(opinion, null, null, Settings(), null, {}, {}, {}, {})
+        Reader(opinion, null, null, Settings(), null, {}, {}, {})
     }
 }

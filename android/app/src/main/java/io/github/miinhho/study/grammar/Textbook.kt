@@ -1,7 +1,6 @@
 package io.github.miinhho.study.grammar
 
 import io.github.miinhho.study.model.Practice
-import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.validate
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -71,7 +70,3 @@ internal fun grammarPractice(id: String): Practice? =
     if (id.startsWith("grammar_")) lessons.find { it.lesson.id == id }?.lesson?.practice else null
 
 internal fun grammarLessonId(practiceId: String): String? = grammarPractice(practiceId)?.id
-
-internal fun Settings.toggleLesson(id: String): Settings = copy(
-    grammarFavorites = if (id in grammarFavorites) grammarFavorites - id else grammarFavorites + id,
-)

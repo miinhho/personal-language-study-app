@@ -8,6 +8,8 @@ import io.github.miinhho.study.model.Word
 import io.github.miinhho.study.review.ReviewAnswer
 import io.github.miinhho.study.review.ReviewUiState
 import io.github.miinhho.study.ui.StudyTheme
+import io.github.miinhho.study.ui.HomeFrame
+import io.github.miinhho.study.ui.StudyTab
 
 private val luggage = Encounter(Source("station", 0, Usage(0, 2, "荷物", "荷物", "bag", "짐")), null)
 private val load = CharacterInfo("荷", "짐 하", listOf("に"), listOf("カ"))
@@ -28,7 +30,9 @@ internal fun EmptyKanjiBook() = StudyTheme("ja") {
 @Composable
 internal fun PersonalKanjiBook() = StudyTheme("ja") {
     val entry = KanjiEntry(saved, load, listOf(packing, luggage))
-    KanjiList(Shelf(listOf(entry), null), setOf(saved.id), {}, {}, {})
+    HomeFrame("ja", StudyTab.KANJI) {
+        KanjiList(Shelf(listOf(entry), null), setOf(saved.id), {}, {}, {})
+    }
 }
 
 @Preview(widthDp = 320, heightDp = 660, fontScale = 1.2f)
