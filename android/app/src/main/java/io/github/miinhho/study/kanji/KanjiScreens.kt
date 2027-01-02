@@ -19,6 +19,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.SpanStyle
@@ -29,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.miinhho.study.ScreenState
+import io.github.miinhho.study.R
 import io.github.miinhho.study.StudyViewModel
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Usage
@@ -80,7 +82,7 @@ internal fun KanjiList(
                 }
             } else {
                 ReviewBanner("한자 복습", due.size, { review(null) }) {
-                    Text("字", style = japaneseText(), fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                    Icon(painterResource(R.drawable.ic_kanji), null)
                 }
                 Row(Modifier.padding(top = 24.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("저장한 한자", fontSize = 17.sp, fontWeight = FontWeight.Bold)
