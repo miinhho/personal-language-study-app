@@ -322,7 +322,61 @@ def test_forms_only_change_reuses_both_graphs_and_preserves_other_language(dicti
     assert not model.calls
 
 
-def test_changed_source_refreshes_whole_affected_neighborhood_only(dictionary, monkeypatch):
+@pytest.fixture
+def compactions(monkeypatch):
+    paths = []
+    connect = sqlite3.connect
+
+    def traced(path, **kwargs):
+        db = connect(path, **kwargs)
+
+        def record(sql):
+            if sql.strip().upper() == "VACUUM":
+                paths.append(str(path))
+
+        db.set_trace_callback(record)
+        return db
+
+    monkeypatch.setattr(sqlite3, "connect", traced)
+    return paths
+
+
+def test_compact_once_per_graph_build_before_publication(dictionary, compactions):
+    path, _ = dictionary
+    build.rebuild(path)
+    assert len(compactions) == 1 and compactions[0].endswith("/next.sqlite")
+    compactions.clear()
+    build.rebuild(path, language="en", reuse_only=True)
+    build.rebuild(path)
+    assert not compactions
+
+
+def test_failed_compaction_preserves_publication_and_checkpoint(dictionary, monkeypatch):
+    path, model = dictionary
+    build.rebuild(path)
+    original = path.read_bytes()
+    monkeypatch.setitem(EMBEDDER, "model.onnx", ("replacement", "1" * 64))
+    connect = sqlite3.connect
+
+    class FullDisk(sqlite3.Connection):
+        def execute(self, sql, *args):
+            if sql == "VACUUM":
+                raise sqlite3.OperationalError("disk full")
+            return super().execute(sql, *args)
+
+    with monkeypatch.context() as m:
+        m.setattr(sqlite3, "connect", lambda *a, **kw: connect(*a, **kw, factory=FullDisk))
+        with pytest.raises(sqlite3.OperationalError, match="disk full"):
+            build.rebuild(path)
+    assert path.read_bytes() == original and checkpoint_path(path).exists()
+    model.calls.clear()
+    build.rebuild(path)
+    assert not model.calls and not checkpoint_path(path).exists()
+
+
+def test_changed_source_refreshes_whole_affected_neighborhood_only(
+    dictionary, monkeypatch, compactions
+):
     path, model = dictionary
     build.rebuild(path)
     before = path.read_bytes()
@@ -352,7 +406,9 @@ def test_changed_source_refreshes_whole_affected_neighborhood_only(dictionary, m
     with pytest.raises(ValueError, match="neighbor search"):
         build.rebuild(path, reuse_only=True)
     assert not model.calls and not searched and path.read_bytes() == before
+    compactions.clear()
     build.rebuild(path)
+    assert len(compactions) == 1
     assert model.calls == ["term3: new"]
     assert searched == [{"term0", "term1", "term2", "term3"}]
     with closing(sqlite3.connect(path)) as db:
