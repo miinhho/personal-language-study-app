@@ -56,8 +56,11 @@ func TestCheckReviewBeforeSubmitting(t *testing.T) {
 		}
 		return result
 	}
-	const valid = `{"decision":"correct","reason":"missing noun","changes":{"lines":[{"line":2,"cards":[{"surface":"trains","gloss":"rail vehicle","meaning":"기차"}]}]}}`
+	const valid = `{"decision":"correct","reason":"missing noun","changes":{"lines":[{"line":2,"cards":[{"surface":"trains","gloss":"rail vehicle","meaning":"기차","baseMeaning":"기차"}]}]}}`
 	if bad := check(strings.Replace(valid, `,"meaning":"기차"`, "", 1)); bad.Valid || !strings.Contains(bad.Problem, "trains") {
+		t.Fatal(bad)
+	}
+	if bad := check(strings.Replace(valid, `,"baseMeaning":"기차"`, "", 1)); bad.Valid || !strings.Contains(bad.Problem, "baseMeaning") {
 		t.Fatal(bad)
 	}
 	if good := check(valid); !good.Valid || good.Problem != "" || len(input.Draft.Lines[1].Uses) != 0 {

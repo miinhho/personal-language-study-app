@@ -98,6 +98,11 @@ func checkCards(p, next wire.Practice) error {
 				return fmt.Errorf("enrichment lost word %q on line %d", u.Surface, i+1)
 			}
 		}
+		for _, u := range line.Uses {
+			if u.BaseMeaning == "" && !slices.Contains(old.Uses, u) {
+				return fmt.Errorf("new word %q on line %d needs baseMeaning", u.Surface, i+1)
+			}
+		}
 		for _, c := range old.Chunks {
 			c.Sense = wire.ChunkSense(next.ID, i, c.Start, c.End)
 			if !slices.Contains(line.Chunks, c) {

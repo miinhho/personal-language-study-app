@@ -666,4 +666,25 @@ class StudyRepositoryTest {
         assertTrue(repository.pending().isEmpty())
     }
 
+    @Test
+    fun failedFirstKanjiEnqueueKeepsRestoreAndAllowsALegacyWrite() = runBlocking {
+        repository.receive(practice)
+        assertTrue(repository.requestRestore())
+        val request = requireNotNull(repository.restoreRequest())
+        db.openHelper.writableDatabase.execSQL(
+            "CREATE TRIGGER reject BEFORE INSERT ON batch_changes BEGIN SELECT RAISE(ABORT, 'failed'); END",
+        )
+        val error = runCatching {
+            repository.collectKanji(Source(practice.id, 0, usage), "向", "향하다")
+        }.exceptionOrNull()
+        assertTrue(error.toString(), error is SQLiteException)
+
+        val reopened = StudyRepository(db)
+        assertEquals(request, reopened.restoreRequest())
+        assertTrue(reopened.queries.events("ja").first().isEmpty())
+        assertTrue(reopened.queries.kanjiSchedule().first().isEmpty())
+        reopened.open(practice.id)
+        assertEquals(1L, reopened.pending().single().sequence)
+        assertEquals("cancelled", reopened.restoreRequest()?.status)
+    }
 }

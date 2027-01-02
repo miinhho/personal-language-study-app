@@ -197,7 +197,7 @@ func historyDialogue(lang, category string, n int) lesson.Draft {
 	d.Lines = append(d.Lines, lesson.Line{Mine: true, Text: fmt.Sprintf("See you in %d minutes!", n+2), Translation: "이따 봐!", Uses: []lesson.Use{}, Chunks: []lesson.Chunk{}})
 	if lang == "ja" {
 		d.Lines[0] = lesson.Line{Mine: true, Text: "間に合う？", Annotated: "[間|ま]に[合|あ]う？", Translation: "늦지 않겠어?",
-			Uses:   []lesson.Use{{Surface: "間に合う", Lemma: "間に合う", Sense: "arrive", Meaning: "시간에 맞추다"}},
+			Uses:   []lesson.Use{{Surface: "間に合う", Lemma: "間に合う", Sense: "arrive", Meaning: "시간에 맞추다", BaseMeaning: "시간에 맞추다"}},
 			Chunks: []lesson.Chunk{{Surface: "間に合う？", Meaning: "늦지 않겠어?"}}}
 		d.Lines[1].Text, d.Lines[1].Annotated = "もちろん。", "もちろん。"
 		// Use distinct kana station names to preserve valid readings.
