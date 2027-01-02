@@ -1,4 +1,4 @@
-# Run after go build -ldflags -H=windowsgui -o bin/study-task.exe ./cmd/server from backend on Windows.
+# Requires Python 3 for the shared dictionary fixture. Run after go build -ldflags -H=windowsgui -o bin/study-task.exe ./cmd/server from backend on Windows.
 # Both the Startup shortcut and the user profile are isolated. No Firebase
 # server, account, credentials or model adapter is required.
 [CmdletBinding()]
@@ -127,6 +127,20 @@ try {
     }
     $env:Path = "$folder\first;$folder\second;$env:Path"
     $env:CODEX_PATH = $null
+    $dictionary = Join-Path $folder 'pipeline\data\lexicon.sqlite'
+    $before = (Get-FileHash -LiteralPath "$runtime\settings.json").Hash
+    Assert-Refused { & $program Install @install -Generate } '*Incompatible dictionary*'
+    if ((Get-FileHash -LiteralPath "$runtime\settings.json").Hash -ne $before) {
+        throw 'A rejected dictionary changed the installed settings.'
+    }
+    [IO.File]::Move($dictionary, "$dictionary.empty")
+    $pipeline = (Resolve-Path -LiteralPath "$PSScriptRoot\..\..\pipeline").Path
+    $previousPath = $env:PYTHONPATH
+    try {
+        $env:PYTHONPATH = Join-Path $pipeline 'src'
+        & python.exe -X utf8 "$pipeline\tests\relay_fixture.py" $dictionary
+        if ($LASTEXITCODE) { throw 'Failed to prepare a temporary dictionary.' }
+    } finally { $env:PYTHONPATH = $previousPath }
     & $program Install @install -Generate
     $paths = Get-Content -LiteralPath "$runtime\settings.json" -Raw | ConvertFrom-Json
     if ($paths.adapter -ne (Join-Path $folder $adapter)) { throw 'Expected the backend ACP adapter.' }
@@ -134,7 +148,8 @@ try {
         $paths.codex -isnot [string] -or $paths.codex -ne "$folder\first\codex.exe") {
         throw 'Expected a single Node and Codex executable in PATH order.'
     }
-    # The fixture is empty, so a binary-only upgrade must not be allowed.
+    # A dictionary replaced outside the updater must also pass the new binary's checks.
+    [IO.File]::Replace("$dictionary.empty", $dictionary, [NullString]::Value)
     Assert-Refused { Invoke-TestStudy Update } '*Incompatible dictionary*'
     & $program Install @install
     Assert-Refused { Invoke-TestStudy UpdateLexicon } '*configured for generation*'

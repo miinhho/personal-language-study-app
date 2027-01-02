@@ -213,6 +213,12 @@ function Get-StudyLink {
     return $link
 }
 
+function Assert-StudyDictionary($reader, $path) {
+    # Opening the dictionary checks its schema even if this ID has no neighbors.
+    & $reader -lexicon $path -related __schema_probe__ | Out-Null
+    if ($LASTEXITCODE) { throw 'Incompatible dictionary. Check the reader and dictionary versions.' }
+}
+
 function Install-Study {
     if (!$Project -or !$Owner) { throw 'Install requires -Project and -Owner.' }
     if ($Fcm -and $Project.StartsWith('demo-')) { throw 'FCM requires a production project.' }
@@ -259,6 +265,7 @@ function Install-Study {
         }
     }
     $checker = if ($installed) { $exe } else { $source }
+    if ($Generate) { Assert-StudyDictionary $checker $data.lexicon }
     $report = & $checker -db $path -check | Out-String -Stream
     if ($LASTEXITCODE) { throw 'Study DB initialization failed.' }
     if ($Database -and $config.database -ne $path -and $report[0] -notlike 'generation paused after restore*') {
@@ -299,11 +306,7 @@ function Remove-OldStudyBackups {
 }
 
 function Update-Study {
-    if ($config.generate) {
-        # Opening the dictionary checks its schema even if this ID has no neighbors.
-        & $source -lexicon $config.lexicon -related __schema_probe__ | Out-Null
-        if ($LASTEXITCODE) { throw 'Incompatible dictionary. Run UpdateLexicon with the matching candidate.' }
-    }
+    if ($config.generate) { Assert-StudyDictionary $source $config.lexicon }
     if ((Get-StudyTask) -or !$config.signal) {
         Update-StudyFiles
         return
