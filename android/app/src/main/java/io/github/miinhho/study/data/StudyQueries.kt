@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
 
@@ -59,9 +60,14 @@ internal class StudyQueries(
 
     fun practices(lang: String) = dialogues.getValue(lang)
 
+    fun sourcePractices(lang: String): Flow<List<Practice>> =
+        if (lang != "ja") practices(lang) else combine(practices(lang), dao.grammarSources()) { dialogues, lessons ->
+            dialogues + lessons.map { json.decodeFromString<Practice>(it) }
+        }.flowOn(Dispatchers.Default)
+
     fun practice(lang: String, id: String): Flow<Practice?> =
         dao.watchPractice(lang, id).distinctUntilChanged()
-            .map { payload -> payload?.let { json.decodeFromString<Practice>(it) } }
+            .map { payload -> payload?.let { json.decodeFromString<Practice>(it) } ?: grammarSource(id)?.takeIf { it.lang == lang } }
             .flowOn(Dispatchers.Default)
 
     private val records = byLanguage("progress", "practices") { lang ->
@@ -76,6 +82,17 @@ internal class StudyQueries(
 
     fun words(lang: String): Flow<List<Word>> =
         dao.words(lang).distinctUntilChanged().map { rows -> rows.map { it.model() } }.flowOn(Dispatchers.Default)
+
+    fun kanji(): Flow<List<Word>> = dao.words("ja", kanji = true)
+        .distinctUntilChanged().map { rows -> rows.map { it.model() } }.flowOn(Dispatchers.Default)
+
+    fun kanjiSchedule() = dao.wordSummaries("ja", kanji = true).summaries()
+
+    private val origins = AppendOnlySnapshot(Event::at) { after, through ->
+        dao.encounters(after, through).map { json.decodeFromString<Event>(it) }
+    }
+
+    fun encounters(): Flow<List<Event>> = origins.observe(dao.latestEventRow())
 
     fun folderName(lang: String, folderId: String) = dao.folderName(lang, folderId).distinctUntilChanged()
 

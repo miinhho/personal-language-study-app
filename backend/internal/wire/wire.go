@@ -93,7 +93,13 @@ type Generation struct {
 	UnreadLimit int `json:"unreadLimit"`
 }
 
+type Kanji struct {
+	Glyph   string `json:"glyph"`
+	Meaning string `json:"meaning"`
+}
+
 type Event struct {
+	Kanji      *Kanji      `json:"kanji,omitempty"`
 	ID         string      `json:"id"`
 	Stream     *string     `json:"stream,omitzero"`
 	Sequence   *int64      `json:"sequence,omitzero"`
@@ -320,6 +326,14 @@ func (p *Progress) validFor(e Event) bool {
 }
 
 func (e Event) Validate() error {
+	if k := e.Kanji; k != nil {
+		r, n := utf8.DecodeRuneInString(k.Glyph)
+		if e.Kind != "collect" || e.Source == nil || e.Lang != "ja" || n != len(k.Glyph) ||
+			!unicode.Is(unicode.Han, r) || !filled(k.Meaning) ||
+			(!strings.Contains(e.Source.Usage.Surface, k.Glyph) && !strings.Contains(e.Source.Usage.Lemma, k.Glyph)) {
+			return errors.New("invalid kanji selection")
+		}
+	}
 	if (e.Stream == nil) != (e.Sequence == nil) || e.Stream != nil && (!streamPattern.MatchString(*e.Stream) || *e.Sequence < 1) {
 		return errors.New("invalid event stream or sequence")
 	}

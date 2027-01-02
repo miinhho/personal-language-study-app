@@ -93,6 +93,7 @@ internal class BatchStore(private val db: StudyDatabase) {
                 dao.put(BatchChange("record:${event.id}", ordinal, event.id))
             }
         }
+        if (practice?.let(::grammarSource) != null) return
         when (event.kind) {
             "play", "repeat", "lookup", "open", "collect" -> {
                 val slot = "activity:${requireNotNull(practice)}"

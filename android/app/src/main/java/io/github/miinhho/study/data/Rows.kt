@@ -1,5 +1,6 @@
 package io.github.miinhho.study.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.ForeignKey
@@ -19,6 +20,7 @@ internal data class PracticeRow(
     val lang: String,
     val createdAt: Long,
     val payload: String,
+    @ColumnInfo(defaultValue = "0") val grammar: Boolean = false,
 )
 
 @Entity(
@@ -30,7 +32,7 @@ internal data class ProgressRow(@Embedded val progress: Progress)
 
 @Entity(
     tableName = "words",
-    indices = [Index("lang", "lemma", "sense", unique = true)],
+    indices = [Index("lang", "lemma", "sense", "kanji", unique = true)],
 )
 internal data class WordRow(
     @PrimaryKey val id: String,
@@ -40,6 +42,7 @@ internal data class WordRow(
     val meaning: String,
     val collectedAt: Long,
     val day: String,
+    @ColumnInfo(defaultValue = "0") val kanji: Boolean = false,
 )
 
 @Entity(

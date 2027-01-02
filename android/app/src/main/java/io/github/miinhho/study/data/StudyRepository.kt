@@ -2,6 +2,8 @@ package io.github.miinhho.study.data
 
 import android.database.sqlite.SQLiteConstraintException
 import androidx.room.withTransaction
+import io.github.miinhho.study.grammar.grammarPractice
+import io.github.miinhho.study.model.Kanji
 import io.github.miinhho.study.model.Event
 import io.github.miinhho.study.model.Folder
 import io.github.miinhho.study.model.GenerationSettings
@@ -118,7 +120,10 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
 
     suspend fun acknowledge(id: String) = dao.acknowledge(id)
 
-    private suspend fun practice(id: String) = json.decodeFromString<Practice>(requireNotNull(dao.practice(id)))
+    private suspend fun practice(id: String): Practice {
+        require(grammarSource(id) == null)
+        return json.decodeFromString<Practice>(requireNotNull(dao.practice(id)))
+    }
 
     private fun event(lang: String, kind: String, at: Instant = Instant.now()): Event {
         val day = at.atZone(ZoneId.systemDefault()).toLocalDate()
@@ -129,6 +134,9 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
 
     private suspend fun record(event: Event) {
         // Serialize with the user mutation and outbox, independent of device clock or ACK order.
+        // New source types never enter the unordered legacy outbox. Compute
+        // the cutover digest before this event joins the local history.
+        if (event.kanji != null || event.practiceId?.let(::grammarSource) != null) batches.freezeLegacy()
         val previous = dao.lastCursor()
         if (previous == null) dao.cancelRestore()
         val cursor = StreamCursor(previous?.stream ?: newToken(), Math.addExact(previous?.sequence ?: 0L, 1L))
@@ -213,7 +221,7 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
     }
 
     suspend fun log(practiceId: String, kind: String, line: Int, source: Source? = null) = db.withTransaction {
-        val practice = practice(practiceId)
+        val practice = if (kind == "lookup") dao.sourcePractice(practiceId) else practice(practiceId)
         require(line in practice.lines.indices)
         val event = event(practice.lang, kind).copy(practiceId = practiceId)
         when (kind) {
@@ -235,20 +243,24 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
 
     suspend fun collect(source: Source): String = collectWithResult(source).first
 
-    internal suspend fun collectWithResult(source: Source): Pair<String, String> = db.withTransaction {
-        val practice = practice(source.practiceId)
+    suspend fun collectKanji(source: Source, glyph: String, meaning: String): String =
+        collectWithResult(source, Kanji(glyph, meaning)).first
+
+    internal suspend fun collectWithResult(source: Source, kanji: Kanji? = null): Pair<String, String> = db.withTransaction {
+        val practice = dao.sourcePractice(source.practiceId)
         practice.checkSource(source)
         val event = event(practice.lang, "collect")
-        val usage = source.usage
-        val existing = dao.findWordId(practice.lang, usage.lemma, usage.sense, source.contextPrefix, usage.meaning)
+        val usage = source.card(practice.lang, kanji)
+        val prefix = if (kanji == null) source.contextPrefix else null
+        val existing = dao.findWordId(practice.lang, usage.lemma, usage.sense, prefix, usage.meaning, kanji != null)
         val id = existing ?: UUID.randomUUID().toString()
         if (existing == null) {
-            dao.insert(WordRow(id, practice.lang, usage.lemma, usage.sense, usage.meaning, event.at, event.day))
+            dao.insert(WordRow(id, practice.lang, usage.lemma, usage.sense, usage.meaning, event.at, event.day, kanji != null))
             dao.save(MemoryRow(Memory(id, phase = ReviewPhase.NEW)))
         }
-        val row = SourceRow(id, practice.id, source.line, usage)
+        val row = SourceRow(id, practice.id, source.line, source.usage)
         if (dao.addSource(row) == -1L) return@withTransaction id to "duplicate"
-        record(event.copy(practiceId = practice.id, wordId = id, source = source, memory = dao.memory(id)))
+        record(event.copy(practiceId = practice.id, wordId = id, source = source, kanji = kanji, memory = dao.memory(id)))
         id to if (existing == null) "new_word" else "new_example"
     }
 
@@ -257,7 +269,7 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
         require(lang == "en" || lang == "ja")
         if (folder.name.isBlank() || dao.create(folder) == -1L) return@withTransaction
         if (wordId != null) {
-            require(dao.wordLanguage(wordId) == lang)
+            require(dao.folderWordLanguage(wordId) == lang)
             dao.insert(MembershipRow(folder.id, wordId))
         }
         record(event(lang, "folder").copy(folder = Folder(folder.id, folder.name, setOfNotNull(wordId))))
@@ -271,7 +283,7 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
 
     suspend fun toggle(folderId: String, wordId: String) = db.withTransaction {
         val lang = dao.folderLanguage(folderId) ?: return@withTransaction
-        require(dao.wordLanguage(wordId) == lang)
+        require(dao.folderWordLanguage(wordId) == lang)
         val kind = if (dao.remove(folderId, wordId) == 1) {
             "removeMember"
         } else {
@@ -310,7 +322,29 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
     }
 }
 
-internal suspend fun StudyDao.receivePractice(practice: Practice) {
+internal fun grammarSource(id: String) = if (id.startsWith("grammar_")) grammarPractice(id) else null
+
+internal suspend fun StudyDao.sourcePractice(id: String): Practice {
+    val lesson = grammarSource(id)
+    if (lesson != null) {
+        receivePractice(lesson, grammar = true)
+        return lesson
+    }
+    return Json.decodeFromString<Practice>(requireNotNull(practice(id)))
+}
+
+// A character has its own schedule. Its source always remains the complete
+// selected word, including its original sense and UTF-16 selection.
+internal fun Source.card(lang: String, kanji: Kanji?) = if (kanji == null) usage else with(kanji) {
+    require(lang == "ja" && glyph.codePointCount(0, glyph.length) == 1)
+    require(Character.UnicodeScript.of(glyph.codePointAt(0)) == Character.UnicodeScript.HAN)
+    require(glyph in usage.surface || glyph in usage.lemma)
+    require(meaning.isNotBlank())
+    usage.copy(lemma = glyph, sense = "kanji:$glyph", meaning = meaning)
+}
+
+internal suspend fun StudyDao.receivePractice(practice: Practice, grammar: Boolean = false) {
+    require(grammar == (grammarSource(practice.id) != null))
     practice.validate()
     val payload = this.practice(practice.id)
     if (payload != null) {
@@ -318,7 +352,7 @@ internal suspend fun StudyDao.receivePractice(practice: Practice) {
         return
     }
     // Omit absent optional fields so newly stored v1 lessons stay readable by v1 apps.
-    insert(PracticeRow(practice.id, practice.lang, practice.createdAt, Json.encodeToString(practice)))
+    insert(PracticeRow(practice.id, practice.lang, practice.createdAt, Json.encodeToString(practice), grammar))
 }
 
 internal suspend fun StudyDao.storeEvent(event: Event, json: Json) {
@@ -334,7 +368,7 @@ internal fun Practice.checkSource(source: Source) {
         require(sense == "manual:$id:${source.line}:$start:$end")
         require(start >= 0 && start < end && end <= line.text.length)
         require(surface.isNotBlank() && line.text.substring(start, end) == surface)
-        require(lemma == surface && meaning == line.translation)
+        require(lemma == surface && meaning == line.translation && baseMeaning == null)
         require(!surface.first().isLowSurrogate() && !surface.last().isHighSurrogate())
     }
 }

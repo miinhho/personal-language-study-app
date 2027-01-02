@@ -180,7 +180,7 @@ func validateDependencies(ctx context.Context, tx *sql.Tx, e wire.Event) error {
 	}
 	if word != "" && e.Kind != "collect" {
 		var found bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM events WHERE word=? AND kind='collect' AND lang=?)`, word, e.Lang).Scan(&found); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM events WHERE word=? AND kind='collect' AND lang=? AND (? OR json_extract(payload,'$.kanji') IS NULL))`, word, e.Lang, e.Kind == "grade").Scan(&found); err != nil {
 			return err
 		}
 		if !found {
@@ -235,8 +235,20 @@ const wordHistoryOrder = ` ORDER BY (SELECT min(s.rowid) FROM events s WHERE
 // Later contextual sources may have a different sense.
 func validateNewWord(ctx context.Context, tx *sql.Tx, e wire.Event) error {
 	var duplicate bool
+	if e.Kanji != nil {
+		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM events
+            WHERE kind='collect' AND lang='ja' AND json_extract(payload,'$.kanji.glyph')=?)`, e.Kanji.Glyph).Scan(&duplicate)
+		if err != nil {
+			return err
+		}
+		if duplicate {
+			return fmt.Errorf("%w: duplicate kanji", ErrInvalidEvent)
+		}
+		return nil
+	}
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS(
         SELECT 1 FROM events candidate WHERE kind='collect' AND lang=?
+        AND json_extract(payload,'$.kanji') IS NULL
         AND json_extract(payload,'$.source.usage.lemma')=?
         AND json_extract(payload,'$.source.usage.sense')=?
         AND candidate.id=(SELECT e.id FROM events e
@@ -270,7 +282,7 @@ func validateCollection(ctx context.Context, tx *sql.Tx, e wire.Event) error {
 			return fmt.Errorf("%w: invalid word history", ErrInvalidEvent)
 		}
 		if current == nil {
-			if old.Kind != "collect" || old.Lang != e.Lang || !sameWord(old.Source, src) {
+			if old.Kind != "collect" || old.Lang != e.Lang || !sameCard(old, e) {
 				return fmt.Errorf("%w: inconsistent word", ErrInvalidEvent)
 			}
 		}
@@ -292,7 +304,11 @@ func validateCollection(ctx context.Context, tx *sql.Tx, e wire.Event) error {
 	return nil
 }
 
-func sameWord(first, next *wire.Source) bool {
+func sameCard(old, incoming wire.Event) bool {
+	if old.Kanji != nil || incoming.Kanji != nil {
+		return old.Kanji != nil && incoming.Kanji != nil && old.Kanji.Glyph == incoming.Kanji.Glyph
+	}
+	first, next := old.Source, incoming.Source
 	a, b := first.Usage, next.Usage
 	if a.Lemma != b.Lemma {
 		return false

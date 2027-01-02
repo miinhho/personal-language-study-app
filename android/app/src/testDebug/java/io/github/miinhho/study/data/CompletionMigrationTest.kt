@@ -30,6 +30,53 @@ class CompletionMigrationTest {
     val migration = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), StudyDatabase::class.java)
 
     @Test
+    fun upgradingV6PreservesWordOriginFolderAndSchedule() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val payload = File("../../contracts/practice-ja.json").readText()
+        val practice = Json.decodeFromString<Practice>(payload)
+        val event = Json.decodeFromString<Event>(File("../../contracts/collect-ja.json").readText())
+        val memory = requireNotNull(Json.decodeFromString<Event>(File("../../contracts/grade-ja.json").readText()).memory)
+        val source = requireNotNull(event.source)
+        migration.createDatabase(context.getDatabasePath("study.db").absolutePath, 6).use { old ->
+            old.execSQL(
+                "INSERT INTO practices VALUES (?, ?, ?, ?)",
+                arrayOf<Any>(practice.id, practice.lang, practice.createdAt, payload),
+            )
+            old.execSQL("INSERT INTO progress (practiceId, firstAt, lastAt, line, offset) VALUES ('ja-train', 1, 2, 1, 3)")
+            old.execSQL(
+                "INSERT INTO words VALUES (?, 'ja', '急ぐ', 'ja:hurry', '서두르다', ?, ?)",
+                arrayOf<Any>(memory.wordId, event.at, event.day),
+            )
+            old.execSQL("INSERT INTO sources VALUES ('hurry', 'ja-train', 1, 0, 3, '急いで', '急ぐ', 'ja:hurry', '서두르다')")
+            old.execSQL("INSERT INTO folders VALUES ('commute', 'ja', '출근')")
+            old.execSQL("INSERT INTO memberships VALUES ('commute', 'hurry')")
+            old.execSQL(
+                "INSERT INTO memories VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                arrayOf<Any?>(memory.wordId, memory.direction, memory.stability, memory.difficulty, memory.lastReview,
+                    memory.due, memory.rating, memory.algorithm, memory.parameters, memory.phase?.name),
+            )
+        }
+        val upgraded = DatabaseModule.database(context)
+        try {
+            val repo = StudyRepository(upgraded)
+            val queries = repo.queries
+            val before = queries.words("ja").first().single()
+            assertEquals(event.at, before.collectedAt)
+            assertEquals(event.day, before.day)
+            assertEquals(listOf(source), before.sources)
+            assertEquals(memory, before.memory)
+            assertEquals(setOf(before.id), queries.folders("ja").first().single().wordIds)
+            assertEquals(3, queries.progressForPractice("ja", practice.id).first()?.offset)
+            assertTrue(queries.kanji().first().isEmpty())
+            repo.collectKanji(source, "急", "급할 급")
+            assertEquals(before, queries.words("ja").first().single())
+            assertEquals(memory.due, queries.reviewSchedule("ja", "commute").first().single().reviewAt)
+        } finally {
+            upgraded.close()
+        }
+    }
+
+    @Test
     fun upgradingV5PreservesThePendingStreamAndFinishedLinesBeforeCutover() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val payload = File("../../contracts/practice.json").readText()

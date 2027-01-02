@@ -20,6 +20,9 @@ fun Practice.validate() {
             require(line.text.substring(use.start, use.end) == use.surface)
             require(listOf(use.surface, use.lemma, use.sense, use.meaning).none(String::isBlank))
             require(!use.sense.startsWith("chunk:") && !use.sense.startsWith("manual:"))
+            require(use.baseMeaning == null || use.baseMeaning.codePoints().anyMatch {
+                Character.UnicodeScript.of(it) == Character.UnicodeScript.HANGUL
+            })
             cursor = use.end
         }
         require(line.chunks.size <= 8)
@@ -30,7 +33,7 @@ fun Practice.validate() {
             previous?.let { require(chunk.start > it.start || (chunk.start == it.start && chunk.end < it.end)) }
             require(!line.text[chunk.start].isLowSurrogate() && !line.text[chunk.end - 1].isHighSurrogate())
             require(line.text.substring(chunk.start, chunk.end) == chunk.surface && chunk.surface.isNotBlank())
-            require(chunk.lemma == chunk.surface && chunk.meaning.codePoints().anyMatch {
+            require(chunk.baseMeaning == null && chunk.lemma == chunk.surface && chunk.meaning.codePoints().anyMatch {
                 Character.UnicodeScript.of(it) == Character.UnicodeScript.HANGUL
             })
             require(chunk.sense == "chunk:$id:$index:${chunk.start}:${chunk.end}")
