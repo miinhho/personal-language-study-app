@@ -682,7 +682,7 @@ class StudyRepositoryTest {
         val reopened = StudyRepository(db)
         assertEquals(request, reopened.restoreRequest())
         assertTrue(reopened.queries.events("ja").first().isEmpty())
-        assertTrue(reopened.queries.reviewSchedule("ja").first().isEmpty())
+        assertTrue(reopened.queries.kanjiSchedule().first().isEmpty())
         reopened.open(practice.id)
         assertEquals(1L, reopened.pending().single().sequence)
         assertEquals("cancelled", reopened.restoreRequest()?.status)
