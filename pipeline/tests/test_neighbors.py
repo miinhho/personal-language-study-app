@@ -53,11 +53,12 @@ def test_quality_detects_an_embedding_missing_all_neighbors():
     with closing(sqlite3.connect(":memory:")) as db:
         db.executescript(SCHEMA)
         db.executescript("""
-            INSERT INTO senses VALUES ('a','en','first','first',''), ('b','en','next','next','');
-            INSERT INTO embeddings VALUES('a',zeroblob(1536)),('b',zeroblob(1536));
-            INSERT INTO relations VALUES('a','b','embedding',0.8);
+            INSERT INTO senses VALUES (1,'a','en','first','first',''), (2,'b','en','next','next','');
+            INSERT INTO embeddings VALUES(1,zeroblob(768)),(2,zeroblob(768));
+            INSERT INTO relation_kinds VALUES(1,'embedding');
+            INSERT INTO relations VALUES(1,2,1,13000000);
         """)
         with pytest.raises(ValueError, match="Incomplete"):
             check_neighbors(db)
-        db.execute("INSERT INTO relations VALUES('b','a','embedding',0.8)")
+        db.execute("INSERT INTO relations VALUES(2,1,1,13000000)")
         check_neighbors(db)
