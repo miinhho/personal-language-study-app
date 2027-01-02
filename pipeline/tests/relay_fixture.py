@@ -14,22 +14,22 @@ def create(path: Path):
         db.execute("PRAGMA foreign_keys=ON")
         db.executescript(SCHEMA)
         db.executemany(
-            "INSERT INTO senses VALUES(?,?,?,?,?)",
+            "INSERT INTO senses VALUES(?,?,?,?,?,?)",
             [
-                ("en:arrive", "en", "make it", "arrive in time", ""),
-                ("ja:arrive", "ja", "間に合う", "be in time", "まにあう"),
-                ("ja:hurry", "ja", "急ぐ", "hurry", "いそぐ"),
-                ("ja:send", "ja", "送る", "send", "おくる"),
+                (1, "en:arrive", "en", "make it", "arrive in time", ""),
+                (2, "ja:arrive", "ja", "間に合う", "be in time", "まにあう"),
+                (3, "ja:hurry", "ja", "急ぐ", "hurry", "いそぐ"),
+                (4, "ja:send", "ja", "送る", "send", "おくる"),
             ],
         )
         db.executescript("""
             INSERT INTO forms VALUES
-                ('送る','おくる','ja:send',1),
-                ('急ぐ','いそぐ','ja:hurry',1), ('急いで','','ja:hurry',0),
-                ('間に合う','まにあう','ja:arrive',1);
+                ('送る','おくる',4,1),
+                ('急ぐ','いそぐ',3,1), ('急いで','',3,0),
+                ('間に合う','まにあう',2,1);
             INSERT INTO usage_hints VALUES
-                ('en:arrive','verb','',''),
-                ('ja:hurry','Godan verb','',''), ('ja:arrive','Godan verb','','');
+                (1,'verb','',''),
+                (3,'Godan verb','',''), (2,'Godan verb','','');
         """)
 
 

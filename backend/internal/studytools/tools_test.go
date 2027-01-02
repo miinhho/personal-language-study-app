@@ -13,11 +13,11 @@ import (
 func TestLookupTools(t *testing.T) {
 	ctx := t.Context()
 	lex := lessontest.Lexicon(t)
-	if _, err := lex.Exec(`INSERT INTO senses VALUES('rail','en','railway','railroad',''),
-		('train-v','en','train','instruct','');
-		INSERT INTO forms VALUES('trains','','train-v',0);
-		INSERT INTO usage_hints VALUES('train-v','verb','',''), ('rail','noun','','');
-		INSERT INTO relations VALUES('train','rail','related',1)`); err != nil {
+	if _, err := lex.Exec(`INSERT INTO senses VALUES(11,'rail','en','railway','railroad',''),
+		(12,'train-v','en','train','instruct','');
+		INSERT INTO forms VALUES('trains','',12,0);
+		INSERT INTO usage_hints VALUES(12,'verb','',''), (11,'noun','','');
+		INSERT INTO relation_kinds VALUES(1,'related'); INSERT INTO relations VALUES(2,11,1,16777216)`); err != nil {
 		t.Fatal(err)
 	}
 	in, out := mcp.NewInMemoryTransports()

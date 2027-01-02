@@ -99,21 +99,21 @@ func OpenLexicon(ctx context.Context, path string) (*sql.DB, error) {
 	// Compile the columns the readers use once. No scan or vector load is
 	// needed, and an incomplete build cannot silently disable validation.
 	schema, err := db.PrepareContext(ctx, `SELECT
-        s.id,s.lang,s.lemma,s.gloss,s.reading,f.lemma,f.reading,f.sense,f.ordinal,
+        s.id,s.public_id,s.lang,s.lemma,s.gloss,s.reading,f.lemma,f.reading,f.sense,f.ordinal,
         h.sense,h.part_of_speech,h.register_note,h.synset_example,
-        r.source,r.target,r.kind,r.score,e.sense,e.vector
-        FROM senses s, forms f, usage_hints h, relations r, embeddings e LIMIT 0`)
+        r.source,r.target,r.kind,r.score_scaled,k.id,k.name,e.sense,e.vector
+        FROM senses s, forms f, usage_hints h, relations r, relation_kinds k, embeddings e LIMIT 0`)
 	if err != nil {
 		db.Close()
 		return nil, fmt.Errorf("open lexicon %q: check the path and rebuild incomplete dictionaries: %w", path, err)
 	}
 	schema.Close()
 	var valid bool
-	err = db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM senses)
+	err = db.QueryRowContext(ctx, `SELECT (SELECT user_version FROM pragma_user_version)=3 AND EXISTS (SELECT 1 FROM senses)
 		AND NOT EXISTS (SELECT 1 FROM sqlite_schema
 		    WHERE lower(name) IN ('goose_db_version','practices','events','outbox'))`).Scan(&valid)
 	if err == nil && !valid {
-		err = errors.New("expected a nonempty dictionary without study data")
+		err = errors.New("expected a nonempty schema v3 dictionary without study data")
 	}
 	if err != nil {
 		db.Close()

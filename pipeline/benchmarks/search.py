@@ -18,7 +18,7 @@ if __name__ == "__main__":
 import faiss
 import numpy as np
 
-from study_pipeline.validation import matrix
+from study_pipeline.validation import stored_matrix
 
 SEED = 42
 M = 16
@@ -39,7 +39,7 @@ def load(db, lang):
     vectors = np.empty((count, 384), dtype="<f4")
     offset = 0
     for batch in batched(rows, 2048):
-        vectors[offset : offset + len(batch)] = matrix([blob for (blob,) in batch])
+        vectors[offset : offset + len(batch)] = stored_matrix([blob for (blob,) in batch])
         offset += len(batch)
     if offset != count:
         raise ValueError(f"{lang}: embedding count changed during load")

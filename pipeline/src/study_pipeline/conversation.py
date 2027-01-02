@@ -4,7 +4,7 @@ import json
 from hashlib import sha256
 from importlib.resources import files
 
-from .lexicon import ALIAS
+from .lexicon import ALIAS, insert_sense
 
 RESOURCE = "english_conversation.json"
 PREFIX = "en-project-conversation-"
@@ -16,21 +16,15 @@ def conversation(db):
     ids = [PREFIX + entry["id"] for entry in entries]
     if len(ids) != len(set(ids)):
         raise ValueError("Duplicate conversation sense ID")
-    db.executemany(
-        "INSERT INTO senses VALUES(?,'en',?,?,'')",
-        ((sid, entry["lemma"], entry["gloss"]) for sid, entry in zip(ids, entries, strict=True)),
-    )
-    db.executemany(
-        "INSERT INTO usage_hints VALUES(?,?,?,?)",
-        (
-            (sid, entry["pos"], entry["note"], entry["example"])
-            for sid, entry in zip(ids, entries, strict=True)
-        ),
-    )
-    # Lookup folds English queries to lowercase but does not normalize apostrophes.
     aliases = set()
-    for sid, entry in zip(ids, entries, strict=True):
+    for public_id, entry in zip(ids, entries, strict=True):
         lemma = entry["lemma"]
+        sid = insert_sense(db, public_id, "en", lemma, entry["gloss"])
+        db.execute(
+            "INSERT INTO usage_hints VALUES(?,?,?,?)",
+            (sid, entry["pos"], entry["note"], entry["example"]),
+        )
+        # English lookup folds case but keeps apostrophes intact.
         for form in {lemma.lower(), lemma.replace("'", "’"), lemma.lower().replace("'", "’")}:
             if form != lemma:
                 aliases.add((form, sid))

@@ -21,8 +21,8 @@ import (
 func TestJapaneseEnrichmentKeepsPublishedReadings(t *testing.T) {
 	ctx, lex := t.Context(), lessontest.Lexicon(t)
 	if _, err := lex.Exec(`INSERT INTO senses VALUES
-		('ja:send','ja','送る','send','おくる'),('ja:now','ja','今','now','いま');
-		INSERT INTO forms VALUES ('送る','おくる','ja:send',1),('今','いま','ja:now',1)`); err != nil {
+		(11,'ja:send','ja','送る','send','おくる'),(12,'ja:now','ja','今','now','いま');
+		INSERT INTO forms VALUES ('送る','おくる',11,1),('今','いま',12,1)`); err != nil {
 		t.Fatal(err)
 	}
 	src, err := os.ReadFile("../../../contracts/practice-ja-v2.json")

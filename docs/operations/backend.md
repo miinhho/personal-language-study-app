@@ -202,6 +202,24 @@ $uid = Read-Host 'Firebase Authentication의 소유자 UID'
 
 프로그램만 교체할 때는 위의 빌드 명령을 실행한 뒤 `.\windows\Study.ps1 Update`를 실행한다. 저장된 어댑터 경로는 유지된다. 예전 시작프로그램 바로 가기가 있으면 로그인 작업으로 교체한다. 실행 중이었다면 자동으로 다시 시작한다.
 
+### PC 사전 갱신
+
+`Install -Generate`에 사용한 저장소의 `backend` 디렉터리에서 실행한다. [사전 원본과 uv 환경](../dictionary/build.md)을 먼저 준비한다. 위의 빌드 명령으로 `bin/study-task.exe`를 먼저 만든다. 새 실행 파일이 현재 사전을 읽지 못하면 `Update`는 설치를 거부한다. 이때는 새 형식의 `pipeline/data/lexicon.next.sqlite`를 준비한 뒤 실행한다. 실습을 생성하는 중에는 서비스 종료로 작업이 중단될 수 있으므로 생성을 마친 뒤 갱신한다.
+
+```powershell
+.\windows\Study.ps1 UpdateLexicon
+```
+
+후보가 없으면 서비스를 유지한 채 기존 자료로 후보를 만든다. 다운로드, 모델 추론, 전체 이웃 검색이 필요하면 중단한다. 후보를 빌드한 실행 파일로 조회해 문맥 순위를 확인한 뒤 원본을 백업한다. 교체하는 동안 서비스를 멈추고 로그인 시 자동 실행도 잠시 해제한다. 실행 파일이 바뀌면 학습 DB를 백업하고 실행 파일도 함께 교체한다. 사전 게시 직전에 원본과 입력 자료가 그대로인지 다시 검사한다.
+
+교체 후 문맥 조회나 재시작에 실패하면 이전 실행 파일과 사전을 함께 복구한다. 원래 정지 상태였다면 시작하지 않는다.
+
+- 사전은 `pipeline/data/lexicon.before-<SHA256>.sqlite`에, 교체한 실행 파일은 `%LOCALAPPDATA%\LanguageStudy\study.before-<SHA256>.exe`에 보관한다. 갱신마다 기존 사전과 후보를 함께 저장할 여유 공간이 필요하다. 고유한 이전 사본은 자동 삭제되지 않는다.
+- 중단됐다면 같은 명령을 다시 실행한다. `lexicon.update.json`에 기록된 파일과 일치하면 중단 시점에 맞춰 서비스 상태를 복구한다. 예상하지 못한 파일이 있으면 덮어쓰지 않는다.
+- 입력 변경으로 `lexicon.next.sqlite` 게시가 거절되면 먼저 원본 사전과 서비스 상태를 확인한다. 갱신 작업이 끝나고 `lexicon.update.json`이 없을 때 기존 후보를 다른 경로로 옮긴 뒤 다시 실행한다. 빌드 잠금이 남았다면 [사전 갱신 안내](../dictionary/build.md)를 따른다.
+
+### 서비스 상태와 관리
+
 Windows 작업 스케줄러에서 `Language Study - 사용자 SID` 작업을 찾을 수 있다. 로그인하면 작업이 `%LOCALAPPDATA%\LanguageStudy\study.exe`를 직접 실행한다. PowerShell과 터미널을 열어 둘 필요가 없다. Windows가 1분마다 실행을 요청하되 이미 실행 중이면 건너뛴다. `Stop`으로 중지하면 다음 로그인이나 `Start`까지 실행하지 않는다.
 
 사전과 ACP는 설치 시 기록한 절대 경로에서 읽으므로 저장소를 옮기면 다시 설정한다. 기본 DB는 `%APPDATA%\language-study\study.sqlite`다. 최초 설치 시 기존 DB를 발견하거나 이후 DB가 사라지면 중단한다. [복구 절차](recovery.md#서비스-전환)를 따른다.

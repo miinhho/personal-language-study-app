@@ -73,7 +73,9 @@ def test_example_plurals_survive_competing_labels_only_for_their_own_sense():
                 "35: brother <n> {religious}: brethren",
             ],
         )
-        assert set(db.execute("SELECT lemma,sense FROM forms")) == {
+        assert set(
+            db.execute("SELECT f.lemma,s.public_id FROM forms f JOIN senses s ON s.id=f.sense")
+        ) == {
             ("tires", key("en", "wheel")),
             ("brothers", key("en", "member")),
             ("brothers", key("en", "relative")),

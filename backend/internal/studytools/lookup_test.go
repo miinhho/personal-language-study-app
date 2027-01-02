@@ -13,10 +13,10 @@ import (
 func TestLookupAlternatesAndPaging(t *testing.T) {
 	db := lessontest.NewLexicon(t, ":memory:")
 	_, err := db.Exec(`INSERT INTO senses VALUES
-			('a','en','take off','leave',''),
-			('z','en','took off','exact',''),
-			('b','ja','急ぐ','hurry','いそぐ');
-		INSERT INTO forms VALUES ('took off','','a',0),('took off','','z',0),('急いで','','b',0);`)
+			(11,'a','en','take off','leave',''),
+			(12,'z','en','took off','exact',''),
+			(13,'b','ja','急ぐ','hurry','いそぐ');
+		INSERT INTO forms VALUES ('took off','',11,0),('took off','',12,0),('急いで','',13,0);`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +36,7 @@ func TestLookupAlternatesAndPaging(t *testing.T) {
 		}
 	}
 	for i := range 57 {
-		if _, err := db.Exec("INSERT INTO senses VALUES(?,'en','run','meaning','')", fmt.Sprintf("r%02d", i)); err != nil {
+		if _, err := db.Exec("INSERT INTO senses VALUES(NULL,?,'en','run','meaning','')", fmt.Sprintf("r%02d", i)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -59,16 +59,16 @@ func TestLookupAlternatesAndPaging(t *testing.T) {
 func TestJapaneseSpellingBeforeGeneratedAliases(t *testing.T) {
 	db := lessontest.NewLexicon(t, ":memory:")
 	_, err := db.Exec(`INSERT INTO senses VALUES
-		('a','ja','住む','live','すむ'),
-		('b','ja','やる','do','やる'),
-		('c','ja','行く','other sense','いく'),
-		('z','ja','行く','go','いく'),
-		('y','ja','済みません','excuse me','すみません');
+		(11,'a','ja','住む','live','すむ'),
+		(12,'b','ja','やる','do','やる'),
+		(13,'c','ja','行く','other sense','いく'),
+		(14,'z','ja','行く','go','いく'),
+		(15,'y','ja','済みません','excuse me','すみません');
 		INSERT INTO forms VALUES
-		('すみません','','a',0),('行った','','b',0),
-		('行った','','c',0),('行った','','z',0),('すみません','','y',0),
-		('住む','すむ','a',1),('やる','やる','b',1),
-		('行く','いく','c',2),('行く','いく','z',1),('済みません','すみません','y',1);`)
+		('すみません','',11,0),('行った','',12,0),
+		('行った','',13,0),('行った','',14,0),('すみません','',15,0),
+		('住む','すむ',11,1),('やる','やる',12,1),
+		('行く','いく',13,2),('行く','いく',14,1),('済みません','すみません',15,1);`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,11 +86,11 @@ func TestJapaneseSpellingBeforeGeneratedAliases(t *testing.T) {
 
 func TestJapaneseVerbStemLookup(t *testing.T) {
 	db := lessontest.NewLexicon(t, ":memory:")
-	_, err := db.Exec(`INSERT INTO senses VALUES ('a','ja','預ける','entrust','あずける'),
-          ('b','ja','名前','name','なまえ'),('c','ja','猫','cat','ねこ'),('d','ja','する','do','する');
-        INSERT INTO forms VALUES ('預け','','a',-2),('名前ます','','b',0),
-          ('猫ます','ねこます','c',1),('し','','d',-2);
-        INSERT INTO usage_hints VALUES ('a','Ichidan verb','',''),('b','noun','',''),('c','Godan verb','',''),('d','suru verb','','');`)
+	_, err := db.Exec(`INSERT INTO senses VALUES (11,'a','ja','預ける','entrust','あずける'),
+          (12,'b','ja','名前','name','なまえ'),(13,'c','ja','猫','cat','ねこ'),(14,'d','ja','する','do','する');
+        INSERT INTO forms VALUES ('預け','',11,-2),('名前ます','',12,0),
+          ('猫ます','ねこます',13,1),('し','',14,-2);
+        INSERT INTO usage_hints VALUES (11,'Ichidan verb','',''),(12,'noun','',''),(13,'Godan verb','',''),(14,'suru verb','','');`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +157,7 @@ func TestPipelineLookup(t *testing.T) {
 func TestEnglishProperNounsAndCommonWordsShareSurfaceEvidence(t *testing.T) {
 	db := lessontest.NewLexicon(t, ":memory:")
 	if _, err := db.Exec(`INSERT INTO senses VALUES
- ('month','en','May','fifth month',''),('modal','en','may','possibility','');`); err != nil {
+ (11,'month','en','May','fifth month',''),(12,'modal','en','may','possibility','');`); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {

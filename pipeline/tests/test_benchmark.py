@@ -21,17 +21,18 @@ def test_shared_lemma_ties_and_each_cue_uses_its_best_matching_sense():
 
 
 def test_benchmark_rejects_extra_bytes_after_valid_vector():
-    vector = np.zeros(384, dtype="<f4")
+    vector = np.zeros(384, dtype="<f2")
     vector[0] = 1
     with closing(sqlite3.connect(":memory:")) as db:
         db.executescript(SCHEMA)
         db.execute(
-            "INSERT INTO senses VALUES ('a','en','one','first',''),('b','en','two','second','')"
+            "INSERT INTO senses VALUES (1,'a','en','one','first',''),(2,'b','en','two','second','')"
         )
-        db.execute("INSERT INTO embeddings VALUES('a',?)", (vector.tobytes(),))
+        db.execute("INSERT INTO embeddings VALUES(1,?)", (vector.tobytes(),))
         vectors, total = load(db, "en")
         assert total == 2
         np.testing.assert_array_equal(vectors, vector[None, :])
-        db.execute("INSERT INTO embeddings VALUES('b',?)", (vector.tobytes() + b"\x00",))
+        db.execute("PRAGMA ignore_check_constraints=ON")
+        db.execute("INSERT INTO embeddings VALUES(2,?)", (vector.tobytes() + b"\x00",))
         with pytest.raises(ValueError, match="384"):
             load(db, "en")

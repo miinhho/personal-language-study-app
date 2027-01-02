@@ -10,6 +10,7 @@ import (
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
 	"github.com/miinhho/personal-language-study-app/backend/internal/lessontest"
+	"github.com/x448/float16"
 )
 
 func TestCueLookup(t *testing.T) {
@@ -17,14 +18,14 @@ func TestCueLookup(t *testing.T) {
 	db := lessontest.NewLexicon(t, ":memory:")
 	add := func(id, lang, lemma string, x, y float32) {
 		t.Helper()
-		if _, err := db.Exec("INSERT INTO senses VALUES(?,?,?,'definition','')", id, lang, lemma); err != nil {
+		if _, err := db.Exec("INSERT INTO senses VALUES(NULL,?,?,?,'definition','')", id, lang, lemma); err != nil {
 			t.Fatal(err)
 		}
 		if x != 0 || y != 0 {
-			v := make([]byte, 384*4)
-			binary.LittleEndian.PutUint32(v, math.Float32bits(x))
-			binary.LittleEndian.PutUint32(v[len(v)-4:], math.Float32bits(y))
-			if _, err := db.Exec("INSERT INTO embeddings VALUES(?,?)", id, v); err != nil {
+			v := make([]byte, 384*2)
+			binary.LittleEndian.PutUint16(v, float16.Fromfloat32(x).Bits())
+			binary.LittleEndian.PutUint16(v[len(v)-2:], float16.Fromfloat32(y).Bits())
+			if _, err := db.Exec("INSERT INTO embeddings VALUES((SELECT id FROM senses WHERE public_id=?),?)", id, v); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -43,7 +44,10 @@ func TestCueLookup(t *testing.T) {
 	if err != nil || len(first) != 50 || first[0].ID != "c" || first[1].ID != "d" || first[2].ID != "b" || first[3].ID != "a00" {
 		t.Fatalf("rank all matches, retaining stable ties: %v %v", first, err)
 	}
-	if first[0].CueScore == nil || math.Abs(*first[0].CueScore-0.8) > 1e-6 ||
+	// Binary16 rounded cue components, normalized before ranking.
+	const x, y = 0.7998046875, 0.60009765625
+	norm := math.Hypot(x, y)
+	if first[0].CueScore == nil || math.Abs(*first[0].CueScore-x/norm) > 1e-6 ||
 		first[2].CueScore == nil || *first[2].CueScore >= 0 || first[3].CueScore != nil {
 		t.Fatal("expected best same-language scores, retaining missing vectors as unscored")
 	}
@@ -54,7 +58,7 @@ func TestCueLookup(t *testing.T) {
 	}
 	q.Offset, q.Cue = 0, "money1"
 	hits, err := Search(ctx, db, q)
-	if err != nil || len(hits) == 0 || hits[0].CueScore == nil || math.Abs(*hits[0].CueScore+0.6) > 1e-6 {
+	if err != nil || len(hits) == 0 || hits[0].CueScore == nil || math.Abs(*hits[0].CueScore+y/norm) > 1e-6 {
 		t.Fatalf("sense ID cue: %v %v", hits, err)
 	}
 	q.Cue = "foreign"
@@ -73,7 +77,7 @@ func TestCueLookup(t *testing.T) {
 	}
 	add("go", "en", "go", 0, 1)
 	add("hurry", "ja", "急ぐ", 1, 0)
-	if _, err := db.Exec("INSERT INTO forms VALUES('went','','go',0),('急いで','','hurry',0)"); err != nil {
+	if _, err := db.Exec("INSERT INTO forms VALUES('went','',(SELECT id FROM senses WHERE public_id='go'),0),('急いで','',(SELECT id FROM senses WHERE public_id='hurry'),0)"); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ lang, lemma, base, inflected string }{
@@ -95,12 +99,12 @@ func TestCueLookup(t *testing.T) {
 			}
 		}
 	}
-	if _, err := db.Exec("UPDATE embeddings SET vector=x'1234' WHERE sense='b'"); err != nil {
+	if _, err := db.Exec("UPDATE embeddings SET vector=zeroblob(768) WHERE sense=(SELECT id FROM senses WHERE public_id='b')"); err != nil {
 		t.Fatal(err)
 	}
 	q.Cue = "money"
 	if _, err := Search(ctx, db, q); err == nil {
-		t.Fatal("accepted a truncated vector")
+		t.Fatal("accepted an unnormalized vector")
 	}
 }
 

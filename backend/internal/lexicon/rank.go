@@ -7,6 +7,8 @@ import (
 	"errors"
 	"math"
 	"slices"
+
+	"github.com/x448/float16"
 )
 
 // Concepts come from the pipeline's read-only artifact, never from model output.
@@ -26,34 +28,38 @@ type Candidate struct {
 	Vector []byte
 }
 
-// The pipeline stores unit-normalized E5 embeddings as little-endian float32.
-type vector struct {
-	values      [384]float64
-	normSquared float64
-}
+// The pipeline stores unit-normalized E5 embeddings in little-endian order.
+type vector [384]float32
 
 func decodeVector(blob []byte) (vector, error) {
 	var v vector
-	if len(blob) != 4*len(v.values) {
-		return v, errors.New("expected a 384-dimensional dictionary vector")
+	if len(blob) != 2*len(v) {
+		return v, errors.New("expected 384 binary16 values")
 	}
-	for i := range v.values {
-		x := float64(math.Float32frombits(binary.LittleEndian.Uint32(blob[i*4:])))
-		v.values[i] = x
-		v.normSquared += x * x
+	var squared float32
+	for i := range v {
+		x := float16.Frombits(binary.LittleEndian.Uint16(blob[i*2:])).Float32()
+		v[i] = x
+		squared += x * x
 	}
-	if math.IsNaN(v.normSquared) || math.Abs(v.normSquared-1) > 1e-4 {
+	// Binary16 rounding contributes about 2^-10 to squared norm error,
+	// in addition to encoder and float32 accumulation error.
+	if math.IsNaN(float64(squared)) || math.Abs(float64(squared)-1) > 1.1e-3 {
 		return v, errors.New("invalid dictionary vector norm")
+	}
+	norm := float32(math.Sqrt(float64(squared)))
+	for i := range v {
+		v[i] /= norm
 	}
 	return v, nil
 }
 
 func (v *vector) dot(other *vector) float64 {
-	var sum float64
-	for i, x := range v.values {
-		sum += x * other.values[i]
+	var sum float32
+	for i, x := range v {
+		sum += x * other[i]
 	}
-	return sum
+	return float64(max(-1, min(1, sum)))
 }
 
 // Cosine reports whether both embeddings are usable. A missing or damaged
@@ -67,8 +73,7 @@ func Cosine(a, b []byte) (float64, bool) {
 	if err != nil {
 		return 0, false
 	}
-	score := left.dot(&right) / math.Sqrt(left.normSquared*right.normSquared)
-	return max(-1, min(1, score)), true
+	return left.dot(&right), true
 }
 
 // Rank scores all matches before paging, preserving dictionary order on ties.

@@ -23,7 +23,7 @@ func TestImportReviewBeforeSave(t *testing.T) {
 	dir := t.TempDir()
 	lexPath := filepath.Join(dir, "lex.sqlite")
 	lex := lessontest.NewLexicon(t, lexPath)
-	if _, err := lex.Exec(`INSERT INTO senses VALUES('en:arrive','en','make it','arrive in time','');`); err != nil {
+	if _, err := lex.Exec(`INSERT INTO senses VALUES(11,'en:arrive','en','make it','arrive in time','');`); err != nil {
 		t.Fatal(err)
 	}
 	if err := lex.Close(); err != nil {

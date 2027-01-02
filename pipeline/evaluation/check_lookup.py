@@ -8,10 +8,8 @@ from contextlib import closing
 from math import isclose
 from pathlib import Path
 
-import numpy as np
-
 from study_pipeline.sources import DATA
-from study_pipeline.validation import matrix
+from study_pipeline.validation import stored_matrix
 
 from .contrasts import HELD_OUT, PAIRS
 
@@ -37,8 +35,8 @@ def candidates(db, lang, term):
     """Resolve the evaluation words from the artifact independently of Go paging."""
     forms = (term, term.lower() if lang == "en" else term)
     rows = db.execute(
-        """SELECT id FROM senses WHERE lang=? AND lemma IN (?,?)
-           UNION SELECT f.sense FROM forms f JOIN senses s ON s.id=f.sense
+        """SELECT public_id FROM senses WHERE lang=? AND lemma IN (?,?)
+           UNION SELECT s.public_id FROM forms f JOIN senses s ON s.id=f.sense
                  WHERE s.lang=? AND f.lemma IN (?,?)""",
         (lang, *forms, lang, *forms),
     )
@@ -48,7 +46,7 @@ def candidates(db, lang, term):
     return {
         sid: db.execute(
             """SELECT lemma,gloss,reading,vector FROM senses
-               JOIN embeddings ON sense=id WHERE id=?""",
+               JOIN embeddings ON sense=id WHERE public_id=?""",
             (sid,),
         ).fetchone()
         for sid in sorted(ids)
@@ -69,7 +67,7 @@ def evaluate(db, binary, lang, pairs, *, strict=False, lexicon):
         entries = candidates(db, lang, term)
         baseline = lookup(binary, lang, term, lexicon=lexicon)
         verify_results(term, entries, baseline)
-        vectors = matrix([entries[sid][3] for sid in baseline]).astype(np.float64)
+        vectors = stored_matrix([entries[sid][3] for sid in baseline])
         for keyword, cue in ((first, cue_a), (second, cue_b)):
             matches = [key for key, row in entries.items() if row[0] == term and keyword in row[1]]
             if len(matches) != 1:
@@ -78,11 +76,12 @@ def evaluate(db, binary, lang, pairs, *, strict=False, lexicon):
             hits = lookup(binary, lang, term, cue, lexicon=lexicon)
             verify_results(term, entries, hits)
             contexts = candidates(db, lang, cue)
-            cues = matrix([row[3] for row in contexts.values()]).astype(np.float64)
+            cues = stored_matrix([row[3] for row in contexts.values()])
+            # Float32 reductions in Go and BLAS can accumulate in different orders.
             expected_scores = (vectors @ cues.T).max(axis=1)
             for sid, score in zip(baseline, expected_scores, strict=True):
                 actual = hits[sid].get("cueScore")
-                if actual is None or not isclose(actual, score, abs_tol=1e-9):
+                if actual is None or not isclose(actual, score, abs_tol=2e-6, rel_tol=0):
                     raise ValueError(f"Missing or incorrect score for {term} + {cue}: {sid}")
             expected = sorted(baseline, key=lambda sid: hits[sid]["cueScore"], reverse=True)
             if list(hits) != expected:

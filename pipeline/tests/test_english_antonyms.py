@@ -37,7 +37,11 @@ def test_antonyms_link_only_the_authored_senses():
               <Synset id="d"><Definition>near</Definition></Synset>
             </Lexicon>"""),
         )
-        assert set(db.execute("SELECT source,target FROM relations WHERE kind='antonym'")) == {
+        assert set(
+            db.execute("""SELECT src.public_id,dst.public_id FROM relations r
+            JOIN senses src ON src.id=r.source JOIN senses dst ON dst.id=r.target
+            JOIN relation_kinds k ON k.id=r.kind WHERE k.name='antonym'""")
+        ) == {
             (key("en", "open1"), key("en", "close1")),
             (key("en", "close1"), key("en", "open1")),
         }

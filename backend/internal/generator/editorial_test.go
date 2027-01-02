@@ -222,9 +222,9 @@ func TestContextualCorrectionReachesSavedCard(t *testing.T) {
 func TestReviewBindsDictionaryWordAtOneOccurrence(t *testing.T) {
 	db, lex := dailyTestDB(t)
 	if _, err := lex.Exec(`INSERT INTO senses VALUES
-		('vision','en','see','perceive by sight',''),
-		('tool','en','saw','cutting tool','');
-		INSERT INTO forms VALUES ('saw','','vision',0);`); err != nil {
+		(11,'vision','en','see','perceive by sight',''),
+		(12,'tool','en','saw','cutting tool','');
+		INSERT INTO forms VALUES ('saw','',11,0);`); err != nil {
 		t.Fatal(err)
 	}
 	calls := 0

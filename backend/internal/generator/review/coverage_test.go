@@ -36,8 +36,8 @@ func TestMissingWordsInsideLargerCards(t *testing.T) {
 func TestInflectionHintsKeepTheWholeQuoteAndWithholdAmbiguousLemma(t *testing.T) {
 	db := lessontest.Lexicon(t)
 	_, err := db.Exec(`INSERT INTO senses VALUES
- ('enter','ja','入る','enter','はいる'),('put','ja','入れる','put in','いれる'),('wash','ja','洗う','wash','あらう');
- INSERT INTO forms VALUES ('入れない','','enter',-1),('入れない','','put',0),('洗った','','wash',0);`)
+ (11,'enter','ja','入る','enter','はいる'),(12,'put','ja','入れる','put in','いれる'),(13,'wash','ja','洗う','wash','あらう');
+ INSERT INTO forms VALUES ('入れない','',11,-1),('入れない','',12,0),('洗った','',13,0);`)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -19,7 +19,7 @@ const nonNumeric = `max(s.lemma GLOB '[0-9０-９]*')=0`
 func SenseReading(ctx context.Context, db *sql.DB, surface, sense string) (string, error) {
 	const query = `SELECT min(f.reading)
 		FROM forms f JOIN senses s ON s.id=f.sense LEFT JOIN usage_hints h ON h.sense=f.sense
-		WHERE f.lemma=?1 AND f.sense=?2 AND f.ordinal>0 AND f.reading<>''
+		WHERE f.lemma=?1 AND s.public_id=?2 AND f.ordinal>0 AND f.reading<>''
 		AND coalesce(h.part_of_speech,'') NOT LIKE '%numeric%'
 		AND coalesce(h.part_of_speech,'') NOT LIKE '%counter%'
 		HAVING count(DISTINCT f.reading)=1 AND ` + nonNumeric
@@ -54,11 +54,13 @@ func WrittenReading(ctx context.Context, db *sql.DB, spelling, nextKana string) 
 // and spoken inflections separately. A missing kana alias alone proves nothing.
 func ConflictingInflection(ctx context.Context, db *sql.DB, surface, sense, kana string) (bool, error) {
 	const query = `SELECT EXISTS (
+ SELECT 1 FROM senses s
+ WHERE s.public_id=?2 AND EXISTS (
  SELECT 1 FROM forms w JOIN forms k ON k.sense=w.sense AND k.ordinal=w.ordinal
  WHERE w.lemma=?1 AND k.lemma=?3 AND w.ordinal IN (0,-1)
- AND w.sense<>?2
- ) AND EXISTS (SELECT 1 FROM forms WHERE lemma=?1 AND sense=?2 AND ordinal IN (0,-1))
- AND NOT EXISTS (SELECT 1 FROM forms WHERE lemma=?3 AND sense=?2)`
+ AND w.sense<>s.id
+ ) AND EXISTS (SELECT 1 FROM forms WHERE lemma=?1 AND sense=s.id AND ordinal IN (0,-1))
+ AND NOT EXISTS (SELECT 1 FROM forms WHERE lemma=?3 AND sense=s.id))`
 	var conflict bool
 	err := db.QueryRowContext(ctx, query, LookupTerm(surface), sense, LookupTerm(kana)).Scan(&conflict)
 	return conflict, err
@@ -71,7 +73,7 @@ func ExtendedStem(ctx context.Context, db *sql.DB, surface, sense, kana, suffix 
 	const query = `SELECT w.lemma
  FROM forms w JOIN forms k ON k.lemma=?3||substr(w.lemma,length(?1)+1)
    AND k.sense=w.sense AND k.ordinal=w.ordinal
- WHERE EXISTS (SELECT 1 FROM forms WHERE lemma=?1 AND sense=?2 AND ordinal=-2)
+ WHERE EXISTS (SELECT 1 FROM forms WHERE lemma=?1 AND sense=(SELECT id FROM senses WHERE public_id=?2) AND ordinal=-2)
    AND w.lemma>?1 AND w.lemma<=?1||?4 AND w.ordinal IN (0,-1)
    AND substr(?1||?4,1,length(w.lemma))=w.lemma
  ORDER BY length(w.lemma) DESC LIMIT 1`

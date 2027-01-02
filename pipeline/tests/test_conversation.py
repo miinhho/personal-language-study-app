@@ -28,7 +28,7 @@ def test_each_conversation_id_preserves_its_own_definition_and_example(db):
     actual = {
         sid: tuple(fields)
         for sid, *fields in db.execute(
-            """SELECT id,lemma,gloss,part_of_speech,register_note,synset_example
+            """SELECT public_id,lemma,gloss,part_of_speech,register_note,synset_example
                FROM senses JOIN usage_hints ON id=sense"""
         )
     }
@@ -53,7 +53,7 @@ def test_modal_examples_stay_with_their_intended_sense(db):
     ]:
         gloss, sample = db.execute(
             """SELECT gloss,synset_example FROM senses JOIN usage_hints ON id=sense
-               WHERE id=?""",
+               WHERE public_id=?""",
             (PREFIX + sid,),
         ).fetchone()
         assert meaning in gloss and example in sample, sid
@@ -61,14 +61,16 @@ def test_modal_examples_stay_with_their_intended_sense(db):
 
 def test_provenance_aliases_and_existing_ids(db):
     old = key("en", "oewn-can__2.30.00..")
-    db.execute("INSERT INTO senses VALUES(?,'en','can','existing definition','')", (old,))
+    db.execute("INSERT INTO senses VALUES(17,?,'en','can','existing definition','')", (old,))
     conversation(db)
-    assert db.execute("SELECT gloss FROM senses WHERE id=?", (old,)).fetchone() == (
+    assert db.execute("SELECT gloss FROM senses WHERE public_id=?", (old,)).fetchone() == (
         "existing definition",
     )
     for spelling, target in [("i'm sorry", "im-sorry-apology"), ("can’t", "cant-ability")]:
         assert db.execute(
-            "SELECT sense FROM forms WHERE lemma=? AND sense=?", (spelling, PREFIX + target)
+            """SELECT sense FROM forms f JOIN senses s ON s.id=f.sense
+               WHERE f.lemma=? AND s.public_id=?""",
+            (spelling, PREFIX + target),
         ).fetchone()
     raw = files("study_pipeline").joinpath("data", RESOURCE).read_bytes()
     assert db.execute("SELECT url,sha256 FROM provenance WHERE name=?", (RESOURCE,)).fetchone() == (

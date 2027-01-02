@@ -10,17 +10,16 @@ from study_pipeline.lexicon import SCHEMA
 PAIRS = [("cold", "illness", "cough", "temperature", "ice")]
 
 
-def test_partial_cue_is_rejected_before_reporting_ranks(tmp_path, monkeypatch):
-    monkeypatch.setattr(check_lookup, "DATA", tmp_path)
-    with closing(sqlite3.connect(tmp_path / "lexicon.sqlite")) as db:
-        db.executescript("""
-            CREATE TABLE senses(id TEXT PRIMARY KEY, lemma TEXT);
-            CREATE TABLE embeddings(sense TEXT PRIMARY KEY);
-            INSERT INTO senses VALUES ('a','cold'),('b','cold'),('c','cough'),('d','cough');
-            INSERT INTO embeddings VALUES ('a'),('b'),('c');
-        """)
+def test_partial_cue_is_rejected_before_reporting_ranks(tmp_path, dictionary):
+    path = tmp_path / "lexicon.sqlite"
+    dictionary.execute(
+        "DELETE FROM embeddings WHERE sense=(SELECT id FROM senses WHERE public_id='cough')"
+    )
+    dictionary.commit()
+    with closing(sqlite3.connect(path)) as dest:
+        dictionary.backup(dest)
     with pytest.raises(ValueError, match="Incomplete embeddings"):
-        check_lookup.check(None, strict=True)
+        check_lookup.check(None, strict=True, lexicon=path)
 
 
 @pytest.fixture
@@ -34,11 +33,18 @@ def dictionary():
             ("cough", "cough", 0),
             ("ice", "ice", 1),
         ]:
-            db.execute("INSERT INTO senses VALUES(?,'en',?,?,'')", (sid, word, sid))
-            vector = np.zeros(384, dtype="<f4")
+            row = db.execute("INSERT INTO senses VALUES(NULL,?,'en',?,?,'')", (sid, word, sid))
+            vector = np.zeros(384, dtype="<f2")
             vector[axis] = 1
-            db.execute("INSERT INTO embeddings VALUES(?,?)", (sid, vector.tobytes()))
+            db.execute("INSERT INTO embeddings VALUES(?,?)", (row.lastrowid, vector.tobytes()))
         yield db
+
+
+def test_form_candidates_are_resolved_to_public_ids(dictionary):
+    dictionary.execute(
+        """INSERT INTO forms SELECT 'colder','',id,0 FROM senses WHERE public_id='temperature'"""
+    )
+    assert list(check_lookup.candidates(dictionary, "en", "colder")) == ["temperature"]
 
 
 def fake_lookup(cue):
@@ -54,6 +60,28 @@ def test_complete_results_with_real_vector_scores(dictionary, monkeypatch):
     def lookup(binary, lang, term, cue=None, *, lexicon):
         assert lexicon == "chosen.sqlite"
         return fake_lookup(cue)
+
+    monkeypatch.setattr(check_lookup, "lookup", lookup)
+    check_lookup.evaluate(dictionary, None, "en", PAIRS, strict=True, lexicon="chosen.sqlite")
+
+
+def test_half_precision_scores_use_normalized_vectors_before_comparing(dictionary, monkeypatch):
+    cue = np.zeros(384, dtype="<f2")
+    cue[:2] = [0.8, 0.6]
+    dictionary.execute(
+        "UPDATE embeddings SET vector=? WHERE sense=(SELECT id FROM senses WHERE public_id='cough')",
+        (cue.tobytes(),),
+    )
+
+    def lookup(binary, lang, term, cue=None, *, lexicon):
+        hits = fake_lookup(cue)
+        if cue == "cough":
+            # Exact binary16 values of 0.8 and 0.6, evaluated in double precision.
+            x, y = 0.7998046875, 0.60009765625
+            norm = (x * x + y * y) ** 0.5
+            hits["illness"]["cueScore"] = x / norm
+            hits["temperature"]["cueScore"] = y / norm
+        return hits
 
     monkeypatch.setattr(check_lookup, "lookup", lookup)
     check_lookup.evaluate(dictionary, None, "en", PAIRS, strict=True, lexicon="chosen.sqlite")

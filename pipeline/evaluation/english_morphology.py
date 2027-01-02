@@ -111,7 +111,7 @@ def sense_links(db, inventory, *, shared=SHARED, contrasts=CONTRASTS):
 
     def verbs(lemma):
         rows = db.execute(
-            """SELECT id,gloss FROM senses JOIN usage_hints ON sense=id
+            """SELECT public_id,gloss FROM senses JOIN usage_hints ON sense=id
                WHERE lang='en' AND part_of_speech='verb' AND lemma=?""",
             (lemma,),
         ).fetchall()
@@ -122,7 +122,9 @@ def sense_links(db, inventory, *, shared=SHARED, contrasts=CONTRASTS):
     def check(sid, surface, required):
         present = (
             db.execute(
-                "SELECT 1 FROM forms WHERE lemma=? AND sense=? LIMIT 1", (surface, sid)
+                """SELECT 1 FROM forms JOIN senses ON id=sense
+                   WHERE forms.lemma=? AND public_id=? LIMIT 1""",
+                (surface, sid),
             ).fetchone()
             is not None
         )

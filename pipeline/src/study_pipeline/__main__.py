@@ -21,8 +21,11 @@ if __name__ == "__main__":
     parser.add_argument(
         "--publish", type=Path, help="retry a verified replacement blocked by Windows"
     )
+    parser.add_argument(
+        "--stage", type=Path, help="write lexicon.next.sqlite for a later --publish"
+    )
     args = parser.parse_args()
-    if args.publish and (args.language or args.reuse_only):
+    if args.publish and (args.language or args.reuse_only or args.stage):
         parser.error("--publish must be used alone")
     faiss.omp_set_num_threads(4)
     rebuild(
@@ -30,4 +33,5 @@ if __name__ == "__main__":
         language=args.language,
         reuse_only=args.reuse_only,
         publish=args.publish,
+        stage=args.stage,
     )

@@ -14,8 +14,8 @@ import (
 
 func TestLegacyJapaneseReadingOnImportAndEnrichment(t *testing.T) {
 	db := lessontest.Lexicon(t)
-	if _, err := db.Exec(`INSERT INTO senses VALUES('week','ja','来週','next week','らいしゅう');
-		INSERT INTO forms(lemma,reading,sense,ordinal) VALUES ('来週','らいしゅう','week',1)`); err != nil {
+	if _, err := db.Exec(`INSERT INTO senses VALUES(11,'week','ja','来週','next week','らいしゅう');
+		INSERT INTO forms(lemma,reading,sense,ordinal) VALUES ('来週','らいしゅう',11,1)`); err != nil {
 		t.Fatal(err)
 	}
 	const data = `{"lang":"ja","title":"다음 주","category":"일상","situation":"날짜 확인","lines":[

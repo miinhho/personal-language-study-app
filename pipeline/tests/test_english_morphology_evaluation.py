@@ -23,10 +23,12 @@ def test_missing_pos_cannot_reduce_the_number_of_expected_senses():
     with closing(sqlite3.connect(":memory:")) as db:
         db.executescript(SCHEMA)
         for sid in inventory["move"]:
-            db.execute("INSERT INTO senses VALUES(?,'en','move','example','')", (sid,))
-            db.execute("INSERT INTO usage_hints VALUES(?,'verb','','')", (sid,))
+            row = db.execute("INSERT INTO senses VALUES(NULL,?,'en','move','example','')", (sid,))
+            db.execute("INSERT INTO usage_hints VALUES(?,'verb','','')", (row.lastrowid,))
         db.execute(
-            "UPDATE usage_hints SET part_of_speech='noun' WHERE sense=?", (key("en", "one"),)
+            """UPDATE usage_hints SET part_of_speech='noun'
+               WHERE sense=(SELECT id FROM senses WHERE public_id=?)""",
+            (key("en", "one"),),
         )
         with pytest.raises(ValueError, match="changed verb senses"):
             sense_links(db, inventory, shared=[("move", "moved")], contrasts=[])
@@ -44,13 +46,13 @@ def test_lemma_coverage_and_sense_errors_have_different_denominators():
     with closing(sqlite3.connect(":memory:")) as db:
         db.executescript(SCHEMA)
         db.executescript("""
-            INSERT INTO senses VALUES ('a','en','move','relocate',''),
-                                      ('b','en','move','affect',''),
-                                      ('c','en','lie','deceive',''),
-                                      ('d','en','lie','recline','');
+            INSERT INTO senses VALUES (1,'a','en','move','relocate',''),
+                                      (2,'b','en','move','affect',''),
+                                      (3,'c','en','lie','deceive',''),
+                                      (4,'d','en','lie','recline','');
             INSERT INTO usage_hints SELECT id,'verb','','' FROM senses;
-            INSERT INTO forms VALUES ('moved','','a',0),('moved','','b',0),
-                                     ('lied','','c',0),('lay','','d',0);
+            INSERT INTO forms VALUES ('moved','',1,0),('moved','',2,0),
+                                     ('lied','',3,0),('lay','',4,0);
         """)
         cases = {
             "inventory": {"move": {"a", "b"}, "lie": {"c", "d"}},
@@ -62,12 +64,12 @@ def test_lemma_coverage_and_sense_errors_have_different_denominators():
             tokens=3, hit_tokens=2, types=2, hit_types=1, unknown_lemma_tokens=1
         )
         assert sense_links(db, **cases) == (Counter(required=4, forbidden=2), [])
-        db.execute("DELETE FROM forms WHERE sense='b'")
-        db.execute("INSERT INTO forms VALUES ('lied','','d',0)")
+        db.execute("DELETE FROM forms WHERE sense=2")
+        db.execute("INSERT INTO forms VALUES ('lied','',4,0)")
         assert evaluate(db, counts) == baseline
         results, errors = sense_links(db, **cases)
         assert results == Counter(required=4, forbidden=2, missing=1, spurious=1)
         assert errors == ["missing: moved -> b", "spurious: lied -> d"]
-        db.execute("UPDATE senses SET gloss='deceive' WHERE id='d'")
+        db.execute("UPDATE senses SET gloss='deceive' WHERE id=4")
         with pytest.raises(ValueError, match="Ambiguous"):
             sense_links(db, **cases)

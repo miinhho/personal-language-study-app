@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory, Position=0)]
-    [ValidateSet('Install', 'Start', 'Stop', 'Status', 'Update', 'Uninstall', 'SendHint')]
+    [ValidateSet('Install', 'Start', 'Stop', 'Status', 'Update', 'UpdateLexicon', 'Uninstall', 'SendHint')]
     [string] $Action,
     [ValidatePattern('^[a-z][a-z0-9-]{4,61}[a-z0-9]$')] [string] $Project,
     [ValidatePattern('^[A-Za-z0-9_-]{1,128}$')] [string] $Owner,
@@ -193,10 +193,13 @@ function Stop-Study {
     }
 }
 
-function Set-StudyFile($from, $to) {
+function Set-StudyFile($from, $to, $expectedHash) {
     $staged = Join-Path $root ([IO.Path]::GetRandomFileName())
     try {
         [IO.File]::Copy($from, $staged)
+        if ($expectedHash -and (Get-FileHash -LiteralPath $staged).Hash -ne $expectedHash) {
+            throw 'File changed during installation.'
+        }
         if ([IO.File]::Exists($to)) { [IO.File]::Replace($staged, $to, [NullString]::Value) }
         else { [IO.File]::Move($staged, $to) }
     } finally { [IO.File]::Delete($staged) }
@@ -208,6 +211,12 @@ function Get-StudyLink {
         throw 'Startup shortcut belongs to another application.'
     }
     return $link
+}
+
+function Assert-StudyDictionary($reader, $path) {
+    # Opening the dictionary checks its schema even if this ID has no neighbors.
+    & $reader -lexicon $path -related __schema_probe__ | Out-Null
+    if ($LASTEXITCODE) { throw 'Incompatible dictionary. Check the reader and dictionary versions.' }
 }
 
 function Install-Study {
@@ -256,6 +265,7 @@ function Install-Study {
         }
     }
     $checker = if ($installed) { $exe } else { $source }
+    if ($Generate) { Assert-StudyDictionary $checker $data.lexicon }
     $report = & $checker -db $path -check | Out-String -Stream
     if ($LASTEXITCODE) { throw 'Study DB initialization failed.' }
     if ($Database -and $config.database -ne $path -and $report[0] -notlike 'generation paused after restore*') {
@@ -282,7 +292,21 @@ function Publish-StudyRollback($installedHash) {
     else { [IO.File]::Move($archive, $previous) }
 }
 
+function Backup-StudyBeforeUpdate {
+    $snapshot = "$($config.database).before-$(Get-Date -Format yyyyMMdd-HHmmss-fff).sqlite"
+    & $exe -db $config.database -backup $snapshot | Out-Host
+    if ($LASTEXITCODE -or !(Test-Path -LiteralPath $snapshot)) { throw 'Pre-update backup failed.' }
+    Write-Output "Pre-update backup: $snapshot"
+}
+
+function Remove-OldStudyBackups {
+    # A failed update never removes older snapshots. Retry cleanup even on a no-op update.
+    & $exe -db $config.database -prune-update-backups | Out-Host
+    if ($LASTEXITCODE) { throw 'Update installed but backup retention failed. Retry Update.' }
+}
+
 function Update-Study {
+    if ($config.generate) { Assert-StudyDictionary $source $config.lexicon }
     if ((Get-StudyTask) -or !$config.signal) {
         Update-StudyFiles
         return
@@ -329,13 +353,7 @@ function Update-Study {
     }
 }
 
-function Update-StudyFiles {
-    Assert-StudyDatabase $config.database
-    $new = Get-FileHash -LiteralPath $source
-    $old = Get-FileHash -LiteralPath $exe
-    Publish-StudyRollback $old.Hash
-    $null = Get-StudyLink
-    $null = Get-StudyCredentials $config.project
+function Test-StudyResume {
     $task = Get-StudyTask
     # Keep retries armed even if Update lands between a crash and the next
     # tick. Stop re-registers the logon trigger, so older runs do not count.
@@ -343,14 +361,22 @@ function Update-StudyFiles {
     if ($task -and !$running -and $task.Definition.RegistrationInfo.Date) {
         $running = $task.LastRunTime -gt [datetime]$task.Definition.RegistrationInfo.Date
     }
+    return $running
+}
+
+function Update-StudyFiles {
+    Assert-StudyDatabase $config.database
+    $new = Get-FileHash -LiteralPath $source
+    $old = Get-FileHash -LiteralPath $exe
+    Publish-StudyRollback $old.Hash
+    $null = Get-StudyLink
+    $null = Get-StudyCredentials $config.project
+    $running = Test-StudyResume
     Stop-Study
     try {
         if (Test-StudyLock $config.database) { throw 'Stop the external study service first.' }
         if ($new.Hash -ne $old.Hash) {
-            $snapshot = "$($config.database).before-$(Get-Date -Format yyyyMMdd-HHmmss-fff).sqlite"
-            & $exe -db $config.database -backup $snapshot | Out-Host
-            if ($LASTEXITCODE -or !(Test-Path -LiteralPath $snapshot)) { throw 'Pre-update backup failed.' }
-            Write-Output "Pre-update backup: $snapshot"
+            Backup-StudyBeforeUpdate
             $archive = Join-Path $root "rollback-$($new.Hash).zip"
             try {
                 Compress-Archive -LiteralPath $exe,$launcher -DestinationPath $archive -CompressionLevel Fastest -Force
@@ -364,9 +390,7 @@ function Update-StudyFiles {
         Register-StudyTask
         if ($new.Hash -ne $old.Hash) { Publish-StudyRollback $new.Hash }
     } finally { if ($running) { Start-Study } }
-    # A failed update never removes older snapshots. Retry cleanup even on a no-op update.
-    & $exe -db $config.database -prune-update-backups | Out-Host
-    if ($LASTEXITCODE) { throw 'Update installed but backup retention failed. Retry Update.' }
+    Remove-OldStudyBackups
 }
 
 function Show-Study {
@@ -409,6 +433,10 @@ try {
     }
     $config = $null
     if (Test-Path -LiteralPath $settings) { $config = [IO.File]::ReadAllText($settings) | ConvertFrom-Json }
+    if ($config.lexicon -and $Action -notin 'UpdateLexicon','Status' -and
+        (Test-Path -LiteralPath (Join-Path (Split-Path $config.lexicon) 'lexicon.update.json'))) {
+        throw 'Finish the interrupted UpdateLexicon first.'
+    }
     switch ($Action) {
         'Install'   { Install-Study }
         'Start'     { Start-Study }
@@ -416,6 +444,10 @@ try {
         'Status'    { Show-Study }
         'SendHint'  { Send-StudyHint }
         'Update'    { Update-Study }
+        'UpdateLexicon' {
+            . "$PSScriptRoot\Lexicon.ps1"
+            Update-StudyLexicon
+        }
         'Uninstall' {
             $null = Get-StudyLink
             Stop-Study
