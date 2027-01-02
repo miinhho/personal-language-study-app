@@ -75,25 +75,50 @@ function Restore-LexiconPair($change, $active) {
     Resume-LexiconReader $change
 }
 
+function Read-LexiconChange($path) {
+    $change = [IO.File]::ReadAllText($path) | ConvertFrom-Json
+    foreach ($hash in $change.old,$change.new,$change.reader,$change.build) {
+        if ($hash -isnot [string] -or $hash -notmatch '\A[A-F0-9]{64}\z') {
+            throw 'Invalid dictionary update record.'
+        }
+    }
+    if ($change.resume -isnot [bool]) { throw 'Invalid restart intent.' }
+    return $change
+}
+
+function Remove-LexiconCopies($receipt) {
+    $change = Read-LexiconChange $receipt
+    $backup = Join-Path (Split-Path $receipt) "lexicon.before-$($change.old).sqlite"
+    $copies = @{ $backup = $change.old }
+    if ($change.reader -ne $change.build) {
+        $copies[(Join-Path $root "study.before-$($change.reader).exe")] = $change.reader
+    }
+    foreach ($path in $copies.Keys) {
+        if (!(Test-Path -LiteralPath $path)) { continue }
+        if ((Get-LexiconHash $path) -ne $copies[$path]) { throw "Changed rollback copy: $path" }
+        [IO.File]::Delete($path)
+    }
+    [IO.File]::Delete($receipt)
+}
+
 function Update-StudyLexicon {
     $pipeline = (Resolve-Path -LiteralPath "$PSScriptRoot\..\..\pipeline").Path
     $data = Join-Path $pipeline 'data'
     $active = Join-Path $data 'lexicon.sqlite'
     $candidate = Join-Path $data 'lexicon.next.sqlite'
     $journal = Join-Path $data 'lexicon.update.json'
+    $receipt = Join-Path $data 'lexicon.cleanup.json'
     if (!$config.generate -or $config.lexicon -ne $active -or !(Get-StudyTask)) {
         throw 'Run from the checkout configured for generation with Install -Generate.'
     }
     Assert-StudyDatabase $config.database
+    if ([IO.File]::Exists($receipt)) {
+        if ([IO.File]::Exists($journal)) { throw 'Conflicting dictionary update records.' }
+        Remove-LexiconCopies $receipt
+    }
     $change = $null
     if ([IO.File]::Exists($journal)) {
-        $change = [IO.File]::ReadAllText($journal) | ConvertFrom-Json
-        foreach ($hash in $change.old,$change.new,$change.reader,$change.build) {
-            if ($hash -isnot [string] -or $hash -notmatch '^[A-F0-9]{64}$') {
-                throw 'Invalid dictionary update record.'
-            }
-        }
-        if ($change.resume -isnot [bool]) { throw 'Invalid restart intent.' }
+        $change = Read-LexiconChange $journal
         if ($change.resume) { $null = Get-StudyCredentials $config.project }
         if ((Get-LexiconHash $active) -ne $change.new -or (Get-LexiconHash $exe) -ne $change.build) {
             Restore-LexiconPair $change $active
@@ -150,7 +175,8 @@ function Update-StudyLexicon {
         [IO.File]::Delete($journal)
         throw
     }
-    [IO.File]::Delete($journal)
+    # Commit before deleting either copy. A cleanup failure must never trigger rollback.
+    [IO.File]::Move($journal, $receipt)
     if ($change.reader -ne $change.build) { Remove-OldStudyBackups }
-    Write-Output "Previous dictionary: $data\lexicon.before-$($change.old).sqlite"
+    Remove-LexiconCopies $receipt
 }
