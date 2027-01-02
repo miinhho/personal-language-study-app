@@ -70,7 +70,7 @@ internal fun ExpressionDetail(
                 val line = examples[source]
                 val title = when {
                     source == other -> "다른 예문"
-                    use.sense.startsWith("manual:") -> "원문에서 선택한 부분"
+                    use.sense.startsWith("manual:") -> "선택한 부분"
                     else -> "예문"
                 }
                 Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
