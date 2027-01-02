@@ -7,6 +7,7 @@ param(
     [string] $PreviousBinary
 )
 $ErrorActionPreference = 'Stop'
+& "$PSScriptRoot\Test-Lexicon.ps1"
 if (!$Binary) { $Binary = Join-Path $PSScriptRoot '..\bin\study-task.exe' }
 $temp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
 $folder = Join-Path $temp "Study lifecycle $([guid]::NewGuid())"
@@ -41,6 +42,7 @@ try {
         $null = [IO.Directory]::CreateDirectory((Join-Path $folder $dir))
     }
     Copy-Item -LiteralPath "$PSScriptRoot\Study.ps1" -Destination $program
+    Copy-Item -LiteralPath "$PSScriptRoot\Lexicon.ps1" -Destination (Split-Path $program)
     if ($PreviousBinary) { Copy-Item -LiteralPath $PreviousBinary -Destination $build }
     else { Copy-Item -LiteralPath $Binary -Destination $build }
     $env:LOCALAPPDATA = $env:APPDATA = $profileRoot
@@ -133,6 +135,7 @@ try {
         throw 'Expected a single Node and Codex executable in PATH order.'
     }
     & $program Install @install
+    Assert-Refused { Invoke-TestStudy UpdateLexicon } '*configured for generation*'
     Invoke-TestStudy Start
     Invoke-TestStudy Start
     $service = @(Get-TestService)

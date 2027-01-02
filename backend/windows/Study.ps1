@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory, Position=0)]
-    [ValidateSet('Install', 'Start', 'Stop', 'Status', 'Update', 'Uninstall', 'SendHint')]
+    [ValidateSet('Install', 'Start', 'Stop', 'Status', 'Update', 'UpdateLexicon', 'Uninstall', 'SendHint')]
     [string] $Action,
     [ValidatePattern('^[a-z][a-z0-9-]{4,61}[a-z0-9]$')] [string] $Project,
     [ValidatePattern('^[A-Za-z0-9_-]{1,128}$')] [string] $Owner,
@@ -329,13 +329,7 @@ function Update-Study {
     }
 }
 
-function Update-StudyFiles {
-    Assert-StudyDatabase $config.database
-    $new = Get-FileHash -LiteralPath $source
-    $old = Get-FileHash -LiteralPath $exe
-    Publish-StudyRollback $old.Hash
-    $null = Get-StudyLink
-    $null = Get-StudyCredentials $config.project
+function Test-StudyResume {
     $task = Get-StudyTask
     # Keep retries armed even if Update lands between a crash and the next
     # tick. Stop re-registers the logon trigger, so older runs do not count.
@@ -343,6 +337,17 @@ function Update-StudyFiles {
     if ($task -and !$running -and $task.Definition.RegistrationInfo.Date) {
         $running = $task.LastRunTime -gt [datetime]$task.Definition.RegistrationInfo.Date
     }
+    return $running
+}
+
+function Update-StudyFiles {
+    Assert-StudyDatabase $config.database
+    $new = Get-FileHash -LiteralPath $source
+    $old = Get-FileHash -LiteralPath $exe
+    Publish-StudyRollback $old.Hash
+    $null = Get-StudyLink
+    $null = Get-StudyCredentials $config.project
+    $running = Test-StudyResume
     Stop-Study
     try {
         if (Test-StudyLock $config.database) { throw 'Stop the external study service first.' }
@@ -416,6 +421,10 @@ try {
         'Status'    { Show-Study }
         'SendHint'  { Send-StudyHint }
         'Update'    { Update-Study }
+        'UpdateLexicon' {
+            . "$PSScriptRoot\Lexicon.ps1"
+            Update-StudyLexicon
+        }
         'Uninstall' {
             $null = Get-StudyLink
             Stop-Study
