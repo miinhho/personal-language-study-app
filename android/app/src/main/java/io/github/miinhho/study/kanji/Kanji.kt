@@ -1,6 +1,5 @@
 package io.github.miinhho.study.kanji
 
-import android.content.res.AssetManager
 import io.github.miinhho.study.data.StudyQueries
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
@@ -20,20 +19,6 @@ internal fun glyphs(surface: String): Set<String> = buildSet {
 
 // A kana spelling can still refer to a kanji headword. Keep the original text first.
 internal fun Usage.kanjiGlyphs() = glyphs(if (surface == lemma) surface else surface + lemma)
-
-internal class KanjiDictionary(private val assets: AssetManager) {
-    private fun read(file: String) = assets.open(file).bufferedReader().useLines { rows ->
-        rows.associate { it.substringBefore('\t') to it.substringAfter('\t') }
-    }
-    private val glosses by lazy { read("kanji.tsv") }
-    private val readings by lazy { read("kanji-readings.tsv") }
-
-    operator fun get(glyph: String): CharacterInfo {
-        val kana = readings[glyph]?.split(' ').orEmpty()
-        return CharacterInfo(glyph, glosses[glyph].orEmpty(),
-            kana.filter { it.first() in 'ぁ'..'ゖ' }, kana.filter { it.first() in 'ァ'..'ヺ' })
-    }
-}
 
 internal data class CharacterInfo(
     val glyph: String,
