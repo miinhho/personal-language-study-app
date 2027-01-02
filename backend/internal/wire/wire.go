@@ -17,6 +17,7 @@ import (
 const Version = 1
 
 type Practice struct {
+	Study     *Study   `json:"study,omitempty"`
 	ID        string   `json:"id"`
 	Lang      string   `json:"lang"`
 	Title     string   `json:"title"`
@@ -226,6 +227,9 @@ func (p Practice) Validate() error {
 	}
 	if !mine || !other || !used {
 		return errors.New("both speakers and at least one expression required")
+	}
+	if p.Study != nil {
+		return p.Study.validate(p)
 	}
 	return nil
 }

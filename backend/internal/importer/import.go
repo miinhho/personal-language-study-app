@@ -10,6 +10,7 @@ import (
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/generator/review"
 	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
+	"github.com/miinhho/personal-language-study-app/backend/internal/study"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
@@ -24,6 +25,10 @@ func Import(ctx context.Context, db, lex *sql.DB, src io.Reader, request func(co
 		if err := checkReview(ctx, lex, p, request); err != nil {
 			return err
 		}
+	}
+	p.Study, err = study.Build(ctx, lex, p)
+	if err != nil {
+		return err
 	}
 	if err := publication.Save(ctx, db, p); err != nil {
 		return err

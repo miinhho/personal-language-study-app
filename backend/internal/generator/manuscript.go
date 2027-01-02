@@ -13,6 +13,7 @@ import (
 	"github.com/miinhho/personal-language-study-app/backend/internal/generator/review"
 	"github.com/miinhho/personal-language-study-app/backend/internal/lesson"
 	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
+	"github.com/miinhho/personal-language-study-app/backend/internal/study"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
@@ -246,6 +247,10 @@ func (m *manuscript) finish(ctx context.Context, p *wire.Practice) error {
 			return err
 		}
 		scene = string(data)
+		p.Study, err = study.Build(ctx, m.lex, *p)
+		if err != nil {
+			return err
+		}
 	}
 	replacement, err := j.deferredAssignment()
 	if err != nil {

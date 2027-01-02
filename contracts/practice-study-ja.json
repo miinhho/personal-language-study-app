@@ -1,0 +1,120 @@
+{
+  "id": "ja-study",
+  "lang": "ja",
+  "title": "약속 장소 공유",
+  "category": "친구·관계",
+  "situation": "친구에게 약속 장소의 위치를 보내고 있다.",
+  "createdAt": 1780000000001,
+  "lines": [
+    {
+      "mine": true,
+      "text": "🚆 今日も送るね。",
+      "translation": "오늘도 보낼게.",
+      "reading": "🚆 きょうもおくるね。",
+      "ruby": [
+        {
+          "start": 3,
+          "end": 5,
+          "kana": "きょう"
+        },
+        {
+          "start": 6,
+          "end": 7,
+          "kana": "おく"
+        }
+      ],
+      "uses": [
+        {
+          "start": 6,
+          "end": 8,
+          "surface": "送る",
+          "lemma": "送る",
+          "sense": "ja:send",
+          "meaning": "보내다",
+          "baseMeaning": "보내다"
+        }
+      ],
+      "chunks": [
+        {
+          "start": 3,
+          "end": 6,
+          "surface": "今日も",
+          "lemma": "今日も",
+          "sense": "chunk:ja-study:0:3:6",
+          "meaning": "오늘도"
+        }
+      ]
+    },
+    {
+      "mine": false,
+      "text": "ありがとう。",
+      "translation": "고마워.",
+      "reading": "ありがとう。",
+      "ruby": [],
+      "uses": []
+    }
+  ],
+  "study": {
+    "lines": [
+      {
+        "uses": [
+          {
+            "start": 6,
+            "end": 8,
+            "sense": "ja:send",
+            "baseMeaning": "보내다",
+            "reading": "おくる",
+            "lemmaReading": "おくる",
+            "glyphs": [
+              "送"
+            ]
+          }
+        ],
+        "chunks": [
+          {
+            "start": 3,
+            "end": 6,
+            "sense": "chunk:ja-study:0:3:6",
+            "baseMeaning": "",
+            "reading": "きょうも",
+            "lemmaReading": "きょうも",
+            "glyphs": [
+              "今",
+              "日"
+            ]
+          }
+        ],
+        "glyphs": [
+          {
+            "start": 3,
+            "glyph": "今"
+          },
+          {
+            "start": 4,
+            "glyph": "日"
+          },
+          {
+            "start": 6,
+            "glyph": "送"
+          }
+        ],
+        "pieces": [
+          {
+            "start": 3,
+            "end": 6
+          },
+          {
+            "start": 6,
+            "end": 10
+          }
+        ]
+      },
+      {
+        "uses": [],
+        "chunks": [],
+        "glyphs": [],
+        "pieces": []
+      }
+    ]
+  }
+}

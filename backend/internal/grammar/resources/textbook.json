@@ -48,7 +48,8 @@
                   { "start": 3, "end": 4, "kana": "やす" }
                 ]
               }
-            ]
+            ],
+            "study": {"lines":[{"uses":[{"start":0,"end":1,"sense":"ko:나","baseMeaning":"나","reading":"わたし","lemmaReading":"わたし","glyphs":["私"]},{"start":2,"end":4,"sense":"ko:학생","baseMeaning":"학생","reading":"がくせい","lemmaReading":"がくせい","glyphs":["学","生"]}],"chunks":[],"glyphs":[{"start":0,"glyph":"私"},{"start":2,"glyph":"学"},{"start":3,"glyph":"生"}],"pieces":[{"start":0,"end":2},{"start":2,"end":7}]},{"uses":[{"start":0,"end":2,"sense":"ko:오늘","baseMeaning":"오늘","reading":"きょう","lemmaReading":"きょう","glyphs":["今","日"]},{"start":3,"end":5,"sense":"ko:휴일","baseMeaning":"휴일","reading":"やすみ","lemmaReading":"やすみ","glyphs":["休"]}],"chunks":[],"glyphs":[{"start":0,"glyph":"今"},{"start":1,"glyph":"日"},{"start":3,"glyph":"休"}],"pieces":[{"start":0,"end":3},{"start":3,"end":8}]}]}
           }
         },
         {
@@ -95,7 +96,8 @@
                   { "start": 0, "end": 2, "kana": "たんとう" }
                 ]
               }
-            ]
+            ],
+            "study": {"lines":[{"uses":[{"start":0,"end":2,"sense":"ko:내일","baseMeaning":"내일","reading":"あした","lemmaReading":"あした","glyphs":["明","日"]},{"start":3,"end":5,"sense":"ko:휴일","baseMeaning":"휴일","reading":"やすみ","lemmaReading":"やすみ","glyphs":["休"]}],"chunks":[],"glyphs":[{"start":0,"glyph":"明"},{"start":1,"glyph":"日"},{"start":3,"glyph":"休"}],"pieces":[{"start":0,"end":3},{"start":3,"end":9}]},{"uses":[{"start":0,"end":2,"sense":"ko:담당","baseMeaning":"담당","reading":"たんとう","lemmaReading":"たんとう","glyphs":["担","当"]},{"start":3,"end":5,"sense":"ko:누구","baseMeaning":"누구","reading":"だれ","lemmaReading":"だれ","glyphs":[]}],"chunks":[],"glyphs":[{"start":0,"glyph":"担"},{"start":1,"glyph":"当"}],"pieces":[{"start":0,"end":3},{"start":3,"end":9}]}]}
           }
         },
         {
@@ -146,7 +148,8 @@
                   { "start": 5, "end": 7, "kana": "しょくいん" }
                 ]
               }
-            ]
+            ],
+            "study": {"lines":[{"uses":[{"start":0,"end":2,"sense":"ko:이것","baseMeaning":"이것","reading":"これ","lemmaReading":"これ","glyphs":[]},{"start":3,"end":4,"sense":"ko:언니, 누나","baseMeaning":"언니, 누나","reading":"あね","lemmaReading":"あね","glyphs":["姉"]},{"start":5,"end":6,"sense":"ko:우산","baseMeaning":"우산","reading":"かさ","lemmaReading":"かさ","glyphs":["傘"]}],"chunks":[],"glyphs":[{"start":3,"glyph":"姉"},{"start":5,"glyph":"傘"}],"pieces":[{"start":0,"end":3},{"start":3,"end":5},{"start":5,"end":9}]},{"uses":[{"start":0,"end":1,"sense":"ko:나","baseMeaning":"나","reading":"わたし","lemmaReading":"わたし","glyphs":["私"]},{"start":2,"end":4,"sense":"ko:대학교","baseMeaning":"대학교","reading":"だいがく","lemmaReading":"だいがく","glyphs":["大","学"]},{"start":5,"end":7,"sense":"ko:직원","baseMeaning":"직원","reading":"しょくいん","lemmaReading":"しょくいん","glyphs":["職","員"]}],"chunks":[],"glyphs":[{"start":0,"glyph":"私"},{"start":2,"glyph":"大"},{"start":3,"glyph":"学"},{"start":5,"glyph":"職"},{"start":6,"glyph":"員"}],"pieces":[{"start":0,"end":2},{"start":2,"end":5},{"start":5,"end":10}]}]}
           }
         },
         {
@@ -198,7 +201,8 @@
                   { "start": 2, "end": 3, "kana": "ねこ" }
                 ]
               }
-            ]
+            ],
+            "study": {"lines":[{"uses":[{"start":0,"end":1,"sense":"ko:책상","baseMeaning":"책상","reading":"つくえ","lemmaReading":"つくえ","glyphs":["机"]},{"start":2,"end":3,"sense":"ko:위","baseMeaning":"위","reading":"うえ","lemmaReading":"うえ","glyphs":["上"]},{"start":4,"end":5,"sense":"ko:열쇠","baseMeaning":"열쇠","reading":"かぎ","lemmaReading":"かぎ","glyphs":["鍵"]},{"start":6,"end":10,"sense":"ko:있다","baseMeaning":"있다","reading":"あります","lemmaReading":"ある","glyphs":[]}],"chunks":[],"glyphs":[{"start":0,"glyph":"机"},{"start":2,"glyph":"上"},{"start":4,"glyph":"鍵"}],"pieces":[{"start":0,"end":4},{"start":4,"end":6},{"start":6,"end":11}]},{"uses":[{"start":0,"end":1,"sense":"ko:마당","baseMeaning":"마당","reading":"にわ","lemmaReading":"にわ","glyphs":["庭"]},{"start":2,"end":3,"sense":"ko:고양이","baseMeaning":"고양이","reading":"ねこ","lemmaReading":"ねこ","glyphs":["猫"]},{"start":4,"end":7,"sense":"ko:있다","baseMeaning":"있다","reading":"います","lemmaReading":"いる","glyphs":[]}],"chunks":[],"glyphs":[{"start":0,"glyph":"庭"},{"start":2,"glyph":"猫"}],"pieces":[{"start":0,"end":2},{"start":2,"end":4},{"start":4,"end":8}]}]}
           }
         }
       ]
@@ -253,7 +257,8 @@
                   { "start": 6, "end": 7, "kana": "まち" }
                 ]
               }
-            ]
+            ],
+            "study": {"lines":[{"uses":[{"start":0,"end":2,"sense":"ko:여기","baseMeaning":"여기","reading":"ここ","lemmaReading":"ここ","glyphs":[]},{"start":3,"end":5,"sense":"ko:오래되다","baseMeaning":"오래되다","reading":"ふるい","lemmaReading":"ふるい","glyphs":["古"]},{"start":5,"end":6,"sense":"ko:마을","baseMeaning":"마을","reading":"まち","lemmaReading":"まち","glyphs":["町"]}],"chunks":[],"glyphs":[{"start":3,"glyph":"古"},{"start":5,"glyph":"町"}],"pieces":[{"start":0,"end":3},{"start":3,"end":5},{"start":5,"end":9}]},{"uses":[{"start":0,"end":2,"sense":"ko:여기","baseMeaning":"여기","reading":"ここ","lemmaReading":"ここ","glyphs":[]},{"start":3,"end":5,"sense":"ko:조용하다","baseMeaning":"조용하다","reading":"しずか","lemmaReading":"しずかだ","glyphs":["静"]},{"start":6,"end":7,"sense":"ko:마을","baseMeaning":"마을","reading":"まち","lemmaReading":"まち","glyphs":["町"]}],"chunks":[],"glyphs":[{"start":3,"glyph":"静"},{"start":6,"glyph":"町"}],"pieces":[{"start":0,"end":3},{"start":3,"end":6},{"start":6,"end":10}]}]}
           }
         },
         {
@@ -303,7 +308,8 @@
                   { "start": 4, "end": 5, "kana": "しず" }
                 ]
               }
-            ]
+            ],
+            "study": {"lines":[{"uses":[{"start":0,"end":2,"sense":"ko:이","baseMeaning":"이","reading":"この","lemmaReading":"この","glyphs":[]},{"start":2,"end":3,"sense":"ko:신발","baseMeaning":"신발","reading":"くつ","lemmaReading":"くつ","glyphs":["靴"]},{"start":4,"end":8,"sense":"ko:비싸다","baseMeaning":"비싸다","reading":"たかくない","lemmaReading":"たかい","glyphs":["高"]}],"chunks":[],"glyphs":[{"start":2,"glyph":"靴"},{"start":4,"glyph":"高"}],"pieces":[{"start":0,"end":2},{"start":2,"end":4},{"start":4,"end":11}]},{"uses":[{"start":0,"end":2,"sense":"ko:이","baseMeaning":"이","reading":"この","lemmaReading":"この","glyphs":[]},{"start":2,"end":3,"sense":"ko:마을","baseMeaning":"마을","reading":"まち","lemmaReading":"まち","glyphs":["町"]},{"start":4,"end":6,"sense":"ko:조용하다","baseMeaning":"조용하다","reading":"しずか","lemmaReading":"しずかだ","glyphs":["静"]}],"chunks":[],"glyphs":[{"start":2,"glyph":"町"},{"start":4,"glyph":"静"}],"pieces":[{"start":0,"end":2},{"start":2,"end":4},{"start":4,"end":13}]}]}
           }
         },
         {
@@ -355,7 +361,8 @@
                   { "start": 6, "end": 7, "kana": "か" }
                 ]
               }
-            ]
+            ],
+            "study": {"lines":[{"uses":[{"start":0,"end":2,"sense":"ko:저녁 무렵","baseMeaning":"저녁 무렵","reading":"ゆうがた","lemmaReading":"ゆうがた","glyphs":["夕","方"]},{"start":3,"end":4,"sense":"ko:집","baseMeaning":"집","reading":"いえ","lemmaReading":"いえ","glyphs":["家"]},{"start":5,"end":9,"sense":"ko:돌아가다","baseMeaning":"돌아가다","reading":"かえります","lemmaReading":"かえる","glyphs":["帰"]}],"chunks":[],"glyphs":[{"start":0,"glyph":"夕"},{"start":1,"glyph":"方"},{"start":3,"glyph":"家"},{"start":5,"glyph":"帰"}],"pieces":[{"start":0,"end":3},{"start":3,"end":5},{"start":5,"end":10}]},{"uses":[{"start":0,"end":3,"sense":"ko:도서관","baseMeaning":"도서관","reading":"としょかん","lemmaReading":"としょかん","glyphs":["図","書","館"]},{"start":4,"end":5,"sense":"ko:책","baseMeaning":"책","reading":"ほん","lemmaReading":"ほん","glyphs":["本"]},{"start":6,"end":10,"sense":"ko:빌리다","baseMeaning":"빌리다","reading":"かります","lemmaReading":"かりる","glyphs":["借"]}],"chunks":[],"glyphs":[{"start":0,"glyph":"図"},{"start":1,"glyph":"書"},{"start":2,"glyph":"館"},{"start":4,"glyph":"本"},{"start":6,"glyph":"借"}],"pieces":[{"start":0,"end":4},{"start":4,"end":6},{"start":6,"end":11}]}]}
           }
         },
         {
@@ -406,7 +413,8 @@
                   { "start": 5, "end": 6, "kana": "た" }
                 ]
               }
-            ]
+            ],
+            "study": {"lines":[{"uses":[{"start":0,"end":2,"sense":"ko:매일 아침","baseMeaning":"매일 아침","reading":"まいあさ","lemmaReading":"まいあさ","glyphs":["毎","朝"]},{"start":3,"end":5,"sense":"ko:신문","baseMeaning":"신문","reading":"しんぶん","lemmaReading":"しんぶん","glyphs":["新","聞"]},{"start":6,"end":10,"sense":"ko:읽다","baseMeaning":"읽다","reading":"よみます","lemmaReading":"よむ","glyphs":["読"]}],"chunks":[],"glyphs":[{"start":0,"glyph":"毎"},{"start":1,"glyph":"朝"},{"start":3,"glyph":"新"},{"start":4,"glyph":"聞"},{"start":6,"glyph":"読"}],"pieces":[{"start":0,"end":3},{"start":3,"end":6},{"start":6,"end":11}]},{"uses":[{"start":0,"end":1,"sense":"ko:아침","baseMeaning":"아침","reading":"あさ","lemmaReading":"あさ","glyphs":["朝"]},{"start":2,"end":4,"sense":"ko:빵","baseMeaning":"빵","reading":"パン","lemmaReading":"パン","glyphs":[]},{"start":5,"end":9,"sense":"ko:먹다","baseMeaning":"먹다","reading":"たべます","lemmaReading":"たべる","glyphs":["食"]}],"chunks":[],"glyphs":[{"start":0,"glyph":"朝"},{"start":5,"glyph":"食"}],"pieces":[{"start":0,"end":2},{"start":2,"end":5},{"start":5,"end":10}]}]}
           }
         },
         {
@@ -458,7 +466,8 @@
                   { "start": 4, "end": 5, "kana": "い" }
                 ]
               }
-            ]
+            ],
+            "study": {"lines":[{"uses":[{"start":0,"end":1,"sense":"ko:역","baseMeaning":"역","reading":"えき","lemmaReading":"えき","glyphs":["駅"]},{"start":2,"end":4,"sense":"ko:친구","baseMeaning":"친구","reading":"ともだち","lemmaReading":"ともだち","glyphs":["友","達"]},{"start":5,"end":9,"sense":"ko:기다리다","baseMeaning":"기다리다","reading":"まちます","lemmaReading":"まつ","glyphs":["待"]}],"chunks":[],"glyphs":[{"start":0,"glyph":"駅"},{"start":2,"glyph":"友"},{"start":3,"glyph":"達"},{"start":5,"glyph":"待"}],"pieces":[{"start":0,"end":2},{"start":2,"end":5},{"start":5,"end":10}]},{"uses":[{"start":0,"end":1,"sense":"ko:지금","baseMeaning":"지금","reading":"いま","lemmaReading":"いま","glyphs":["今"]},{"start":2,"end":3,"sense":"ko:역","baseMeaning":"역","reading":"えき","lemmaReading":"えき","glyphs":["駅"]},{"start":4,"end":8,"sense":"ko:가다","baseMeaning":"가다","reading":"いきます","lemmaReading":"いく","glyphs":["行"]}],"chunks":[],"glyphs":[{"start":0,"glyph":"今"},{"start":2,"glyph":"駅"},{"start":4,"glyph":"行"}],"pieces":[{"start":0,"end":2},{"start":2,"end":4},{"start":4,"end":9}]}]}
           }
         },
         {
@@ -510,7 +519,8 @@
                   { "start": 5, "end": 6, "kana": "た" }
                 ]
               }
-            ]
+            ],
+            "study": {"lines":[{"uses":[{"start":0,"end":2,"sense":"ko:어제","baseMeaning":"어제","reading":"きのう","lemmaReading":"きのう","glyphs":["昨","日"]},{"start":3,"end":4,"sense":"ko:생선","baseMeaning":"생선","reading":"さかな","lemmaReading":"さかな","glyphs":["魚"]},{"start":5,"end":10,"sense":"ko:먹다","baseMeaning":"먹다","reading":"たべました","lemmaReading":"たべる","glyphs":["食"]}],"chunks":[],"glyphs":[{"start":0,"glyph":"昨"},{"start":1,"glyph":"日"},{"start":3,"glyph":"魚"},{"start":5,"glyph":"食"}],"pieces":[{"start":0,"end":3},{"start":3,"end":5},{"start":5,"end":11}]},{"uses":[{"start":0,"end":2,"sense":"ko:오늘 아침","baseMeaning":"오늘 아침","reading":"けさ","lemmaReading":"けさ","glyphs":["今","朝"]},{"start":3,"end":4,"sense":"ko:무엇","baseMeaning":"무엇","reading":"なに","lemmaReading":"なに","glyphs":["何"]},{"start":5,"end":13,"sense":"ko:먹다","baseMeaning":"먹다","reading":"たべませんでした","lemmaReading":"たべる","glyphs":["食"]}],"chunks":[],"glyphs":[{"start":0,"glyph":"今"},{"start":1,"glyph":"朝"},{"start":3,"glyph":"何"},{"start":5,"glyph":"食"}],"pieces":[{"start":0,"end":3},{"start":3,"end":5},{"start":5,"end":14}]}]}
           }
         }
       ]
@@ -567,7 +577,8 @@
                   { "start": 7, "end": 8, "kana": "ね" }
                 ]
               }
-            ]
+            ],
+            "study": {"lines":[{"uses":[{"start":0,"end":1,"sense":"ko:책","baseMeaning":"책","reading":"ほん","lemmaReading":"ほん","glyphs":["本"]},{"start":2,"end":5,"sense":"ko:읽다","baseMeaning":"읽다","reading":"よんで","lemmaReading":"よむ","glyphs":["読"]},{"start":6,"end":9,"sense":"ko:자다","baseMeaning":"자다","reading":"ねます","lemmaReading":"ねる","glyphs":["寝"]}],"chunks":[],"glyphs":[{"start":0,"glyph":"本"},{"start":2,"glyph":"読"},{"start":6,"glyph":"寝"}],"pieces":[{"start":0,"end":2},{"start":2,"end":6},{"start":6,"end":10}]},{"uses":[{"start":0,"end":2,"sense":"ko:편지","baseMeaning":"편지","reading":"てがみ","lemmaReading":"てがみ","glyphs":["手","紙"]},{"start":3,"end":6,"sense":"ko:쓰다","baseMeaning":"쓰다","reading":"かいて","lemmaReading":"かく","glyphs":["書"]},{"start":7,"end":10,"sense":"ko:자다","baseMeaning":"자다","reading":"ねます","lemmaReading":"ねる","glyphs":["寝"]}],"chunks":[],"glyphs":[{"start":0,"glyph":"手"},{"start":1,"glyph":"紙"},{"start":3,"glyph":"書"},{"start":7,"glyph":"寝"}],"pieces":[{"start":0,"end":3},{"start":3,"end":7},{"start":7,"end":11}]}]}
           }
         },
         {
@@ -619,7 +630,8 @@
                   { "start": 5, "end": 6, "kana": "およ" }
                 ]
               }
-            ]
+            ],
+            "study": {"lines":[{"uses":[{"start":0,"end":2,"sense":"ko:이미, 벌써","baseMeaning":"이미, 벌써","reading":"もう","lemmaReading":"もう","glyphs":[]},{"start":2,"end":5,"sense":"ko:점심밥","baseMeaning":"점심밥","reading":"ひるごはん","lemmaReading":"ひるごはん","glyphs":["昼","飯"]},{"start":6,"end":9,"sense":"ko:먹다","baseMeaning":"먹다","reading":"たべた","lemmaReading":"たべる","glyphs":["食"]}],"chunks":[],"glyphs":[{"start":2,"glyph":"昼"},{"start":4,"glyph":"飯"},{"start":6,"glyph":"食"}],"pieces":[{"start":0,"end":2},{"start":2,"end":6},{"start":6,"end":10}]},{"uses":[{"start":0,"end":2,"sense":"ko:주말","baseMeaning":"주말","reading":"しゅうまつ","lemmaReading":"しゅうまつ","glyphs":["週","末"]},{"start":3,"end":4,"sense":"ko:바다","baseMeaning":"바다","reading":"うみ","lemmaReading":"うみ","glyphs":["海"]},{"start":5,"end":8,"sense":"ko:수영하다","baseMeaning":"수영하다","reading":"およいだ","lemmaReading":"およぐ","glyphs":["泳"]}],"chunks":[],"glyphs":[{"start":0,"glyph":"週"},{"start":1,"glyph":"末"},{"start":3,"glyph":"海"},{"start":5,"glyph":"泳"}],"pieces":[{"start":0,"end":3},{"start":3,"end":5},{"start":5,"end":9}]}]}
           }
         },
         {
@@ -670,7 +682,8 @@
                   { "start": 7, "end": 8, "kana": "み" }
                 ]
               }
-            ]
+            ],
+            "study": {"lines":[{"uses":[{"start":0,"end":2,"sense":"ko:오늘","baseMeaning":"오늘","reading":"きょう","lemmaReading":"きょう","glyphs":["今","日"]},{"start":3,"end":4,"sense":"ko:무엇","baseMeaning":"무엇","reading":"なに","lemmaReading":"なに","glyphs":["何"]},{"start":5,"end":9,"sense":"ko:사다","baseMeaning":"사다","reading":"かわない","lemmaReading":"かう","glyphs":["買"]}],"chunks":[],"glyphs":[{"start":0,"glyph":"今"},{"start":1,"glyph":"日"},{"start":3,"glyph":"何"},{"start":5,"glyph":"買"}],"pieces":[{"start":0,"end":3},{"start":3,"end":5},{"start":5,"end":10}]},{"uses":[{"start":0,"end":2,"sense":"ko:어제","baseMeaning":"어제","reading":"きのう","lemmaReading":"きのう","glyphs":["昨","日"]},{"start":3,"end":6,"sense":"ko:텔레비전","baseMeaning":"텔레비전","reading":"テレビ","lemmaReading":"テレビ","glyphs":[]},{"start":7,"end":12,"sense":"ko:보다","baseMeaning":"보다","reading":"みなかった","lemmaReading":"みる","glyphs":["見"]}],"chunks":[],"glyphs":[{"start":0,"glyph":"昨"},{"start":1,"glyph":"日"},{"start":7,"glyph":"見"}],"pieces":[{"start":0,"end":3},{"start":3,"end":7},{"start":7,"end":13}]}]}
           }
         }
       ]
@@ -723,7 +736,8 @@
                   { "start": 3, "end": 4, "kana": "はたら" }
                 ]
               }
-            ]
+            ],
+            "study": {"lines":[{"uses":[{"start":0,"end":2,"sense":"ko:교토","baseMeaning":"교토","reading":"きょうと","lemmaReading":"きょうと","glyphs":["京","都"]},{"start":3,"end":7,"sense":"ko:가다","baseMeaning":"가다","reading":"いきたい","lemmaReading":"いく","glyphs":["行"]}],"chunks":[],"glyphs":[{"start":0,"glyph":"京"},{"start":1,"glyph":"都"},{"start":3,"glyph":"行"}],"pieces":[{"start":0,"end":3},{"start":3,"end":10}]},{"uses":[{"start":0,"end":2,"sense":"ko:오늘","baseMeaning":"오늘","reading":"きょう","lemmaReading":"きょう","glyphs":["今","日"]},{"start":3,"end":9,"sense":"ko:일하다","baseMeaning":"일하다","reading":"はたらきたくない","lemmaReading":"はたらく","glyphs":["働"]}],"chunks":[],"glyphs":[{"start":0,"glyph":"今"},{"start":1,"glyph":"日"},{"start":3,"glyph":"働"}],"pieces":[{"start":0,"end":3},{"start":3,"end":12}]}]}
           }
         },
         {
@@ -770,7 +784,8 @@
                   { "start": 3, "end": 4, "kana": "よ" }
                 ]
               }
-            ]
+            ],
+            "study": {"lines":[{"uses":[{"start":0,"end":2,"sense":"ko:여기","baseMeaning":"여기","reading":"ここ","lemmaReading":"ここ","glyphs":[]},{"start":3,"end":6,"sense":"ko:기다리다","baseMeaning":"기다리다","reading":"まって","lemmaReading":"まつ","glyphs":["待"]}],"chunks":[],"glyphs":[{"start":3,"glyph":"待"}],"pieces":[{"start":0,"end":3},{"start":3,"end":11}]},{"uses":[{"start":0,"end":2,"sense":"ko:설명","baseMeaning":"설명","reading":"せつめい","lemmaReading":"せつめい","glyphs":["説","明"]},{"start":3,"end":6,"sense":"ko:읽다","baseMeaning":"읽다","reading":"よんで","lemmaReading":"よむ","glyphs":["読"]}],"chunks":[],"glyphs":[{"start":0,"glyph":"説"},{"start":1,"glyph":"明"},{"start":3,"glyph":"読"}],"pieces":[{"start":0,"end":3},{"start":3,"end":11}]}]}
           }
         },
         {
@@ -818,7 +833,8 @@
                   { "start": 3, "end": 4, "kana": "と" }
                 ]
               }
-            ]
+            ],
+            "study": {"lines":[{"uses":[{"start":0,"end":1,"sense":"ko:창문","baseMeaning":"창문","reading":"まど","lemmaReading":"まど","glyphs":["窓"]},{"start":2,"end":5,"sense":"ko:열다","baseMeaning":"열다","reading":"あけて","lemmaReading":"あける","glyphs":["開"]}],"chunks":[],"glyphs":[{"start":0,"glyph":"窓"},{"start":2,"glyph":"開"}],"pieces":[{"start":0,"end":2},{"start":2,"end":12}]},{"uses":[{"start":0,"end":2,"sense":"ko:사진","baseMeaning":"사진","reading":"しゃしん","lemmaReading":"しゃしん","glyphs":["写","真"]},{"start":3,"end":6,"sense":"ko:찍다","baseMeaning":"찍다","reading":"とって","lemmaReading":"とる","glyphs":["撮"]}],"chunks":[],"glyphs":[{"start":0,"glyph":"写"},{"start":1,"glyph":"真"},{"start":3,"glyph":"撮"}],"pieces":[{"start":0,"end":3},{"start":3,"end":13}]}]}
           }
         },
         {
@@ -868,7 +884,8 @@
                   { "start": 2, "end": 3, "kana": "あ" }
                 ]
               }
-            ]
+            ],
+            "study": {"lines":[{"uses":[{"start":0,"end":1,"sense":"ko:지금","baseMeaning":"지금","reading":"いま","lemmaReading":"いま","glyphs":["今"]},{"start":2,"end":3,"sense":"ko:책","baseMeaning":"책","reading":"ほん","lemmaReading":"ほん","glyphs":["本"]},{"start":4,"end":7,"sense":"ko:읽다","baseMeaning":"읽다","reading":"よんで","lemmaReading":"よむ","glyphs":["読"]}],"chunks":[],"glyphs":[{"start":0,"glyph":"今"},{"start":2,"glyph":"本"},{"start":4,"glyph":"読"}],"pieces":[{"start":0,"end":2},{"start":2,"end":4},{"start":4,"end":11}]},{"uses":[{"start":0,"end":1,"sense":"ko:창문","baseMeaning":"창문","reading":"まど","lemmaReading":"まど","glyphs":["窓"]},{"start":2,"end":5,"sense":"ko:열리다","baseMeaning":"열리다","reading":"あいて","lemmaReading":"あく","glyphs":["開"]}],"chunks":[],"glyphs":[{"start":0,"glyph":"窓"},{"start":2,"glyph":"開"}],"pieces":[{"start":0,"end":2},{"start":2,"end":9}]}]}
           }
         },
         {
@@ -918,7 +935,8 @@
                   { "start": 3, "end": 4, "kana": "こ" }
                 ]
               }
-            ]
+            ],
+            "study": {"lines":[{"uses":[{"start":0,"end":2,"sense":"ko:오늘","baseMeaning":"오늘","reading":"きょう","lemmaReading":"きょう","glyphs":["今","日"]},{"start":3,"end":5,"sense":"ko:이르다","baseMeaning":"이르다","reading":"はやく","lemmaReading":"はやい","glyphs":["早"]},{"start":5,"end":16,"sense":"ko:돌아가다","baseMeaning":"돌아가다","reading":"かえらなくてはいけません","lemmaReading":"かえる","glyphs":["帰"]}],"chunks":[],"glyphs":[{"start":0,"glyph":"今"},{"start":1,"glyph":"日"},{"start":3,"glyph":"早"},{"start":5,"glyph":"帰"}],"pieces":[{"start":0,"end":3},{"start":3,"end":5},{"start":5,"end":17}]},{"uses":[{"start":0,"end":2,"sense":"ko:내일","baseMeaning":"내일","reading":"あした","lemmaReading":"あした","glyphs":["明","日"]},{"start":3,"end":12,"sense":"ko:오다","baseMeaning":"오다","reading":"こなくてもいいです","lemmaReading":"くる","glyphs":["来"]}],"chunks":[],"glyphs":[{"start":0,"glyph":"明"},{"start":1,"glyph":"日"},{"start":3,"glyph":"来"}],"pieces":[{"start":0,"end":3},{"start":3,"end":13}]}]}
           }
         }
       ]
@@ -977,7 +995,8 @@
                   { "start": 5, "end": 7, "kana": "さんぽ" }
                 ]
               }
-            ]
+            ],
+            "study": {"lines":[{"uses":[{"start":0,"end":2,"sense":"ko:자다","baseMeaning":"자다","reading":"ねる","lemmaReading":"ねる","glyphs":["寝"]},{"start":2,"end":3,"sense":"ko:전","baseMeaning":"전","reading":"まえ","lemmaReading":"まえ","glyphs":["前"]},{"start":4,"end":5,"sense":"ko:이","baseMeaning":"이","reading":"は","lemmaReading":"は","glyphs":["歯"]},{"start":6,"end":10,"sense":"ko:닦다","baseMeaning":"닦다","reading":"みがきます","lemmaReading":"みがく","glyphs":["磨"]}],"chunks":[],"glyphs":[{"start":0,"glyph":"寝"},{"start":2,"glyph":"前"},{"start":4,"glyph":"歯"},{"start":6,"glyph":"磨"}],"pieces":[{"start":0,"end":2},{"start":2,"end":4},{"start":4,"end":6},{"start":6,"end":11}]},{"uses":[{"start":0,"end":3,"sense":"ko:먹다","baseMeaning":"먹다","reading":"たべた","lemmaReading":"たべる","glyphs":["食"]},{"start":3,"end":4,"sense":"ko:후","baseMeaning":"후","reading":"あと","lemmaReading":"あと","glyphs":["後"]},{"start":5,"end":11,"sense":"ko:산책하다","baseMeaning":"산책하다","reading":"さんぽしました","lemmaReading":"さんぽする","glyphs":["散","歩"]}],"chunks":[],"glyphs":[{"start":0,"glyph":"食"},{"start":3,"glyph":"後"},{"start":5,"glyph":"散"},{"start":6,"glyph":"歩"}],"pieces":[{"start":0,"end":5},{"start":5,"end":12}]}]}
           }
         },
         {
@@ -1025,7 +1044,8 @@
                   { "start": 3, "end": 4, "kana": "た" }
                 ]
               }
-            ]
+            ],
+            "study": {"lines":[{"uses":[{"start":0,"end":3,"sense":"ko:후지산","baseMeaning":"후지산","reading":"ふじさん","lemmaReading":"ふじさん","glyphs":["富","士","山"]},{"start":4,"end":7,"sense":"ko:오르다","baseMeaning":"오르다","reading":"のぼった","lemmaReading":"のぼる","glyphs":["登"]}],"chunks":[],"glyphs":[{"start":0,"glyph":"富"},{"start":1,"glyph":"士"},{"start":2,"glyph":"山"},{"start":4,"glyph":"登"}],"pieces":[{"start":0,"end":4},{"start":4,"end":10},{"start":10,"end":15}]},{"uses":[{"start":0,"end":2,"sense":"ko:낫토","baseMeaning":"낫토","reading":"なっとう","lemmaReading":"なっとう","glyphs":["納","豆"]},{"start":3,"end":6,"sense":"ko:먹다","baseMeaning":"먹다","reading":"たべた","lemmaReading":"たべる","glyphs":["食"]}],"chunks":[],"glyphs":[{"start":0,"glyph":"納"},{"start":1,"glyph":"豆"},{"start":3,"glyph":"食"}],"pieces":[{"start":0,"end":3},{"start":3,"end":9},{"start":9,"end":15}]}]}
           }
         },
         {
@@ -1077,7 +1097,8 @@
                   { "start": 7, "end": 8, "kana": "さが" }
                 ]
               }
-            ]
+            ],
+            "study": {"lines":[{"uses":[{"start":0,"end":2,"sense":"ko:음악","baseMeaning":"음악","reading":"おんがく","lemmaReading":"おんがく","glyphs":["音","楽"]},{"start":3,"end":5,"sense":"ko:듣다","baseMeaning":"듣다","reading":"きき","lemmaReading":"きく","glyphs":["聞"]},{"start":8,"end":12,"sense":"ko:걷다","baseMeaning":"걷다","reading":"あるきます","lemmaReading":"あるく","glyphs":["歩"]}],"chunks":[],"glyphs":[{"start":0,"glyph":"音"},{"start":1,"glyph":"楽"},{"start":3,"glyph":"聞"},{"start":8,"glyph":"歩"}],"pieces":[{"start":0,"end":3},{"start":3,"end":8},{"start":8,"end":13}]},{"uses":[{"start":0,"end":2,"sense":"ko:지도","baseMeaning":"지도","reading":"ちず","lemmaReading":"ちず","glyphs":["地","図"]},{"start":3,"end":4,"sense":"ko:보다","baseMeaning":"보다","reading":"み","lemmaReading":"みる","glyphs":["見"]},{"start":7,"end":12,"sense":"ko:찾다","baseMeaning":"찾다","reading":"さがしました","lemmaReading":"さがす","glyphs":["探"]}],"chunks":[],"glyphs":[{"start":0,"glyph":"地"},{"start":1,"glyph":"図"},{"start":3,"glyph":"見"},{"start":7,"glyph":"探"}],"pieces":[{"start":0,"end":3},{"start":3,"end":7},{"start":7,"end":13}]}]}
           }
         },
         {
@@ -1125,7 +1146,8 @@
                   { "start": 3, "end": 5, "kana": "りょこう" }
                 ]
               }
-            ]
+            ],
+            "study": {"lines":[{"uses":[{"start":0,"end":2,"sense":"ko:내년","baseMeaning":"내년","reading":"らいねん","lemmaReading":"らいねん","glyphs":["来","年"]},{"start":3,"end":7,"sense":"ko:유학하다","baseMeaning":"유학하다","reading":"りゅうがくする","lemmaReading":"りゅうがくする","glyphs":["留","学"]}],"chunks":[],"glyphs":[{"start":0,"glyph":"来"},{"start":1,"glyph":"年"},{"start":3,"glyph":"留"},{"start":4,"glyph":"学"}],"pieces":[{"start":0,"end":3},{"start":3,"end":13}]},{"uses":[{"start":0,"end":2,"sense":"ko:올해","baseMeaning":"올해","reading":"ことし","lemmaReading":"ことし","glyphs":["今","年"]},{"start":3,"end":8,"sense":"ko:여행하다","baseMeaning":"여행하다","reading":"りょこうしない","lemmaReading":"りょこうする","glyphs":["旅","行"]}],"chunks":[],"glyphs":[{"start":0,"glyph":"今"},{"start":1,"glyph":"年"},{"start":3,"glyph":"旅"},{"start":4,"glyph":"行"}],"pieces":[{"start":0,"end":3},{"start":3,"end":14}]}]}
           }
         }
       ]
@@ -1184,7 +1206,8 @@
                   { "start": 5, "end": 7, "kana": "でんしゃ" }
                 ]
               }
-            ]
+            ],
+            "study": {"lines":[{"uses":[{"start":0,"end":2,"sense":"ko:이것","baseMeaning":"이것","reading":"これ","lemmaReading":"これ","glyphs":[]},{"start":3,"end":4,"sense":"ko:어머니","baseMeaning":"어머니","reading":"はは","lemmaReading":"はは","glyphs":["母"]},{"start":5,"end":8,"sense":"ko:만들다","baseMeaning":"만들다","reading":"つくった","lemmaReading":"つくる","glyphs":["作"]},{"start":8,"end":9,"sense":"ko:접시","baseMeaning":"접시","reading":"さら","lemmaReading":"さら","glyphs":["皿"]}],"chunks":[],"glyphs":[{"start":3,"glyph":"母"},{"start":5,"glyph":"作"},{"start":8,"glyph":"皿"}],"pieces":[{"start":0,"end":3},{"start":3,"end":5},{"start":5,"end":8},{"start":8,"end":12}]},{"uses":[{"start":0,"end":2,"sense":"ko:도쿄","baseMeaning":"도쿄","reading":"とうきょう","lemmaReading":"とうきょう","glyphs":["東","京"]},{"start":3,"end":5,"sense":"ko:가다","baseMeaning":"가다","reading":"いく","lemmaReading":"いく","glyphs":["行"]},{"start":5,"end":7,"sense":"ko:전철","baseMeaning":"전철","reading":"でんしゃ","lemmaReading":"でんしゃ","glyphs":["電","車"]},{"start":8,"end":10,"sense":"ko:어느 것","baseMeaning":"어느 것","reading":"どれ","lemmaReading":"どれ","glyphs":[]}],"chunks":[],"glyphs":[{"start":0,"glyph":"東"},{"start":1,"glyph":"京"},{"start":3,"glyph":"行"},{"start":5,"glyph":"電"},{"start":6,"glyph":"車"}],"pieces":[{"start":0,"end":3},{"start":3,"end":5},{"start":5,"end":8},{"start":8,"end":14}]}]}
           }
         },
         {
@@ -1240,7 +1263,8 @@
                   { "start": 12, "end": 13, "kana": "ね" }
                 ]
               }
-            ]
+            ],
+            "study": {"lines":[{"uses":[{"start":0,"end":1,"sense":"ko:비","baseMeaning":"비","reading":"あめ","lemmaReading":"あめ","glyphs":["雨"]},{"start":6,"end":7,"sense":"ko:우산","baseMeaning":"우산","reading":"かさ","lemmaReading":"かさ","glyphs":["傘"]},{"start":8,"end":11,"sense":"ko:들다","baseMeaning":"들다","reading":"もって","lemmaReading":"もつ","glyphs":["持"]},{"start":11,"end":15,"sense":"ko:가다","baseMeaning":"가다","reading":"いきます","lemmaReading":"いく","glyphs":["行"]}],"chunks":[],"glyphs":[{"start":0,"glyph":"雨"},{"start":6,"glyph":"傘"},{"start":8,"glyph":"持"},{"start":11,"glyph":"行"}],"pieces":[{"start":0,"end":6},{"start":6,"end":8},{"start":8,"end":16}]},{"uses":[{"start":0,"end":2,"sense":"ko:내일","baseMeaning":"내일","reading":"あした","lemmaReading":"あした","glyphs":["明","日"]},{"start":3,"end":7,"sense":"ko:일하다","baseMeaning":"일하다","reading":"はたらきます","lemmaReading":"はたらく","glyphs":["働"]},{"start":10,"end":12,"sense":"ko:이르다","baseMeaning":"이르다","reading":"はやく","lemmaReading":"はやい","glyphs":["早"]},{"start":12,"end":15,"sense":"ko:자다","baseMeaning":"자다","reading":"ねます","lemmaReading":"ねる","glyphs":["寝"]}],"chunks":[],"glyphs":[{"start":0,"glyph":"明"},{"start":1,"glyph":"日"},{"start":3,"glyph":"働"},{"start":10,"glyph":"早"},{"start":12,"glyph":"寝"}],"pieces":[{"start":0,"end":3},{"start":3,"end":10},{"start":10,"end":12},{"start":12,"end":16}]}]}
           }
         },
         {
@@ -1292,7 +1316,8 @@
                   { "start": 7, "end": 9, "kana": "でんわ" }
                 ]
               }
-            ]
+            ],
+            "study": {"lines":[{"uses":[{"start":0,"end":1,"sense":"ko:비","baseMeaning":"비","reading":"あめ","lemmaReading":"あめ","glyphs":["雨"]},{"start":2,"end":6,"sense":"ko:내리다","baseMeaning":"내리다","reading":"ふったら","lemmaReading":"ふる","glyphs":["降"]},{"start":7,"end":12,"sense":"ko:취소하다","baseMeaning":"취소하다","reading":"ちゅうしします","lemmaReading":"ちゅうしする","glyphs":["中","止"]}],"chunks":[],"glyphs":[{"start":0,"glyph":"雨"},{"start":2,"glyph":"降"},{"start":7,"glyph":"中"},{"start":8,"glyph":"止"}],"pieces":[{"start":0,"end":2},{"start":2,"end":7},{"start":7,"end":13}]},{"uses":[{"start":0,"end":1,"sense":"ko:역","baseMeaning":"역","reading":"えき","lemmaReading":"えき","glyphs":["駅"]},{"start":2,"end":6,"sense":"ko:도착하다","baseMeaning":"도착하다","reading":"ついたら","lemmaReading":"つく","glyphs":["着"]},{"start":7,"end":11,"sense":"ko:전화하다","baseMeaning":"전화하다","reading":"でんわして","lemmaReading":"でんわする","glyphs":["電","話"]}],"chunks":[],"glyphs":[{"start":0,"glyph":"駅"},{"start":2,"glyph":"着"},{"start":7,"glyph":"電"},{"start":8,"glyph":"話"}],"pieces":[{"start":0,"end":2},{"start":2,"end":7},{"start":7,"end":16}]}]}
           }
         },
         {
@@ -1345,7 +1370,8 @@
                   { "start": 9, "end": 10, "kana": "おも" }
                 ]
               }
-            ]
+            ],
+            "study": {"lines":[{"uses":[{"start":0,"end":2,"sense":"ko:내일","baseMeaning":"내일","reading":"あした","lemmaReading":"あした","glyphs":["明","日"]},{"start":3,"end":6,"sense":"ko:날이 개다","baseMeaning":"날이 개다","reading":"はれる","lemmaReading":"はれる","glyphs":["晴"]},{"start":7,"end":11,"sense":"ko:생각하다","baseMeaning":"생각하다","reading":"おもいます","lemmaReading":"おもう","glyphs":["思"]}],"chunks":[],"glyphs":[{"start":0,"glyph":"明"},{"start":1,"glyph":"日"},{"start":3,"glyph":"晴"},{"start":7,"glyph":"思"}],"pieces":[{"start":0,"end":3},{"start":3,"end":7},{"start":7,"end":12}]},{"uses":[{"start":0,"end":2,"sense":"ko:이","baseMeaning":"이","reading":"この","lemmaReading":"この","glyphs":[]},{"start":2,"end":4,"sense":"ko:방법","baseMeaning":"방법","reading":"ほうほう","lemmaReading":"ほうほう","glyphs":["方","法"]},{"start":5,"end":7,"sense":"ko:편리하다","baseMeaning":"편리하다","reading":"べんり","lemmaReading":"べんりだ","glyphs":["便","利"]},{"start":9,"end":13,"sense":"ko:생각하다","baseMeaning":"생각하다","reading":"おもいます","lemmaReading":"おもう","glyphs":["思"]}],"chunks":[],"glyphs":[{"start":2,"glyph":"方"},{"start":3,"glyph":"法"},{"start":5,"glyph":"便"},{"start":6,"glyph":"利"},{"start":9,"glyph":"思"}],"pieces":[{"start":0,"end":2},{"start":2,"end":5},{"start":5,"end":9},{"start":9,"end":14}]}]}
           }
         }
       ]

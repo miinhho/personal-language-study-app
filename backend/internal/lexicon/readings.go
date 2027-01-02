@@ -112,3 +112,14 @@ func AuxiliaryBoundary(text string, start, end int) (bool, error) {
 	}
 	return false, nil
 }
+
+// LemmaReading matches the published dictionary sense and its canonical
+// spelling. The readings of additional forms do not identify the headword.
+func LemmaReading(ctx context.Context, db *sql.DB, lemma, sense string) (string, error) {
+	var reading string
+	err := db.QueryRowContext(ctx, `SELECT reading FROM senses WHERE lang='ja' AND public_id=? AND lemma=?`, sense, lemma).Scan(&reading)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	return reading, err
+}

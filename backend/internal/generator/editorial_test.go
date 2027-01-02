@@ -39,6 +39,9 @@ func reviewedPractice(t *testing.T, db *sql.DB) wire.Practice {
 	if err := p.Validate(); err != nil {
 		t.Fatal(err)
 	}
+	if p.Study == nil {
+		t.Fatal("published practice missing study material")
+	}
 	return p
 }
 
