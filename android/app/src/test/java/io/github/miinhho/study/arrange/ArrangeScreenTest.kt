@@ -39,28 +39,29 @@ class ArrangeScreenTest {
                     {}, { answer = true }, { grades.add(it) }, { opened = true }, { detail = true })
             }
         }
-        fun tap(text: String) = ui.onNodeWithText(text).performClick()
+        fun tapInDialogue(text: String) = ui.onNodeWithText(text).performScrollTo().assertIsDisplayed().performClick()
         ui.onNodeWithText(prior.text).assertExists()
         ui.onNodeWithText(line.text).assertDoesNotExist()
         ui.onNodeWithText("정답 확인").assertIsNotEnabled()
-        tap("I")
-        tap("ate.")
-        tap("ate.")
-        tap("다시 놓기")
-        tap("I")
-        tap("ate.")
+        tapInDialogue("I")
+        tapInDialogue("ate.")
+        ui.onNodeWithText("다시 놓기").assertExists()
+        tapInDialogue("ate.")
+        tapInDialogue("다시 놓기")
+        tapInDialogue("I")
+        tapInDialogue("ate.")
         restore.emulateSavedInstanceStateRestore()
-        tap("already")
-        tap("정답 확인")
+        tapInDialogue("already")
+        ui.onNodeWithText("정답 확인").assertIsDisplayed().performClick()
         ui.onNodeWithText(line.text).assertExists()
         ui.onNodeWithText("내가 놓은 순서").assertExists()
-        tap("원문")
-        tap("already　이미")
+        tapInDialogue("원문")
+        ui.onNodeWithText("already　이미").assertIsDisplayed().performClick()
         ui.runOnIdle {
             assertEquals(true, opened && detail)
             assertEquals(emptyList<Int>(), grades)
         }
-        tap("좋음")
+        ui.onNodeWithText("좋음").assertIsDisplayed().performClick()
         ui.runOnIdle { assertEquals(listOf(3), grades) }
     }
 
