@@ -8,6 +8,7 @@ $active = Join-Path $data 'lexicon.sqlite'
 $candidate = Join-Path $data 'lexicon.next.sqlite'
 $journal = Join-Path $data 'lexicon.update.json'
 $receipt = Join-Path $data 'lexicon.cleanup.json'
+$checkpoint = "$active.encoding.sqlite"
 $config = @{generate=$true; lexicon=$active; project='test-project'}
 $root = $sandbox
 $exe = Join-Path $root 'installed.ps1'
@@ -54,9 +55,15 @@ function uv.exe {
         if (!$script:running -and $expectRunning) { throw 'Stopped before staging.' }
         if (!$currentBuild) { [IO.File]::WriteAllText($candidate, 'next') }
     } elseif ($args[5] -eq '--publish' -and $args[6] -eq $candidate) {
+        if ($args[7] -ne '--defer-cleanup') { throw 'Publication discarded recovery data.' }
         if ($script:running -or $script:task.Enabled) { throw 'Published before shutdown.' }
         if ($failure -eq 'publish') { throw 'Publish failed.' }
         [IO.File]::Replace($candidate, $active, [NullString]::Value)
+    } elseif ($args[5] -eq '--finish') {
+        if (![IO.File]::Exists($receipt) -or ($expectRunning -and !$script:running)) {
+            throw 'Discarded checkpoint before commit.'
+        }
+        [IO.File]::Delete($checkpoint)
     } else { throw "Invalid pipeline invocation: $args" }
 }
 
@@ -103,7 +110,9 @@ try {
     $failure = 'reader'
     Assert-UpdateFailure '*No context ranking*'
     $failure = 'restart'
+    [IO.File]::WriteAllText($checkpoint, 'pending')
     Assert-UpdateFailure '*Restart failed*'
+    if (![IO.File]::Exists($checkpoint)) { throw 'Lost checkpoint on rollback.' }
 
     # A kill just before publish or just after it must not forget Start.
     $failure = $null
@@ -123,7 +132,7 @@ try {
     [IO.File]::Copy($cache, $other)
     Update-StudyLexicon
     if (!$script:running -or [IO.File]::Exists($backup) -or [IO.File]::Exists($savedReader) -or
-        [IO.File]::Exists($receipt)) { throw 'Did not finish cleanup.' }
+        [IO.File]::Exists($receipt) -or [IO.File]::Exists($checkpoint)) { throw 'Did not finish cleanup.' }
     if ([IO.File]::ReadAllText($cache) -ne 'keep' -or [IO.File]::ReadAllText($other) -ne 'keep') {
         throw 'Removed unrelated files.'
     }

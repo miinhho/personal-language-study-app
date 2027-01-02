@@ -7,9 +7,8 @@ import numpy as np
 
 from .lexicon import SCORE_SCALE
 
-# Two unit vectors rounded to binary16 (relative error <= 2**-11) and
-# renormalized, plus the FAISS margin used before rounding.
-SCORE_TOLERANCE = 1.1e-3
+# FAISS and NumPy accumulate the same decoded vectors in different orders.
+SCORE_TOLERANCE = 2e-5
 
 
 def stored_matrix(blobs):
@@ -85,7 +84,7 @@ def check_scores(db, lang, rows, vectors):
     print(lang, len(rows), "vectors,", count, "neighbor scores verified")
 
 
-def check_sample(db, rows, vectors, *, tolerance=SCORE_TOLERANCE):
+def check_sample(db, rows, vectors):
     """Compare saved edges to exhaustive cosine scores, allowing ties near the cutoff."""
     indices = np.linspace(0, len(rows) - 1, min(16, len(rows)), dtype=int)
     scores = vectors[indices] @ vectors.T
@@ -102,13 +101,13 @@ def check_sample(db, rows, vectors, *, tolerance=SCORE_TOLERANCE):
         stored = {}
         for target, score in hits:
             j = positions[target]
-            if abs(score - values[j]) > tolerance:
+            if abs(score - values[j]) > SCORE_TOLERANCE:
                 raise ValueError(f"Stale neighbor score for {source}")
             stored[rows[j][1]] = score
         cutoff = min(stored.values())
-        for j in np.flatnonzero(values > cutoff + tolerance):
+        for j in np.flatnonzero(values > cutoff + SCORE_TOLERANCE):
             other = rows[j][1]
-            if other != lemma and values[j] > stored.get(other, cutoff) + tolerance:
+            if other != lemma and values[j] > stored.get(other, cutoff) + SCORE_TOLERANCE:
                 raise ValueError(f"Missing better neighbor for {source}")
 
 

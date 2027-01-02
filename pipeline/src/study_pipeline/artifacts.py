@@ -29,7 +29,9 @@ def dependencies(k):
     result = {
         "schema": digest((SCHEMA, REFRESH_SQL)),
         "encoder": encoder_id(),
-        "search": digest(("flat-ip:distinct-lemma:exclude-own-v1", k, version("faiss-cpu"))),
+        "search": digest(
+            ("flat-ip:unit-f16:distinct-lemma:exclude-own-v1", k, version("faiss-cpu"))
+        ),
     }
     for lang in LANGUAGES:
         module = "english" if lang == "en" else "japanese"

@@ -6,8 +6,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from study_pipeline import build
-from study_pipeline.encoder import cache_key, encode
+from study_pipeline import build, vectors
+from study_pipeline.checkpoint import cache_key, checkpoint_path, encode, open_cache
 from study_pipeline.lexicon import SCHEMA
 from study_pipeline.sources import DICTIONARIES, EMBEDDER
 from study_pipeline.validation import check_sample, validate
@@ -31,7 +31,7 @@ def test_japanese_homographs_keep_reading_and_register_in_encoder_input():
                 ('c','ja','私','private','わたくし');
             INSERT INTO usage_hints VALUES (1,'pronoun','',''),(2,'pronoun','formal','');
         """)
-        assert build.sense_inputs(db, "ja") == [
+        assert vectors.sense_inputs(db, "ja") == [
             ("a", "私", "わたし: I"),
             ("b", "私", "わたくし formal: I"),
             ("c", "私", "private"),
@@ -51,7 +51,7 @@ def dictionary(tmp_path, monkeypatch):
 
     fake = FakeEncoder()
     monkeypatch.setattr(build, "require_files", lambda files, reuse_only: None)
-    monkeypatch.setattr(build, "Encoder", lambda **_: fake)
+    monkeypatch.setattr(vectors, "Encoder", lambda **_: fake)
     monkeypatch.setattr(build, "import_sources", load)
     return tmp_path / "lexicon.sqlite", fake
 
@@ -60,13 +60,13 @@ def test_current_dictionary_needs_no_sources_cache_or_search(dictionary, monkeyp
     path, model = dictionary
     build.rebuild(path)
     # A complete publication is sufficient, even without the inference cache.
-    path.with_name("encoder-cache-v2.sqlite").rename(path.with_name("unavailable.sqlite"))
+    assert not checkpoint_path(path).exists()
     original = path.stat()
     monkeypatch.setattr(build, "import_sources", lambda *_: pytest.fail("reimport"))
     monkeypatch.setattr(build, "edges", lambda *_: pytest.fail("graph rebuilt"))
     build.rebuild(path)
     assert path.stat().st_ino == original.st_ino and path.stat().st_mtime_ns == original.st_mtime_ns
-    assert not path.with_name("encoder-cache-v2.sqlite").exists()
+    assert not checkpoint_path(path).exists()
     assert model.calls == [f"term{i}: definition" for i in range(3)]
     with closing(sqlite3.connect(path)) as db:
         assert db.execute("SELECT count(*) FROM embeddings").fetchone() == (6,)
@@ -96,7 +96,7 @@ def test_external_edit_cannot_be_mistaken_for_a_current_dictionary(dictionary):
 @pytest.mark.parametrize("kind", ["foreign", "mixed", "cache"])
 def test_rebuild_never_modifies_another_database(dictionary, kind):
     path, model = dictionary
-    target = path.with_name("encoder-cache-v2.sqlite") if kind == "cache" else path
+    target = checkpoint_path(path) if kind == "cache" else path
     with closing(sqlite3.connect(target)) as db, db:
         if kind == "mixed":
             db.executescript(SCHEMA)
@@ -207,7 +207,10 @@ def test_locked_destination_keeps_each_validated_stage(dictionary, monkeypatch):
 
 def test_cache_is_input_and_model_specific_and_repairs_only_damaged_rows(dictionary):
     path, model = dictionary
-    build.rebuild(path)
+    stage = path.with_suffix(".next.sqlite")
+    build.rebuild(path, stage=stage)
+    assert not path.exists()
+    stage.unlink()
     key = sha256(
         (
             "query-v1:"
@@ -216,7 +219,7 @@ def test_cache_is_input_and_model_specific_and_repairs_only_damaged_rows(diction
             + "term1: definition"
         ).encode()
     ).hexdigest()
-    with closing(sqlite3.connect(path.parent / "encoder-cache-v2.sqlite")) as cache, cache:
+    with closing(sqlite3.connect(checkpoint_path(path))) as cache, cache:
         assert (
             cache.execute(
                 "UPDATE vectors SET vector=(SELECT vector FROM vectors WHERE key=?) WHERE key=?",
@@ -225,9 +228,8 @@ def test_cache_is_input_and_model_specific_and_repairs_only_damaged_rows(diction
             == 1
         )
     model.calls.clear()
-    # A second destination shares the resumable input cache, not the published DB.
-    build.rebuild(path.with_name("second.sqlite"))
-    build.rebuild(path.with_name("third.sqlite"))
+    build.rebuild(path)
+    assert not checkpoint_path(path).exists()
     assert model.calls == ["term1: definition"]
 
 
@@ -246,7 +248,7 @@ def test_interrupted_batch_is_resumed_from_committed_checkpoint(tmp_path):
     with closing(sqlite3.connect(path)) as db:
         result = encode(db, model, rows)
         assert model.calls == ["term512: sample"]
-        assert result[512, 2] == 1
+        assert np.frombuffer(result[512], dtype="<f2")[2] == 1
         assert db.execute("SELECT count(*) FROM vectors").fetchone() == (513,)
         encode(db, model, [("new", "term512", "changed")])
         assert model.calls[-1] == "term512: changed"
@@ -303,7 +305,7 @@ def test_forms_only_change_reuses_both_graphs_and_preserves_other_language(dicti
         return n
 
     monkeypatch.setattr(build, "import_sources", refresh)
-    monkeypatch.setattr(build, "encode", lambda *_: pytest.fail("unnecessary re-encoding"))
+    monkeypatch.setattr(vectors, "encode", lambda *_: pytest.fail("unnecessary re-encoding"))
     build.rebuild(path, language="en", reuse_only=True)
     with closing(sqlite3.connect(path)) as db:
         assert db.execute(
@@ -396,7 +398,7 @@ def test_encoder_change_invalidates_cached_vectors_and_refuses_partial_refresh(
 @pytest.mark.parametrize("empty", [True, False])
 def test_unmarked_database_is_not_a_cache(dictionary, empty):
     path, _ = dictionary
-    cache = path.with_name("encoder-cache-v2.sqlite")
+    cache = checkpoint_path(path)
     with closing(sqlite3.connect(cache)) as other:
         if not empty:
             other.execute("CREATE TABLE vectors(key TEXT PRIMARY KEY, vector BLOB, checksum BLOB)")
@@ -425,18 +427,67 @@ def test_inputs_changed_while_importing_cannot_publish(dictionary, monkeypatch):
 
 def test_interrupted_cache_initialization_does_not_block_recovery(dictionary):
     path, model = dictionary
+    cache = checkpoint_path(path)
+    with open_cache(cache):
+        pass
+    build.rebuild(path)
+    assert len(model.calls) == 3 and not cache.exists()
+
+
+def test_checkpoint_survives_staging_and_windows_rollback_until_commit(dictionary):
+    path, model = dictionary
+    stage = path.with_suffix(".next.sqlite")
+    cache = checkpoint_path(path)
+    build.rebuild(path, stage=stage)
+    original = cache.read_bytes()
+    model.calls.clear()
+    build.rebuild(path, publish=stage, defer_cleanup=True)
+    assert cache.read_bytes() == original
+    path.unlink()  # Uninstall the first publication as a failed Windows restart would.
+    build.rebuild(path, stage=stage)
+    assert not model.calls
+    build.rebuild(path, publish=stage, defer_cleanup=True)
+    build.rebuild(path, finish=True)
+    build.rebuild(path, finish=True)
+    assert path.exists() and not cache.exists()
+
+
+def test_publication_never_discards_another_builds_checkpoint(dictionary):
+    path, model = dictionary
+    stage = path.with_suffix(".next.sqlite")
+    cache = checkpoint_path(path)
+    build.rebuild(path, stage=stage)
+    with open_cache(cache) as db:
+        encode(db, model, [("later", "term7", "unpublished")])
+    other = cache.read_bytes()
+    build.rebuild(path, publish=stage)
+    assert path.exists() and cache.read_bytes() == other
+
+
+def test_new_homograph_changes_prior_encoder_input_and_only_misses_are_saved(
+    dictionary, monkeypatch
+):
+    path, model = dictionary
     build.rebuild(path)
     model.calls.clear()
-    cache = path.with_name("encoder-cache-v2.sqlite")
-    with closing(sqlite3.connect(cache)) as db:
-        # The process exited after recording ownership, before creating vectors.
-        db.execute("DROP TABLE vectors")
-    before = cache.read_bytes()
-    build.rebuild(path, language="ja", reuse_only=True)
-    assert cache.read_bytes() == before and not model.calls
-    build.rebuild(path.with_name("next.sqlite"))
-    with closing(sqlite3.connect(cache)) as db:
-        assert db.execute("SELECT count(*) FROM vectors").fetchone() == (3,)
+    original = build.import_sources
+
+    def homograph(db, lang):
+        count = original(db, lang)
+        db.execute(
+            "INSERT INTO senses(public_id,lang,lemma,gloss,reading) VALUES ('variant','ja','term1','definition','B')"
+        )
+        db.execute("INSERT INTO usage_hints VALUES(last_insert_rowid(),'','formal','')")
+        return count + 1
+
+    monkeypatch.setattr(build, "import_sources", homograph)
+    stage = path.with_suffix(".next.sqlite")
+    build.rebuild(path, language="ja", stage=stage)
+    assert sorted(model.calls) == ["term1: : definition", "term1: B formal: definition"]
+    with open_cache(checkpoint_path(path)) as db:
+        assert db.execute("SELECT count(*),min(length(vector)) FROM vectors").fetchone() == (2, 768)
+    build.rebuild(path, publish=stage)
+    assert not checkpoint_path(path).exists()
 
 
 def test_stage_is_exclusive_and_publication_rechecks_inputs(dictionary, monkeypatch):

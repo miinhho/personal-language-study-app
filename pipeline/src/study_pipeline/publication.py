@@ -63,3 +63,4 @@ def publish_pending(staged, destination):
     if dictionary_target(destination) != original or dictionary_target(staged) != candidate:
         raise ValueError("Dictionary changed during verification")
     staged.replace(destination)
+    return state

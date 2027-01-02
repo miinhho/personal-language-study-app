@@ -86,8 +86,9 @@ function Read-LexiconChange($path) {
     return $change
 }
 
-function Remove-LexiconCopies($receipt) {
+function Remove-LexiconCopies($receipt, $pipeline) {
     $change = Read-LexiconChange $receipt
+    Invoke-LexiconPipeline $pipeline @('--finish')
     $backup = Join-Path (Split-Path $receipt) "lexicon.before-$($change.old).sqlite"
     $copies = @{ $backup = $change.old }
     if ($change.reader -ne $change.build) {
@@ -114,7 +115,7 @@ function Update-StudyLexicon {
     Assert-StudyDatabase $config.database
     if ([IO.File]::Exists($receipt)) {
         if ([IO.File]::Exists($journal)) { throw 'Conflicting dictionary update records.' }
-        Remove-LexiconCopies $receipt
+        Remove-LexiconCopies $receipt $pipeline
     }
     $change = $null
     if ([IO.File]::Exists($journal)) {
@@ -165,7 +166,7 @@ function Update-StudyLexicon {
                 Backup-StudyBeforeUpdate
                 Set-StudyFile $source $exe $change.build
             }
-            Invoke-LexiconPipeline $pipeline @('--publish',$candidate)
+            Invoke-LexiconPipeline $pipeline @('--publish',$candidate,'--defer-cleanup')
             if ((Get-LexiconHash $active) -ne $change.new) { throw 'Unexpected dictionary after publication.' }
         }
         Assert-LexiconReader $exe $active
@@ -178,5 +179,5 @@ function Update-StudyLexicon {
     # Commit before deleting either copy. A cleanup failure must never trigger rollback.
     [IO.File]::Move($journal, $receipt)
     if ($change.reader -ne $change.build) { Remove-OldStudyBackups }
-    Remove-LexiconCopies $receipt
+    Remove-LexiconCopies $receipt $pipeline
 }
