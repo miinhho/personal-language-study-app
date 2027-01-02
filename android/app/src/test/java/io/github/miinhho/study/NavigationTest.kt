@@ -382,7 +382,7 @@ class NavigationTest {
 
     @Test
     fun reopeningTheSameWordFromTheSourceKeepsTheKanjiReview() = withLibrary {
-        val lesson = io.github.miinhho.study.grammar.lessons.first().lesson
+        val lesson = io.github.miinhho.study.textbook.lessons.first().lesson
         val word = WordDetail("word", reviewing = false)
         val original = listOf<NavKey>(Home, word, Glyph("間"), GlyphReview("間"))
         val stack = original.toMutableList()
