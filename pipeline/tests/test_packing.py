@@ -74,3 +74,20 @@ def test_layout_rejects_changed_view_even_with_unchanged_physical_data(staging):
     """)
     with pytest.raises(ValueError, match="layout"):
         validate_layout(staging)
+
+
+def test_score_storage_preserves_close_ranks_and_non_integral_scaled_values(staging):
+    scores = [0.9122999906539917, 0.9121999740600586, 0.1, -0.3]
+    with staging:
+        staging.execute("DELETE FROM relations")
+        staging.executemany(
+            "INSERT INTO relations VALUES('a','b',?,?)",
+            [(str(i), score) for i, score in enumerate(scores)],
+        )
+    pack(staging)
+    assert [
+        s for (s,) in staging.execute("SELECT score FROM relations ORDER BY score DESC")
+    ] == scores
+    assert staging.execute(
+        "SELECT count(*) FROM edges WHERE typeof(score_scaled)='integer'"
+    ).fetchone() == (2,)
