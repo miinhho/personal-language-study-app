@@ -11,6 +11,7 @@ import (
 	"github.com/miinhho/personal-language-study-app/backend/internal/acp"
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
 	"github.com/miinhho/personal-language-study-app/backend/internal/generator"
+	"github.com/miinhho/personal-language-study-app/backend/internal/metrics"
 	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 )
 
@@ -76,6 +77,26 @@ func runDailyForDay(ctx context.Context, db *sql.DB, lexicon, lang string, sourc
 			return err
 		}
 		return fmt.Errorf("%s %s: %w: no plan", day, lang, errIncomplete)
+	}
+	if metrics.Enabled(ctx) {
+		if calls, e := publication.DailyCallsForDay(ctx, db, lang, day); e == nil {
+			limit := source.DailyCalls
+			if limit == 0 {
+				limit = generator.DefaultDailyCalls(len(plan.Assignments))
+			}
+			status := "complete"
+			switch {
+			case errors.Is(err, acp.ErrToolFailed):
+				status = "tool_failed"
+			case errors.Is(err, publication.ErrDailyCalls):
+				status = "budget_exhausted"
+			case errors.Is(err, generator.ErrProvider):
+				status = "provider_failed"
+			case err != nil || plan.Published != len(plan.Assignments):
+				status = "incomplete"
+			}
+			metrics.Day(ctx, lang, day, len(plan.Assignments), plan.Published, calls, limit, status)
+		}
 	}
 	if plan.Published == len(plan.Assignments) {
 		return err

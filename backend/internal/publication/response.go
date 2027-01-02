@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"slices"
 	"time"
+
+	"github.com/miinhho/personal-language-study-app/backend/internal/metrics"
 )
 
 type responseSample struct {
@@ -30,6 +32,7 @@ func Request(ctx context.Context, db *sql.DB, lang, runID, role, prompt string, 
 	case err != nil:
 		sample.Result = "error"
 	}
+	metrics.Response(ctx, lang, role, sample.Result, started, sample.Duration)
 	data, _ := json.Marshal(sample)
 	// A caller deadline can itself be the outcome. Bound the independent write.
 	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)

@@ -12,6 +12,7 @@ import (
 	"github.com/miinhho/personal-language-study-app/backend/internal/generator/author"
 	"github.com/miinhho/personal-language-study-app/backend/internal/generator/review"
 	"github.com/miinhho/personal-language-study-app/backend/internal/lesson"
+	"github.com/miinhho/personal-language-study-app/backend/internal/metrics"
 	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 	"github.com/miinhho/personal-language-study-app/backend/internal/study"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
@@ -21,6 +22,7 @@ import (
 // The lease and payload protect edits from racing another worker after restart.
 type manuscript struct {
 	publisher   Publisher
+	trace       *metrics.Trace
 	db, lex     *sql.DB
 	lang, owner string
 	job         job
@@ -76,6 +78,7 @@ func (m *manuscript) run(ctx context.Context) error {
 			return err
 		}
 		if draft == nil {
+			m.trace.Invalid++
 			j.Feedback = "Return one complete JSON dialogue with 2–8 turns."
 			return m.finish(ctx, nil)
 		}
@@ -113,6 +116,7 @@ func (m *manuscript) run(ctx context.Context) error {
 			return err
 		}
 		if len(raw) > publication.MaxStageBytes {
+			m.trace.Invalid++
 			if err := m.record(ctx, "reviewer", raw); err != nil {
 				return err
 			}
@@ -124,12 +128,14 @@ func (m *manuscript) run(ctx context.Context) error {
 		}
 		switch v.Decision {
 		case review.Reject:
+			m.trace.Rejected = true
 			j.Feedback = v.Reason
 			return m.finish(ctx, nil)
 		case review.Correct:
 			j.Draft = v.Draft
 		case review.Approve:
 		default:
+			m.trace.Invalid++
 			// Preserve the original draft and distinguish errors in discarded edits.
 			if j.Calls < maxManuscriptCalls {
 				j.FailedEdit = v.Reason
@@ -257,6 +263,9 @@ func (m *manuscript) finish(ctx context.Context, p *wire.Practice) error {
 		return err
 	}
 	published, err := publication.FinishSlot(ctx, m.db, m.lang, j.Day, m.owner, m.payload, j.Slot, p, scene, replacement, m.publisher.now)
+	if err == nil {
+		m.trace.Published = published
+	}
 	if err == nil && !published {
 		slog.Warn("manuscript not published", "language", m.lang, "day", j.Day, "id", j.ID, "calls", j.Calls, "assignmentExhausted", j.Replacement)
 	}

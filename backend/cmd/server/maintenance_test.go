@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/miinhho/personal-language-study-app/backend/internal/delivery"
 	"github.com/miinhho/personal-language-study-app/backend/internal/generator"
 	"github.com/miinhho/personal-language-study-app/backend/internal/learner"
+	"github.com/miinhho/personal-language-study-app/backend/internal/metrics"
 	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
@@ -301,8 +303,48 @@ func TestPersistentRejectionsStopAtDefaultBudget(t *testing.T) {
 	}
 }
 
+type metricsTransport struct {
+	spans     int
+	outcomes  []string
+	published []int
+}
+
+func (m *metricsTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	defer req.Body.Close()
+	var body struct {
+		Batch []struct {
+			Event      string
+			Properties struct {
+				Published int
+				Outcome   string
+			}
+		}
+	}
+	if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+		return nil, err
+	}
+	for _, e := range body.Batch {
+		switch e.Event {
+		case "$ai_span":
+			m.spans++
+		case "$ai_trace":
+			m.outcomes = append(m.outcomes, e.Properties.Outcome)
+		case "practice_generation_day":
+			m.published = append(m.published, e.Properties.Published)
+		}
+	}
+	return nil, errors.New("offline")
+}
+
 func TestLastReviewedLessonCanPublishAfterBudgetExhaustion(t *testing.T) {
-	ctx := t.Context()
+	transport := new(metricsTransport)
+	ctx, flush := metrics.WithClient(t.Context(), "phc_test", &http.Client{Transport: transport})
+	defer func() {
+		flush()
+		if transport.spans != 8 || strings.Join(transport.outcomes, ",") != "rejected,published,published,interrupted,published" || fmt.Sprint(transport.published) != "[2 3]" {
+			t.Errorf("unexpected generation metrics: %+v", transport)
+		}
+	}()
 	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
 	if err != nil {
 		t.Fatal(err)
