@@ -19,8 +19,6 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-const downlinkPartBytes = 256 * 1024
-
 var errInvalidDownlinkACK = errors.New("invalid downlink acknowledgment")
 
 func (r relay) downlinkActive(ctx context.Context) (bool, error) {
@@ -91,13 +89,13 @@ func downlinkBody(practice string, expected envelope) (map[string]any, [][]byte)
 		"version": int64(2), "acked": false, "digest": practiceDigest(expected.Payload),
 		"practiceId": practice, "practiceVersion": int64(expected.Version),
 	}
-	if len(expected.Payload) <= downlinkPartBytes {
+	if len(expected.Payload) <= transferPartBytes {
 		body["payload"] = expected.Payload
 		return body, nil
 	}
 	var parts [][]byte
 	for data := []byte(expected.Payload); len(data) > 0; {
-		n := min(len(data), downlinkPartBytes)
+		n := min(len(data), transferPartBytes)
 		parts = append(parts, data[:n])
 		data = data[n:]
 	}
