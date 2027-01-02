@@ -1,6 +1,8 @@
 package io.github.miinhho.study.kanji
 
 import io.github.miinhho.study.data.StudyQueries
+import io.github.miinhho.study.books.label
+import io.github.miinhho.study.data.WordLabel
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Source
@@ -36,6 +38,19 @@ internal data class KanjiEntry(val word: Word, val info: CharacterInfo, val exam
     fun matches(query: String) = query in info.glyph || query in info.meaning ||
         (info.on + info.kun + info.other).any { query in it } ||
         examples.any { query in it.usage.surface || query in it.usage.lemma || query in it.usage.meaning || query in it.reading }
+}
+
+internal data class CharacterWords(val saved: List<WordLabel>, val encountered: List<Encounter>)
+
+internal fun characterWords(glyph: String, entry: KanjiEntry?, words: List<Word>): CharacterWords {
+    val linked = entry?.word?.sources.orEmpty().toSet()
+    val savedSources = mutableSetOf<Source>()
+    val labels = words.mapNotNull { word ->
+        val source = word.sources.firstOrNull { glyph in it.kanjiGlyphs() || it in linked } ?: return@mapNotNull null
+        savedSources.addAll(word.sources)
+        word.label(source)
+    }
+    return CharacterWords(labels, entry?.previewWords.orEmpty().filterNot { it.source in savedSources })
 }
 
 private data class Occurrence(val practiceId: String, val line: Int, val start: Int, val end: Int)

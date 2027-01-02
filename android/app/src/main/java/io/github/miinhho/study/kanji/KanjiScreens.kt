@@ -39,7 +39,10 @@ import io.github.miinhho.study.review.ReviewButton
 import io.github.miinhho.study.studyClock
 import io.github.miinhho.study.ui.TopBar
 import io.github.miinhho.study.ui.ReviewBanner
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 @Composable
@@ -166,8 +169,10 @@ internal fun KanjiDetail(
                         GlyphBookmark(info, entry != null) { source?.let { model.saveGlyph(it, info) } }
                     }
                 }
-                ScreenState(remember(model) { model.queries.wordLabels("ja") }) { words ->
-                    val related = remember(words, glyph) { words.filter { glyph in it.study?.glyphs.orEmpty() } }
+                val words = remember(model, glyph, entry) {
+                    model.queries.words("ja").map { characterWords(glyph, entry, it) }.flowOn(Dispatchers.Default)
+                }
+                ScreenState(words) { (related, others) ->
                     LazyColumn(
                         Modifier.weight(1f).padding(horizontal = 21.dp),
                         contentPadding = PaddingValues(vertical = 16.dp),
@@ -183,9 +188,6 @@ internal fun KanjiDetail(
                                 WordRow(word) { showWord(word.id) }
                                 HorizontalDivider()
                             }
-                        }
-                        val others = entry?.previewWords.orEmpty().filter { example ->
-                            related.none { it.original == example.usage }
                         }
                         if (others.isNotEmpty()) {
                             item { SectionTitle("만난 표현") }

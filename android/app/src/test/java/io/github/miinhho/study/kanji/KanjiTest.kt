@@ -86,6 +86,21 @@ class KanjiTest {
         assertEquals("", Encounter(partial, practice).reading)
     }
 
+    @Test fun aLaterSavedFormLinksTheWordOnceAndRetainsOtherEncounters() {
+        val old = original.copy(practiceId = "legacy", study = null)
+        val word = saved.copy(id = "word", lemma = "荷物", sense = "bag", meaning = "짐",
+            sources = listOf(old, original, original.copy(line = 3)))
+        val packing = Source("hotel", 0, Usage(0, 3, "荷造り", "荷造り", "pack", "짐 싸기"))
+        val entry = KanjiEntry(saved, CharacterInfo("荷", "연 하", emptyList(), emptyList()),
+            listOf(Encounter(original, null), Encounter(packing, null)))
+        val words = characterWords("荷", entry, listOf(word))
+        assertEquals("word", words.saved.single().id)
+        assertEquals(original.study, words.saved.single().study)
+        assertEquals("hotel", words.encountered.single().source.practiceId)
+        assertEquals("word", characterWords("荷", null, listOf(word)).saved.single().id)
+        assertTrue(characterWords("席", null, listOf(word)).saved.isEmpty())
+    }
+
     @Test fun missingStudyDataDoesNotInventLinksFromSpelling() {
         val other = original.copy(practiceId = "hotel", study = null)
         val old = saved.copy(sources = listOf(original.copy(study = null)))
