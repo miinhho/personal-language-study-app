@@ -1,5 +1,6 @@
 package io.github.miinhho.study.settings
 
+import androidx.annotation.RawRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -39,7 +40,7 @@ private fun readLibraries(json: String): List<Library> {
                 License(item.optString("name", key), item.optString("content"), item.optString("url"))
             },
         )
-    }.sortedBy { it.name.lowercase() }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -49,7 +50,16 @@ internal fun LibraryLicenses() {
     val libraries by produceState<List<Library>?>(null, resources) {
         value = withContext(Dispatchers.IO) {
             val json = resources.openRawResource(R.raw.aboutlibraries).bufferedReader().use { it.readText() }
-            readLibraries(json)
+            fun font(name: String, id: String, version: String, @RawRes notice: Int): Library {
+                val text = resources.openRawResource(notice).bufferedReader().use { it.readText() }
+                val license = License("SIL Open Font License 1.1", text, "https://github.com/google/fonts/tree/main/ofl/$id")
+                return Library("google/fonts/ofl/$id", name, version, listOf(license))
+            }
+            (readLibraries(json) + listOf(
+                font("Noto Sans", "notosans", "2.015", R.raw.notosans_ofl),
+                font("Noto Sans JP", "notosansjp", "2.004-H2", R.raw.notosans_cjk_ofl),
+                font("Noto Sans KR", "notosanskr", "2.004-H2", R.raw.notosans_cjk_ofl),
+            )).sortedBy { it.name.lowercase() }
         }
     }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }

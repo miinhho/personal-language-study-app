@@ -1,5 +1,6 @@
 package io.github.miinhho.study.arrange
 
+import io.github.miinhho.study.ui.forLanguage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,7 +22,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -83,7 +83,7 @@ internal fun SentenceQuestion(
     detail: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val script = MaterialTheme.typography.bodyLarge.copy(localeList = LocaleList(lang))
+    val script = MaterialTheme.typography.bodyLarge.forLanguage(lang)
     val pieces = sentence.pieces
     val order = rememberSaveable { sentence.shuffle() }
     var picks by rememberSaveable { mutableStateOf(emptyList<Int>()) }
@@ -236,7 +236,7 @@ private fun Piece(
         Text(
             label, if (hidden) Modifier.alpha(0f) else Modifier,
             color = if (selected) colors.onPrimaryContainer else colors.onSurface,
-            style = MaterialTheme.typography.bodyLarge.copy(localeList = LocaleList(lang)),
+            style = MaterialTheme.typography.bodyLarge.forLanguage(lang),
         )
     }
 }

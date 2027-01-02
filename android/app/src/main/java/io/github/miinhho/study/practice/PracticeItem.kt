@@ -1,5 +1,6 @@
 package io.github.miinhho.study.practice
 
+import io.github.miinhho.study.ui.forLanguage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -30,15 +31,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.intl.Locale
-import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 internal val PracticeHeading: TextStyle
-    @Composable get() = LocalTextStyle.current.copy(lineBreak = LineBreak.Heading, localeList = LocaleList(Locale("ko")))
+    @Composable get() = LocalTextStyle.current.copy(lineBreak = LineBreak.Heading)
 
 @Composable
 private fun BookmarkAction(saved: Boolean, bookmark: () -> Unit) {
@@ -73,7 +72,7 @@ internal fun PracticeItem(
             Text(
                 practice.excerpt, Modifier.padding(top = 5.dp),
                 fontSize = 12.sp, lineHeight = 20.sp, color = palette.onSurfaceVariant,
-                style = TextStyle(localeList = LocaleList(Locale(practice.lang))),
+                style = LocalTextStyle.current.forLanguage(practice.lang),
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
@@ -93,7 +92,7 @@ internal fun Spotlight(
     bookmark: () -> Unit,
 ) {
     val palette = MaterialTheme.colorScheme
-    val language = TextStyle(localeList = LocaleList(Locale(practice.lang)))
+    val language = LocalTextStyle.current.forLanguage(practice.lang)
     Surface(
         onClick = open,
         shape = RoundedCornerShape(19.dp),

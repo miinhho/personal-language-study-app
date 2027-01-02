@@ -1,5 +1,6 @@
 package io.github.miinhho.study.books
 
+import io.github.miinhho.study.ui.forLanguage
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -68,9 +69,7 @@ internal fun CalendarScreen(state: CalendarUiState, back: () -> Unit, word: (Str
                             it.text, Modifier.padding(top = 5.dp), fontSize = 13.sp,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = LocalTextStyle.current.copy(
-                                localeList = androidx.compose.ui.text.intl.LocaleList(practice.lang),
-                            ),
+                            style = LocalTextStyle.current.forLanguage(practice.lang),
                         )
                     }
                 }

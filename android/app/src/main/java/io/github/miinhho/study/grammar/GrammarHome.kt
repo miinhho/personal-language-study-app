@@ -1,5 +1,6 @@
 package io.github.miinhho.study.grammar
 
+import io.github.miinhho.study.ui.forLanguage
 import io.github.miinhho.study.textbook.lessons
 import io.github.miinhho.study.textbook.Entry
 import androidx.compose.foundation.clickable
@@ -18,7 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.miinhho.study.ScreenState
@@ -99,7 +99,7 @@ internal fun GrammarSearchScreen(model: StudyViewModel, back: () -> Unit, open: 
 }
 
 @Composable
-internal fun japaneseStyle() = LocalTextStyle.current.copy(localeList = LocaleList("ja"))
+internal fun japaneseStyle() = LocalTextStyle.current.forLanguage("ja")
 
 @Composable
 private fun EmptyMessage(message: String) {
