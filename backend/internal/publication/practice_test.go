@@ -102,6 +102,29 @@ func TestAtomicPublicationAndUnread(t *testing.T) {
 	count(0)
 }
 
+func TestPublicationReservesOnlyTextbookPracticeIDs(t *testing.T) {
+	ctx, db := t.Context(), openDailyStore(t)
+	p := reviewPractice("grammar_topic_v1", "Certainly.")
+	if err := Save(ctx, db, p); err == nil {
+		t.Fatal("published an English dialogue with a Japanese textbook ID")
+	}
+	var practices, deliveries int
+	if err := db.QueryRow("SELECT (SELECT count(*) FROM practices), (SELECT count(*) FROM outbox)").Scan(&practices, &deliveries); err != nil {
+		t.Fatal(err)
+	}
+	if practices != 0 || deliveries != 0 {
+		t.Fatalf("textbook collision left %d practices and %d deliveries", practices, deliveries)
+	}
+	p.ID = "grammar_custom"
+	if err := Save(ctx, db, p); err != nil {
+		t.Fatal(err)
+	}
+	var id string
+	if err := db.QueryRow("SELECT id FROM practices JOIN outbox USING(id) WHERE acked_at IS NULL").Scan(&id); err != nil || id != p.ID {
+		t.Fatalf("queued practice = %q, %v", id, err)
+	}
+}
+
 func TestDuplicateImportLeavesNoOrphanedSituation(t *testing.T) {
 	ctx, db := t.Context(), openDailyStore(t)
 	if err := Save(ctx, db, reviewPractice("original", "Certainly.")); err != nil {
