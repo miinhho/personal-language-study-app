@@ -15,8 +15,8 @@ var ErrLegacyRestore = fmt.Errorf("%w: update phone to restore compacted history
 
 // Capture only keys in one SQLite snapshot. Practice and event payloads are
 // immutable, so a slow network never holds the single connection or requires
-// buffering a user's full study history in memory. A practice without an
-// outbox row fails the scan instead of silently disappearing from the backup.
+// buffering a user's full study history in memory. A practice without a
+// source document fails the scan instead of silently disappearing from the backup.
 //
 // New device streams are ordered by first arrival on this PC. A device which
 // restored the previous one may have a slower clock. Inside a stream, only the
@@ -29,7 +29,7 @@ WITH history AS (
     FROM events
 )
 SELECT o.id, 0 AS is_event, NULL AS stream, NULL AS seq, 0 AS epoch, p.created_at AS at
-  FROM practices p LEFT JOIN outbox o ON o.id=p.id
+  FROM practices p LEFT JOIN practice_documents o ON o.id=p.id
 UNION ALL
 SELECT id, 1, stream, seq, CASE WHEN stream IS NULL THEN 0 ELSE first_seen END, occurred_at
   FROM history
@@ -103,7 +103,7 @@ func RestoreVersion(ctx context.Context, db *sql.DB, version int64, emit func([]
 		return err
 	}
 	for _, record := range records {
-		query := `SELECT json_object('practice', json(payload)) FROM outbox WHERE id=? AND json_extract(payload,'$.id')=id`
+		query := `SELECT json_object('practice', json(payload)) FROM practice_documents WHERE id=? AND json_extract(payload,'$.id')=id`
 		if record.event {
 			query = `SELECT json_object('event', json(payload)) FROM events WHERE id=? AND json_extract(payload,'$.id')=id`
 		}

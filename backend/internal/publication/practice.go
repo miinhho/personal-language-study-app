@@ -152,8 +152,30 @@ func insertPractice(ctx context.Context, tx *sql.Tx, prepared preparedPractice) 
 			}
 		}
 	}
+	if _, err = tx.ExecContext(ctx, "INSERT INTO practice_documents(id,payload) VALUES(?,?)", p.ID, string(payload)); err != nil {
+		return err
+	}
 	if _, err = tx.ExecContext(ctx, "INSERT INTO outbox(id,payload,created_at) VALUES(?,?,?)", p.ID, string(payload), p.CreatedAt); err != nil {
 		return err
 	}
 	return nil
+}
+
+// AttachStudy leaves every original field intact. Only a first supplement
+// may be installed, and its transport must pass normal publication checks.
+func AttachStudy(ctx context.Context, tx *sql.Tx, p wire.Practice) (string, error) {
+	if p.Study == nil {
+		return "", errors.New("missing study supplement")
+	}
+	if _, err := preparePractice(p); err != nil {
+		return "", err
+	}
+	data, err := json.Marshal(p.Study)
+	if err != nil {
+		return "", err
+	}
+	var payload string
+	err = tx.QueryRowContext(ctx, `UPDATE practice_documents SET payload=json_set(payload,'$.study',json(?))
+ WHERE id=? AND json_type(payload,'$.study') IS NULL RETURNING payload`, string(data), p.ID).Scan(&payload)
+	return payload, err
 }

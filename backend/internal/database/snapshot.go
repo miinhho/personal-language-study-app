@@ -115,6 +115,15 @@ func studySchema(ctx context.Context, db *sql.DB) error {
 	if current < 1 || current > latest {
 		return fmt.Errorf("unsupported study database version %d (latest %d), preserve the original and select a compatible database", current, latest)
 	}
+	if current >= 3 {
+		rows, err := db.QueryContext(ctx, "SELECT id,payload FROM practice_documents LIMIT 0")
+		if err != nil {
+			return fmt.Errorf("incomplete practice schema: %w", err)
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+	}
 	if current >= 2 {
 		rows, err := db.QueryContext(ctx, `SELECT b.stream,b.batch_no,b.digest,b.last_sequence,b.pending,
 			a.practice,a.last_at,c.collection,c.cursor,c.due,d.practice,d.delivery_id,d.digest,d.published_at,

@@ -29,6 +29,8 @@ func checkDuplicate(ctx context.Context, tx *sql.Tx, key string) error {
 func CheckEnrichment(ctx context.Context, db interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }, original wire.Practice) error {
+	// A later study supplement is independent of the imported dialogue.
+	original.Study = nil
 	raw, err := json.Marshal(original)
 	if err != nil {
 		return err
@@ -37,8 +39,8 @@ func CheckEnrichment(ctx context.Context, db interface {
 	var duplicate, mismatch bool
 	err = db.QueryRowContext(ctx, `SELECT
     EXISTS(SELECT 1 FROM practices WHERE fingerprint=?),
-    EXISTS(SELECT 1 FROM practices p LEFT JOIN outbox o ON o.id=p.id
-           WHERE (p.id=? OR p.fingerprint=?) AND o.payload IS NOT ?)`,
+    EXISTS(SELECT 1 FROM practices p LEFT JOIN practice_documents o ON o.id=p.id
+           WHERE (p.id=? OR p.fingerprint=?) AND json_remove(o.payload,'$.study') IS NOT ?)`,
 		edition+key, original.ID, key, string(raw)).Scan(&duplicate, &mismatch)
 	if err != nil {
 		return err

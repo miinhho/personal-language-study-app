@@ -15,6 +15,7 @@ import (
 
 	"cloud.google.com/go/firestore"
 	"github.com/miinhho/personal-language-study-app/backend/internal/delivery"
+	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -273,4 +274,19 @@ func (r relay) listenDownlink(ctx context.Context) error {
 			}
 		}
 	}
+}
+
+// QueueStudy reserves a new V2 delivery even for already opened practices.
+// A delayed ACK for the old payload cannot confirm the new supplement.
+func QueueStudy(ctx context.Context, tx *sql.Tx, p wire.Practice, payload string) error {
+	if _, err := tx.ExecContext(ctx, "DELETE FROM downlink_v2 WHERE practice=?", p.ID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO outbox(id,payload,created_at) VALUES(?,?,?)
+        ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,acked_at=NULL,attempts=0,next_attempt=0`,
+		p.ID, payload, p.CreatedAt); err != nil {
+		return err
+	}
+	_, err := reserveDownlink(ctx, tx, p.ID, payload)
+	return err
 }

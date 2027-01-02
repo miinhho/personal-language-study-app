@@ -33,6 +33,15 @@ func TestRelayMigrationKeepsExistingAndBackedUpLearningRecords(t *testing.T) {
 	if _, err := original.Exec("INSERT INTO events(id,payload,received_at) VALUES(json_extract(?,'$.id'),?,3)", string(payload), string(payload)); err != nil {
 		t.Fatal(err)
 	}
+	practice, err := os.ReadFile("../../../contracts/practice-ja.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := original.Exec(`INSERT INTO situations VALUES(1,'category','scene');
+        INSERT INTO practices VALUES('ja-train','ja','title',1,1780000000000,'fingerprint');
+        INSERT INTO outbox(id,payload,created_at,acked_at) VALUES('ja-train',?,1780000000000,42)`, string(practice)); err != nil {
+		t.Fatal(err)
+	}
 	if err := original.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -51,6 +60,10 @@ func TestRelayMigrationKeepsExistingAndBackedUpLearningRecords(t *testing.T) {
 		}
 		defer db.Close()
 		var stored string
+		var ack int
+		if err := db.QueryRow("SELECT d.payload,o.acked_at FROM practice_documents d JOIN outbox o USING(id) WHERE d.id='ja-train'").Scan(&stored, &ack); err != nil || stored != string(practice) || ack != 42 {
+			t.Fatalf("%s: changed practice or receipt: %v", path, err)
+		}
 		var batches int
 		if err := db.QueryRow("SELECT payload, (SELECT count(*) FROM uplink_batches) FROM events WHERE received_at=3").Scan(&stored, &batches); err != nil || stored != string(payload) || batches != 0 {
 			t.Fatal(path, stored, batches, err)
