@@ -180,11 +180,11 @@ internal fun Reader(
                     }.padding(start = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                        OriginalText(
-                            lesson.practice, index, selection?.takeIf { it.line == index }?.usage,
-                            settings.furigana, lesson.highlight(index), select,
-                        )
-                        Text(line.translation, color = colors.onSurfaceVariant, fontSize = 14.sp)
+                    OriginalText(
+                        lesson.practice, index, selection?.takeIf { it.line == index }?.usage,
+                        settings.furigana, lesson.highlight(index), select,
+                    )
+                    Text(line.translation, color = colors.onSurfaceVariant, fontSize = 14.sp)
                 }
             }
             item {
