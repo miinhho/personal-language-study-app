@@ -59,6 +59,28 @@ def test_complete_results_with_real_vector_scores(dictionary, monkeypatch):
     check_lookup.evaluate(dictionary, None, "en", PAIRS, strict=True, lexicon="chosen.sqlite")
 
 
+def test_half_precision_scores_use_normalized_vectors_before_comparing(dictionary, monkeypatch):
+    dictionary.execute("PRAGMA user_version=2")
+    for sid, blob in dictionary.execute("SELECT sense,vector FROM embeddings").fetchall():
+        vector = np.frombuffer(blob, dtype="<f4").astype("<f2")
+        if sid == "cough":
+            vector[:2] = [0.8, 0.6]
+        dictionary.execute("UPDATE embeddings SET vector=? WHERE sense=?", (vector.tobytes(), sid))
+
+    def lookup(binary, lang, term, cue=None, *, lexicon):
+        hits = fake_lookup(cue)
+        if cue == "cough":
+            # Exact binary16 values of 0.8 and 0.6, evaluated in double precision.
+            x, y = 0.7998046875, 0.60009765625
+            norm = (x * x + y * y) ** 0.5
+            hits["illness"]["cueScore"] = x / norm
+            hits["temperature"]["cueScore"] = y / norm
+        return hits
+
+    monkeypatch.setattr(check_lookup, "lookup", lookup)
+    check_lookup.evaluate(dictionary, None, "en", PAIRS, strict=True, lexicon="chosen.sqlite")
+
+
 @pytest.mark.parametrize(
     "defect,error",
     [

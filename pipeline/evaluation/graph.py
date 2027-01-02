@@ -4,7 +4,7 @@ from itertools import batched
 
 import numpy as np
 
-from study_pipeline.validation import check_sample, check_scores, matrix
+from study_pipeline.validation import check_sample, check_scores, is_compact, matrix
 
 
 def load_vectors(db, lang):
@@ -16,6 +16,7 @@ def load_vectors(db, lang):
     vectors = np.empty((len(rows), 384), dtype="<f4")
     # Scan BLOBs in disk order. Sorting by the text ID may spill the entire
     # embedding table to disk, and indexed lookups read one page per sense.
+    compact = is_compact(db)
     count = 0
     selected = (
         (positions[sid], blob)
@@ -24,7 +25,7 @@ def load_vectors(db, lang):
     )
     for batch in batched(selected, 2048):
         indices, blobs = zip(*batch, strict=True)
-        vectors[list(indices)] = matrix(blobs)
+        vectors[list(indices)] = matrix(blobs, compact=compact)
         count += len(batch)
     if count != len(rows):
         raise ValueError(f"Incomplete {lang} embeddings")
@@ -33,6 +34,7 @@ def load_vectors(db, lang):
 
 def check_graph(db, lang):
     rows, vectors = load_vectors(db, lang)
-    check_scores(db, lang, rows, vectors)
-    check_sample(db, rows, vectors)
+    compact = is_compact(db)
+    check_scores(db, lang, rows, vectors, compact=compact)
+    check_sample(db, rows, vectors, compact=compact)
     return rows, vectors

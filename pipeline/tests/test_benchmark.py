@@ -20,11 +20,13 @@ def test_shared_lemma_ties_and_each_cue_uses_its_best_matching_sense():
     assert compare(Encoder(), cases, lambda row: row[1]) == (1, 1)
 
 
-def test_benchmark_rejects_extra_bytes_after_valid_vector():
-    vector = np.zeros(384, dtype="<f4")
+@pytest.mark.parametrize(("version", "dtype"), [(0, "<f4"), (2, "<f2")])
+def test_benchmark_rejects_extra_bytes_after_valid_vector(version, dtype):
+    vector = np.zeros(384, dtype=dtype)
     vector[0] = 1
     with closing(sqlite3.connect(":memory:")) as db:
         db.executescript(SCHEMA)
+        db.execute(f"PRAGMA user_version={version}")
         db.execute(
             "INSERT INTO senses VALUES ('a','en','one','first',''),('b','en','two','second','')"
         )

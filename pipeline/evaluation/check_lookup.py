@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from study_pipeline.sources import DATA
-from study_pipeline.validation import matrix
+from study_pipeline.validation import is_compact, matrix
 
 from .contrasts import HELD_OUT, PAIRS
 
@@ -65,11 +65,13 @@ def verify_results(term, entries, hits):
 
 def evaluate(db, binary, lang, pairs, *, strict=False, lexicon):
     plain, ranked = [], []
+    compact = is_compact(db)
     for term, first, cue_a, second, cue_b in pairs:
         entries = candidates(db, lang, term)
         baseline = lookup(binary, lang, term, lexicon=lexicon)
         verify_results(term, entries, baseline)
-        vectors = matrix([entries[sid][3] for sid in baseline]).astype(np.float64)
+        # Match Go's accumulator precision before normalizing half-precision inputs.
+        vectors = matrix([entries[sid][3] for sid in baseline], compact=compact, dtype=np.float64)
         for keyword, cue in ((first, cue_a), (second, cue_b)):
             matches = [key for key, row in entries.items() if row[0] == term and keyword in row[1]]
             if len(matches) != 1:
@@ -78,7 +80,7 @@ def evaluate(db, binary, lang, pairs, *, strict=False, lexicon):
             hits = lookup(binary, lang, term, cue, lexicon=lexicon)
             verify_results(term, entries, hits)
             contexts = candidates(db, lang, cue)
-            cues = matrix([row[3] for row in contexts.values()]).astype(np.float64)
+            cues = matrix([row[3] for row in contexts.values()], compact=compact, dtype=np.float64)
             expected_scores = (vectors @ cues.T).max(axis=1)
             for sid, score in zip(baseline, expected_scores, strict=True):
                 actual = hits[sid].get("cueScore")

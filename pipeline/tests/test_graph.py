@@ -8,17 +8,18 @@ from evaluation.graph import check_graph
 from study_pipeline.lexicon import SCHEMA
 
 
-@pytest.fixture
-def graph():
+@pytest.fixture(params=[0, 2])
+def graph(request):
     with closing(sqlite3.connect(":memory:")) as db:
         db.executescript(SCHEMA)
+        db.execute(f"PRAGMA user_version={request.param}")
         for sid, word, x, y in [
             ("a", "alpha", 1, 0),
             ("b", "beta", 0.8, 0.6),
             ("c", "gamma", 0.8, -0.6),
             ("d", "beta", 0.6, 0.8),
         ]:
-            v = np.zeros(384, dtype="<f4")
+            v = np.zeros(384, dtype="<f2" if request.param == 2 else "<f4")
             v[:2] = x, y
             db.execute("INSERT INTO senses VALUES(?,'en',?,?,'')", (sid, word, sid))
             db.execute("INSERT INTO embeddings VALUES(?,?)", (sid, v.tobytes()))
