@@ -381,6 +381,25 @@ class NavigationTest {
     }
 
     @Test
+    fun reopeningTheSameWordFromTheSourceKeepsTheKanjiReview() = withLibrary {
+        val lesson = io.github.miinhho.study.grammar.lessons.first().lesson
+        val word = WordDetail("word", reviewing = false)
+        val original = listOf<NavKey>(Home, word, Glyph("間"), GlyphReview("間"))
+        val stack = original.toMutableList()
+        runBlocking {
+            val nav = StudyNavigator(stack, StudyWrites(repo, this) {})
+            nav.openSource(lesson.id, 0)
+            nav.openWord(word.id)
+            val reopened = stack.last() as WordDetail
+            assertEquals(word.copy(visit = 1), reopened)
+            nav.leave(reopened)
+            assertEquals(Lesson(lesson.id, 0), stack.last())
+            nav.back()
+            assertEquals(original, stack)
+        }
+    }
+
+    @Test
     fun openingTheReviewedGlyphAgainFromTheOriginalKeepsTheAnswer() = withLibrary {
         val review = GlyphReview("間")
         val original = listOf<NavKey>(Home, Glyph("間"), review)
