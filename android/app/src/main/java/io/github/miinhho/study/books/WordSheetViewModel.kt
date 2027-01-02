@@ -28,16 +28,18 @@ internal fun wordDetails(
     progress: Map<String, Progress>,
 ): WordSheetUiState {
     if (word == null) return WordSheetUiState(null)
-    val ids = word.sources.mapTo(mutableSetOf()) { it.practiceId }
+    val other = learnerExample(word.lang, practices, progress, word, word.sources)
+    val sources = word.sources + listOfNotNull(other)
+    val ids = sources.mapTo(mutableSetOf()) { it.practiceId }
     val byId = practices.asSequence().filter { it.id in ids }.associateBy { it.id }
     val lines = buildMap {
-        for (source in word.sources) {
+        for (source in sources) {
             val line = byId[source.practiceId]?.lines?.getOrNull(source.line) ?: continue
             put(source, line)
         }
     }
     return WordSheetUiState(
-        word, examples = lines, learnerExample = learnerExample(word.lang, practices, progress, word, word.sources),
+        word, examples = lines, learnerExample = other,
     )
 }
 
@@ -48,7 +50,7 @@ internal class WordSheetViewModel(
     private val progress: Flow<Map<String, Progress>>,
 ) : ViewModel() {
     constructor(lang: String, data: StudyQueries, wordId: String) : this(
-        data.wordById(lang, wordId), data.folders(lang), data.practices(lang), data.progress(lang),
+        data.wordById(lang, wordId), data.folders(lang), data.sourcePractices(lang), data.progress(lang),
     )
 
     // The selected sheet mode is owned by navigation. Entering the picker

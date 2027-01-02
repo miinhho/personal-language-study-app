@@ -72,6 +72,7 @@ class ReviewScreenTest {
             handle: SavedStateHandle? = null,
             books: () -> Unit = {},
             open: (String, Int) -> Unit = { _, _ -> },
+            showWord: (String) -> Unit = {},
             grade: (String, Int) -> Unit = { _, _ -> },
         ) {
             val session = remember(folderId, handle) {
@@ -96,7 +97,7 @@ class ReviewScreenTest {
                 )
             }
             val state by cards.collectAsState(initial = null)
-            state?.let { ReviewScreen(it, session::reveal, {}, books, open) { memory, rating -> grade(memory.wordId, rating) } }
+            state?.let { ReviewScreen(it, session::reveal, {}, books, open, { memory, rating -> grade(memory.wordId, rating) }, showWord) }
         }
     }
 
@@ -213,7 +214,7 @@ class ReviewScreenTest {
         var visible by mutableStateOf(true)
         ui.setContent {
             StudyTheme("en") {
-                if (visible) library.Screen(handle = saved)
+                if (visible) library.Screen(handle = saved, showWord = { assertEquals(second.id, it); visible = false })
             }
         }
         ui.onNodeWithText("정답 보기").performClick()
@@ -230,7 +231,7 @@ class ReviewScreenTest {
         }
         ui.onNodeWithText("정답 보기").performClick()
         ui.onNodeWithText("떠나다").assertExists()
-        ui.runOnIdle { visible = false }
+        ui.onNodeWithText("표현 상세").performScrollTo().performClick()
         ui.runOnIdle {
             assertEquals(0, library.examples.subscriptionCount.value)
             assertEquals(0, library.collection.subscriptionCount.value)
@@ -302,9 +303,9 @@ class ReviewScreenTest {
         ui.onNodeWithText("읽는 법 숨기기").performClick()
         ui.onNodeWithContentDescription("きょう").assertDoesNotExist()
         ui.onNodeWithText("읽는 법").performClick()
-        ui.onNodeWithText(first.surface).performClick()
-        ui.onNodeWithText("한자 뜻").assertExists()
-        ui.onNodeWithText("닫기").performClick()
+        ui.onNodeWithText(first.surface).performTouchInput { click() }
+        ui.onNodeWithText("한자 뜻").assertDoesNotExist()
+        ui.onNodeWithText("표현 상세").assertDoesNotExist()
         ui.onNodeWithText(first.meaning).assertDoesNotExist()
         ui.onNodeWithText("정답 보기").performClick()
         ui.onNodeWithContentDescription(line.reading).assertExists()
@@ -343,14 +344,14 @@ class ReviewScreenTest {
             }
         }
 
-        ui.onNodeWithText(usage.surface).assertExists()
+        ui.onNodeWithText(usage.lemma).assertExists()
         ui.onNodeWithText("읽는 법").assertDoesNotExist()
-        ui.onNodeWithText("기본형 · 急ぐ").assertDoesNotExist()
+        ui.onNodeWithText(usage.surface).assertDoesNotExist()
         ui.onNodeWithText(word.meaning).assertDoesNotExist()
         ui.onNodeWithText("좋음").assertDoesNotExist()
         ui.onNodeWithText("정답 보기").performClick()
         ui.onNodeWithText(word.meaning).assertExists()
-        ui.onNodeWithText("기본형 · 急ぐ").assertExists()
+        ui.onNodeWithText(usage.surface).assertExists()
         ui.onNodeWithText(line.text).assertExists()
         ui.onNodeWithText(line.translation).assertExists()
         ui.onNodeWithText("원문 보기").performScrollTo().assertIsDisplayed().performClick()
@@ -366,7 +367,8 @@ class ReviewScreenTest {
             library.collection.value = listOf(updated)
         }
         for (step in 1..2) {
-            ui.onNodeWithText("학습 ${step}단계").assertExists()
+            ui.onNodeWithText("단어 복습").assertExists()
+            ui.onNodeWithText("학습 ${step}단계").assertDoesNotExist()
             ui.onNodeWithText(word.meaning).assertDoesNotExist()
             ui.onNodeWithText("정답 보기").performClick()
             ui.onNodeWithText("좋음").performClick()

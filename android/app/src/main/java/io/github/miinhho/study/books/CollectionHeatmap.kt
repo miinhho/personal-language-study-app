@@ -1,7 +1,7 @@
 package io.github.miinhho.study.books
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -9,7 +9,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -43,23 +42,11 @@ internal fun heatPalette(lang: String): List<Color> {
 }
 
 @Composable
-internal fun RecentHeatmap(lang: String, today: LocalDate, counts: Map<String, Int>, calendar: () -> Unit) {
+internal fun RecentHeatmap(lang: String, today: LocalDate, counts: Map<String, Int>, select: (LocalDate) -> Unit) {
     val colors = heatPalette(lang)
     val weeks = remember(today) { recentWeeks(today) }
     val months = remember(weeks, today) { weeks.flatten().filter { it <= today }.map { it.monthValue }.distinct() }
-    // Keep individual date descriptions separate instead of merging 126
-    // descriptions into the click target's announcement.
-    Column(
-        Modifier.fillMaxWidth().pointerInput(calendar) { detectTapGestures { calendar() } }
-            .semantics {
-                role = Role.Button
-                contentDescription = "수집 기록 상세 보기"
-                onClick {
-                    calendar()
-                    true
-                }
-            },
-    ) {
+    Column(Modifier.fillMaxWidth()) {
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             weeks.forEach { week ->
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -71,6 +58,7 @@ internal fun RecentHeatmap(lang: String, today: LocalDate, counts: Map<String, I
                             val count = counts[date.toString()] ?: 0
                             Box(
                                 cell.background(colors[count.coerceAtMost(4)], RoundedCornerShape(3.dp))
+                                    .clickable { select(date) }
                                     .semantics { contentDescription = "${date.format(dateLabel)} 수집 ${count}개" },
                             )
                         }

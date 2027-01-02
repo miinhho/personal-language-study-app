@@ -52,8 +52,10 @@ internal class BookHistory(words: List<WordLabel>, practices: List<Practice>, ev
         val practicesById = practices.associateBy { it.id }
         val wordsById = words.associateBy { it.id }
         val collected = words.sortedByDescending { it.collectedAt }.groupBy { it.day }
-        val activity = events.filter { it.kind == "open" || it.kind == "grade" }
-            .sortedByDescending { it.at }.groupBy { it.day }
+        val activity = events.filter {
+            (it.kind == "open" && it.practiceId in practicesById) ||
+                (it.kind == "grade" && it.wordId in wordsById)
+        }.sortedByDescending { it.at }.groupBy { it.day }
         studyDays = activity.keys
         records = (studyDays + collected.keys).associateWith { day ->
             val entries = activity[day].orEmpty()

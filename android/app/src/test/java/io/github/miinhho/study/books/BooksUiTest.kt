@@ -178,16 +178,16 @@ class BooksUiTest {
     fun unmatchedQueryShowsCollectionHintOnlyWhileThereIsNothingToSearch() {
         var state by mutableStateOf(SearchData("ja"))
         ui.setContent { StudyTheme("ja") { SearchFixture(state, "乗る", {}, {}) } }
-        awaitResult("대화에서 담은 표현이 여기에 표시돼요.")
+        awaitResult("저장한 표현이 없어요.")
         ui.onNodeWithText("검색 결과가 없어요.").assertDoesNotExist()
         ui.runOnIdle { state = state.copy(words = listOf(word)) }
         awaitResult("검색 결과가 없어요.")
-        ui.onNodeWithText("대화에서 담은 표현이 여기에 표시돼요.").assertDoesNotExist()
+        ui.onNodeWithText("저장한 표현이 없어요.").assertDoesNotExist()
     }
 
     @Test
     fun searchingALaterFormShowsItsOwnGlossAndOpensTheSharedCollection() {
-        val first = Usage(2, 6, "乗りたい", "乗る", "ride", "타고 싶다")
+        val first = Usage(2, 6, "乗りたい", "乗る", "ride", "타고 싶다", baseMeaning = "타다")
         val later = Usage(2, 5, "乗った", "乗る", "ride", "탔다")
         val practice = Practice(
             "trip", "ja", "드라이브", "교통", "차를 타다", 1,
@@ -211,19 +211,21 @@ class BooksUiTest {
                 )
             }
         }
-        awaitResult("乗りたい")
-        ui.onNodeWithText("타고 싶다").assertIsDisplayed()
-        ui.onNodeWithText("기본형 · 乗る").assertIsDisplayed()
+        awaitResult("乗る")
+        ui.onNodeWithText("乗りたい · 타고 싶다").assertIsDisplayed()
+        ui.runOnIdle { query = "타다" }
+        awaitResult("타다")
         for (term in listOf("乗った", "탔다", "탔어")) {
             ui.runOnIdle { query = term }
-            awaitResult("乗った")
-            ui.onNodeWithText("탔다").assertIsDisplayed()
-            ui.onNodeWithText("타고 싶다").assertDoesNotExist()
+            awaitResult("乗った · 탔다")
+            ui.onNodeWithText("乗る").assertIsDisplayed()
+            ui.onNodeWithText("乗りたい · 타고 싶다").assertDoesNotExist()
         }
-        ui.onNodeWithText("乗った").performClick()
+        ui.onNodeWithText("乗った · 탔다").performClick()
         ui.runOnIdle { assertEquals(entry.id, selected) }
-        ui.onNodeWithText("乗りたい").assertIsDisplayed()
-        ui.onNodeWithText("타고 싶다").assertIsDisplayed()
+        ui.onNodeWithText("표현 상세").assertIsDisplayed()
+        ui.onNodeWithText("乗る").assertIsDisplayed()
+        ui.onNodeWithText("乗りたい · 타고 싶다").assertIsDisplayed()
         ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("乗った · 탔다"))
         ui.onNodeWithText("乗った · 탔다").assertIsDisplayed()
     }
@@ -338,11 +340,11 @@ class BooksUiTest {
                 }
             }
         }
-        awaitResult("단어장에 담기")
+        awaitResult("저장됨 · 단어장 분류")
         assertEquals(0, folders.subscriptionCount.value)
         assertEquals(1, practices.subscriptionCount.value)
         assertEquals(1, progress.subscriptionCount.value)
-        ui.onNodeWithText("단어장에 담기").performClick()
+        ui.onNodeWithText("저장됨 · 단어장 분류").performClick()
         awaitResult("전체 표현에 저장됨")
         awaitResult("여행")
         assertEquals(0, practices.subscriptionCount.value)

@@ -4,45 +4,33 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.miinhho.study.tabState
 import io.github.miinhho.study.data.StudyQueries
-import io.github.miinhho.study.data.WordSummary
+import io.github.miinhho.study.data.WordLabel
 import io.github.miinhho.study.data.FolderSummary
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.map
 
 internal data class BooksUiState(
     val lang: String,
-    val today: LocalDate,
     val total: Int,
-    val due: Int,
-    val counts: Map<String, Int>,
+    val recent: List<WordLabel>,
     val folders: List<FolderSummary>,
 )
 
 internal fun localDay(now: Long): LocalDate =
     Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate()
 
-internal class BooksViewModel(lang: String, data: StudyQueries, clock: Flow<Long>) : ViewModel() {
-    val state = booksState(lang, data.wordSummaries(lang), data.folderSummaries(lang), clock).tabState(viewModelScope)
+internal class BooksViewModel(lang: String, data: StudyQueries) : ViewModel() {
+    val state = booksState(lang, data.wordLabels(lang), data.folderSummaries(lang)).tabState(viewModelScope)
 }
 
-// Re-enter the clock when a collection changes so new cards count immediately,
-// even between ticks. The heatmap depends only on first collection dates.
-@OptIn(ExperimentalCoroutinesApi::class)
 internal fun booksState(
     lang: String,
-    summaries: Flow<List<WordSummary>>,
+    labels: Flow<List<WordLabel>>,
     folders: Flow<List<FolderSummary>>,
-    clock: Flow<Long>,
-): Flow<BooksUiState> = summaries.flatMapLatest { rows ->
-    val counts = rows.groupingBy { it.day }.eachCount()
-    clock.map { now ->
-        BooksUiState(lang, localDay(now), rows.size, rows.count { it.canStudy(now) }, counts, emptyList())
-    }.distinctUntilChanged()
-}.combine(folders) { state, items -> state.copy(folders = items) }
+): Flow<BooksUiState> = combine(labels, folders) { rows, items ->
+    BooksUiState(lang, rows.size, rows.take(4), items)
+}.distinctUntilChanged()

@@ -1,19 +1,26 @@
 package io.github.miinhho.study.chat
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,8 +43,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Usage
-import io.github.miinhho.study.ui.BaseForm
-import io.github.miinhho.study.ui.CollectButton
+import io.github.miinhho.study.books.ExpressionDetail
+import io.github.miinhho.study.kanji.KanjiRows
+import io.github.miinhho.study.model.Line
+import io.github.miinhho.study.ui.contextLabel
+import io.github.miinhho.study.ui.lemmaMeaning
+import io.github.miinhho.study.ui.lemmaRuby
+import io.github.miinhho.study.ui.GroupWrap
+import io.github.miinhho.study.review.pronunciation
+
+@Composable
+internal fun BoxScope.ExpressionBackdrop(dismiss: () -> Unit) {
+    Box(
+        Modifier.matchParentSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.18f))
+            .pointerInput(dismiss) { detectTapGestures { dismiss() } },
+    )
+}
 
 @Composable
 internal fun ExpressionSheet(
@@ -50,8 +71,11 @@ internal fun ExpressionSheet(
     saving: Boolean,
     modifier: Modifier,
     action: (ChatAction) -> Unit,
+    source: Source? = null,
+    utterance: Line? = null,
 ) {
     val manual = use.sense.startsWith("manual:")
+    var expanded by rememberSaveable(source?.practiceId, line, use.start, use.end) { mutableStateOf(false) }
     val visit = LocalStudyVisit.current
     val exposure = remember(visit, line, use, wholeLine) {
         ExpressionObservation { event, props -> visit?.emit(event, *props) }
@@ -71,26 +95,47 @@ internal fun ExpressionSheet(
             val scroll = key(use.sense, use.start, use.end) { rememberScrollState() }
             Column(Modifier.weight(1f, fill = false).padding(bottom = 12.dp).verticalScroll(scroll)) {
                 Row(verticalAlignment = Alignment.Top) {
-                    Text(
-                        use.surface, Modifier.weight(1f), style = original,
-                        fontWeight = if (manual) FontWeight.Medium else FontWeight.Bold,
-                        fontSize = if (manual) 18.sp else 26.sp,
-                        lineHeight = if (manual) 28.sp else 36.sp,
-                    )
+                    val canOpen = source != null && utterance != null
+                    Row(
+                        Modifier.weight(1f).clickable(enabled = canOpen, onClickLabel = "표현 상세") {
+                            if (collectionAction == CollectionAction.Open && !saving) action(ChatAction.Save)
+                            else expanded = true
+                        }.padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            val ruby = utterance?.lemmaRuby(use).orEmpty()
+                            Text(
+                                use.lemma, style = original,
+                                fontWeight = if (manual) FontWeight.Medium else FontWeight.Bold,
+                                fontSize = if (manual) 18.sp else 26.sp,
+                                lineHeight = if (manual) 28.sp else 36.sp,
+                            )
+                            if (ruby.isNotEmpty()) {
+                                Text(GroupWrap(use.lemma, ruby).pronunciation(), style = original, fontSize = 14.sp)
+                            }
+                            if (!manual || wholeLine) {
+                                val meaning = if (manual) "문장 뜻 · ${use.meaning}" else use.lemmaMeaning ?: use.meaning
+                                Text(
+                                    meaning,
+                                    Modifier.padding(vertical = 4.dp).onGloballyPositioned {
+                                        if (!manual && meaning.isNotBlank() && !it.boundsInWindow().isEmpty) exposure.visible()
+                                    },
+                                    fontSize = 16.sp,
+                                )
+                                if (!manual && (use.surface != use.lemma || use.meaning != meaning)) {
+                                    Text(
+                                        if (use.meaning == meaning) use.surface else use.contextLabel,
+                                        style = original, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp,
+                                    )
+                                }
+                            }
+                        }
+                        if (canOpen) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+                    }
                     IconButton({ action(ChatAction.Select(null)) }) { Icon(Icons.Default.Close, "닫기") }
                 }
-                if (!manual || wholeLine) {
-                    val meaning = if (manual) "문장 뜻 · ${use.meaning}" else use.meaning
-                    Text(
-                        meaning,
-                        Modifier.padding(vertical = 4.dp).onGloballyPositioned {
-                            if (!manual && meaning.isNotBlank() && !it.boundsInWindow().isEmpty) exposure.visible()
-                        },
-                        fontSize = 16.sp,
-                    )
-                }
-                BaseForm(lang, use)
-                Spacer(Modifier.height(12.dp))
+                if (lang == "ja" && source != null) KanjiRows(source)
                 if (alternatives.isNotEmpty()) {
                     Text("겹치는 표현", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                     alternatives.forEachIndexed { index, source ->
@@ -105,16 +150,53 @@ internal fun ExpressionSheet(
                     }
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(
-                    onClick = { action(ChatAction.Save) },
-                    modifier = Modifier.weight(0.42f),
-                    enabled = !saving && collectionAction != CollectionAction.Checking,
-                ) { Text(collectionAction.label) }
-                CollectButton(
-                    Modifier.weight(0.58f),
-                    enabled = !saving && collectionAction != CollectionAction.Checking && collectionAction != CollectionAction.Retry,
-                ) { action(ChatAction.PickFolder) }
+            SaveExpression(use, collectionAction, saving, action)
+        }
+    }
+    if (expanded && source != null && utterance != null) {
+        Dialog(
+            onDismissRequest = { expanded = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Surface(Modifier.fillMaxSize()) {
+                ExpressionDetail(
+                    lang, use.lemma, use.lemmaMeaning, listOf(source), mapOf(source to utterance), { expanded = false },
+                ) {
+                    SaveExpression(use, collectionAction, saving) {
+                        expanded = false
+                        action(it)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SaveExpression(use: Usage, target: CollectionAction, saving: Boolean, action: (ChatAction) -> Unit) {
+    val enabled = !saving && target != CollectionAction.Checking
+    if (target == CollectionAction.Open) {
+        OutlinedButton(
+            onClick = { action(ChatAction.PickFolder) },
+            enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+        ) { Text("저장됨 · 단어장 분류") }
+    } else {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Button(
+                onClick = { action(ChatAction.Save) },
+                modifier = Modifier.weight(1f).heightIn(min = 50.dp),
+                shape = RoundedCornerShape(15.dp),
+                enabled = enabled,
+            ) {
+                if (target == CollectionAction.Save) {
+                    val label = if (use.lemma.length > 16) "표현 저장" else "${use.lemma} 저장"
+                    Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                } else Text(target.label)
+            }
+            if (target != CollectionAction.Retry && target != CollectionAction.Checking) {
+                IconButton(onClick = { action(ChatAction.PickFolder) }, enabled = enabled) {
+                    Icon(Icons.Outlined.Folder, "단어장에 담기")
+                }
             }
         }
     }

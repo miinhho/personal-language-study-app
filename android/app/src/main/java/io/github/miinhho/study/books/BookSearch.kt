@@ -40,7 +40,7 @@ internal fun BookSearch(
     }
     val selected = searchExposure(metrics, query, state.folders.size + state.words.size, state.collectionEmpty)
     if (state.collectionEmpty) {
-        EmptyBook("대화에서 담은 표현이 여기에 표시돼요.")
+        EmptyBook("저장한 표현이 없어요.")
         return
     }
     LazyColumn(

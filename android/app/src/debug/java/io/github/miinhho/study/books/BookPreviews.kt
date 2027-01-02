@@ -22,7 +22,6 @@ import io.github.miinhho.study.model.Memory
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Progress
 import io.github.miinhho.study.model.Source
-import io.github.miinhho.study.model.reviewAt
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
 import io.github.miinhho.study.ui.HomeFrame
@@ -44,9 +43,9 @@ private fun bookSample(lang: String = "ja"): BookSample {
     val today = LocalDate.of(2026, 12, 25)
     val time = today.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
     val ja = lang == "ja"
-    val use = if (ja) Usage(4, 7, "急いで", "急ぐ", "hurry", "서두르다")
+    val use = if (ja) Usage(4, 7, "急いで", "急ぐ", "hurry", "서둘러", baseMeaning = "서두르다")
     else Usage(7, 14, "make it", "make it", "arrive", "제시간에 도착하다")
-    val line = if (ja) Line(false, "もう少し急いで！", "조금 더 서둘러!", listOf(use))
+    val line = if (ja) Line(false, "もう少し急いで！", "조금 더 서둘러!", listOf(use), "もうすこしいそいで！")
     else Line(false, "Can we make it?", "제시간에 도착할 수 있을까?", listOf(use))
     val practice = Practice("train", lang, "막차를 놓칠 것 같아", "여행·이동", "역으로 가는 길", time, listOf(line))
     val examples = if (ja) listOf(
@@ -88,10 +87,10 @@ private fun bookSample(lang: String = "ja"): BookSample {
 @Composable
 private fun BookHome(state: BookSample) {
     val home = BooksUiState(
-        state.lang, localDay(state.now), state.words.size, state.words.count { it.reviewAt <= state.now },
-        state.words.groupingBy { it.day }.eachCount(), state.folders.map { FolderSummary(it.id, it.name, it.wordIds.size) },
+        state.lang, state.words.size, state.words.take(4).map { it.label() },
+        state.folders.map { FolderSummary(it.id, it.name, it.wordIds.size) },
     )
-    HomeFrame(state.lang, books = true) { BooksScreen(home, {}, {}, {}, { _, _ -> }) }
+    HomeFrame(state.lang, io.github.miinhho.study.ui.StudyTab.BOOKS) { BooksScreen(home, {}, {}, {}, { _, _ -> }) }
 }
 
 @Preview(widthDp = 380, heightDp = 724)
@@ -145,6 +144,14 @@ private fun FolderPreviewContent(sample: BookSample, all: Boolean) {
 @Composable
 private fun BookSheetPreview(state: BookSample, picker: Boolean) {
     StudyTheme(state.lang) {
+        val word = state.words.first()
+        if (!picker) {
+            val detail = wordDetails(word, state.practices, state.progress)
+            Surface(Modifier.fillMaxSize()) {
+                WordContent(detail, word, {}, {}, { _, _ -> }, { _, _ -> }, { _, _ -> })
+            }
+            return@StudyTheme
+        }
         Box(Modifier.fillMaxSize()) {
             BookHome(state)
             Box(Modifier.fillMaxSize().background(Color(0x4518212C)))
@@ -154,9 +161,7 @@ private fun BookSheetPreview(state: BookSample, picker: Boolean) {
                 color = MaterialTheme.colorScheme.surface,
             ) {
                 Column(Modifier.padding(top = 24.dp)) {
-                    val word = state.words.first()
-                    val sheet = if (picker) WordSheetUiState(word, state.folders)
-                        else wordDetails(word, state.practices, state.progress)
+                    val sheet = WordSheetUiState(word, state.folders)
                     WordContent(sheet, word, {}, {}, { _, _ -> }, { _, _ -> }, { _, _ -> })
                 }
             }
@@ -187,4 +192,10 @@ fun WordDetailPreview() {
         ),
         false,
     )
+}
+
+@Preview(widthDp = 380, heightDp = 724)
+@Composable
+fun WordJapaneseDetailPreview() {
+    BookSheetPreview(bookSample(), false)
 }

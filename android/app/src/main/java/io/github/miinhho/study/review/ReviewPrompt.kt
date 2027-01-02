@@ -25,7 +25,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.miinhho.study.chat.Speech
 import io.github.miinhho.study.model.isManual
-import io.github.miinhho.study.ui.BaseForm
+import io.github.miinhho.study.ui.lemmaMeaning
+import io.github.miinhho.study.ui.contextLabel
 import io.github.miinhho.study.ui.WordExample
 
 @Composable
@@ -34,6 +35,7 @@ internal fun ReviewPrompt(
     open: (String, Int) -> Unit,
     speech: Speech,
     modifier: Modifier,
+    showWord: (String) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val word = card.word
@@ -45,24 +47,31 @@ internal fun ReviewPrompt(
         verticalArrangement = Arrangement.Center,
     ) {
         val source = word.original
-        ReviewExpression(word.lang, source?.usage?.surface ?: word.lemma, card.ruby, answer != null, speech, card.speed)
+        ReviewExpression(word.lang, word.lemma, card.ruby, answer != null, speech, card.speed)
         if (answer != null) {
             val line = answer.line
             val learnerExample = answer.learnerExample
             if (!word.isManual) {
-                val showBase = source != null && source.usage.surface != word.lemma
+                val use = source?.usage
+                val base = use?.lemmaMeaning ?: word.meaning.takeIf { use == null }
                 Text(
-                    source?.usage?.meaning ?: word.meaning, Modifier.padding(top = if (showBase) 8.dp else 16.dp),
+                    base ?: use?.meaning.orEmpty(), Modifier.padding(top = 12.dp),
                     color = colors.primary, fontSize = 20.sp, lineHeight = 30.sp,
                     textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold,
                 )
-                BaseForm(word.lang, source?.usage)
+                if (use != null && (use.surface != word.lemma || use.meaning != base)) {
+                    Text(if (base == null) use.surface else use.contextLabel, color = colors.onSurfaceVariant)
+                }
                 Spacer(Modifier.height(20.dp))
             }
             if (source != null && line != null) {
                 WordExample(word.lang, line, source.usage)
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+                TextButton(onClick = { showWord(word.id) }) {
+                    Text("표현 상세", fontSize = 13.sp)
+                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(18.dp))
+                }
                 if (source != null && line != null) {
                     TextButton(onClick = { open(source.practiceId, source.line) }) {
                         Text("원문 보기", fontSize = 13.sp)

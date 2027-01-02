@@ -82,6 +82,13 @@ internal fun CalendarScreen(state: CalendarUiState, back: () -> Unit, word: (Str
                 if (index > 0) HorizontalDivider()
                 WordRow(item) { word(item.id) }
             }
+            item(key = "recent", contentType = "recent") {
+                GroupLabel("최근 수집")
+                RecentHeatmap(lang, today, history.counts) {
+                    selectDay(it)
+                    scroll.requestScrollToItem(0)
+                }
+            }
         }
     }
 }
