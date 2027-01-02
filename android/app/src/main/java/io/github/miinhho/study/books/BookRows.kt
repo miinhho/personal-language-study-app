@@ -113,7 +113,8 @@ internal fun WordRow(word: WordLabel, checked: Boolean? = null, click: () -> Uni
                 fontWeight = FontWeight.SemiBold,
                 style = LocalTextStyle.current.copy(localeList = LocaleList(Locale(word.lang))),
             )
-            val base = usage?.lemmaMeaning ?: word.meaning.takeIf { usage == null && !word.sense.startsWith("manual:") }
+            val base = word.baseMeaning ?: usage?.lemmaMeaning
+                ?: word.meaning.takeIf { usage == null && !word.sense.startsWith("manual:") }
             val context = usage?.takeIf {
                 !word.sense.startsWith("manual:") && (it.surface != word.lemma || it.meaning != base)
             }?.contextLabel

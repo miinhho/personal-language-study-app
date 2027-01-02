@@ -30,13 +30,12 @@ internal fun ReviewScreen(
     state: ReviewUiState,
     reveal: (Memory) -> Unit,
     back: () -> Unit,
-    books: () -> Unit,
     open: (String, Int) -> Unit,
     grade: (Memory, Int) -> Unit,
     showWord: (String) -> Unit = {},
 ) {
     when (state) {
-        is ReviewUiState.Complete -> ReviewComplete(state.completed, state.reduceMotion, books)
+        is ReviewUiState.Complete -> ReviewComplete(state.completed, state.reduceMotion, back)
         is ReviewUiState.Card -> {
             val speech = rememberReviewSpeech(state.word.lang)
             val memory = state.word.memory ?: Memory(state.word.id)

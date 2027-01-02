@@ -29,6 +29,7 @@ import io.github.miinhho.study.ui.WordExample
 import io.github.miinhho.study.ui.lemmaMeaning
 import io.github.miinhho.study.ui.contextLabel
 import io.github.miinhho.study.ui.lemmaRuby
+import io.github.miinhho.study.ui.openLabel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -178,11 +179,7 @@ internal fun ExpressionDetail(
                     WordExample(lang, line, use)
                     if (open != null) {
                         TextButton(onClick = { open(source.practiceId, source.line) }) {
-                            Text(when {
-                                source == other -> "내 대사 보기"
-                                source.practiceId.startsWith("grammar_") -> "교재 보기"
-                                else -> "원래 대화 보기"
-                            })
+                            Text(if (source == other) "내 대사 보기" else source.openLabel)
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(16.dp))
                         }
                     }

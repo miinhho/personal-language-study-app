@@ -1,5 +1,7 @@
 package io.github.miinhho.study.ui
 
+import io.github.miinhho.study.grammar.grammarLessonId
+import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Ruby
 import io.github.miinhho.study.model.Usage
@@ -23,3 +25,6 @@ internal val Usage.contextLabel: String
 // Identical kanji can change reading between forms, e.g. 来て and 来る.
 internal fun Line.lemmaRuby(use: Usage): List<Ruby> =
     if (use.lemma == use.surface) rubyFor(use) else emptyList()
+
+internal val Source.openLabel: String
+    get() = if (grammarLessonId(practiceId) == null) "원문 보기" else "교재 보기"

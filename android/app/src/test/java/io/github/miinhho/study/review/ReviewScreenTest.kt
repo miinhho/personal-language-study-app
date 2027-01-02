@@ -8,6 +8,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasScrollAction
@@ -70,7 +72,7 @@ class ReviewScreenTest {
         fun Screen(
             folderId: String? = null,
             handle: SavedStateHandle? = null,
-            books: () -> Unit = {},
+            back: () -> Unit = {},
             open: (String, Int) -> Unit = { _, _ -> },
             showWord: (String) -> Unit = {},
             grade: (String, Int) -> Unit = { _, _ -> },
@@ -97,7 +99,7 @@ class ReviewScreenTest {
                 )
             }
             val state by cards.collectAsState(initial = null)
-            state?.let { ReviewScreen(it, session::reveal, {}, books, open, { memory, rating -> grade(memory.wordId, rating) }, showWord) }
+            state?.let { ReviewScreen(it, session::reveal, back, open, { memory, rating -> grade(memory.wordId, rating) }, showWord) }
         }
     }
 
@@ -337,7 +339,7 @@ class ReviewScreenTest {
         ui.setContent {
             StudyTheme("ja") {
                 library.Screen(
-                    books = { actions.add("books") },
+                    back = { actions.add("back") },
                     open = { id, index -> actions.add("open $id $index") },
                     grade = { id, rating -> actions.add("grade $id $rating") },
                 )
@@ -357,8 +359,9 @@ class ReviewScreenTest {
         ui.onNodeWithText("원문 보기").performScrollTo().assertIsDisplayed().performClick()
         ui.runOnIdle { assertEquals(listOf("open p 0"), actions) }
 
-        ui.onNodeWithText("1분").assertExists()
-        ui.onNodeWithText("10분").assertExists()
+        ui.onAllNodesWithText("한 번 더").assertCountEquals(3)
+        ui.onNodeWithText("1분").assertDoesNotExist()
+        ui.onNodeWithText("10분").assertDoesNotExist()
         ui.onNodeWithText("다시").performClick()
         ui.onNodeWithText("복습 완료").assertDoesNotExist()
         ui.runOnIdle {
@@ -371,6 +374,7 @@ class ReviewScreenTest {
             ui.onNodeWithText("학습 ${step}단계").assertDoesNotExist()
             ui.onNodeWithText(word.meaning).assertDoesNotExist()
             ui.onNodeWithText("정답 보기").performClick()
+            ui.onAllNodesWithText("한 번 더").assertCountEquals(if (step == 1) 3 else 2)
             ui.onNodeWithText("좋음").performClick()
             ui.onNodeWithText("복습 완료").assertDoesNotExist()
             ui.runOnIdle {
@@ -388,7 +392,7 @@ class ReviewScreenTest {
             assertEquals(0, library.ticks.subscriptionCount.value)
             assertEquals(1, library.collection.subscriptionCount.value)
         }
-        ui.onNodeWithText("단어장으로").performClick()
-        ui.runOnIdle { assertEquals("books", actions.last()) }
+        ui.onNodeWithText("마치기").performClick()
+        ui.runOnIdle { assertEquals("back", actions.last()) }
     }
 }

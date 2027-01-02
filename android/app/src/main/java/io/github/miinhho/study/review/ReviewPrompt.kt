@@ -28,6 +28,7 @@ import io.github.miinhho.study.model.isManual
 import io.github.miinhho.study.ui.lemmaMeaning
 import io.github.miinhho.study.ui.contextLabel
 import io.github.miinhho.study.ui.WordExample
+import io.github.miinhho.study.ui.openLabel
 
 @Composable
 internal fun ReviewPrompt(
@@ -74,7 +75,7 @@ internal fun ReviewPrompt(
                 }
                 if (source != null && line != null) {
                     TextButton(onClick = { open(source.practiceId, source.line) }) {
-                        Text("원문 보기", fontSize = 13.sp)
+                        Text(source.openLabel, fontSize = 13.sp)
                         Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(18.dp))
                     }
                 }

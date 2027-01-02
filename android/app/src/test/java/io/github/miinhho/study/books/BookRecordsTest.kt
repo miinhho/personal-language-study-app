@@ -77,6 +77,7 @@ class BookRecordsTest {
         val new = old.copy(meaning = "읽는다", baseMeaning = "읽다")
         val saved = word.copy(lemma = old.lemma, sources = listOf(Source("a", 0, old), Source("b", 0, new)))
         assertEquals("읽다", saved.lemmaMeaning)
+        assertEquals("읽다", saved.label().baseMeaning)
         assertEquals("읽었다", saved.original?.usage?.meaning)
     }
 

@@ -30,7 +30,7 @@ internal fun monthRows(month: YearMonth): List<List<LocalDate?>> {
 }
 
 internal fun Word.label(usage: Usage? = original?.usage) =
-    WordLabel(id, lang, lemma, sense, meaning, day, collectedAt, usage)
+    WordLabel(id, lang, lemma, sense, meaning, day, collectedAt, usage, sources.firstNotNullOfOrNull { it.usage.baseMeaning })
 
 internal data class ReviewEntry(val eventId: String, val word: WordLabel)
 
