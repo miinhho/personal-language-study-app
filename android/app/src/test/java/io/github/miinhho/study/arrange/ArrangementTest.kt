@@ -41,12 +41,30 @@ class ArrangementTest {
         val chunk = Source(practice.id, 0, practice.lines.first().chunks.single())
         assertEquals(listOf("今送る", "ね。"), practice.sentence(chunk)?.pieces)
         assertNull(practice.sentence(requireNotNull(practice.rangeSource(0, 4, 5))))
-        val line = Line(true, "𠮷野に着いた。", "요시노에 도착했어.", emptyList(),
+        val line = Line(true, "𠮷野に着いた。", "요시노에 도착했어.",
+            listOf(Usage(0, 3, "𠮷野", "𠮷野", "place", "요시노")),
             ruby = listOf(Ruby(0, 3, "よしの"), Ruby(4, 5, "つ")))
         val manual = practice.copy(lines = listOf(line))
         assertNull(manual.sentence(requireNotNull(manual.rangeSource(0, 0, 2))))
         assertEquals(listOf("𠮷野", "に着いた。"),
             manual.sentence(requireNotNull(manual.rangeSource(0, 0, 3)))?.pieces)
+    }
+
+    @Test fun manualRangesDoNotIntroduceNewBoundaries() {
+        val practice = sample("practice")
+        val middle = requireNotNull(practice.rangeSource(1, 7, 10))
+        assertEquals("urr", middle.usage.surface)
+        assertNull(practice.sentence(middle))
+        val line = Line(true, "We can do it.", "할 수 있어.", listOf(
+            Usage(3, 6, "can", "can", "able", "할 수 있다"),
+            Usage(7, 12, "do it", "do it", "act", "하다"),
+        ))
+        val annotated = practice.copy(lines = listOf(line))
+        val selection = requireNotNull(annotated.rangeSource(0, 3, 12))
+        assertTrue(selection.usage.sense.startsWith("manual:"))
+        assertEquals(listOf("We", "can do it"), annotated.sentence(selection)?.pieces)
+        assertNull(annotated.sentence(requireNotNull(annotated.rangeSource(0, 1, 12))))
+        assertNull(annotated.sentence(requireNotNull(annotated.rangeSource(0, 3, 10))))
     }
 
     @Test fun repeatedPiecesAreInterchangeableButNotAQuestionByThemselves() {

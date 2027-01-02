@@ -7,6 +7,7 @@ import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Usage
+import io.github.miinhho.study.model.expressions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -43,6 +44,13 @@ internal fun Practice.sentence(source: Source): Sentence? {
     }
     val line = lines[source.line]
     val target = source.usage
+    // Native selection can end in the middle of an unmarked word. It is a
+    // valid saved card, but not evidence for splitting a sentence there.
+    if (target.sense.startsWith("manual:")) {
+        val spans = line.expressions
+        if (target.start != 0 && spans.none { it.start == target.start }) return null
+        if (target.end != line.text.length && spans.none { it.end == target.end }) return null
+    }
     fun cutsSpan(use: Usage): Boolean = line.ruby.orEmpty().any {
         use.start > it.start && use.start < it.end || use.end > it.start && use.end < it.end
     } || line.uses.any {
@@ -54,7 +62,7 @@ internal fun Practice.sentence(source: Source): Sentence? {
         if (selected.none { it.overlaps(chunk) } && !cutsSpan(chunk)) selected.add(chunk)
     }
     val anchors = selected + line.uses.filter { word -> selected.none { it.overlaps(word) } }
-    val pieces = buildList {
+    val pieces = buildList<String> {
         fun appendRange(start: Int, end: Int) {
             val text = line.text.substring(start, end).trim()
             if (text.codePoints().anyMatch(Character::isLetterOrDigit)) add(text)
