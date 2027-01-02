@@ -73,7 +73,9 @@ data class Source(
     val usage: Usage,
     // An offline projection, never part of a collection or lookup event.
     @kotlinx.serialization.Transient val study: StudyItem? = null,
-)
+) {
+    val identity: Source get() = if (study == null) this else copy(study = null)
+}
 
 data class Word(
     val id: String,

@@ -38,8 +38,21 @@ internal fun Practice.sentence(source: Source): Sentence? {
     }
     val line = lines[source.line]
     val spans = study?.lines?.get(source.line)?.pieces ?: return null
-    if (spans.none { it.start <= source.usage.start && it.end >= source.usage.end }) return null
-    val pieces = spans.map { line.text.substring(it.start, it.end) }
+    val target = source.usage
+    val first = spans.indexOfFirst { it.end > target.start }
+    val last = spans.indexOfLast { it.start < target.end }
+    if (first < 0 || last < first) return null
+    // Only the producer can introduce a boundary. Manual selections must
+    // coincide with complete tiles, even when the user saved part of a ruby span.
+    if (target.sense.startsWith("manual:") &&
+        (target.start != spans[first].start || target.end != spans[last].end)
+    ) return null
+    val pieces = buildList {
+        for ((index, span) in spans.withIndex()) {
+            if (index == first) add(line.text.substring(span.start, spans[last].end))
+            else if (index !in first..last) add(line.text.substring(span.start, span.end))
+        }
+    }
     if (pieces.distinct().size < 2) return null
     val previous = if (grammarLessonId(id) == null) lines.getOrNull(source.line - 1) else null
     return Sentence(source.copy(study = studyFor(source)), title, previous, line, pieces)

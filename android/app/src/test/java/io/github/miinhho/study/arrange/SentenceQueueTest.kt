@@ -40,7 +40,7 @@ class SentenceQueueTest {
             val practice = Practice(id, "en", "버스", "이동", "출발", 1L, listOf(
                 Line(false, text, "기다려.", listOf(use)), Line(true, "Okay.", "응.", emptyList()),
             ), study = Study(listOf(
-                StudyLine(listOf(StudyItem(0, 4, use.sense)), emptyList(), emptyList(), pieces.toList()),
+                StudyLine(listOf(StudyItem(0, 4, use.sense, "기다리다")), emptyList(), emptyList(), pieces.toList()),
                 StudyLine(emptyList(), emptyList(), emptyList()),
             )))
             local.receive(practice)

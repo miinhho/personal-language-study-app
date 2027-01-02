@@ -80,7 +80,7 @@ internal fun GrammarLessonScreen(
                     ExpressionBackdrop { selection = null }
                     ExpressionSheet(
                         lang = "ja", line = source.line, use = source.usage,
-                        wholeLine = source == practice.wholeLine(source.line),
+                        wholeLine = source.identity == practice.wholeLine(source.line).identity,
                         alternatives = practice.alternatives(source),
                         collectionAction = target.action, saving = saving,
                         modifier = Modifier.align(Alignment.BottomCenter).fillMaxHeight(0.85f).wrapContentHeight(Alignment.Bottom),

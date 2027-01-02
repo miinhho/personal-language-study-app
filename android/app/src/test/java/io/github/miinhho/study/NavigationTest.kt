@@ -434,7 +434,7 @@ class NavigationTest {
         val practice = core.copy(
             lines = core.lines.map { it.copy(chunks = emptyList()) },
             study = Study(listOf(
-                StudyLine(listOf(StudyItem(10, 17, "en:arrive")), emptyList(), emptyList(),
+                StudyLine(listOf(StudyItem(10, 17, "en:arrive", "시간에 맞추다")), emptyList(), emptyList(),
                     listOf(Piece(3, 9), Piece(10, 17))),
                 StudyLine(emptyList(), emptyList(), emptyList()),
             )),

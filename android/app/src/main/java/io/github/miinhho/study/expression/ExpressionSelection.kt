@@ -51,9 +51,7 @@ internal class ExpressionSelection(val source: Source) {
             when {
                 word == null -> CollectionTarget(CollectionAction.Save)
                 // A backfill may arrive while the selection sheet is still open.
-                word.sources.any {
-                    it.practiceId == source.practiceId && it.line == source.line && it.usage == source.usage
-                } -> CollectionTarget(CollectionAction.Open, word.id)
+                word.sources.any { it.identity == source.identity } -> CollectionTarget(CollectionAction.Open, word.id)
                 else -> CollectionTarget(CollectionAction.AddExample, word.id)
             }
         }.catch { error ->

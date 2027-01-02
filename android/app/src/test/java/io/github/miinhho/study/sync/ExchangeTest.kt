@@ -84,7 +84,9 @@ class ExchangeTest {
         assertEquals(manual.usage, selection.usage)
         assertEquals(listOf("日"), selection.study?.glyphs)
         assertEquals("", selection.study?.reading)
-        assertEquals(listOf("今日も", "送るね。"), queries.sentenceDeck("ja").first().getValue(id).pieces)
+        val deck = queries.sentenceDeck("ja").first()
+        assertEquals(setOf(id), deck.keys)
+        assertEquals(listOf("今日も", "送るね。"), deck.getValue(id).pieces)
         assertEquals(practice, queries.practice("ja", practice.id).first())
     }
 
@@ -95,6 +97,7 @@ class ExchangeTest {
         val item = first.uses.single()
         for (invalid in listOf(
             first.copy(uses = listOf(item.copy(sense = "wrong"))),
+            first.copy(uses = listOf(item.copy(baseMeaning = ""))),
             first.copy(glyphs = first.glyphs.map { it.copy(start = 1) }),
             first.copy(chunks = emptyList()),
         )) {

@@ -65,8 +65,11 @@ internal fun StudyLine.validate(line: Line, lang: String) {
             require(item.start == use.start && item.end == use.end && item.sense == use.sense)
             require(lang == "ja" || (item.reading.isEmpty() && item.lemmaReading.isEmpty() && item.glyphs.isEmpty()))
             require(use.baseMeaning == null || use.baseMeaning == item.baseMeaning)
-            require(item.baseMeaning.isEmpty() || (!use.sense.startsWith("chunk:") &&
-                item.baseMeaning.codePoints().anyMatch { Character.UnicodeScript.of(it) == Character.UnicodeScript.HANGUL }))
+            if (use.sense.startsWith("chunk:")) {
+                require(item.baseMeaning.isEmpty() && item.lemmaReading == item.reading)
+            } else {
+                require(item.baseMeaning.codePoints().anyMatch { Character.UnicodeScript.of(it) == Character.UnicodeScript.HANGUL })
+            }
             require(item.glyphs.distinct() == item.glyphs)
             for (glyph in item.glyphs) {
                 require(glyph.codePointCount(0, glyph.length) == 1 && (glyph in use.surface || glyph in use.lemma))
@@ -89,6 +92,7 @@ internal fun StudyLine.validate(line: Line, lang: String) {
     }
     require(values.size > 1 && text.substring(previous).codePoints().noneMatch(Character::isLetterOrDigit))
     fun covered(start: Int, end: Int) = pieces.any { it.start <= start && it.end >= end }
-    require(line.expressions.all { covered(it.start, it.end) })
+    require(line.uses.all { covered(it.start, it.end) })
+    if (lang == "ja") require(line.chunks.all { covered(it.start, it.end) })
     require(line.ruby.orEmpty().all { covered(it.start, it.end) })
 }
