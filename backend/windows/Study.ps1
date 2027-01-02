@@ -193,10 +193,13 @@ function Stop-Study {
     }
 }
 
-function Set-StudyFile($from, $to) {
+function Set-StudyFile($from, $to, $expectedHash) {
     $staged = Join-Path $root ([IO.Path]::GetRandomFileName())
     try {
         [IO.File]::Copy($from, $staged)
+        if ($expectedHash -and (Get-FileHash -LiteralPath $staged).Hash -ne $expectedHash) {
+            throw 'File changed during installation.'
+        }
         if ([IO.File]::Exists($to)) { [IO.File]::Replace($staged, $to, [NullString]::Value) }
         else { [IO.File]::Move($staged, $to) }
     } finally { [IO.File]::Delete($staged) }
@@ -282,7 +285,25 @@ function Publish-StudyRollback($installedHash) {
     else { [IO.File]::Move($archive, $previous) }
 }
 
+function Backup-StudyBeforeUpdate {
+    $snapshot = "$($config.database).before-$(Get-Date -Format yyyyMMdd-HHmmss-fff).sqlite"
+    & $exe -db $config.database -backup $snapshot | Out-Host
+    if ($LASTEXITCODE -or !(Test-Path -LiteralPath $snapshot)) { throw 'Pre-update backup failed.' }
+    Write-Output "Pre-update backup: $snapshot"
+}
+
+function Remove-OldStudyBackups {
+    # A failed update never removes older snapshots. Retry cleanup even on a no-op update.
+    & $exe -db $config.database -prune-update-backups | Out-Host
+    if ($LASTEXITCODE) { throw 'Update installed but backup retention failed. Retry Update.' }
+}
+
 function Update-Study {
+    if ($config.generate) {
+        # Opening the dictionary checks its schema even if this ID has no neighbors.
+        & $source -lexicon $config.lexicon -related __schema_probe__ | Out-Null
+        if ($LASTEXITCODE) { throw 'Incompatible dictionary. Run UpdateLexicon with the matching candidate.' }
+    }
     if ((Get-StudyTask) -or !$config.signal) {
         Update-StudyFiles
         return
@@ -352,10 +373,7 @@ function Update-StudyFiles {
     try {
         if (Test-StudyLock $config.database) { throw 'Stop the external study service first.' }
         if ($new.Hash -ne $old.Hash) {
-            $snapshot = "$($config.database).before-$(Get-Date -Format yyyyMMdd-HHmmss-fff).sqlite"
-            & $exe -db $config.database -backup $snapshot | Out-Host
-            if ($LASTEXITCODE -or !(Test-Path -LiteralPath $snapshot)) { throw 'Pre-update backup failed.' }
-            Write-Output "Pre-update backup: $snapshot"
+            Backup-StudyBeforeUpdate
             $archive = Join-Path $root "rollback-$($new.Hash).zip"
             try {
                 Compress-Archive -LiteralPath $exe,$launcher -DestinationPath $archive -CompressionLevel Fastest -Force
@@ -369,9 +387,7 @@ function Update-StudyFiles {
         Register-StudyTask
         if ($new.Hash -ne $old.Hash) { Publish-StudyRollback $new.Hash }
     } finally { if ($running) { Start-Study } }
-    # A failed update never removes older snapshots. Retry cleanup even on a no-op update.
-    & $exe -db $config.database -prune-update-backups | Out-Host
-    if ($LASTEXITCODE) { throw 'Update installed but backup retention failed. Retry Update.' }
+    Remove-OldStudyBackups
 }
 
 function Show-Study {
@@ -414,6 +430,10 @@ try {
     }
     $config = $null
     if (Test-Path -LiteralPath $settings) { $config = [IO.File]::ReadAllText($settings) | ConvertFrom-Json }
+    if ($config.lexicon -and $Action -notin 'UpdateLexicon','Status' -and
+        (Test-Path -LiteralPath (Join-Path (Split-Path $config.lexicon) 'lexicon.update.json'))) {
+        throw 'Finish the interrupted UpdateLexicon first.'
+    }
     switch ($Action) {
         'Install'   { Install-Study }
         'Start'     { Start-Study }

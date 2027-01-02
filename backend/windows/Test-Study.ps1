@@ -134,6 +134,8 @@ try {
         $paths.codex -isnot [string] -or $paths.codex -ne "$folder\first\codex.exe") {
         throw 'Expected a single Node and Codex executable in PATH order.'
     }
+    # The fixture is empty, so a binary-only upgrade must not be allowed.
+    Assert-Refused { Invoke-TestStudy Update } '*Incompatible dictionary*'
     & $program Install @install
     Assert-Refused { Invoke-TestStudy UpdateLexicon } '*configured for generation*'
     Invoke-TestStudy Start

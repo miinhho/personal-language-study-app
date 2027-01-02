@@ -8,12 +8,12 @@ function Invoke-LexiconPipeline($pipeline, $arguments) {
     } finally { Pop-Location }
 }
 
-function Assert-LexiconReader($path) {
+function Assert-LexiconReader($reader, $path) {
     # An older executable can open the schema but fail to decode a cue vector.
-    $result = & $exe -lexicon $path -lang en -lookup bank -cue river | Out-String
-    if ($LASTEXITCODE -or [string]::IsNullOrWhiteSpace($result)) { throw 'Installed reader failed. Check the dictionary and run Update.' }
+    $result = & $reader -lexicon $path -lang en -lookup bank -cue river | Out-String
+    if ($LASTEXITCODE -or [string]::IsNullOrWhiteSpace($result)) { throw 'Reader failed. Check the dictionary and executable.' }
     $rows = $result | ConvertFrom-Json
-    if (!$rows -or $null -eq $rows[0].cueScore) { throw 'No context ranking from the installed reader.' }
+    if (!$rows -or $null -eq $rows[0].cueScore) { throw 'No context ranking from the reader.' }
 }
 
 function Get-LexiconHash($path) {
@@ -26,6 +26,55 @@ function Get-LexiconHash($path) {
     return (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
 }
 
+function Save-LexiconFile($from, $to, $hash) {
+    if (![IO.File]::Exists($to)) {
+        $draft = Join-Path (Split-Path $to) ([IO.Path]::GetRandomFileName())
+        try {
+            [IO.File]::Copy($from, $draft)
+            [IO.File]::Move($draft, $to)
+        } finally { [IO.File]::Delete($draft) }
+    }
+    if ((Get-LexiconHash $to) -ne $hash) { throw 'Invalid rollback copy.' }
+}
+
+function Suspend-LexiconReader {
+    if (!(Get-StudyTask).Enabled) {
+        if (Test-StudyLock $config.database) { throw 'Study DB is still locked.' }
+        return
+    }
+    Stop-Study
+    # Stop leaves the logon trigger armed. Prevent a reboot from starting
+    # the task between the two atomic replacements.
+    (Get-StudyTask).Enabled = $false
+}
+
+function Resume-LexiconReader($change) {
+    if ($change.resume) { Start-Study }
+    else { Register-StudyTask }
+}
+
+function Restore-LexiconPair($change, $active) {
+    $current = Get-LexiconHash $active
+    $installed = Get-LexiconHash $exe
+    if ($current -notin $change.old,$change.new -or $installed -notin $change.reader,$change.build) {
+        throw 'Unexpected dictionary or executable. Check the update record before restoring.'
+    }
+    if ($current -ne $change.old -or $installed -ne $change.reader) {
+        Suspend-LexiconReader
+        if ($installed -ne $change.reader) {
+            $saved = Join-Path $root "study.before-$($change.reader).exe"
+            if ((Get-LexiconHash $saved) -ne $change.reader) { throw 'Invalid reader rollback copy.' }
+            Set-StudyFile $saved $exe $change.reader
+        }
+        if ($current -ne $change.old) {
+            $backup = Join-Path (Split-Path $active) "lexicon.before-$($change.old).sqlite"
+            if ((Get-LexiconHash $backup) -ne $change.old) { throw 'Invalid dictionary rollback copy.' }
+            [IO.File]::Replace($backup, $active, [NullString]::Value)
+        }
+    }
+    Resume-LexiconReader $change
+}
+
 function Update-StudyLexicon {
     $pipeline = (Resolve-Path -LiteralPath "$PSScriptRoot\..\..\pipeline").Path
     $data = Join-Path $pipeline 'data'
@@ -36,77 +85,72 @@ function Update-StudyLexicon {
         throw 'Run from the checkout configured for generation with Install -Generate.'
     }
     Assert-StudyDatabase $config.database
-    # Remember restart intent before Stop disarms the scheduled retry.
-    # On interruption only the two recorded file identities may be recovered.
     $change = $null
     if ([IO.File]::Exists($journal)) {
         $change = [IO.File]::ReadAllText($journal) | ConvertFrom-Json
-        if ($change.old -isnot [string] -or $change.new -isnot [string] -or
-            $change.old -notmatch '^[A-F0-9]{64}$' -or $change.new -notmatch '^[A-F0-9]{64}$' -or
-            $change.resume -isnot [bool]) { throw 'Invalid dictionary update record.' }
+        foreach ($hash in $change.old,$change.new,$change.reader,$change.build) {
+            if ($hash -isnot [string] -or $hash -notmatch '^[A-F0-9]{64}$') {
+                throw 'Invalid dictionary update record.'
+            }
+        }
+        if ($change.resume -isnot [bool]) { throw 'Invalid restart intent.' }
         if ($change.resume) { $null = Get-StudyCredentials $config.project }
-        $current = Get-LexiconHash $active
-        if ($current -eq $change.old) {
-            # Interrupted before replacement or just after rollback.
-            if ($change.resume) { Start-Study }
+        if ((Get-LexiconHash $active) -ne $change.new -or (Get-LexiconHash $exe) -ne $change.build) {
+            Restore-LexiconPair $change $active
             [IO.File]::Delete($journal)
             $change = $null
-        } elseif ($current -ne $change.new) { throw 'Unexpected dictionary after interruption.' }
+        }
     }
-    if (!$change) {
+    $publish = !$change
+    if ($publish) {
+        if (!(Get-StudyTask).Enabled) { throw 'Enable the scheduled study task before updating.' }
         if (![IO.File]::Exists($candidate)) {
             Invoke-LexiconPipeline $pipeline @('--reuse-only','--stage',$candidate)
             if (![IO.File]::Exists($candidate)) {
-                Assert-LexiconReader $active
+                Assert-LexiconReader $exe $active
                 return
             }
         }
-        $old = Get-LexiconHash $active
-        $new = Get-LexiconHash $candidate
-        if ($old -eq $new) { throw 'Dictionary candidate is identical to the original.' }
-        Assert-LexiconReader $candidate
-        $backup = Join-Path $data "lexicon.before-$old.sqlite"
+        $change = @{
+            old = Get-LexiconHash $active
+            new = Get-LexiconHash $candidate
+            reader = Get-LexiconHash $exe
+            build = Get-LexiconHash $source
+            resume = Test-StudyResume
+        }
+        if ($change.old -eq $change.new) { throw 'Dictionary candidate is identical to the original.' }
+        Assert-LexiconReader $source $candidate
+        if ($change.resume) { $null = Get-StudyCredentials $config.project }
+        Save-LexiconFile $active (Join-Path $data "lexicon.before-$($change.old).sqlite") $change.old
+        if ($change.reader -ne $change.build) {
+            Save-LexiconFile $exe (Join-Path $root "study.before-$($change.reader).exe") $change.reader
+        }
         $draft = Join-Path $data ([IO.Path]::GetRandomFileName())
         try {
-            if (![IO.File]::Exists($backup)) {
-                [IO.File]::Copy($active, $draft)
-                [IO.File]::Move($draft, $backup)
-            }
-            $change = @{ old=$old; new=$new; resume=(Test-StudyResume) }
-            if ($change.resume) { $null = Get-StudyCredentials $config.project }
-            $current = $old
             [IO.File]::WriteAllText($draft, ($change | ConvertTo-Json))
             [IO.File]::Move($draft, $journal)
         } finally { [IO.File]::Delete($draft) }
     }
-
-    $backup = Join-Path $data "lexicon.before-$($change.old).sqlite"
-    if ((Get-LexiconHash $backup) -ne $change.old) { throw 'Invalid dictionary rollback copy.' }
     try {
-        if ($current -eq $change.old) {
+        if ($publish) {
             if ((Get-LexiconHash $candidate) -ne $change.new) { throw 'Dictionary candidate changed.' }
-            Stop-Study
-            Invoke-LexiconPipeline $pipeline @('--publish',$candidate)
-            $current = Get-LexiconHash $active
-        }
-        if ($current -ne $change.new) { throw 'Unexpected dictionary after publication.' }
-        Assert-LexiconReader $active
-        if ($change.resume) { Start-Study }
-    } catch {
-        $current = Get-LexiconHash $active
-        if ($current -eq $change.new) {
-            Stop-Study
-            if ((Get-LexiconHash $backup) -ne $change.old -or (Get-LexiconHash $active) -ne $change.new) {
-                throw 'Dictionary or rollback copy changed during recovery.'
+            Suspend-LexiconReader
+            if ((Get-LexiconHash $exe) -ne $change.reader) { throw 'Installed reader changed.' }
+            if ($change.reader -ne $change.build) {
+                Backup-StudyBeforeUpdate
+                Set-StudyFile $source $exe $change.build
             }
-            [IO.File]::Replace($backup, $active, [NullString]::Value)
-        } elseif ($current -ne $change.old) {
-            throw 'Dictionary changed externally. Check the update record before restoring.'
+            Invoke-LexiconPipeline $pipeline @('--publish',$candidate)
+            if ((Get-LexiconHash $active) -ne $change.new) { throw 'Unexpected dictionary after publication.' }
         }
-        if ($change.resume) { Start-Study }
+        Assert-LexiconReader $exe $active
+        Resume-LexiconReader $change
+    } catch {
+        Restore-LexiconPair $change $active
         [IO.File]::Delete($journal)
         throw
     }
     [IO.File]::Delete($journal)
-    Write-Output "Previous dictionary: $backup"
+    if ($change.reader -ne $change.build) { Remove-OldStudyBackups }
+    Write-Output "Previous dictionary: $data\lexicon.before-$($change.old).sqlite"
 }
