@@ -89,7 +89,8 @@ private fun ColumnScope.Exercise(
     var picks by rememberSaveable { mutableStateOf(emptyList<Int>()) }
     var comparing by rememberSaveable { mutableStateOf(false) }
     val spacing = Arrangement.spacedBy(8.dp)
-    val scroll = key(comparing) { rememberScrollState() }
+    val scroll = rememberScrollState()
+    LaunchedEffect(comparing) { scroll.scrollTo(0) }
     val answerScroll = rememberScrollState()
     var previousCount by remember { mutableIntStateOf(picks.size) }
     LaunchedEffect(picks.size) {
