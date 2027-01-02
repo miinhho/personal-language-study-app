@@ -1,9 +1,7 @@
 """Measure full CLI result ranks, including senses outside the contrast pair."""
 
 import argparse
-import json
 import sqlite3
-import subprocess
 from contextlib import closing
 from math import isclose
 from pathlib import Path
@@ -13,24 +11,8 @@ import numpy as np
 from study_pipeline.sources import DATA
 from study_pipeline.validation import is_compact, matrix
 
+from .cli import lookup, related
 from .contrasts import HELD_OUT, PAIRS
-
-
-def lookup(binary, lang, term, cue=None, *, lexicon):
-    args = [binary, "-lexicon", lexicon, "-lang", lang, "-lookup", term]
-    if cue:
-        args.extend(["-cue", cue])
-    results = {}
-    while True:
-        page = json.loads(
-            subprocess.check_output([*args, "-offset", str(len(results))], timeout=15)
-        )
-        for item in page or []:
-            if item["id"] in results:
-                raise ValueError(f"Duplicate result for {term}: {item['id']}")
-            results[item["id"]] = item
-        if not page or len(page) < 50:
-            return results
 
 
 def candidates(db, lang, term):
@@ -63,13 +45,33 @@ def verify_results(term, entries, hits):
             raise ValueError(f"Incorrect dictionary contents for {term}: {sid}")
 
 
-def evaluate(db, binary, lang, pairs, *, strict=False, lexicon):
+def compare_rank(lang, term, cue, target, old, hits):
+    if hits.keys() != old.keys():
+        raise ValueError(f"Changed candidates for {term} + {cue}")
+    if list(old) != list(hits):
+        before, after = list(old).index(target) + 1, list(hits).index(target) + 1
+        print(lang, term, cue, "order changed, target rank", before, "->", after)
+        if after > before:
+            raise ValueError(f"Worse rank for {term} + {cue}: {before} -> {after}")
+
+
+def compare_neighbors(binary, lang, target, previous, lexicon):
+    neighbors = list(related(binary, lang, target, lexicon=previous))
+    if not neighbors or neighbors != list(related(binary, lang, target, lexicon=lexicon)):
+        raise ValueError(f"Missing or changed related results for {target}")
+
+
+def evaluate(db, binary, lang, pairs, *, strict=False, lexicon, previous=None):
     plain, ranked = [], []
     compact = is_compact(db)
     for term, first, cue_a, second, cue_b in pairs:
         entries = candidates(db, lang, term)
         baseline = lookup(binary, lang, term, lexicon=lexicon)
         verify_results(term, entries, baseline)
+        if previous:
+            original = lookup(binary, lang, term, lexicon=previous)
+            if list(original.items()) != list(baseline.items()):
+                raise ValueError(f"Changed plain lookup for {term}")
         # Match Go's accumulator precision before normalizing half-precision inputs.
         vectors = matrix([entries[sid][3] for sid in baseline], compact=compact, dtype=np.float64)
         for keyword, cue in ((first, cue_a), (second, cue_b)):
@@ -89,6 +91,10 @@ def evaluate(db, binary, lang, pairs, *, strict=False, lexicon):
             expected = sorted(baseline, key=lambda sid: hits[sid]["cueScore"], reverse=True)
             if list(hits) != expected:
                 raise ValueError(f"Unstable or out-of-order scores for {term} + {cue}")
+            if previous:
+                old = lookup(binary, lang, term, cue, lexicon=previous)
+                compare_rank(lang, term, cue, target, old, hits)
+                compare_neighbors(binary, lang, target, previous, lexicon)
             plain.append(list(baseline).index(target) + 1)
             ranked.append(list(hits).index(target) + 1)
             print(lang, term, cue, plain[-1], "->", ranked[-1])
@@ -113,7 +119,7 @@ def evaluate(db, binary, lang, pairs, *, strict=False, lexicon):
         raise ValueError(f"{lang} cue MRR did not improve on plain lookup")
 
 
-def check_forms(binary, lexicon):
+def check_forms(binary, lexicon, previous=None):
     """Use independent surface expectations to detect stale artifacts, even if Go agrees."""
     # A derived alias may coincide with a genuine independent lemma.
     # Demand and forbid links on a per-lemma basis, never by spelling alone.
@@ -136,6 +142,10 @@ def check_forms(binary, lexicon):
     errors = []
     for lang, surface, required, forbidden in cases:
         hits = lookup(binary, lang, surface, lexicon=lexicon)
+        if previous:
+            original = lookup(binary, lang, surface, lexicon=previous)
+            if list(original.items()) != list(hits.items()):
+                errors.append(f"changed surface results: {surface}")
         lemmas = {item["lemma"] for item in hits.values()}
         if required and required not in lemmas:
             errors.append(f"missing: {surface} -> {required}")
@@ -146,25 +156,29 @@ def check_forms(binary, lexicon):
         raise ValueError("\n".join(errors))
 
 
-def check(binary, *, strict=False, lexicon=None):
+def check(binary, *, strict=False, lexicon=None, baseline=None):
     # A partially embedded cue still produces a score, but over fewer meanings.
     path = (lexicon or DATA / "lexicon.sqlite").resolve(strict=True)
+    if baseline and path.samefile(baseline):
+        raise ValueError("Choose a separate dictionary for the baseline")
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
         if db.execute("""SELECT 1 FROM senses s LEFT JOIN embeddings e ON e.sense=s.id
                          WHERE e.sense IS NULL LIMIT 1""").fetchone():
             raise ValueError("Incomplete embeddings. Run python -m study_pipeline first.")
         for lang, pairs in PAIRS.items():
-            print(lang, "reference")
-            evaluate(db, binary, lang, pairs, strict=strict, lexicon=path)
-            print(lang, "held-out")
-            evaluate(db, binary, lang, HELD_OUT[lang], strict=strict, lexicon=path)
+            for split, cases in (("reference", pairs), ("held-out", HELD_OUT[lang])):
+                print(lang, split)
+                evaluate(db, binary, lang, cases, strict=strict, lexicon=path, previous=baseline)
     if strict:
-        check_forms(binary, path)
+        check_forms(binary, path, baseline)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--lexicon", type=Path, help="Read-only SQLite dictionary to evaluate")
+    parser.add_argument(
+        "--baseline", type=Path, help="Compare ranks and neighbors with a prior dictionary"
+    )
     parser.add_argument("binary", type=Path, help="Path to the built Go service")
     parser.add_argument(
         "--strict",
@@ -172,4 +186,9 @@ if __name__ == "__main__":
         help="Check inflections and require higher cue MRR in each language and split",
     )
     args = parser.parse_args()
-    check(args.binary.resolve(strict=True), strict=args.strict, lexicon=args.lexicon)
+    check(
+        args.binary.resolve(strict=True),
+        strict=args.strict,
+        lexicon=args.lexicon,
+        baseline=args.baseline,
+    )

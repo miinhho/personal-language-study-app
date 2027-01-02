@@ -1,10 +1,11 @@
+import json
 import sqlite3
 from contextlib import closing
 
 import numpy as np
 import pytest
 
-from evaluation import check_lookup
+from evaluation import check_lookup, cli
 from study_pipeline.lexicon import SCHEMA
 
 PAIRS = [("cold", "illness", "cough", "temperature", "ice")]
@@ -139,3 +140,42 @@ def test_surface_report_distinguishes_missing_and_spurious_links(monkeypatch):
         check_lookup.check_forms(None, "stale.sqlite")
     assert "missing: 開けたい -> 開ける" in str(failure.value)
     assert "spurious: 開けたい -> 開く" in str(failure.value)
+
+
+def test_related_preserves_order_and_kind_across_pages(monkeypatch):
+    items = [{"id": str(i), "relation": "embedding"} for i in range(50)]
+    items.append({"id": "0", "relation": "synonym"})
+
+    def page(args, timeout):
+        assert args[5:7] == ["-related", "a"]
+        offset = int(args[-1])
+        return json.dumps(items[offset : offset + 50])
+
+    monkeypatch.setattr(cli.subprocess, "check_output", page)
+    assert list(cli.related("study", "en", "a", lexicon="lexicon")) == items
+    items[-1]["relation"] = "embedding"
+    with pytest.raises(ValueError, match="Duplicate relation"):
+        list(cli.related("study", "en", "a", lexicon="lexicon"))
+
+
+def test_candidate_reordering_cannot_hide_a_worse_target_rank():
+    with pytest.raises(ValueError, match="Worse rank"):
+        check_lookup.compare_rank(
+            "en", "cold", "cough", "illness", fake_lookup("cough"), fake_lookup("ice")
+        )
+
+
+def test_baseline_catches_reordered_neighbors_even_when_mrr_improves(dictionary, monkeypatch):
+    def lookup(binary, lang, term, cue=None, *, lexicon):
+        return fake_lookup(cue)
+
+    def related(*args, lexicon):
+        neighbors = [{"id": "a"}, {"id": "b"}]
+        return reversed(neighbors) if lexicon == "before" else neighbors
+
+    monkeypatch.setattr(check_lookup, "lookup", lookup)
+    monkeypatch.setattr(check_lookup, "related", related)
+    with pytest.raises(ValueError, match="changed related results"):
+        check_lookup.evaluate(
+            dictionary, "study", "en", PAIRS, strict=True, lexicon="after", previous="before"
+        )
