@@ -1,6 +1,5 @@
 package io.github.miinhho.study.grammar
 
-import io.github.miinhho.study.textbook.toggleLesson
 import io.github.miinhho.study.textbook.Entry
 import io.github.miinhho.study.expression.alternatives
 import io.github.miinhho.study.expression.wholeLine
@@ -20,8 +19,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -68,7 +65,7 @@ internal fun GrammarLessonScreen(
             Box(Modifier.fillMaxSize()) {
                 Reader(
                     entry, catalog.getOrNull(index + 1), example, settings, selection?.source,
-                    back, open, { model.change("ja") { toggleLesson(id) } },
+                    back, open,
                 ) { source ->
                     if (selection?.source != source) selection = source?.let(::ExpressionSelection)
                 }
@@ -138,25 +135,15 @@ internal fun Reader(
     selection: Source?,
     back: () -> Unit,
     open: (String) -> Unit,
-    toggle: () -> Unit,
     select: (Source?) -> Unit,
 ) {
     val lesson = entry.lesson
-    val saved = lesson.id in settings.grammarFavorites
     val colors = MaterialTheme.colorScheme
     val lines = lesson.practice.lines
     val start = example?.takeIf { it in lines.indices }?.plus(1) ?: 0
     val state = rememberLazyListState(initialFirstVisibleItemIndex = start)
     Column(Modifier.fillMaxSize()) {
-        TopBar("${entry.chapter}   ${entry.label}", back) {
-            IconToggleButton(checked = saved, onCheckedChange = { toggle() }) {
-                Icon(
-                    if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                    if (saved) "즐겨찾기 해제" else "즐겨찾기 추가",
-                    tint = if (saved) colors.primary else colors.onSurface,
-                )
-            }
-        }
+        TopBar("${entry.chapter}   ${entry.label}", back)
         LazyColumn(
             state = state, contentPadding = PaddingValues(20.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),

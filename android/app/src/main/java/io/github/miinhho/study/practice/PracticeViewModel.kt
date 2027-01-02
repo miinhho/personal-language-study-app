@@ -3,6 +3,7 @@ package io.github.miinhho.study.practice
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.miinhho.study.tabState
+import io.github.miinhho.study.arrange.sentenceReviewCount
 import io.github.miinhho.study.data.StudyQueries
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Progress
@@ -31,12 +32,13 @@ internal data class PracticeUiState(
     val highlights: List<PracticeCard>,
     val categoryRows: List<List<Pair<String, Int>>>,
     val counts: PracticeCounts,
-    val recent: PracticeListItem?,
+    val sentenceDue: Int? = null,
 )
 
 internal class PracticeViewModel(lang: String, data: StudyQueries, clock: Flow<Long>) : ViewModel() {
     private val home = HomeRecommendations(lang)
     val state = combine(data.practices(lang), data.progress(lang), clock.days(), home::resolve)
+        .combine(data.sentenceReviewCount(lang, clock)) { state, due -> state.copy(sentenceDue = due) }
         .tabState(viewModelScope)
 }
 

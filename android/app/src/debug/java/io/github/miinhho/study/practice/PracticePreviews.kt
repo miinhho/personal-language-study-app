@@ -71,7 +71,7 @@ private fun practiceSample(lang: String): SampleCatalog {
 @Composable
 private fun PracticeSample(state: SampleCatalog) {
     StudyTheme(state.lang) {
-        HomeFrame(state.lang, StudyTab.PRACTICE) { PracticeScreen(state.catalog().home(), {}, {}) { _, _ -> } }
+        HomeFrame(state.lang, StudyTab.PRACTICE) { PracticeScreen(state.catalog().home().copy(sentenceDue = if (state.practices.isEmpty()) null else 3), {}, {}) { _, _ -> } }
     }
 }
 

@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import io.github.miinhho.study.ui.ReviewDoneLabel
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.outlined.Delete
@@ -17,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.miinhho.study.ui.TopBar
 import io.github.miinhho.study.ScreenState
+import io.github.miinhho.study.model.Folder
 
 @Composable
 internal fun FolderRoute(
@@ -24,7 +27,7 @@ internal fun FolderRoute(
     folderId: String?,
     back: () -> Unit,
     word: (String) -> Unit,
-    review: (String?) -> Unit,
+    review: (Folder?) -> Unit,
     toggle: (String, String) -> Unit,
     delete: (String) -> Unit,
     search: () -> Unit,
@@ -44,7 +47,7 @@ internal fun FolderScreen(
     folderId: String?,
     back: () -> Unit,
     word: (String) -> Unit,
-    review: (String?) -> Unit,
+    review: (Folder?) -> Unit,
     toggle: (String, String) -> Unit,
     delete: (String) -> Unit,
     search: () -> Unit,
@@ -66,10 +69,20 @@ internal fun FolderScreen(
             item(key = "actions", contentType = "actions") {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     BookAction(Icons.Default.SwapVert, if (state.byName) "이름순" else "최신순", sort)
-                    if (folder != null) {
-                        Spacer(Modifier.weight(1f))
-                        ReviewClock(state.due) { review(folder.id) }
-                    }
+                    Spacer(Modifier.weight(1f))
+                    if (state.due > 0) {
+                        FilledTonalButton(
+                            onClick = { review(folder) },
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.primary,
+                            ),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        ) {
+                            Text("복습 ${state.due}개", fontWeight = FontWeight.Bold)
+                            Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.padding(start = 6.dp).size(18.dp))
+                        }
+                    } else if (words.isNotEmpty()) ReviewDoneLabel()
                 }
                 if (folder != null) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

@@ -32,7 +32,7 @@ internal fun EntryProviderScope<NavKey>.practiceEntries(
             val vm = viewModel { BrowseViewModel(lang, data, studyClock) }
             val content = @Composable {
                 BrowseRoute(vm, route.category, route.filter, { nav.leave(route) }, { nav.openChat(it) },
-                    writes::bookmark, { nav.go(Search(false)) }, { nav.go(Arrange(it)) })
+                    writes::bookmark, { nav.go(Search(false)) })
             }
             if (route.filter == 0) filters.SaveableStateProvider("$lang:${route.category}", content)
             else content()
@@ -52,7 +52,6 @@ internal fun EntryProviderScope<NavKey>.practiceEntries(
                         { kind, line, source -> writes.log(id, kind, line, source) },
                         { writes.collect(it, visit) }, showWord, pickFolder,
                         { model.change(lang, it) }, { nav.go(Preferences()) }, vm::observeWord,
-                        arrange = { nav.go(Arrange(it)) },
                     )
                 }
             }

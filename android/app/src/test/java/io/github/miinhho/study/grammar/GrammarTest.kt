@@ -1,6 +1,5 @@
 package io.github.miinhho.study.grammar
 
-import io.github.miinhho.study.textbook.toggleLesson
 import io.github.miinhho.study.textbook.grammarLessonId
 import io.github.miinhho.study.textbook.grammarPractice
 import io.github.miinhho.study.textbook.lessons
@@ -63,11 +62,9 @@ class GrammarTest {
         assertEquals("〜てください", lessons[lessons.indexOf(item) - 1].lesson.title)
         assertEquals("〜ています", lessons[lessons.indexOf(item) + 1].lesson.title)
         val id = item.lesson.id
-        val state = Settings(grammarLast = id).toggleLesson(id)
+        val state = Settings(grammarLast = id)
         val reopened = Json.decodeFromString<Settings>(Json.encodeToString(state))
         assertEquals(id, reopened.grammarLast)
-        assertEquals(setOf(id), reopened.grammarFavorites)
-        assertTrue(reopened.toggleLesson(id).grammarFavorites.isEmpty())
         assertNull(grammarLessonId("unrelated"))
         assertNull(grammarLessonId("grammar_permission_v2"))
     }

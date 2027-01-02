@@ -34,6 +34,7 @@ internal fun ReviewScreen(
     open: (String, Int) -> Unit,
     grade: (Memory, Int) -> Unit,
     showWord: (String) -> Unit = {},
+    folderName: String? = null,
 ) {
     when (state) {
         is ReviewUiState.Complete -> ReviewComplete(state.completed, state.reduceMotion, back)
@@ -41,7 +42,7 @@ internal fun ReviewScreen(
             val speech = rememberPronunciationSpeech(state.word.lang)
             val memory = state.word.memory ?: Memory(state.word.id)
             key(memory.wordId, memory.lastReview) {
-                ReviewCard(state, back, { reveal(memory) }, open, { grade(memory, it) }, speech, showWord)
+                ReviewCard(state, back, { reveal(memory) }, open, { grade(memory, it) }, speech, showWord, folderName)
             }
         }
     }
@@ -56,12 +57,13 @@ internal fun ReviewCard(
     grade: (Int) -> Unit,
     speech: Speech = rememberPronunciationSpeech(card.word.lang),
     showWord: (String) -> Unit = {},
+    folderName: String? = null,
 ) {
     val completed = card.completed
     val total = card.total
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().background(colors.background)) {
-        TopBar("단어 복습", back)
+        TopBar(if (folderName == null) "단어 복습" else "$folderName 복습", back)
         Column(
             Modifier.fillMaxSize().padding(horizontal = 22.dp).padding(top = 12.dp, bottom = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,

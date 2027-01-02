@@ -108,26 +108,25 @@ class PracticeScreenTest {
     }
 
     @Test
-    fun homeLinksToTheLastCompletedDialogueAndSkipsAnUnsplittableOne() {
-        val older = train.copy(id = "old")
-        var fixture by mutableStateOf(
-            PracticeFixture(
-                "ja", listOf(older, train),
-                mapOf(older.id to Progress(older.id, completedAt = 100), train.id to Progress(train.id, completedAt = 200)),
-            ),
-        )
-        var arranged: String? = null
+    fun homeOffersSentenceReviewOnlyWhenDue() {
+        val home = PracticeFixture("ja", listOf(train)).catalog.home()
+        var due by mutableStateOf<Int?>(null)
+        var opened = false
         ui.setContent {
             StudyTheme("ja") {
-                PracticeScreen(fixture.catalog.home(), {}, {}, arrange = { arranged = it }) { _, _ -> }
+                PracticeScreen(home.copy(sentenceDue = due), {}, {}, sentenceReview = { opened = true }) { _, _ -> }
             }
         }
-        ui.onNodeWithText("문장 배열로 연습").performScrollTo().performClick()
+        ui.onNodeWithText("문장 복습").assertDoesNotExist()
+        ui.onNodeWithText("문장 복습 완료").assertDoesNotExist()
+        ui.runOnIdle { due = 2 }
+        ui.onNode(hasText("문장 복습") and hasText("2개")).performScrollTo().performClick()
         ui.runOnIdle {
-            assertEquals(train.id, arranged)
-            fixture = fixture.copy(practices = listOf(older, train.copy(lines = listOf(Line(true, "一", "하나", emptyList())))))
+            assertTrue(opened)
+            due = 0
         }
-        ui.onNodeWithText("문장 배열로 연습").assertDoesNotExist()
+        ui.onNodeWithText("문장 복습").assertDoesNotExist()
+        ui.onNodeWithText("문장 복습 완료").assertExists()
     }
 
     @Test

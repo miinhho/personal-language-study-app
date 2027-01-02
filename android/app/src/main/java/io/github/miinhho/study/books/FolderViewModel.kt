@@ -10,7 +10,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 
 internal data class FolderUiState(
     val folder: Folder?,
@@ -33,7 +32,8 @@ internal class FolderViewModel(
             val sorted = if (alphabetical) words.sortedByLemma(lang) else words
             FolderUiState(null, sorted, alphabetical)
         }
-        if (folderId == null) return ordered
+        val due = data.wordDue(lang, folderId, clock)
+        if (folderId == null) return combine(ordered, due) { state, count -> state.copy(due = count) }
 
         val scoped = combine(ordered, data.folderName(lang, folderId)) { state, name ->
             val group = name?.let { Folder(folderId, it, state.rows.mapTo(mutableSetOf()) { row -> row.id }) }
@@ -42,9 +42,6 @@ internal class FolderViewModel(
         val choices = choosing.distinctUntilChanged().flatMapLatest { visible ->
             if (visible) data.wordLabels(lang) else flowOf(null)
         }
-        val due = data.wordSummaries(lang, folderId).flatMapLatest { cards ->
-            clock.map { now -> cards.count { it.canStudy(now) } }
-        }.distinctUntilChanged()
         return combine(scoped, choices, due) { state, all, count ->
             state.copy(choices = all, due = count)
         }

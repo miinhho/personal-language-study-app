@@ -46,7 +46,6 @@ internal fun ChatContent(
     collectionAction: CollectionAction = CollectionAction.Save,
     saving: Boolean = false,
     completed: Boolean = false,
-    canArrange: Boolean = completed,
     completionPending: Boolean = false,
     snackbar: SnackbarHostState = remember { SnackbarHostState() },
     action: (ChatAction) -> Unit,
@@ -95,7 +94,7 @@ internal fun ChatContent(
                 Box(Modifier.weight(1f)) {
                     Column(Modifier.fillMaxSize()) {
                         DialogueList(
-                            practice, settings, current, selected, completed, canArrange, completionPending, Modifier.weight(1f), send,
+                            practice, settings, current, selected, completed, completionPending, Modifier.weight(1f), send,
                         )
                         SnackbarHost(snackbar, Modifier.align(Alignment.CenterHorizontally))
                     }

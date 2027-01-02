@@ -1,20 +1,15 @@
 package io.github.miinhho.study.arrange
 
 import android.app.Application
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.requiredWidth
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.unit.dp
 import io.github.miinhho.study.model.Line
+import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.ui.StudyTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -28,80 +23,65 @@ import org.robolectric.annotation.Config
 class ArrangeScreenTest {
     @get:Rule val ui = createComposeRule()
 
-    @Test
-    fun pickingAndUndoingLongAnswersDoesNotMoveRemainingTiles() {
-        val pieces = listOf("international", "transportation", "reservations", "information", "tomorrow", "morning", "please")
-        val line = Line(true, pieces.joinToString(" "), "내일 아침 교통편을 예약해 주세요.", emptyList())
-        ui.setContent {
-            Box(Modifier.requiredWidth(320.dp)) {
-                StudyTheme("en") { ArrangeScreen("en", "예약", listOf(Sentence(0, line, pieces)), {}, {}) }
+    @Test fun restoreAndCompareAChangedOrderBeforeGradingTheSavedExpression() {
+        val word = Usage(2, 9, "already", "already", "earlier", "이미")
+        val line = Line(true, "I already ate.", "이미 먹었어.", listOf(word))
+        val prior = Line(false, "Lunch?", "점심은?", emptyList())
+        val question = Sentence(Source("lunch", 2, word), "점심", prior, line, listOf("I", "already", "ate."))
+        val grades = mutableListOf<Int>()
+        var answer by mutableStateOf(false)
+        var opened = false
+        var detail = false
+        val restore = StateRestorationTester(ui)
+        restore.setContent {
+            StudyTheme("en") {
+                SentenceQuestion("en", question, 1, 2, if (answer) listOf("1분", "6분", "10분", "4일") else null,
+                    {}, { answer = true }, { grades.add(it) }, { opened = true }, { detail = true })
             }
         }
-        val remaining = ui.onNodeWithText("please")
-        val top = remaining.getUnclippedBoundsInRoot().top
-        for (word in pieces.dropLast(1) + "morning") {
-            ui.onNodeWithText(word).performSemanticsAction(SemanticsActions.OnClick)
-            assertEquals(top, remaining.getUnclippedBoundsInRoot().top)
+        fun tapInDialogue(text: String) = ui.onNodeWithText(text).performScrollTo().assertIsDisplayed().performClick()
+        ui.onNodeWithText(prior.text).assertExists()
+        ui.onNodeWithText(line.text).assertDoesNotExist()
+        ui.onNodeWithText("정답 확인").assertIsNotEnabled()
+        tapInDialogue("I")
+        tapInDialogue("ate.")
+        ui.onNodeWithText("다시 놓기").assertExists()
+        tapInDialogue("ate.")
+        tapInDialogue("다시 놓기")
+        tapInDialogue("I")
+        tapInDialogue("ate.")
+        restore.emulateSavedInstanceStateRestore()
+        tapInDialogue("already")
+        ui.onNodeWithText("정답 확인").assertIsDisplayed().performClick()
+        ui.onNodeWithText(line.text).assertExists()
+        ui.onNodeWithText("내가 놓은 순서").assertExists()
+        tapInDialogue("원문")
+        ui.onNodeWithText("already　이미").assertIsDisplayed().performClick()
+        ui.runOnIdle {
+            assertEquals(true, opened && detail)
+            assertEquals(emptyList<Int>(), grades)
         }
+        ui.onNodeWithText("좋음").assertIsDisplayed().performClick()
+        ui.runOnIdle { assertEquals(listOf(3), grades) }
     }
 
-    @Test
-    fun sourceOrderShowsOneCompleteAnswerIncludingEmojiSpacingAndPunctuation() {
-        val line = Line(true, "🚆  Wait,  please!", "기다려 주세요!", emptyList())
-        val question = Sentence(0, line, listOf("Wait", "please"))
+    @Test fun repeatedJapaneseTilesRemainIndividuallySelectable() {
+        val use = Usage(0, 1, "今", "今", "now", "지금")
+        val line = Line(false, "今、今行く。", "지금, 지금 갈게.", listOf(use))
+        val question = Sentence(Source("now", 0, use), "출발", null, line, listOf("今", "今", "行く"))
+        var answer by mutableStateOf(false)
         ui.setContent {
-            StudyTheme("en") { ArrangeScreen("en", "기차", listOf(question), {}, {}) }
+            StudyTheme("ja") {
+                SentenceQuestion("ja", question, 1, 1, if (answer) listOf("1분", "6분", "10분", "4일") else null,
+                    {}, { answer = true }, {}, {}, {})
+            }
         }
-        ui.onNodeWithText("Wait").performClick()
-        ui.onNodeWithText("please").performClick()
-        ui.onNodeWithText("원문과 비교").performClick()
-        ui.onNodeWithText("원문과 같은 순서").assertIsDisplayed()
-        ui.onNodeWithText(line.text).assertIsDisplayed()
-        ui.onNodeWithText("Wait").assertDoesNotExist()
-        ui.onNodeWithText("please").assertDoesNotExist()
-    }
-
-    @Test
-    fun anotherWordOrderCanBeComparedRestoredAndRetriedWithoutLosingSourceIndex() {
-        val original = "I already ate."
-        val questions = listOf(
-            Sentence(2, Line(true, original, "난 이미 먹었어.", emptyList()), listOf("I", "already", "ate")),
-            Sentence(4, Line(false, "Me too!", "나도!", emptyList()), listOf("Me", "too")),
-        )
-        var opened = -1
-        var finished = false
-        val restoration = StateRestorationTester(ui)
-        restoration.setContent {
-            StudyTheme("en") { ArrangeScreen("en", "점심", questions, { finished = true }, { opened = it }) }
-        }
-        fun tap(text: String) { ui.onNodeWithText(text).performClick() }
-        tap("I")
-        tap("ate")
-        tap("ate")
-        tap("already")
-        ui.onNodeWithText("원문과 비교").assertDoesNotExist()
-        tap("다시 놓기")
-        tap("I")
-        tap("ate")
-        tap("already")
-        tap("원문과 비교")
-        restoration.emulateSavedInstanceStateRestore()
-        ui.onNodeWithText("대화 속 원문").assertIsDisplayed()
-        ui.onNodeWithText("ate").assertIsDisplayed()
-        ui.onNodeWithText(original).performScrollTo().assertIsDisplayed()
-        ui.onNodeWithText("대화에서 보기").performScrollTo().performClick()
-        ui.runOnIdle { assertEquals(2, opened) }
-        tap("다시 연습")
-        ui.onNodeWithText(original).assertDoesNotExist()
-        tap("I")
-        tap("already")
-        tap("ate")
-        tap("원문과 비교")
-        tap("다음 문장")
-        tap("Me")
-        tap("too")
-        tap("원문과 비교")
-        tap("마치기")
-        ui.runOnIdle { assertEquals(true, finished) }
+        ui.onAllNodesWithText("今").assertCountEquals(2)
+        ui.onAllNodesWithText("今")[1].performClick()
+        ui.onAllNodesWithText("今")[1].performClick()
+        ui.onNodeWithText("行く").performClick()
+        ui.onNodeWithText("정답 확인").assertIsEnabled().performClick()
+        ui.onNodeWithText("내가 놓은 순서").assertDoesNotExist()
+        ui.onNodeWithText(line.text).assertExists()
     }
 }

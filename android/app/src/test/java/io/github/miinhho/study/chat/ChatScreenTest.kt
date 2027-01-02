@@ -77,7 +77,6 @@ class ChatScreenTest {
     private val folders = mutableListOf<String>()
     private val opened = mutableListOf<String>()
     private val completionRequests = mutableListOf<Boolean>()
-    private val arrangements = mutableListOf<String>()
     private val preferences = mutableStateOf(Settings(mask = true, reduceMotion = true))
     private val progress = mutableStateOf<Progress?>(null)
 
@@ -105,7 +104,6 @@ class ChatScreenTest {
                         settings = { transform -> preferences.value = transform(preferences.value) },
                         openSettings = {},
                         observeWord = observeWord,
-                        arrange = { arrangements.add(it) },
                     )
                 }
             }
@@ -133,21 +131,6 @@ class ChatScreenTest {
         ui.onNodeWithText("네.").assertIsDisplayed()
         translation.assertIsOff().performClick()
         ui.onNodeWithText("서둘러!").assertIsDisplayed()
-    }
-
-    @Test
-    fun arrangementUsesThisDialogueAndDisappearsOnUndo() {
-        val sample = practice.copy(lang = "en", lines = listOf(Line(false, "Hurry up!", "서둘러!", emptyList())))
-        progress.value = Progress(sample.id, completedAt = 20)
-        show(sample = sample)
-        ui.onNode(hasScrollToIndexAction()).performScrollToKey("completion")
-        ui.onNodeWithText("문장 배열").performScrollTo().performClick()
-        ui.runOnIdle {
-            assertEquals(listOf(sample.id), arrangements)
-            progress.value = Progress(sample.id)
-        }
-        ui.onNodeWithText("문장 배열").assertDoesNotExist()
-        ui.onNodeWithText("실습 완료").assertExists()
     }
 
     @Test

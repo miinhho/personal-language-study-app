@@ -12,11 +12,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
@@ -25,7 +22,6 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -119,19 +115,12 @@ class BooksUiTest {
     private val word = Word("w", "ja", "向かう", "towards", "향하다", 1, "2026-12-20", emptyList())
 
     @Test
-    fun folderBadgeTracksTimeAndMembershipWithoutReopeningTheFolder() {
+    fun folderReviewTracksTimeAndMembershipWithoutReopeningTheFolder() {
         val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), StudyDatabase::class.java).build()
         var showing by mutableStateOf(true)
         val now = MutableStateFlow(0L)
         val folder = FolderRow("f", "ja", "여행")
         var reviewed: String? = null
-        fun awaitBadge(description: String) {
-            ui.waitUntil(5_000) {
-                ui.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty()
-            }
-            ui.onNodeWithContentDescription(description)
-                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
-        }
         try {
             val dao = db.study()
             runBlocking {
@@ -142,30 +131,30 @@ class BooksUiTest {
             val vm = FolderViewModel("ja", StudyRepository(db).queries, now, folder.id)
             ui.setContent {
                 if (showing) StudyTheme("ja") {
-                    FolderRoute(vm, folder.id, {}, {}, { reviewed = it }, { _, _ -> }, {}, {})
+                    FolderRoute(vm, folder.id, {}, {}, { reviewed = it?.id }, { _, _ -> }, {}, {})
                 }
             }
             awaitResult(word.lemma)
-            awaitBadge("지금 복습할 표현 없음")
+            awaitResult("복습 완료")
             now.value = word.collectedAt
-            awaitBadge("복습 1개")
+            awaitResult("복습 1개")
             val scheduled = Memory(
                 word.id, stability = 1.0, difficulty = 5.0, lastReview = now.value,
                 due = now.value + 86_400_000L, rating = 3, phase = ReviewPhase.REVIEW,
             )
             runBlocking { dao.save(MemoryRow(scheduled)) }
-            awaitBadge("지금 복습할 표현 없음")
+            awaitResult("복습 완료")
             now.value = scheduled.due - 600_000L
             val missed = scheduled.copy(
                 lastReview = now.value, rating = 1, phase = ReviewPhase.RELEARNING,
             )
             runBlocking { dao.save(MemoryRow(missed)) }
-            awaitBadge("복습 1개")
-            ui.onNodeWithContentDescription("복습 1개").performClick()
+            awaitResult("복습 1개")
+            ui.onNodeWithText("복습 1개").performClick()
             ui.runOnIdle { assertEquals(folder.id, reviewed) }
             runBlocking { dao.remove(folder.id, word.id) }
-            awaitBadge("지금 복습할 표현 없음")
             awaitResult("아직 저장한 표현이 없어요.")
+            ui.onNodeWithText("복습 1개").assertDoesNotExist()
             ui.onNodeWithText(word.lemma).assertDoesNotExist()
         } finally {
             ui.runOnIdle { showing = false }

@@ -51,7 +51,9 @@ class KanjiScreenTest {
         ui.setContent {
             StudyTheme("ja") { KanjiList(Shelf(listOf(entry), null), emptySet(), {}, {}, {}) }
         }
-        ui.onNodeWithText("使う　쓰다").assertExists()
+        ui.onNodeWithText("使う").assertExists()
+        ui.onNodeWithText("쓰다").assertExists()
+        ui.onNodeWithText("복습 완료").assertExists()
         ui.onNodeWithText("하여금 사", substring = true).assertDoesNotExist()
     }
 

@@ -18,19 +18,27 @@ internal data class BooksUiState(
     val total: Int,
     val recent: List<WordLabel>,
     val folders: List<FolderSummary>,
+    val due: Int,
 )
 
 internal fun localDay(now: Long): LocalDate =
     Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate()
 
-internal class BooksViewModel(lang: String, data: StudyQueries) : ViewModel() {
-    val state = booksState(lang, data.wordLabels(lang), data.folderSummaries(lang)).tabState(viewModelScope)
+internal class BooksViewModel(lang: String, data: StudyQueries, clock: Flow<Long>) : ViewModel() {
+    val state = booksState(lang, data.wordLabels(lang), data.folderSummaries(lang), data.wordDue(lang, null, clock))
+        .tabState(viewModelScope)
 }
 
 internal fun booksState(
     lang: String,
     labels: Flow<List<WordLabel>>,
     folders: Flow<List<FolderSummary>>,
-): Flow<BooksUiState> = combine(labels, folders) { rows, items ->
-    BooksUiState(lang, rows.size, rows.take(4), items)
+    due: Flow<Int>,
+): Flow<BooksUiState> = combine(labels, folders, due) { rows, items, count ->
+    BooksUiState(lang, rows.size, rows.take(4), items, count)
 }.distinctUntilChanged()
+
+internal fun StudyQueries.wordDue(lang: String, folderId: String?, clock: Flow<Long>) =
+    wordSummaries(lang, folderId).combine(clock) { cards, now ->
+        cards.count { it.canStudy(now) }
+    }.distinctUntilChanged()

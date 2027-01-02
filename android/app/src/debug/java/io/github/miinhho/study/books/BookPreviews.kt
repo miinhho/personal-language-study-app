@@ -37,7 +37,9 @@ private data class BookSample(
     val folders: List<Folder> = emptyList(),
     val events: List<Event> = emptyList(),
     val now: Long = 0,
-)
+) {
+    fun due(words: List<Word>) = words.count { (it.memory?.due ?: it.collectedAt) <= now }
+}
 
 private fun bookSample(lang: String = "ja"): BookSample {
     val today = LocalDate.of(2026, 12, 25)
@@ -90,8 +92,9 @@ private fun BookHome(state: BookSample) {
     val home = BooksUiState(
         state.lang, state.words.size, state.words.take(4).map { it.label() },
         state.folders.map { FolderSummary(it.id, it.name, it.wordIds.size) },
+        due = state.due(state.words),
     )
-    HomeFrame(state.lang, io.github.miinhho.study.ui.StudyTab.BOOKS) { BooksScreen(home, {}, {}, {}, { _, _ -> }) }
+    HomeFrame(state.lang, io.github.miinhho.study.ui.StudyTab.BOOKS) { BooksScreen(home, {}, {}, {}, { _, _ -> }, {}, {}) }
 }
 
 @Preview(widthDp = 380, heightDp = 724)
@@ -126,9 +129,9 @@ fun AllWordsPreview() = FolderPreviewContent(bookSample("en"), all = true)
 private fun FolderPreviewContent(sample: BookSample, all: Boolean) {
     StudyTheme(sample.lang) {
         val folder = if (all) null else sample.folders.first()
-        val rows = sample.words.filter { folder == null || it.id in folder.wordIds }.map { it.label() }
+        val words = sample.words.filter { folder == null || it.id in folder.wordIds }
         FolderScreen(
-            state = FolderUiState(folder, rows, due = rows.size),
+            state = FolderUiState(folder, words.map { it.label() }, due = sample.due(words)),
             folderId = folder?.id,
             back = {},
             word = {},

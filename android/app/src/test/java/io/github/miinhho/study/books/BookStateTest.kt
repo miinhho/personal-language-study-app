@@ -44,9 +44,10 @@ class BookStateTest {
         val rows = (6 downTo 1).map { id ->
             Word("$id", "en", "ride", "ride$id", "타다", id.toLong(), "2026-12-25", emptyList()).label()
         }
-        val state = booksState("en", flowOf(rows), flowOf(emptyList())).first()
+        val state = booksState("en", flowOf(rows), flowOf(emptyList()), flowOf(3)).first()
         assertEquals(6, state.total)
         assertEquals(rows.take(4), state.recent)
+        assertEquals(3, state.due)
     }
 
     @Test

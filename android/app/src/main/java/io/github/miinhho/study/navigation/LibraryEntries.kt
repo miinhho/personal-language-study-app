@@ -36,7 +36,7 @@ internal fun EntryProviderScope<NavKey>.libraryEntries(
     entry<Folder> { route ->
         PageSurface({ nav.active(route) }) {
             val vm = viewModel { FolderViewModel(lang, data, studyClock, route.id) }
-            FolderRoute(vm, route.id, { nav.leave(route) }, showWord, { nav.go(Review(it)) },
+            FolderRoute(vm, route.id, { nav.leave(route) }, showWord, { nav.go(Review(it?.id, it?.name)) },
                 writes::toggleMembership, writes::deleteFolder, { nav.go(Search(true)) })
         }
     }
@@ -54,7 +54,7 @@ internal fun EntryProviderScope<NavKey>.libraryEntries(
             ScreenState(vm.state) {
                 val visit = studyVisit(lang, VisitStart.Review, nav.active(route) && it is ReviewUiState.Card)
                 ReviewScreen(it, vm::reveal, { nav.leave(route) },
-                    nav::openSource, { memory, rating -> writes.grade(memory, rating, visit) }, showWord)
+                    nav::openSource, { memory, rating -> writes.grade(memory, rating, visit) }, showWord, route.folderName)
             }
         }
     }

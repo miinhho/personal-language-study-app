@@ -16,6 +16,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.miinhho.study.analytics.VisitStart
+import io.github.miinhho.study.analytics.studyVisit
 import io.github.miinhho.study.ScreenState
 import io.github.miinhho.study.StudyViewModel
 import io.github.miinhho.study.data.StudyQueries
@@ -57,6 +59,7 @@ private class KanjiReviewModel(
 @Composable
 internal fun KanjiReview(
     model: StudyViewModel,
+    active: Boolean,
     glyph: String?,
     back: () -> Unit,
     detail: (String) -> Unit,
@@ -66,6 +69,7 @@ internal fun KanjiReview(
         KanjiReviewModel(model.queries, glyph, model.settingsFor("ja"), createSavedStateHandle())
     }
     ScreenState(vm.state) { state ->
+        val visit = studyVisit("ja", VisitStart.Review, active && state is ReviewUiState.Card)
         when (state) {
             is ReviewUiState.Complete -> Column(
                 Modifier.fillMaxSize().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally,
@@ -79,7 +83,7 @@ internal fun KanjiReview(
             is ReviewUiState.Card -> {
                 val memory = state.word.memory ?: Memory(state.word.id)
                 key(memory.wordId, memory.lastReview) {
-                    KanjiQuestion(state, back, { vm.session.reveal(memory) }, { model.writes.grade(memory, it) }) {
+                    KanjiQuestion(state, back, { vm.session.reveal(memory) }, { model.writes.grade(memory, it, visit) }) {
                         ScreenState(rememberShelf(model), loading = {}) { shelf ->
                             val entry = shelf.cards.find { it.word.id == state.word.id }
                             for (example in entry?.previewWords.orEmpty().take(2)) {

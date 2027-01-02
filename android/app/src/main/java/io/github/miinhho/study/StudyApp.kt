@@ -24,8 +24,6 @@ import io.github.miinhho.study.ui.StudyTab
 import io.github.miinhho.study.grammar.GrammarHome
 import io.github.miinhho.study.kanji.KanjiHome
 import io.github.miinhho.study.kanji.KanjiProvider
-import io.github.miinhho.study.review.ReviewHomeScreen
-import io.github.miinhho.study.review.ReviewHomeViewModel
 
 @Composable
 internal fun StudyApp(lang: String, reduceMotion: Boolean, model: StudyViewModel, connect: () -> Unit) {
@@ -65,7 +63,6 @@ internal fun StudyApp(lang: String, reduceMotion: Boolean, model: StudyViewModel
             StudyTab.BOOKS -> Search(true)
             StudyTab.KANJI -> SearchKanji
             StudyTab.GRAMMAR -> SearchGrammar
-            StudyTab.REVIEW -> SearchReview
         })
 
         KanjiProvider(model, nav::openGlyph) {
@@ -115,29 +112,23 @@ private fun HomeContent(
     val data = model.queries
     when (tab) {
         StudyTab.BOOKS -> {
-            val vm = viewModel(key = "books:$lang") { BooksViewModel(lang, data) }
+            val vm = viewModel(key = "books:$lang") { BooksViewModel(lang, data, studyClock) }
             TabContent(vm.state) {
-                BooksScreen(it, { id -> nav.go(Folder(id)) }, { nav.go(Calendar) }, showWord, create)
+                BooksScreen(it, { id -> nav.go(Folder(id)) }, { nav.go(Calendar) }, showWord, create,
+                    review = { nav.go(Review(null)) }, practice = { switchTab(StudyTab.PRACTICE) })
             }
         }
         StudyTab.PRACTICE -> {
             val vm = viewModel(key = "practice:$lang") { PracticeViewModel(lang, data, studyClock) }
             TabContent(vm.state) { state ->
                 PracticeScreen(state, { nav.openChat(it) }, { nav.go(Preferences(sync = true)) },
-                    arrange = { nav.go(Arrange(it)) }) { category, filter ->
+                    sentenceReview = { nav.go(SentenceSession) }) { category, filter ->
                     nav.go(Browse(category, filter))
                 }
             }
         }
         StudyTab.KANJI -> KanjiHome(model, { nav.go(Glyph(it)) }, { nav.go(GlyphReview(it)) })
         StudyTab.GRAMMAR -> GrammarHome(model) { nav.openLesson(it) }
-        StudyTab.REVIEW -> {
-            val vm = viewModel(key = "reviewHome:$lang") { ReviewHomeViewModel(lang, data, studyClock) }
-            TabContent(vm.state) {
-                ReviewHomeScreen(it, { nav.go(Review(null)) }, { nav.go(GlyphReview(null)) },
-                    { nav.go(Arrange(it)) }, { switchTab(StudyTab.PRACTICE) })
-            }
-        }
     }
 }
 

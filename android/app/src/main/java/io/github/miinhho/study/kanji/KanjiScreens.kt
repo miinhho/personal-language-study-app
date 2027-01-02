@@ -19,22 +19,25 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.miinhho.study.ScreenState
+import io.github.miinhho.study.R
 import io.github.miinhho.study.StudyViewModel
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.review.ReviewButton
 import io.github.miinhho.study.studyClock
 import io.github.miinhho.study.ui.TopBar
+import io.github.miinhho.study.ui.ReviewBanner
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 
@@ -63,12 +66,12 @@ internal fun KanjiList(
     review: (String?) -> Unit,
     rows: @Composable (Source) -> Unit,
 ) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 21.dp, end = 21.dp, bottom = 8.dp)) {
         item {
-            Text("한자장", fontWeight = FontWeight.Bold, fontSize = 27.sp)
-            Spacer(Modifier.height(20.dp))
             if (shelf.cards.isEmpty()) {
-                Text("저장한 한자가 없어요", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
+                    Text("아직 저장한 한자가 없어요.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 shelf.starter?.let { starter ->
                     Text("첫 한자 고르기", Modifier.padding(top = 24.dp, bottom = 12.dp), fontWeight = FontWeight.Bold)
                     Column(Modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(16.dp))
@@ -78,10 +81,14 @@ internal fun KanjiList(
                     }
                 }
             } else {
-                if (due.isNotEmpty()) ReviewButton("한자 복습　${due.size}") { review(null) }
-                else Text("오늘의 한자 복습 완료", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("내 한자　${shelf.cards.size}", Modifier.padding(top = 24.dp, bottom = 10.dp),
-                    fontWeight = FontWeight.Bold)
+                ReviewBanner("한자 복습", due.size, { review(null) }) {
+                    Icon(painterResource(R.drawable.ic_kanji), null)
+                }
+                Row(Modifier.padding(top = 24.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("저장한 한자", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Text(shelf.cards.size.toString(), Modifier.padding(start = 8.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                }
             }
         }
         characters(shelf.cards, detail)
@@ -120,20 +127,15 @@ private fun LazyListScope.characters(cards: List<KanjiEntry>, detail: (String) -
         val colors = MaterialTheme.colorScheme
         Row(Modifier.fillMaxWidth().clickable { detail(entry.word.lemma) }.padding(vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Box(Modifier.size(56.dp).background(colors.primaryContainer, RoundedCornerShape(14.dp)),
+            Box(Modifier.size(52.dp).background(colors.surfaceVariant, RoundedCornerShape(14.dp)),
                 contentAlignment = Alignment.Center) {
-                Text(entry.word.lemma, style = japaneseText(), fontSize = 29.sp, color = colors.onPrimaryContainer)
+                Text(entry.word.lemma, style = japaneseText(), fontSize = 29.sp, color = colors.onSurface)
             }
             Column(Modifier.weight(1f)) {
                 entry.word.original?.usage?.let { usage ->
-                    Text(usage.heading(entry.word.lemma), fontWeight = FontWeight.Bold,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-                val others = entry.previewWords.drop(1)
-                if (others.isNotEmpty()) {
-                    Text(others.joinToString("　", limit = 3) { it.usage.surface },
-                        style = japaneseText(), fontSize = 14.sp, color = colors.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(usage.savedWord(entry.word.lemma), style = japaneseText(),
+                        fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(usage.savedMeaning, fontSize = 13.sp, color = colors.onSurfaceVariant)
                 }
             }
             Chevron()
@@ -211,7 +213,7 @@ internal fun KanjiDetail(
 }
 
 @Composable
-private fun Usage.heading(glyph: String?, primary: Color = MaterialTheme.colorScheme.primary) = buildAnnotatedString {
+private fun Usage.savedWord(glyph: String?, primary: Color = MaterialTheme.colorScheme.primary) = buildAnnotatedString {
     val word = if (glyph != null && glyph !in surface && glyph in lemma) "$surface（$lemma）" else surface
     append(word)
     addStyle(SpanStyle(localeList = LocaleList("ja")), 0, word.length)
@@ -219,16 +221,16 @@ private fun Usage.heading(glyph: String?, primary: Color = MaterialTheme.colorSc
         val offset = word.indexOf(glyph)
         if (offset >= 0) addStyle(SpanStyle(color = primary), offset, offset + glyph.length)
     }
-    append("　")
-    if (sense.startsWith("manual:")) append("문장 뜻 · ")
-    append(meaning)
 }
+
+private val Usage.savedMeaning get() = if (sense.startsWith("manual:")) "문장 뜻 · $meaning" else meaning
 
 @Composable
 internal fun WordHeading(example: Encounter, glyph: String? = null) {
     Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(example.usage.heading(glyph), fontWeight = FontWeight.SemiBold)
+            val usage = example.usage
+            Text(usage.savedWord(glyph) + AnnotatedString("　" + usage.savedMeaning), fontWeight = FontWeight.SemiBold)
             if (example.reading.isNotEmpty()) Text(example.reading,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
         }
