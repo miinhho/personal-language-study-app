@@ -20,15 +20,16 @@ from .artifacts import (
     read_manifest,
     seal,
 )
+from .checkpoint import checkpoint_path, discard_checkpoint
 from .conversation import conversation
-from .encoder import Encoder, encode, open_cache
 from .english import english
 from .japanese import japanese
 from .lexicon import SCHEMA, SCORE_SCALE
 from .neighbors import DEFAULT_K, edges
 from .publication import candidate_path, check_schema, dictionary_target, publish_pending
 from .sources import DATA, DICTIONARIES, EMBEDDER, inflection_resources, prepare, verify
-from .validation import check_hints, check_sample, validate
+from .validation import check_hints, check_sample, stored_matrix, validate
+from .vectors import resolve_vectors, sense_inputs
 
 
 def require_files(files, reuse_only):
@@ -54,25 +55,6 @@ def import_sources(db, lang):
             labels = next(ijson.items(stream, "tags"))
         with archive.open(name) as stream:
             return japanese(db, stream, labels)
-
-
-def sense_inputs(db, lang):
-    # Identical Japanese spellings and translations can mask different
-    # readings or registers. Keep the stored spelling intact for deduplication.
-    if lang == "ja":
-        return db.execute("""
-            WITH variants AS (
-                SELECT id,public_id,lemma,gloss,reading,count(*) OVER (PARTITION BY lemma,gloss) AS n
-                FROM senses WHERE lang='ja'
-            )
-            SELECT public_id,lemma,CASE WHEN n>1 THEN
-                trim(reading || ' ' || coalesce(register_note,'')) || ': ' || gloss
-                ELSE gloss END
-            FROM variants LEFT JOIN usage_hints ON sense=id ORDER BY public_id
-        """).fetchall()
-    return db.execute(
-        "SELECT public_id,lemma,gloss FROM senses WHERE lang=? ORDER BY public_id", (lang,)
-    ).fetchall()
 
 
 def import_languages(db, languages, reuse_only):
@@ -122,8 +104,8 @@ def update_graph(db, lang, destination, state, manifest, reuse_only):
         return
     if reuse_only:
         raise ValueError(f"{lang} requires a full neighbor search")
-    with open_cache(destination.parent / "encoder-cache-v2.sqlite") as cache:
-        vectors = encode(cache, Encoder(fetch=True), rows)
+    blobs = resolve_vectors(destination, state, manifest, lang, rows)
+    vectors = stored_matrix(blobs)
     ids = dict(db.execute("SELECT public_id,id FROM senses WHERE lang=?", (lang,)))
     local = [(ids[sid], lemma, text) for sid, lemma, text in rows]
     with db:
@@ -136,7 +118,7 @@ def update_graph(db, lang, destination, state, manifest, reuse_only):
         )
         db.executemany(
             "INSERT OR REPLACE INTO embeddings VALUES(?,?)",
-            ((row[0], v.tobytes()) for row, v in zip(local, vectors.astype("<f2"), strict=True)),
+            ((row[0], blob) for row, blob in zip(local, blobs, strict=True)),
         )
         db.executemany(
             "INSERT INTO relations VALUES(?,?,?,?)",
@@ -145,7 +127,7 @@ def update_graph(db, lang, destination, state, manifest, reuse_only):
                 for src, dst, score in edges(local, vectors, DEFAULT_K)
             ),
         )
-        check_sample(db, local, vectors, tolerance=2e-5)
+        check_sample(db, local, vectors)
 
 
 def build_staged(staged, destination, state, manifest, refresh, reuse_only):
@@ -172,7 +154,16 @@ def build_staged(staged, destination, state, manifest, refresh, reuse_only):
             seal(db, manifest)
 
 
-def rebuild(destination: Path, *, language=None, reuse_only=False, publish=None, stage=None):
+def rebuild(
+    destination: Path,
+    *,
+    language=None,
+    reuse_only=False,
+    publish=None,
+    stage=None,
+    defer_cleanup=False,
+    finish=False,
+):
     if language is not None and language not in LANGUAGES:
         raise ValueError("Expected en or ja")
     if destination.is_symlink():
@@ -194,10 +185,18 @@ def rebuild(destination: Path, *, language=None, reuse_only=False, publish=None,
     except FileExistsError as exc:
         raise ValueError(f"Another build may be running. Check {lock}") from exc
     try:
-        if publish is not None:
-            publish_pending(publish.absolute(), destination)
+        if finish:
+            if not checkpoint_path(destination).exists():
+                return
+            with closing(sqlite3.connect(destination.as_uri() + "?mode=ro", uri=True)) as db:
+                check_schema(db)
+                state = read_manifest(db)
+        elif publish is not None:
+            state = publish_pending(publish.absolute(), destination)
         else:
-            refresh_dictionary(destination, language, reuse_only, stage)
+            state = refresh_dictionary(destination, language, reuse_only, stage)
+        if state and not defer_cleanup:
+            discard_checkpoint(destination, state.get("checkpoint"))
     finally:
         lock.rmdir()
 
@@ -219,6 +218,7 @@ def refresh_dictionary(destination, language, reuse_only, stage):
         raise ValueError("No published dictionary to reuse")
     if not stale and not language:
         print("Dictionary already current:", destination)
+        # A Windows installer may still be checking the new service before commit.
         return
     refresh = set(LANGUAGES) if "schema" in stale else stale.intersection(LANGUAGES)
     if language:
@@ -240,6 +240,7 @@ def refresh_dictionary(destination, language, reuse_only, stage):
             return
         try:
             staged.replace(destination)
+            return manifest
         except PermissionError as exc:
             # The stage has passed validation and its connection is closed.
             # Recheck the target and inputs before a later --publish.

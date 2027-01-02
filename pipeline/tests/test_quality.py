@@ -37,12 +37,14 @@ def db():
 
 
 def test_rank_uses_the_best_sense_per_other_spelling(db):
-    db.execute("INSERT INTO relations VALUES(1,3,9,16777216*0.8)")
-    db.execute("INSERT INTO relations VALUES(2,4,9,16777216*0.8)")
+    x, y = 0.7998046875, 0.60009765625  # 0.8 and 0.6 rounded to binary16
+    cosine = x / sqrt(x * x + y * y)
+    db.executemany(
+        "INSERT INTO relations VALUES(?,?,9,16777216*?)", [(1, 3, cosine), (2, 4, cosine)]
+    )
     queries, scores, hit = contrast(db, "en", "cold", "cough", "illness", "temperature")
     assert not hit  # both senses tie
-    x, y = 0.7998046875, 0.60009765625  # 0.8 and 0.6 rounded to binary16
-    np.testing.assert_allclose(scores, x / sqrt(x * x + y * y), atol=1e-6)
+    np.testing.assert_allclose(scores, cosine, atol=1e-6)
     # Two senses of sneeze outrank cough for a. Frost outranks it for b.
     np.testing.assert_array_equal(
         ranks(db, "en", ["cold"] * 2, ["cough"] * 2, queries, scores), [2, 2]
