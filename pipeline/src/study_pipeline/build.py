@@ -3,7 +3,6 @@
 import gzip
 import sqlite3
 from contextlib import closing
-from importlib.resources import files
 from pathlib import Path
 from shutil import copyfile, rmtree
 from tempfile import mkdtemp
@@ -11,7 +10,16 @@ from zipfile import ZipFile
 
 import ijson
 
-from .artifacts import INPUTS, LANGUAGES, dependencies, digest, graph_key, read_manifest, seal
+from .artifacts import (
+    INPUTS,
+    LANGUAGES,
+    REFRESH_SQL,
+    dependencies,
+    digest,
+    graph_key,
+    read_manifest,
+    seal,
+)
 from .conversation import conversation
 from .encoder import Encoder, encode, open_cache
 from .english import english
@@ -20,9 +28,7 @@ from .lexicon import SCHEMA, SCORE_SCALE
 from .neighbors import DEFAULT_K, edges
 from .publication import candidate_path, check_schema, dictionary_target, publish_pending
 from .sources import DATA, DICTIONARIES, EMBEDDER, inflection_resources, prepare, verify
-from .validation import check_sample, validate
-
-REFRESH_SQL = files(__package__).joinpath("refresh.sql").read_text(encoding="utf-8")
+from .validation import check_hints, check_sample, validate
 
 
 def require_files(files, reuse_only):
@@ -85,6 +91,7 @@ def import_languages(db, languages, reuse_only):
                 "SELECT count(*) FROM senses WHERE lang=?", (lang,)
             ).fetchone() != (expected,):
                 raise ValueError(f"Incomplete {lang} dictionary")
+        check_hints(db)
 
 
 def refresh_sources(db, source, languages):
@@ -145,7 +152,8 @@ def build_staged(staged, destination, state, manifest, refresh, reuse_only):
     if state:
         copyfile(destination, staged)
     with closing(sqlite3.connect(staged.as_uri(), uri=True)) as db:
-        db.execute("PRAGMA cache_size=-131072")
+        if state:
+            db.execute("PRAGMA cache_size=-131072")
         if not state:
             import_languages(db, LANGUAGES, reuse_only)
         elif refresh:

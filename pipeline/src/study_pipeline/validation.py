@@ -112,6 +112,13 @@ def check_sample(db, rows, vectors, *, tolerance=SCORE_TOLERANCE):
                 raise ValueError(f"Missing better neighbor for {source}")
 
 
+def check_hints(db):
+    missing = db.execute("""SELECT s.public_id FROM senses s LEFT JOIN usage_hints h ON h.sense=s.id
+                            WHERE h.sense IS NULL LIMIT 1""").fetchone()
+    if missing:
+        raise ValueError(f"Missing usage hints for {missing[0]}")
+
+
 def validate(db, k):
     if (
         db.execute("PRAGMA integrity_check").fetchone() != ("ok",)
@@ -119,9 +126,6 @@ def validate(db, k):
     ):
         raise ValueError("Corrupt graph")
     check_neighbors(db, k)
-    missing = db.execute("""SELECT s.public_id FROM senses s LEFT JOIN usage_hints h ON h.sense=s.id
-                            WHERE h.sense IS NULL LIMIT 1""").fetchone()
-    if missing:
-        raise ValueError(f"Missing usage hints for {missing[0]}")
+    check_hints(db)
     for batch in batched(db.execute("SELECT vector FROM embeddings"), 2048):
         stored_matrix([v for (v,) in batch])

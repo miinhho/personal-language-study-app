@@ -113,8 +113,6 @@ def encode(cache, model, rows):
             if isinstance(blob, bytes) and len(blob) == 1536 and checksum(key, blob) == saved:
                 found[key] = blob
         missing = {key: text for key, text in zip(keys, texts, strict=True) if key not in found}
-        if missing and model is None:
-            raise ValueError("Missing verified vectors, inference required")
         for batch in batched(missing, BATCH):
             encoded = model.embed([missing[key] for key in batch])
             for key, v in zip(batch, encoded, strict=True):

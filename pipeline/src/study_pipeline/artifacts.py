@@ -10,6 +10,7 @@ from .encoder import encoder_id
 from .lexicon import SCHEMA
 from .sources import DICTIONARIES, ENGLISH_MORPHOLOGY, JAPANESE_MORPHOLOGY, inflection_resources
 
+REFRESH_SQL = files(__package__).joinpath("refresh.sql").read_text(encoding="utf-8")
 LANGUAGES = ("en", "ja")
 INPUTS = {
     "en": (*ENGLISH_MORPHOLOGY, "oewn.xml.gz"),
@@ -26,7 +27,7 @@ def dependencies(k):
     # invalidate the Japanese lexicon or dictate whether vectors changed.
     root = files(__package__)
     result = {
-        "schema": digest(SCHEMA),
+        "schema": digest((SCHEMA, REFRESH_SQL)),
         "encoder": encoder_id(),
         "search": digest(("flat-ip:distinct-lemma:exclude-own-v1", k, version("faiss-cpu"))),
     }
