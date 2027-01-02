@@ -26,11 +26,13 @@ class KanjiScreenTest {
     @Test fun choosingTheSecondCharacterDoesNotSaveTheFirst() {
         val load = CharacterInfo("荷", "짐 하", listOf("に"), listOf("カ"))
         val goods = CharacterInfo("物", "물건 물", listOf("もの"), listOf("ブツ"))
+        val source = io.github.miinhho.study.model.Source("station", 0,
+            io.github.miinhho.study.model.Usage(0, 2, "荷物", "荷物", "bag", "짐"))
         val saved = mutableStateOf<CharacterInfo?>(null)
         var opened = ""
         ui.setContent {
             StudyTheme("ja") {
-                KanjiChoices(listOf(load, goods).map { it to (saved.value == it) }, { opened = it }, { saved.value = it })
+                KanjiChoices(listOf(load, goods).map { it to (saved.value == it) }, { opened = it }, source, { saved.value = it })
             }
         }
         ui.onAllNodesWithText("한자 저장", substring = true)[1].performClick()

@@ -102,7 +102,8 @@ class PracticeScreenTest {
         }
         ui.onNodeWithText("이어하기").assertDoesNotExist()
         ui.onNodeWithText("완료한 실습 보기").assertDoesNotExist()
-        ui.onNodeWithText("완료한 실습").performScrollTo().performClick()
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("완료한 실습"))
+        ui.onNodeWithText("완료한 실습").performClick()
         ui.runOnIdle { assertEquals(1, filter) }
     }
 

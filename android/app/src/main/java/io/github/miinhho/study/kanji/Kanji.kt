@@ -35,8 +35,12 @@ internal class KanjiDictionary(private val assets: AssetManager) {
     }
 }
 
-// Keep the first gloss from each distinct source character. Details retain every gloss.
-internal fun String.compactGloss() = split(" · ").joinToString(" · ") { it.substringBefore(", ") }
+internal val Word.savedGloss: String?
+    get() = original?.let { contextualGloss(lemma, it.usage, meaning) }
+        ?: meaning.takeIf { original == null && "," !in it && " · " !in it }
+
+internal fun otherGlosses(meanings: String, selected: String?): List<String> =
+    glossCandidates(meanings).filterNot { it == selected }
 
 internal data class CharacterInfo(
     val glyph: String,
@@ -62,9 +66,10 @@ internal data class Encounter(val source: Source, val practice: Practice?) {
 }
 
 internal data class KanjiEntry(val word: Word, val info: CharacterInfo, val examples: List<Encounter>) {
-    val previewWords = examples.distinctBy { it.usage.surface }
+    val gloss = word.savedGloss
+    val previewWords = examples.sortedByDescending { it.source == word.original }.distinctBy { it.usage.surface }
 
-    fun matches(query: String) = query in info.glyph || query in word.meaning ||
+    fun matches(query: String) = query in info.glyph || query in word.meaning || query in gloss.orEmpty() ||
         (info.on + info.kun).any { query in it } ||
         examples.any { query in it.usage.surface || query in it.usage.lemma || query in it.usage.meaning || query in it.reading }
 }

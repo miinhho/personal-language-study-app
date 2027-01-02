@@ -20,7 +20,7 @@ private val packing = Encounter(Source("trip", 0, Usage(0, 3, "荷造り", "荷�
 @Composable
 internal fun EmptyKanjiBook() = StudyTheme("ja") {
     KanjiList(Shelf(emptyList(), luggage), emptySet(), {}, {}) {
-        KanjiChoices(listOf(load to false, goods to false), {}, {})
+        KanjiChoices(listOf(load to false, goods to false), {}, luggage.source, {})
     }
 }
 

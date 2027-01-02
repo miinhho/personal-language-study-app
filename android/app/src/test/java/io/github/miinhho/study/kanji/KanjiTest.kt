@@ -12,9 +12,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class KanjiTest {
-    @Test fun compactGlossKeepsEachSourceCharacter() {
-        assertEquals("보낼 송", "보낼 송, 가질 송, 줄 송".compactGloss())
-        assertEquals("뒤 후 · 임금 후", "뒤 후, 늦을 후 · 임금 후".compactGloss())
+    @Test fun dictionaryAlternativesDoNotRepeatTheAnswer() {
+        assertEquals(listOf("가질 송", "줄 송"), otherGlosses("보낼 송, 가질 송, 줄 송", "보낼 송"))
+        assertEquals(listOf("뒤 후", "임금 후"), otherGlosses("뒤 후 · 임금 후", null))
     }
 
     private val original = Source("station", 1, Usage(0, 2, "荷物", "荷物", "bag", "짐"))
@@ -48,7 +48,7 @@ class KanjiTest {
         val examples = relatedWords(listOf(saved), recent, emptyList()).getValue("荷")
         assertEquals(listOf(otherPractice, otherLine, otherOffset, original), examples.map { it.source })
         val entry = KanjiEntry(saved, CharacterInfo("荷", "짐 하", listOf("に"), listOf("カ")), examples)
-        assertEquals(otherPractice, entry.previewWords.single().source)
+        assertEquals(original, entry.previewWords.single().source)
     }
 
     @Test fun kanaSpellingLinksToItsKanjiHeadwordWithoutChangingTheSource() {

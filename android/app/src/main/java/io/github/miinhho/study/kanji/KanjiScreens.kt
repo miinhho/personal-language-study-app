@@ -10,6 +10,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -121,7 +123,8 @@ private fun LazyListScope.characters(cards: List<KanjiEntry>, detail: (String) -
                 Text(entry.word.lemma, style = japaneseText(), fontSize = 29.sp, color = colors.onPrimaryContainer)
             }
             Column(Modifier.weight(1f)) {
-                Text(entry.word.meaning.compactGloss(), fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(entry.gloss ?: entry.word.original?.usage?.meaning.orEmpty(), fontWeight = FontWeight.Bold,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(entry.previewWords.joinToString("　", limit = 4) { it.usage.surface },
                     style = japaneseText(), fontSize = 14.sp, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -151,12 +154,26 @@ internal fun KanjiDetail(
                 item {
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(glyph, style = japaneseText(), fontSize = 56.sp)
-                        Text(entry.word.meaning, fontWeight = FontWeight.Bold, fontSize = 21.sp)
+                        entry.gloss?.let { Text(it, fontWeight = FontWeight.Bold, fontSize = 21.sp) }
                         val readings = listOf("훈독" to entry.info.kun, "음독" to entry.info.on)
                         for ((label, values) in readings) {
                             if (values.isNotEmpty()) Text("$label　${values.joinToString(" · ")}",
                                 Modifier.padding(top = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 14.sp)
+                        }
+                    }
+                    val others = otherGlosses(entry.info.meaning, entry.gloss)
+                    if (others.isNotEmpty()) {
+                        var expanded by rememberSaveable(glyph) { mutableStateOf(false) }
+                        TextButton({ expanded = !expanded }, Modifier.fillMaxWidth()) {
+                            Text(if (entry.gloss == null) "한자 훈음" else "다른 훈음")
+                            Icon(if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                if (expanded) "접기" else "펼치기")
+                        }
+                        if (expanded) {
+                            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                                others.forEach { Text(it, Modifier.padding(vertical = 4.dp)) }
+                            }
                         }
                     }
                     Text("만난 단어", Modifier.padding(top = 22.dp), fontWeight = FontWeight.Bold)
