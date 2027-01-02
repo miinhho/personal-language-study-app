@@ -15,7 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.dp
 import io.github.miinhho.study.R
 import kotlinx.coroutines.Dispatchers
@@ -46,7 +46,7 @@ private fun readLibraries(json: String): List<Library> {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun LibraryLicenses() {
-    val resources = LocalContext.current.resources
+    val resources = LocalResources.current
     val libraries by produceState<List<Library>?>(null, resources) {
         value = withContext(Dispatchers.IO) {
             val json = resources.openRawResource(R.raw.aboutlibraries).bufferedReader().use { it.readText() }

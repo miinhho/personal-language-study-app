@@ -124,7 +124,10 @@ internal fun SettingsContent(
 }
 
 @Composable
-internal fun Section(title: String, modifier: Modifier = Modifier.padding(top = 24.dp, bottom = 4.dp)) {
+internal fun Section(title: String) = Section(title, Modifier.padding(top = 24.dp, bottom = 4.dp))
+
+@Composable
+internal fun Section(title: String, modifier: Modifier) {
     Text(
         title, modifier.semantics { heading() },
         fontSize = 17.sp, fontWeight = FontWeight.Bold,
