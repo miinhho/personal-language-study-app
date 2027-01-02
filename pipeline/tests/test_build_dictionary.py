@@ -284,21 +284,38 @@ def test_inflection_provenance_identifies_packaged_resources():
 
 def test_forms_only_change_reuses_both_graphs_and_preserves_other_language(dictionary, monkeypatch):
     path, model = dictionary
+    original = build.import_sources
+
+    def initial(db, lang):
+        n = original(db, lang)
+        db.execute("INSERT INTO forms VALUES('shared','',?,0)", (lang + "0",))
+        db.execute("INSERT INTO forms VALUES('variant','',?,1)", (lang + "1",))
+        return n
+
+    monkeypatch.setattr(build, "import_sources", initial)
     build.rebuild(path)
     model.calls.clear()
-    original = build.import_sources
 
     def refresh(db, lang):
         assert lang == "en"
         n = original(db, lang)
         db.execute("INSERT INTO forms VALUES ('renewed','','en0',0)")
+        db.execute("INSERT INTO forms VALUES ('variant','','en1',2)")
         return n
 
     monkeypatch.setattr(build, "import_sources", refresh)
-    monkeypatch.setattr(build, "edges", lambda *_: pytest.fail("unnecessary graph search"))
+    monkeypatch.setattr(build, "pack", lambda *_: pytest.fail("unnecessary repack"))
+    monkeypatch.setattr(build, "copy_language", lambda *_: pytest.fail("language copied"))
     build.rebuild(path, language="en", reuse_only=True)
     with closing(sqlite3.connect(path)) as db:
-        assert db.execute("SELECT sense FROM forms WHERE lemma='renewed'").fetchall() == [("en0",)]
+        assert db.execute(
+            "SELECT lemma,sense,ordinal FROM forms ORDER BY lemma,sense"
+        ).fetchall() == [
+            ("renewed", "en0", 0),
+            ("shared", "ja0", 0),
+            ("variant", "en1", 2),
+            ("variant", "ja1", 1),
+        ]
         assert db.execute("SELECT count(*) FROM relations WHERE source='ja0'").fetchone() == (2,)
     assert not model.calls
 
@@ -357,29 +374,22 @@ def test_search_policy_change_does_not_reimport_or_encode(dictionary, monkeypatc
 @pytest.mark.parametrize("damage", ["none", "vector", "edge", "missing", "identity"])
 def test_legacy_graph_requires_verified_inputs_and_scores(dictionary, monkeypatch, damage):
     path, model = dictionary
-    build.rebuild(path)
-    model.calls.clear()
     with closing(sqlite3.connect(path)) as db, db:
-        # Restore the uncompressed pre-manifest format with the original FP32 cache.
-        db.executescript("""
-            CREATE TABLE legacy_relations AS SELECT * FROM relations;
-            CREATE TABLE legacy_forms AS SELECT * FROM forms;
-            DROP VIEW relations;
-            DROP VIEW forms;
-            ALTER TABLE legacy_relations RENAME TO relations;
-            ALTER TABLE legacy_forms RENAME TO forms;
-            DROP TABLE edges;
-            DROP TABLE relation_kinds;
-            DROP TABLE aliases;
-            DROP TABLE sense_keys;
-            DROP TABLE build_manifest;
-            PRAGMA user_version=0;
-        """)
-        for sid, blob in db.execute("SELECT sense,vector FROM embeddings").fetchall():
-            db.execute(
-                "UPDATE embeddings SET vector=? WHERE sense=?",
-                (np.frombuffer(blob, dtype="<f2").astype("<f4").tobytes(), sid),
-            )
+        db.executescript(SCHEMA)
+        db.execute("DROP TABLE build_manifest")
+        db.executemany(
+            "INSERT INTO provenance VALUES(?,?,?)",
+            [(name, *source) for name, source in (DICTIONARIES | EMBEDDER).items()],
+        )
+        for lang in ("en", "ja"):
+            build.import_sources(db, lang)
+            # Original uncompressed dictionary with three orthogonal basis vectors.
+            for i, vector in enumerate(np.eye(3, 384, dtype="<f4")):
+                db.execute("INSERT INTO embeddings VALUES(?,?)", (lang + str(i), vector.tobytes()))
+                db.executemany(
+                    "INSERT INTO relations VALUES(?,?,'embedding',0)",
+                    [(lang + str(i), lang + str(j)) for j in range(3) if j != i],
+                )
         if damage == "edge":
             db.execute("UPDATE relations SET score=0.9 WHERE source='ja1'")
         elif damage == "missing":
@@ -388,14 +398,18 @@ def test_legacy_graph_requires_verified_inputs_and_scores(dictionary, monkeypatc
             db.execute("UPDATE senses SET lemma='changed' WHERE id='en1'")
     with closing(sqlite3.connect(path.with_name("encoder-cache.sqlite"))) as db, db:
         db.execute("CREATE TABLE vectors(key TEXT PRIMARY KEY, vector BLOB NOT NULL)")
-        db.execute("ATTACH DATABASE ? AS recent", (str(path.with_name("encoder-cache-v2.sqlite")),))
-        db.execute("INSERT INTO vectors SELECT key,vector FROM recent.vectors")
+        db.executemany(
+            "INSERT INTO vectors VALUES(?,?)",
+            [
+                (cache_key(f"term{i}: definition"), v.tobytes())
+                for i, v in enumerate(np.eye(3, 384, dtype="<f4"))
+            ],
+        )
         if damage == "vector":
             db.execute(
                 "UPDATE vectors SET vector=(SELECT vector FROM vectors WHERE key=?) WHERE key=?",
                 (cache_key("term2: definition"), cache_key("term1: definition")),
             )
-    path.with_name("encoder-cache-v2.sqlite").rename(path.with_name("unavailable.sqlite"))
     before = path.read_bytes()
     search = build.edges
     searched = []
@@ -488,3 +502,23 @@ def test_interrupted_cache_initialization_does_not_block_recovery(dictionary):
     build.rebuild(path.with_name("next.sqlite"))
     with closing(sqlite3.connect(cache)) as db:
         assert db.execute("SELECT count(*) FROM vectors").fetchone() == (3,)
+
+
+def test_stage_is_exclusive_and_publication_rechecks_inputs(dictionary, monkeypatch):
+    path, _ = dictionary
+    stage = path.with_suffix(".next.sqlite")
+    build.rebuild(path)
+    original = path.read_bytes()
+    build.rebuild(path, stage=stage, reuse_only=True)
+    assert not stage.exists()
+    build.rebuild(path, language="en", stage=stage, reuse_only=True)
+    candidate = stage.read_bytes()
+    with pytest.raises(ValueError, match="already exists"):
+        build.rebuild(path, stage=stage)
+    with monkeypatch.context() as m:
+        m.setitem(DICTIONARIES, "scowl-pre.txt", ("release", "new"))
+        with pytest.raises(ValueError, match="inputs changed"):
+            build.rebuild(path, publish=stage)
+    assert path.read_bytes() == original and stage.read_bytes() == candidate
+    build.rebuild(path, publish=stage)
+    assert path.read_bytes() == candidate and not stage.exists()
