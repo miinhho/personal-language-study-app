@@ -19,7 +19,6 @@ var ErrLegacyRestore = fmt.Errorf("%w: update phone to restore compacted history
 // immutable, so a slow network never holds the single connection or requires
 // buffering a user's full study history in memory. A practice without a
 // source document fails the scan instead of silently disappearing from the backup.
-//
 const restoreOrder = learner.EventHistory + `
 SELECT o.id, 0 AS is_event, NULL AS stream, NULL AS seq, 0 AS epoch, p.created_at AS at
   FROM practices p LEFT JOIN practice_documents o ON o.id=p.id

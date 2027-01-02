@@ -137,10 +137,9 @@ internal class AnalyticsConsent(
 }
 
 // KTX edit(commit = true) discards the disk write result. Consent changes must surface failures.
+@android.annotation.SuppressLint("UseKtx")
 private inline fun SharedPreferences.persist(change: SharedPreferences.Editor.() -> Unit) {
-    val editor = edit()
-    editor.change()
-    check(editor.commit())
+    check(edit().apply(change).commit())
 }
 
 // A delayed SDK write and the consent worker may both try to remove this directory.
