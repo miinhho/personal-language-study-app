@@ -197,7 +197,10 @@ internal fun WordHeading(example: Encounter, glyph: String? = null) {
     Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(buildAnnotatedString {
-                val word = example.usage.surface
+                val usage = example.usage
+                val word = if (glyph != null && glyph !in usage.surface && glyph in usage.lemma) {
+                    "${usage.surface}（${usage.lemma}）"
+                } else usage.surface
                 append(word)
                 addStyle(SpanStyle(localeList = LocaleList("ja")), 0, word.length)
                 if (glyph != null) {

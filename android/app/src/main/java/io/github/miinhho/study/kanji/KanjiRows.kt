@@ -42,7 +42,7 @@ internal fun rememberShelf(model: StudyViewModel) = checkNotNull(LocalKanji.curr
 @Composable
 internal fun KanjiRows(source: Source) {
     val env = LocalKanji.current ?: return
-    val glyphs = remember(source) { glyphs(source.usage.surface) }
+    val glyphs = remember(source) { source.usage.kanjiGlyphs() }
     if (glyphs.isEmpty()) return
     val rows = remember(env.model, source) {
         env.model.queries.kanji().map { saved ->

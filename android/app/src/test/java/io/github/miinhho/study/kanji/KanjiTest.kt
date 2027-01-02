@@ -34,6 +34,19 @@ class KanjiTest {
         assertFalse(entry.matches("飲"))
     }
 
+    @Test fun kanaSpellingLinksToItsKanjiHeadwordWithoutChangingTheSource() {
+        val kana = Source("lesson", 0, Usage(2, 4, "とき", "時", "time", "때"))
+        val line = Line(false, "そのとき", "그때", listOf(kana.usage))
+        val practice = Practice("lesson", "ja", "", "", "", 0, listOf(line))
+        val time = Word("time", "ja", "時", "kanji:時", "때 시", 1, "2026-12-20", listOf(kana))
+        assertEquals(setOf("時"), kana.usage.kanjiGlyphs())
+        val example = relatedWords(listOf(time), listOf(kana), listOf(practice)).getValue("時").single()
+        assertEquals(kana, example.source)
+        assertEquals(line, example.line)
+        assertEquals("とき", example.usage.surface)
+        assertEquals(listOf("時", "計"), kana.usage.copy(surface = "時けい", lemma = "時計").kanjiGlyphs().toList())
+    }
+
     @Test fun irregularReadingBelongsToTheWholeWord() {
         val usage = Usage(0, 2, "今日", "今日", "today", "오늘")
         val line = Line(false, "今日", "오늘", listOf(usage), ruby = listOf(Ruby(0, 2, "きょう")))

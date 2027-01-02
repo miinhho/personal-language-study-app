@@ -5,6 +5,7 @@ import io.github.miinhho.study.data.StudyQueries
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
 import io.github.miinhho.study.model.rubyFor
 import kotlinx.coroutines.Dispatchers
@@ -16,6 +17,9 @@ internal fun glyphs(surface: String): Set<String> = buildSet {
         if (Character.UnicodeScript.of(it) == Character.UnicodeScript.HAN && Character.isIdeographic(it)) add(String(Character.toChars(it)))
     }
 }
+
+// A kana spelling can still refer to a kanji headword. Keep the original text first.
+internal fun Usage.kanjiGlyphs() = glyphs(if (surface == lemma) surface else surface + lemma)
 
 internal class KanjiDictionary(assets: AssetManager) {
     private fun read(file: String) = assets.open(file).bufferedReader().useLines { rows ->
@@ -57,7 +61,7 @@ internal data class Encounter(val source: Source, val practice: Practice?) {
 internal data class KanjiEntry(val word: Word, val info: CharacterInfo, val examples: List<Encounter>) {
     fun matches(query: String) = query in info.glyph || query in word.meaning ||
         (info.on + info.kun).any { query in it } ||
-        examples.any { query in it.usage.surface || query in it.usage.meaning || query in it.reading }
+        examples.any { query in it.usage.surface || query in it.usage.lemma || query in it.usage.meaning || query in it.reading }
 }
 
 internal fun relatedWords(
@@ -68,7 +72,7 @@ internal fun relatedWords(
     val byId = practices.associateBy { it.id }
     val grouped = saved.associate { it.lemma to mutableListOf<Encounter>() }
     for (source in (recent + saved.flatMap { it.sources }).distinct()) {
-        for (glyph in glyphs(source.usage.surface)) {
+        for (glyph in source.usage.kanjiGlyphs()) {
             val matches = grouped[glyph] ?: continue
             matches.add(Encounter(source, byId[source.practiceId]))
         }
@@ -92,11 +96,11 @@ internal fun StudyQueries.entries(dictionary: KanjiDictionary) =
 internal data class Shelf(val cards: List<KanjiEntry>, val starter: Encounter?)
 
 private fun firstExample(recent: List<Source>, practices: List<Practice>): Encounter? {
-    val source = recent.firstOrNull { glyphs(it.usage.surface).isNotEmpty() }
+    val source = recent.firstOrNull { it.usage.kanjiGlyphs().isNotEmpty() }
     if (source != null) return Encounter(source, practices.find { it.id == source.practiceId })
     for (practice in practices) {
         for ((index, line) in practice.lines.withIndex()) {
-            val usage = line.uses.firstOrNull { glyphs(it.surface).isNotEmpty() } ?: continue
+            val usage = line.uses.firstOrNull { it.kanjiGlyphs().isNotEmpty() } ?: continue
             return Encounter(Source(practice.id, index, usage), practice)
         }
     }
