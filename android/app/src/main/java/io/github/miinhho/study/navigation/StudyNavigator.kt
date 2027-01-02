@@ -70,7 +70,7 @@ internal class StudyNavigator(
     fun openGlyph(value: String, source: Source? = null) {
         val reviewing = stack.lastOrNull { it is GlyphReview } as? GlyphReview
         val inReview = reviewing != null && (reviewing.glyph == value || Glyph(value, reviewing = true) in stack)
-        go(Glyph(value, reviewing = inReview, source = if (inReview) null else source))
+        go(Glyph(value, reviewing = inReview, source = if (inReview) null else source?.identity))
     }
 
     fun reviewGlyph(route: Glyph, value: String?) {

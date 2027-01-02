@@ -93,11 +93,14 @@ class KanjiTest {
         val packing = Source("hotel", 0, Usage(0, 3, "荷造り", "荷造り", "pack", "짐 싸기"))
         val entry = KanjiEntry(saved, CharacterInfo("荷", "연 하", emptyList(), emptyList()),
             listOf(Encounter(original, null), Encounter(packing, null)))
-        val words = characterWords("荷", entry, listOf(word))
+        val legacyEntry = entry.copy(word = saved.copy(sources = listOf(original.copy(study = null))))
+        val words = characterWords("荷", legacyEntry, listOf(word))
         assertEquals("word", words.saved.single().id)
         assertEquals(original.study, words.saved.single().study)
         assertEquals("hotel", words.encountered.single().source.practiceId)
         assertEquals("word", characterWords("荷", null, listOf(word)).saved.single().id)
+        val legacyWord = word.copy(sources = listOf(original.copy(study = null)))
+        assertEquals("word", characterWords("荷", entry, listOf(legacyWord)).saved.single().id)
         assertTrue(characterWords("席", null, listOf(word)).saved.isEmpty())
     }
 

@@ -33,7 +33,7 @@ internal data class Encounter(val source: Source, val practice: Practice?) {
 }
 
 internal data class KanjiEntry(val word: Word, val info: CharacterInfo, val examples: List<Encounter>) {
-    val previewWords = examples.sortedByDescending { it.source == word.original }.distinctBy { it.usage.surface }
+    val previewWords = examples.sortedByDescending { it.source.identity == word.original?.identity }.distinctBy { it.usage.surface }
 
     fun matches(query: String) = query in info.glyph || query in info.meaning ||
         (info.on + info.kun + info.other).any { query in it } ||
@@ -43,14 +43,14 @@ internal data class KanjiEntry(val word: Word, val info: CharacterInfo, val exam
 internal data class CharacterWords(val saved: List<WordLabel>, val encountered: List<Encounter>)
 
 internal fun characterWords(glyph: String, entry: KanjiEntry?, words: List<Word>): CharacterWords {
-    val linked = entry?.word?.sources.orEmpty().toSet()
+    val linked = entry?.word?.sources.orEmpty().mapTo(mutableSetOf()) { it.identity }
     val savedSources = mutableSetOf<Source>()
     val labels = words.mapNotNull { word ->
-        val source = word.sources.firstOrNull { glyph in it.kanjiGlyphs() || it in linked } ?: return@mapNotNull null
-        savedSources.addAll(word.sources)
+        val source = word.sources.firstOrNull { glyph in it.kanjiGlyphs() || it.identity in linked } ?: return@mapNotNull null
+        word.sources.mapTo(savedSources) { it.identity }
         word.label(source)
     }
-    return CharacterWords(labels, entry?.previewWords.orEmpty().filterNot { it.source in savedSources })
+    return CharacterWords(labels, entry?.previewWords.orEmpty().filterNot { it.source.identity in savedSources })
 }
 
 private data class Occurrence(val practiceId: String, val line: Int, val start: Int, val end: Int)
@@ -61,15 +61,15 @@ internal fun relatedWords(
     practices: List<Practice>,
 ): Map<String, List<Encounter>> {
     val byId = practices.associateBy { it.id }
-    val originals = saved.associate { it.lemma to it.original }
+    val originals = saved.associate { it.lemma to it.original?.identity }
     val grouped = saved.associate { it.lemma to linkedMapOf<Occurrence, Encounter>() }
-    val linked = saved.flatMap { word -> word.sources.map { it to word.lemma } }.groupBy({ it.first }, { it.second })
+    val linked = saved.flatMap { word -> word.sources.map { it.identity to word.lemma } }.groupBy({ it.first }, { it.second })
     for (source in recent + saved.flatMap { it.sources }) {
         // A saved character explicitly links its own source, including older records.
-        for (glyph in source.kanjiGlyphs() + linked[source].orEmpty()) {
+        for (glyph in source.kanjiGlyphs() + linked[source.identity].orEmpty()) {
             val matches = grouped[glyph] ?: continue
             val position = Occurrence(source.practiceId, source.line, source.usage.start, source.usage.end)
-            if (position !in matches || source == originals[glyph]) {
+            if (position !in matches || source.identity == originals[glyph]) {
                 matches[position] = Encounter(source, byId[source.practiceId])
             }
         }
