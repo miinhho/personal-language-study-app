@@ -66,6 +66,21 @@ class ConsentTest {
         assertEquals(1, attempts)
     }
 
+    @Test fun restartKeepsPendingEventsOnlyForTheConsentingInstallation() {
+        val installation = analytics.id()
+        app.getSharedPreferences("study_analytics", 0).edit().putString("installation", installation).commit()
+        val current = app.cacheDir.resolve("study-analytics/$installation/token/queued.event")
+        val stale = app.cacheDir.resolve("study-analytics/${analytics.id()}")
+        stale.mkdirs()
+        current.parentFile!!.mkdirs()
+        current.writeText("offline")
+        analytics.initialize(app)
+        assertTrue(analytics.enabled.value)
+        assertEquals(setOf(installation), installations.keys)
+        assertEquals("offline", current.readText())
+        assertFalse(stale.exists())
+    }
+
     @Test fun returningToTheSameDestinationDoesNotAnnounceAnotherVisit() {
         analytics.initialize(app)
         analytics.setEnabled(true)

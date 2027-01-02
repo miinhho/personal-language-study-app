@@ -2,12 +2,16 @@ package io.github.miinhho.study.analytics
 
 import android.app.Application
 import com.posthog.PersonProfiles
+import com.posthog.PostHogEncryption
 import com.posthog.PostHogEvent
 import com.posthog.android.PostHogAndroid
 import com.posthog.android.PostHogAndroidConfig
 import io.github.miinhho.study.BuildConfig
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.util.UUID
 import okhttp3.OkHttpClient
 
 internal fun eventProperties(
@@ -29,7 +33,7 @@ internal fun filterEvent(event: PostHogEvent, installation: String): PostHogEven
     // to this installation so re-enabling cannot link it to an old visit.
     for ((key, value) in fields) {
         if (key.endsWith("_id")) {
-            clean[key] = java.util.UUID.nameUUIDFromBytes("$installation/$value".toByteArray()).toString()
+            clean[key] = UUID.nameUUIDFromBytes("$installation/$value".toByteArray()).toString()
         }
     }
     clean["\$geoip_disable"] = true
@@ -43,6 +47,9 @@ internal fun studyClient(
     installation: String,
     active: () -> Boolean,
 ): StudyTransport {
+    val anonymous = UUID.fromString(installation)
+    require(anonymous.toString() == installation)
+    val directory = File(app.cacheDir, "study-analytics/$installation")
     val token = BuildConfig.POSTHOG_TOKEN
     val host = BuildConfig.POSTHOG_HOST
     val config = PostHogAndroidConfig(token, host).apply {
@@ -65,8 +72,9 @@ internal fun studyClient(
         personProfiles = PersonProfiles.NEVER
         persistOptOut = false
         cachePreferences = SessionPreferences()
-        getAnonymousId = { java.util.UUID.fromString(installation) }
-        storagePrefix = File(app.cacheDir, "study-analytics/$installation").absolutePath
+        getAnonymousId = { anonymous }
+        storagePrefix = directory.absolutePath
+        encryption = QueueWriteGuard(directory, active)
         addBeforeSend { if (active()) filterEvent(it, installation) else null }
         // SDK 4.7 uses capture v1. Disallow remote config, flags, replay and other endpoints.
         httpClient = OkHttpClient.Builder().followRedirects(false).addInterceptor { chain ->
@@ -78,6 +86,10 @@ internal fun studyClient(
         }.build()
     }
     val client = PostHogAndroid.with(app, config)
+    if (client.isOptOut()) {
+        client.close()
+        error("Analytics client did not start")
+    }
     return object : StudyTransport {
         override fun capture(context: UxContext, event: StudyEvent, at: java.util.Date) {
             val (name, fields) = event.payload()
@@ -89,6 +101,26 @@ internal fun studyClient(
             runCatching { client.endSession() }
             runCatching { client.close() }
         }
+    }
+}
+
+// SDK 4.7 can open a queued file after close(). Its stream hook runs after mkdirs
+// and before the first byte. Keep the offline format unchanged (no encryption).
+internal class QueueWriteGuard(
+    private val directory: File,
+    private val active: () -> Boolean,
+) : PostHogEncryption {
+    override fun decrypt(inputStream: InputStream) = inputStream
+
+    override fun encrypt(outputStream: OutputStream): OutputStream {
+        if (active()) return outputStream
+        try {
+            outputStream.close()
+        } finally {
+            // Never remove the root here. A new installation may already be active.
+            clearAnalyticsDirectory(directory)
+        }
+        throw IOException("Analytics consent revoked")
     }
 }
 

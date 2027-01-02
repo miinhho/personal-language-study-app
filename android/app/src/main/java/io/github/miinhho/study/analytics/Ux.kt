@@ -66,7 +66,14 @@ internal class AnalyticsConsent(
         if (!available) return
         configure {
             val installation = prefs.getString("installation", null)
-            if (installation != null) open(installation, 0) else clearQueue()
+            if (installation == null) clearQueue()
+            else {
+                // Retry cleanup if a previous process stopped between mkdirs and the stream hook.
+                File(app.cacheDir, "study-analytics").listFiles()?.forEach {
+                    if (it.name != installation) clearAnalyticsDirectory(it)
+                }
+                open(installation, 0)
+            }
         }
     }
 
@@ -105,13 +112,17 @@ internal class AnalyticsConsent(
     }
 
     private fun clearQueue() {
-        val dir = File(app.cacheDir, "study-analytics")
-        if (dir.exists()) check(dir.deleteRecursively())
+        clearAnalyticsDirectory(File(app.cacheDir, "study-analytics"))
     }
 
     private fun open(installation: String, generation: Long) {
-        transport = connect(app, installation) { generation == epoch }
-        consent.value = true
+        try {
+            transport = connect(app, installation) { generation == epoch }
+            consent.value = true
+        } catch (e: Exception) {
+            ++epoch
+            throw e
+        }
     }
 
     private fun record(context: UxContext, event: StudyEvent) {
@@ -122,6 +133,12 @@ internal class AnalyticsConsent(
             runCatching { transport?.capture(context, event, at) }
         }
     }
+}
+
+// A delayed SDK write and the consent worker may both try to remove this directory.
+@Synchronized
+internal fun clearAnalyticsDirectory(directory: File) {
+    if (directory.exists()) check(directory.deleteRecursively())
 }
 
 // v0.1.10 stored snapshots separately from the opt-in record and offline study events.

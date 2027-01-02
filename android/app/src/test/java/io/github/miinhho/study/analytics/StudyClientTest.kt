@@ -1,10 +1,37 @@
 package io.github.miinhho.study.analytics
 
 import com.posthog.PostHogEvent
+import java.io.IOException
 import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
 import org.junit.Test
 
 class StudyClientTest {
+    @get:Rule val cache = TemporaryFolder()
+
+    @Test fun delayedQueueWriteCannotRecreateRevokedDataOrDeleteTheNewQueue() {
+        val directory = cache.newFolder(Ux.id())
+        var active = true
+        val guard = QueueWriteGuard(directory) { active }
+        val file = directory.resolve("token/item.event")
+        file.parentFile!!.mkdirs()
+        guard.encrypt(file.outputStream()).use { it.write(42) }
+        assertEquals(42, guard.decrypt(file.inputStream()).use { it.read() })
+
+        active = false
+        clearAnalyticsDirectory(directory)
+        val current = cache.newFolder(Ux.id()).resolve("item.event")
+        current.writeText("pending")
+        // First SDK write starts after revocation, opening a file before the stream hook.
+        file.parentFile!!.mkdirs()
+        val stream = file.outputStream()
+        assertThrows(IOException::class.java) { guard.encrypt(stream) }
+        assertThrows(IOException::class.java) { stream.write(42) }
+        assertFalse(directory.exists())
+        assertEquals("pending", current.readText())
+    }
+
     @Test fun SDKEnrichmentAndUnapprovedEventsCannotBypassTheFilter() {
         val view = UxContext("ja", Ux.id(), 1) { _, _ -> }
         val fields = eventProperties(view, mapOf("start_ms" to 149L, "control" to "single",
