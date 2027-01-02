@@ -89,6 +89,8 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
     suspend fun collectKanji(source: Source, glyph: String, meaning: String): String =
         collectWithResult(source, Kanji(glyph, meaning)).first
 
+    internal enum class CollectionResult { NEW_WORD, NEW_EXAMPLE, DUPLICATE }
+
     internal suspend fun collectWithResult(source: Source, kanji: Kanji? = null) = write { this.collect(source, kanji) }
 
     suspend fun createFolder(lang: String, name: String, wordId: String? = null) =

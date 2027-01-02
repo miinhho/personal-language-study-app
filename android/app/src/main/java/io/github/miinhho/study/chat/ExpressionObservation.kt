@@ -1,7 +1,11 @@
 package io.github.miinhho.study.chat
 
+import io.github.miinhho.study.analytics.ExpressionShown
+import io.github.miinhho.study.analytics.MeaningExposed
+import io.github.miinhho.study.analytics.StudyEvent
+
 // The sheet can be visible before its scrollable definition enters the viewport.
-internal class ExpressionObservation(private val send: (String, Array<out Pair<String, Any>>) -> Unit) {
+internal class ExpressionObservation(private val send: (StudyEvent) -> Unit) {
     private var shown = false
     private var visible = false
 
@@ -9,17 +13,17 @@ internal class ExpressionObservation(private val send: (String, Array<out Pair<S
         if (shown) return
         shown = true
         val kind = when {
-            manual && !wholeLine -> "hidden_manual"
-            blank -> "empty"
-            manual -> "sentence_translation"
-            else -> "lexical"
+            manual && !wholeLine -> ExpressionShown.HiddenManual
+            blank -> ExpressionShown.Empty
+            manual -> ExpressionShown.SentenceTranslation
+            else -> ExpressionShown.Lexical
         }
-        send("expression_shown", arrayOf("meaning_kind" to kind))
+        send(kind)
     }
 
     fun visible() {
         if (visible) return
         visible = true
-        send("meaning_exposed", emptyArray())
+        send(MeaningExposed)
     }
 }

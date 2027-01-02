@@ -1,5 +1,6 @@
 package io.github.miinhho.study.chat
 
+import io.github.miinhho.study.analytics.PlaybackControl
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Source
@@ -179,7 +180,7 @@ class DialogueTest {
         assertEquals("𠮷", japanese.rangeSource(0, 0, 2)?.usage?.surface)
     }
 
-    private val starts = mutableListOf<String>()
+    private val starts = mutableListOf<PlaybackControl>()
     private fun player(line: Int = 0, offset: Int = 0) = DialoguePlayer(
         practice.lines, line, offset, voice,
         position = { n, i, _ -> positions.add(n to i) },
@@ -378,7 +379,7 @@ class DialogueTest {
         player.pause()
         voice.fail = true
         player.play(1f)
-        assertEquals(listOf("dialogue", "single", "repeat_start", "repeat_start"), starts)
+        assertEquals(listOf(PlaybackControl.Dialogue, PlaybackControl.Single, PlaybackControl.RepeatStart, PlaybackControl.RepeatStart), starts)
     }
 
     private class FakeSpeech : Speech {
