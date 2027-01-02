@@ -209,8 +209,8 @@ func TestUnknownSenseProvidesActualDictionaryChoices(t *testing.T) {
 
 func TestDictionaryMeaningsStayWithTheirOccurrences(t *testing.T) {
 	db := lessontest.Lexicon(t)
-	_, err := db.Exec(`INSERT INTO senses VALUES ('guide','en','train','teach','');
- INSERT INTO forms VALUES ('trained','','guide',0);`)
+	_, err := db.Exec(`INSERT INTO senses VALUES (11,'guide','en','train','teach','');
+ INSERT INTO forms VALUES ('trained','',11,0);`)
 	if err != nil {
 		t.Fatal(err)
 	}

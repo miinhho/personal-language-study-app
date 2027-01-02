@@ -41,12 +41,12 @@ func TestWordAnnotationRequiresExactLiteralKana(t *testing.T) {
 func TestAlignedDictionaryEvidence(t *testing.T) {
 	db := lessontest.Lexicon(t)
 	_, err := db.Exec(`INSERT INTO senses VALUES
-        ('one','ja','一','one','いち'),('together','ja','一緒','together','いっしょ'),
-        ('seven-hour','ja','７時','seven oclock','しちじ'),
-        ('minute','ja','分','minute','ふん'),('hall','ja','会場','venue','かいじょう');
-        INSERT INTO forms VALUES ('一','いち','one',1), ('一緒','いっしょ','together',1), ('七時','しちじ','seven-hour',1),
-        ('分','ふん','minute',1),('会場','かいじょう','hall',1);
-        INSERT INTO usage_hints VALUES ('one','numeric','','');`)
+        (11,'one','ja','一','one','いち'),(12,'together','ja','一緒','together','いっしょ'),
+        (13,'seven-hour','ja','７時','seven oclock','しちじ'),
+        (14,'minute','ja','分','minute','ふん'),(15,'hall','ja','会場','venue','かいじょう');
+        INSERT INTO forms VALUES ('一','いち',11,1), ('一緒','いっしょ',12,1), ('七時','しちじ',13,1),
+        ('分','ふん',14,1),('会場','かいじょう',15,1);
+        INSERT INTO usage_hints VALUES (11,'numeric','','');`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,9 +75,9 @@ func TestAlignedDictionaryEvidence(t *testing.T) {
 func TestHomographicInflectionChecksTheWholeSpokenForm(t *testing.T) {
 	db := lessontest.Lexicon(t)
 	_, err := db.Exec(`INSERT INTO senses VALUES
- ('enter','ja','入る','enter','はいる'),('put','ja','入れる','put in','いれる');
- INSERT INTO forms VALUES ('入れない','','enter',-1),('はいれない','','enter',-1),
- ('入れない','','put',0),('いれない','','put',0);`)
+ (11,'enter','ja','入る','enter','はいる'),(12,'put','ja','入れる','put in','いれる');
+ INSERT INTO forms VALUES ('入れない','',11,-1),('はいれない','',11,-1),
+ ('入れない','',12,0),('いれない','',12,0);`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,9 +100,9 @@ func TestHomographicInflectionChecksTheWholeSpokenForm(t *testing.T) {
 
 func TestPartialStemRequiresFullWrittenAndSpokenInflection(t *testing.T) {
 	db := lessontest.Lexicon(t)
-	_, err := db.Exec(`INSERT INTO senses VALUES ('enter','ja','入る','enter','はいる'),('put','ja','入れる','put in','いれる');
- INSERT INTO forms VALUES ('入れ','','put',-2),('いれ','','put',-2),
- ('入れない','','enter',-1),('はいれない','','enter',-1),('入れない','','put',0),('いれない','','put',0),('入れた','','put',0),('いれた','','put',0);`)
+	_, err := db.Exec(`INSERT INTO senses VALUES (11,'enter','ja','入る','enter','はいる'),(12,'put','ja','入れる','put in','いれる');
+ INSERT INTO forms VALUES ('入れ','',12,-2),('いれ','',12,-2),
+ ('入れない','',11,-1),('はいれない','',11,-1),('入れない','',12,0),('いれない','',12,0),('入れた','',12,0),('いれた','',12,0);`)
 	if err != nil {
 		t.Fatal(err)
 	}

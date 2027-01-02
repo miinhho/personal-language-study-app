@@ -13,16 +13,16 @@ func TestReadingBoundariesAndSpellingEvidence(t *testing.T) {
 	db := lessontest.Lexicon(t)
 	ctx := t.Context()
 	_, err := db.Exec(`INSERT INTO senses VALUES
-        ('venue1','ja','会場','venue','かいじょう'), ('venue2','ja','会場','conference hall','かいじょう'),
-        ('day','ja','明日','tomorrow','あした'), ('pot','ja','鉢植','potted plant','はちうえ'),
-        ('guess','ja','見当','guess','けんとう'), ('find','ja','見当たる','be found','みあたる'),
-        ('work','ja','仕事','work','しごと');
+        (11,'venue1','ja','会場','venue','かいじょう'), (12,'venue2','ja','会場','conference hall','かいじょう'),
+        (13,'day','ja','明日','tomorrow','あした'), (14,'pot','ja','鉢植','potted plant','はちうえ'),
+        (15,'guess','ja','見当','guess','けんとう'), (16,'find','ja','見当たる','be found','みあたる'),
+        (17,'work','ja','仕事','work','しごと');
 		INSERT INTO forms(lemma,reading,sense,ordinal) VALUES
-		('会場','かいじょう','venue1',1),('会場','かいじょう','venue2',2),
-		('明日','あした','day',1),('明日','あす','day',1),
-		('鉢植','はちうえ','pot',1),('鉢植え','はちうえ','pot',1),
-		('見当','けんとう','guess',1),('見当たらない','','find',0),
-		('仕事','','work',0)`)
+		('会場','かいじょう',11,1),('会場','かいじょう',12,2),
+		('明日','あした',13,1),('明日','あす',13,1),
+		('鉢植','はちうえ',14,1),('鉢植え','はちうえ',14,1),
+		('見当','けんとう',15,1),('見当たらない','',16,0),
+		('仕事','',17,0)`)
 	if err != nil {
 		t.Fatal(err)
 	}

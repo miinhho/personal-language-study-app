@@ -14,12 +14,12 @@ import (
 func TestStemCuesUseSameSensesAsLookup(t *testing.T) {
 	ctx := t.Context()
 	db := lessontest.NewLexicon(t, ":memory:")
-	_, err := db.Exec(`INSERT INTO senses VALUES ('verb','ja','預ける','entrust','あずける'),('noun','ja','預け','deposit','あずけ'),
-          ('other','en','預け','other language',''),('false','ja','名詞','noun','めいし');
-        INSERT INTO forms VALUES ('預け','','verb',-2),('預け','あずけ','noun',1),
-          ('預けます','','false',0);
-        INSERT INTO usage_hints VALUES ('verb','Ichidan verb','',''),('false','noun','','');
-        INSERT INTO embeddings VALUES ('verb',X'01'),('noun',X'02'),('other',X'03'),('false',X'04');`)
+	_, err := db.Exec(`INSERT INTO senses VALUES (11,'verb','ja','預ける','entrust','あずける'),(12,'noun','ja','預け','deposit','あずけ'),
+          (13,'other','en','預け','other language',''),(14,'false','ja','名詞','noun','めいし');
+        INSERT INTO forms VALUES ('預け','',11,-2),('預け','あずけ',12,1),
+          ('預けます','',14,0);
+        INSERT INTO usage_hints VALUES (11,'Ichidan verb','',''),(14,'noun','','');
+        INSERT INTO embeddings VALUES (11,CAST(X'01' || zeroblob(767) AS BLOB)),(12,CAST(X'02' || zeroblob(767) AS BLOB)),(13,CAST(X'03' || zeroblob(767) AS BLOB)),(14,CAST(X'04' || zeroblob(767) AS BLOB));`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,8 +41,8 @@ func TestStemCuesUseSameSensesAsLookup(t *testing.T) {
 
 func TestValidSurface(t *testing.T) {
 	db := lessontest.NewLexicon(t, ":memory:")
-	_, err := db.Exec(`INSERT INTO senses VALUES('a','en','take off','leave',''),('b','en','take off','remove',''),('c','ja','急ぐ','hurry','いそぐ');
- INSERT INTO forms VALUES('took off','','a',0),('急いで','','c',0);`)
+	_, err := db.Exec(`INSERT INTO senses VALUES(11,'a','en','take off','leave',''),(12,'b','en','take off','remove',''),(13,'c','ja','急ぐ','hurry','いそぐ');
+ INSERT INTO forms VALUES('took off','',11,0),('急いで','',13,0);`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,11 +68,11 @@ func TestValidSurface(t *testing.T) {
 func TestResolveGlossUsesOnlyEvidenceForTheQuotedForm(t *testing.T) {
 	db := lessontest.NewLexicon(t, ":memory:")
 	_, err := db.Exec(`INSERT INTO senses VALUES
-		('leave','en','take off','depart',''),('remove','en','take off','remove',''),
-		('hurry','ja','急ぐ','hurry','いそぐ'),('other','en','急いで','hurry',''),
-		('noun','ja','預け','deposit','あずけ'),('verb','ja','預ける','deposit','あずける');
-		INSERT INTO forms VALUES ('take off','','leave',1),('took off','','leave',0),
-		('急いで','','hurry',0),('預け','','verb',-2);`)
+		(11,'leave','en','take off','depart',''),(12,'remove','en','take off','remove',''),
+		(13,'hurry','ja','急ぐ','hurry','いそぐ'),(14,'other','en','急いで','hurry',''),
+		(15,'noun','ja','預け','deposit','あずけ'),(16,'verb','ja','預ける','deposit','あずける');
+		INSERT INTO forms VALUES ('take off','',11,1),('took off','',11,0),
+		('急いで','',13,0),('預け','',16,-2);`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestResolveGlossUsesOnlyEvidenceForTheQuotedForm(t *testing.T) {
 func TestResolveGlossChecksAmbiguityBeyondLookupPage(t *testing.T) {
 	db := lessontest.NewLexicon(t, ":memory:")
 	_, err := db.Exec(`WITH RECURSIVE seq(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM seq WHERE i<51)
-		INSERT INTO senses SELECT printf('id%02d',i),'en','run',printf('definition %d',i),'' FROM seq;`)
+		INSERT INTO senses SELECT NULL,printf('id%02d',i),'en','run',printf('definition %d',i),'' FROM seq;`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestResolveGlossChecksAmbiguityBeyondLookupPage(t *testing.T) {
 	if err != nil || got.ID != "id51" {
 		t.Fatal(got, err)
 	}
-	if _, err := db.Exec("UPDATE senses SET gloss='definition 1' WHERE id='id51'"); err != nil {
+	if _, err := db.Exec("UPDATE senses SET gloss='definition 1' WHERE public_id='id51'"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := lexicon.ResolveGloss(t.Context(), db, "en", "run", "definition 1"); err != sql.ErrNoRows {
@@ -123,9 +123,9 @@ func TestResolveGlossChecksAmbiguityBeyondLookupPage(t *testing.T) {
 
 func TestJapaneseStemRequiresDictionaryEvidence(t *testing.T) {
 	db := lessontest.NewLexicon(t, ":memory:")
-	_, err := db.Exec(`INSERT INTO senses VALUES ('a','ja','預ける','entrust','あずける'),('b','ja','名前','name','なまえ'),('c','ja','猫','cat','ねこ'),('d','ja','する','do','する'),('e','ja','覚ます','wake','さます');
-        INSERT INTO forms VALUES ('預け','','a',-2),('名ます','','b',0),('犬ます','いぬます','c',1),('し','','d',-2),('さます','','e',0);
-        INSERT INTO usage_hints VALUES ('a','Ichidan verb','',''),('b','noun','',''),('c','Godan verb','',''),('d','suru verb','',''),('e','Godan verb','','');`)
+	_, err := db.Exec(`INSERT INTO senses VALUES (11,'a','ja','預ける','entrust','あずける'),(12,'b','ja','名前','name','なまえ'),(13,'c','ja','猫','cat','ねこ'),(14,'d','ja','する','do','する'),(15,'e','ja','覚ます','wake','さます');
+        INSERT INTO forms VALUES ('預け','',11,-2),('名ます','',12,0),('犬ます','いぬます',13,1),('し','',14,-2),('さます','',15,0);
+        INSERT INTO usage_hints VALUES (11,'Ichidan verb','',''),(12,'noun','',''),(13,'Godan verb','',''),(14,'suru verb','',''),(15,'Godan verb','','');`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,10 +152,10 @@ func TestJapaneseStemRequiresDictionaryEvidence(t *testing.T) {
 
 func TestJapaneseDerivedFormsRankAfterIndependentSenses(t *testing.T) {
 	db := lessontest.NewLexicon(t, ":memory:")
-	_, err := db.Exec(`INSERT INTO senses VALUES ('a-base','ja','貰う','receive','もらう'),('z-independent','ja','もらえる','can receive','もらえる');
-        INSERT INTO forms VALUES ('もらえる','','a-base',-1),('もらえます','','a-base',-1),
-            ('もらえる','もらえる','z-independent',1),('もらえます','','z-independent',0);
-        INSERT INTO usage_hints VALUES ('a-base','Godan verb','',''),('z-independent','Ichidan verb','','');`)
+	_, err := db.Exec(`INSERT INTO senses VALUES (11,'a-base','ja','貰う','receive','もらう'),(12,'z-independent','ja','もらえる','can receive','もらえる');
+        INSERT INTO forms VALUES ('もらえる','',11,-1),('もらえます','',11,-1),
+            ('もらえる','もらえる',12,1),('もらえます','',12,0);
+        INSERT INTO usage_hints VALUES (11,'Godan verb','',''),(12,'Ichidan verb','','');`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,5 +211,26 @@ func TestPipelineJapanesePotentialRanking(t *testing.T) {
 		if err != nil || valid != tc.valid {
 			t.Errorf("%+v: %t %v", tc, valid, err)
 		}
+	}
+}
+
+func TestRelatedSensesUsePublicIDsAndKindNamesBeforePaging(t *testing.T) {
+	db := lessontest.NewLexicon(t, ":memory:")
+	_, err := db.Exec(`INSERT INTO senses VALUES
+		(1,'source','en','source','origin',''),(2,'z','en','z','last',''),
+		(3,'a','en','a','first',''),(4,'other','ja','他','other','ほか');
+		INSERT INTO relation_kinds VALUES (1,'synonym'),(2,'embedding');
+		INSERT INTO relations VALUES (1,4,1,16777216),(1,2,1,123.5),(1,3,1,123.5),(1,3,2,123.5);`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	if hits, err := lexicon.LemmaSenses(ctx, db, "en", "1", 0); err != nil || len(hits) != 0 {
+		t.Fatalf("internal ID exposed as lookup key: %v %v", hits, err)
+	}
+	hits, err := lexicon.RelatedSenses(ctx, db, "en", "source", 1)
+	if err != nil || len(hits) != 2 || hits[0].ID != "a" || hits[0].Relation != "synonym" ||
+		hits[0].Score != 123.5/16777216 || hits[1].ID != "z" {
+		t.Fatalf("wrong page, tie order or score: %v %v", hits, err)
 	}
 }

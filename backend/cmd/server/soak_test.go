@@ -50,15 +50,15 @@ func soakLexicon(t *testing.T) string {
 				lemma, reading = word.ja, word.kana
 			}
 			id := lang + ":" + word.en
-			if _, err := db.Exec("INSERT INTO senses VALUES(?,?,?,?,?)", id, lang, lemma, word.en, reading); err != nil {
+			if _, err := db.Exec("INSERT INTO senses VALUES(NULL,?,?,?,?,?)", id, lang, lemma, word.en, reading); err != nil {
 				t.Fatal(err)
 			}
 			if lang == "ja" {
-				if _, err := db.Exec("INSERT INTO forms VALUES(?,?,?,1)", lemma, reading, id); err != nil {
+				if _, err := db.Exec("INSERT INTO forms VALUES(?,?,(SELECT id FROM senses WHERE public_id=?),1)", lemma, reading, id); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if _, err := db.Exec("INSERT INTO usage_hints VALUES(?,'noun','','')", id); err != nil {
+			if _, err := db.Exec("INSERT INTO usage_hints VALUES((SELECT id FROM senses WHERE public_id=?),'noun','','')", id); err != nil {
 				t.Fatal(err)
 			}
 		}

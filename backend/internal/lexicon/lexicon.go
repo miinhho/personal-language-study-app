@@ -17,16 +17,16 @@ const surfaceMatches = `
     SELECT id,1 FROM senses WHERE lang=?1 AND lemma IN (?2,?3)
     UNION ALL SELECT sense,2-min(ordinal,0) FROM forms WHERE lemma IN (?2,?3)`
 
-const matches = `WITH matches(id,priority) AS (SELECT ?2,0 UNION ALL ` + surfaceMatches + `)`
+const matches = `WITH matches(id,priority) AS (SELECT id,0 FROM senses WHERE public_id=?2 UNION ALL ` + surfaceMatches + `)`
 
 const matchSelect = `
-SELECT s.id,s.lemma,s.gloss,s.reading,coalesce(h.part_of_speech,''),`
+SELECT s.public_id,s.lemma,s.gloss,s.reading,coalesce(h.part_of_speech,''),`
 
 const lemmaOrder = `
 FROM matches m CROSS JOIN senses s ON s.id=m.id
 LEFT JOIN usage_hints h ON h.sense=s.id
 WHERE s.lang=?1 GROUP BY s.id
-ORDER BY min(m.priority),s.lemma=?2 DESC,s.id`
+ORDER BY min(m.priority),s.lemma=?2 DESC,s.public_id`
 
 // Prefer a Japanese reading or written spelling over an unrelated generated
 // alias. The original sense ordinal is useful when several senses share it.
@@ -34,7 +34,7 @@ func matchOrder(lang, term string) string {
 	if lang != "ja" {
 		return lemmaOrder
 	}
-	order := strings.TrimSuffix(lemmaOrder, ",s.id")
+	order := strings.TrimSuffix(lemmaOrder, ",s.public_id")
 	order += ",s.reading=?2 DESC"
 	if first, _ := utf8.DecodeRuneInString(term); unicode.Is(unicode.Han, first) {
 		// A written inflection is more likely to refer to a lemma sharing
@@ -44,7 +44,7 @@ func matchOrder(lang, term string) string {
 
 	order += `,coalesce((SELECT min(f.ordinal) FROM forms f
 			WHERE f.lemma=s.lemma AND f.sense=s.id AND f.ordinal>0),2147483647)`
-	return order + ",s.id"
+	return order + ",s.public_id"
 }
 
 func folded(lang, term string) string {
@@ -68,7 +68,7 @@ func ValidSurface(ctx context.Context, db *sql.DB, lang, sense, lemma, surface s
 	}
 	var valid bool
 	err := db.QueryRowContext(ctx, `WITH candidates(id,priority) AS (`+surfaceMatches+`)
- SELECT EXISTS(SELECT 1 FROM senses WHERE id=?4 AND lang=?1 AND lemma=?5
+ SELECT EXISTS(SELECT 1 FROM senses WHERE public_id=?4 AND lang=?1 AND lemma=?5
  AND id IN (SELECT id FROM candidates))`, lang, term, folded(lang, term), sense, lemma).Scan(&valid)
 	return valid, err
 }
@@ -95,10 +95,17 @@ func ResolveGloss(ctx context.Context, db *sql.DB, lang, surface, gloss string) 
 }
 
 func RelatedSenses(ctx context.Context, db *sql.DB, lang, id string, offset int) ([]Sense, error) {
-	return scanSenses(db.QueryContext(ctx, matchSelect+`r.kind,r.score
- FROM relations r JOIN senses s ON s.id=r.target JOIN senses src ON src.id=r.source
- LEFT JOIN usage_hints h ON h.sense=s.id
- WHERE s.lang=?1 AND src.lang=?1 AND r.source=?2 ORDER BY r.score DESC,s.id,r.kind LIMIT 50 OFFSET ?3`, lang, id, offset))
+	// Rank by the original external identifiers before loading usage hints.
+	const query = `WITH page AS (
+ SELECT s.id,s.public_id,s.lemma,s.gloss,s.reading,k.name,r.score_scaled
+ FROM senses src CROSS JOIN relations r ON r.source=src.id
+ CROSS JOIN senses s ON s.id=r.target CROSS JOIN relation_kinds k ON k.id=r.kind
+ WHERE src.public_id=?2 AND src.lang=?1 AND s.lang=?1
+ ORDER BY r.score_scaled DESC,s.public_id,k.name LIMIT 50 OFFSET ?3
+)` + matchSelect + `s.name,s.score_scaled/16777216.0
+ FROM page s LEFT JOIN usage_hints h ON h.sense=s.id
+ ORDER BY s.score_scaled DESC,s.public_id,s.name`
+	return scanSenses(db.QueryContext(ctx, query, lang, id, offset))
 }
 
 func LemmaSenses(ctx context.Context, db *sql.DB, lang, lemma string, offset int) ([]Sense, error) {
@@ -111,7 +118,7 @@ func SenseContext(ctx context.Context, db *sql.DB, lang, id string) (UsageContex
 	var c UsageContext
 	s := &c.Target
 	err := db.QueryRowContext(ctx, matchSelect+`coalesce(h.register_note,''),coalesce(h.synset_example,'')
-        FROM senses s LEFT JOIN usage_hints h ON h.sense=s.id WHERE s.lang=? AND s.id=?`, lang, id).
+        FROM senses s LEFT JOIN usage_hints h ON h.sense=s.id WHERE s.lang=? AND s.public_id=?`, lang, id).
 		Scan(&s.ID, &s.Lemma, &s.Gloss, &s.Reading, &s.PartOfSpeech, &c.RegisterNote, &c.SynsetExample)
 	return c, err
 }

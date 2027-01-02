@@ -40,10 +40,10 @@ func NewLexicon(t *testing.T, path string) *sql.DB {
 func Lexicon(t *testing.T) *sql.DB {
 	t.Helper()
 	db := NewLexicon(t, ":memory:")
-	_, err := db.Exec(`INSERT INTO senses VALUES ('bank','en','bank on','rely on',''),('train','en','train','rail vehicle',''),
-		('arrive','ja','間に合う','arrive in time','まにあう');
-		INSERT INTO forms VALUES ('trains','','train',0),('間に合う','まにあう','arrive',1);
-		INSERT INTO usage_hints VALUES ('bank','verb','',''),('train','noun','',''),('arrive','Godan verb','','');`)
+	_, err := db.Exec(`INSERT INTO senses VALUES (1,'bank','en','bank on','rely on',''),(2,'train','en','train','rail vehicle',''),
+		(3,'arrive','ja','間に合う','arrive in time','まにあう');
+		INSERT INTO forms VALUES ('trains','',2,0),('間に合う','まにあう',3,1);
+		INSERT INTO usage_hints VALUES (1,'verb','',''),(2,'noun','',''),(3,'Godan verb','','');`)
 	if err != nil {
 		t.Fatal(err)
 	}

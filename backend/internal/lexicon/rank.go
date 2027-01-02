@@ -29,54 +29,37 @@ type Candidate struct {
 }
 
 // The pipeline stores unit-normalized E5 embeddings in little-endian order.
-type vector struct {
-	values      [384]float64
-	normSquared float64
-}
+type vector [384]float32
 
 func decodeVector(blob []byte) (vector, error) {
 	var v vector
-	tolerance := 1e-4
-	switch len(blob) {
-	case 2 * len(v.values):
-		// Binary16 rounding contributes up to 2^-11 relative error to the
-		// norm, or about 2^-10 to its square, on top of the encoder tolerance.
-		tolerance = 1.1e-3
-		for i := range v.values {
-			bits := binary.LittleEndian.Uint16(blob[i*2:])
-			v.values[i] = float64(float16.Frombits(bits).Float32())
-		}
-	case 4 * len(v.values):
-		for i := range v.values {
-			v.values[i] = float64(math.Float32frombits(binary.LittleEndian.Uint32(blob[i*4:])))
-		}
-	default:
-		return v, errors.New("expected a 384-dimensional dictionary vector")
+	if len(blob) != 2*len(v) {
+		return v, errors.New("expected 384 binary16 values")
 	}
-	for _, x := range v.values {
-		v.normSquared += x * x
+	var squared float32
+	for i := range v {
+		x := float16.Frombits(binary.LittleEndian.Uint16(blob[i*2:])).Float32()
+		v[i] = x
+		squared += x * x
 	}
-	if math.IsNaN(v.normSquared) || math.Abs(v.normSquared-1) > tolerance {
+	// Binary16 rounding contributes about 2^-10 to squared norm error,
+	// in addition to encoder and float32 accumulation error.
+	if math.IsNaN(float64(squared)) || math.Abs(float64(squared)-1) > 1.1e-3 {
 		return v, errors.New("invalid dictionary vector norm")
 	}
-	// Rank takes dot products directly. Remove binary16 rounding drift once
-	// per vector, preserving the scores of existing float32 dictionaries.
-	if len(blob) == 2*len(v.values) {
-		norm := math.Sqrt(v.normSquared)
-		for i := range v.values {
-			v.values[i] /= norm
-		}
-		v.normSquared = 1
+	norm := float32(math.Sqrt(float64(squared)))
+	for i := range v {
+		v[i] /= norm
 	}
 	return v, nil
 }
 
 func (v *vector) dot(other *vector) float64 {
-	var sum float64
-	for i, x := range v.values {
-		sum += x * other.values[i]
+	var sum float32
+	for i, x := range v {
+		sum += x * other[i]
 	}
-	return sum
+	return float64(max(-1, min(1, sum)))
 }
 
 // Cosine reports whether both embeddings are usable. A missing or damaged
@@ -90,8 +73,7 @@ func Cosine(a, b []byte) (float64, bool) {
 	if err != nil {
 		return 0, false
 	}
-	score := left.dot(&right) / math.Sqrt(left.normSquared*right.normSquared)
-	return max(-1, min(1, score)), true
+	return left.dot(&right), true
 }
 
 // Rank scores all matches before paging, preserving dictionary order on ties.
