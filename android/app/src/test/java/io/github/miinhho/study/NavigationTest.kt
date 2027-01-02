@@ -470,6 +470,16 @@ class NavigationTest {
     }
 
     @Test
+    fun firstBookmarkRemainsVisibleWhenItArrivesAfterTheContents() {
+        val catalog = io.github.miinhho.study.textbook.lessons
+        val settings = mutableStateOf(io.github.miinhho.study.model.Settings())
+        ui.setContent { StudyTheme("ja") { io.github.miinhho.study.grammar.Contents(settings.value, catalog) {} } }
+        ui.onNodeWithText(catalog.first().lesson.title).assertIsDisplayed()
+        ui.runOnIdle { settings.value = settings.value.copy(grammarLast = catalog.first().lesson.id) }
+        ui.onNodeWithText("이어 읽기").assertIsDisplayed()
+    }
+
+    @Test
     fun japaneseOnlyTabSurvivesAnEnglishVisitUntilAnExplicitTabChange() = withLibrary {
         ui.setContent {
             val state by model.state.collectAsStateWithLifecycle()

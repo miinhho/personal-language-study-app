@@ -42,25 +42,29 @@ internal fun GrammarHome(model: StudyViewModel, open: (String) -> Unit) {
 internal fun Contents(settings: Settings, catalog: List<Entry>, open: (String) -> Unit) {
     val recent = catalog.find { it.lesson.id == settings.grammarLast }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 21.dp, end = 21.dp, bottom = 8.dp)) {
-        if (recent != null) item(key = "recent") {
-            Surface(
-                onClick = { open(recent.lesson.id) }, shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
-            ) {
-                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("이어 읽기", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                        Text(recent.lesson.title, style = japaneseStyle(), fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.primary)
-                }
-            }
-        }
-        catalog.groupBy { it.chapter }.forEach { (chapter, members) ->
+        // Keep the first chapter anchored when the bookmark arrives after the list.
+        catalog.groupBy { it.chapter }.entries.forEachIndexed { index, (chapter, members) ->
             item(key = chapter) {
+                if (index == 0 && recent != null) ResumeLesson(recent, open)
                 Text(chapter, Modifier.padding(top = 22.dp, bottom = 8.dp), fontSize = 17.sp, fontWeight = FontWeight.Bold)
             }
             items(members, key = { it.lesson.id }) { entry -> LessonRow(entry, open) }
+        }
+    }
+}
+
+@Composable
+private fun ResumeLesson(recent: Entry, open: (String) -> Unit) {
+    Surface(
+        onClick = { open(recent.lesson.id) }, shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.primaryContainer,
+    ) {
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("이어 읽기", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                Text(recent.lesson.title, style = japaneseStyle(), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            }
+            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.primary)
         }
     }
 }
