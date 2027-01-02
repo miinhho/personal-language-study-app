@@ -96,6 +96,33 @@ class BatchStoreTest {
         }
     }
 
+    @Test fun aReadingOnlyCharacterKeepsItsAbsentMeaningAcrossBatchRestore() = runBlocking {
+        val practice = Json.decodeFromString<Practice>(File("../../contracts/practice-study-ja.json").readText())
+        repo.receive(practice)
+        val source = practice.source(0, practice.lines.first().uses.single())
+        val id = repo.collectKanji(source, "送", "")
+        assertTrue(store.activate())
+        store.seal()
+        val record = payload(1).records.single()
+        assertEquals("", record.kanji?.meaning)
+        assertEquals(source.identity, record.source)
+        val restored = Room.inMemoryDatabaseBuilder(context, StudyDatabase::class.java).build()
+        try {
+            val device = StudyRepository(restored)
+            assertTrue(device.requestRestore())
+            device.applyRestore(requireNotNull(device.restoreRequest()).id, sequenceOf(
+                """{"practice":${Json.encodeToString(practice)}}""",
+                """{"event":${Json.encodeToString(record)}}""",
+            ))
+            val card = device.queries.kanji().first().single()
+            assertEquals(id, card.id)
+            assertEquals("", card.meaning)
+            assertEquals(source, card.original)
+        } finally {
+            restored.close()
+        }
+    }
+
     @Test fun recoveryBaselineFreezesAtCutoverBeforeLocalOnlyActivity() = runBlocking {
         repo.receive(practice)
         repo.open(practice.id)

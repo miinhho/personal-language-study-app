@@ -32,12 +32,16 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
+import io.github.miinhho.study.model.Glyph
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Ruby
 import io.github.miinhho.study.model.Progress
 import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.Study
+import io.github.miinhho.study.model.StudyItem
+import io.github.miinhho.study.model.StudyLine
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
 import io.github.miinhho.study.ui.StudyTheme
@@ -82,6 +86,7 @@ class ChatScreenTest {
     private val completionRequests = mutableListOf<Boolean>()
     private val preferences = mutableStateOf(Settings(mask = true, reduceMotion = true))
     private val progress = mutableStateOf<Progress?>(null)
+    private val updatedPractice = mutableStateOf<Practice?>(null)
 
     private fun show(
         words: List<Word> = emptyList(),
@@ -94,7 +99,7 @@ class ChatScreenTest {
         },
     ) {
         ui.setContent {
-            val state = ChatUiState(sample, progress.value, preferences.value)
+            val state = ChatUiState(updatedPractice.value ?: sample, progress.value, preferences.value)
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale ?: density.fontScale)) {
                 StudyTheme("ja") {
@@ -134,6 +139,25 @@ class ChatScreenTest {
         ui.onNodeWithText("네.").assertIsDisplayed()
         translation.assertIsOff().performClick()
         ui.onNodeWithText("서둘러!").assertIsDisplayed()
+    }
+
+    @Test
+    fun studyArrivalUpdatesTheOpenSheetWithoutRecordingAnotherLookup() {
+        show()
+        ui.onNodeWithText("急いで！").chooseExpression(0, 3)
+        ui.onNodeWithText("いそぐ").assertDoesNotExist()
+        val item = StudyItem(0, 3, "hurry", "서두르다", "いそいで", "いそぐ", listOf("急"))
+        val material = Study(listOf(
+            StudyLine(listOf(item), emptyList(), listOf(Glyph(0, "急"))),
+            StudyLine(emptyList(), emptyList(), emptyList()),
+        ))
+        ui.runOnIdle { updatedPractice.value = practice.copy(study = material) }
+        ui.onNodeWithText("いそぐ").assertIsDisplayed()
+        ui.onNodeWithText("急ぐ 저장").performClick()
+        ui.runOnIdle {
+            assertEquals(saved.single().identity, lookups.single().identity)
+            assertEquals(item, saved.single().study)
+        }
     }
 
     @Test

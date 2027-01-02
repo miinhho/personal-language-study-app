@@ -80,6 +80,8 @@ internal fun ChatScreen(
     val preferences = state.settings
     val speed = preferences.speed
     val renderedSelection = selection
+    // A backfill changes the sheet content without starting another lookup.
+    val selected = renderedSelection?.source?.let { practice.source(it.line, it.usage) }
     val target = renderedSelection?.rememberTarget(observeWord, log)
     BackHandler(enabled = renderedSelection != null) { selection = null }
     ChatContent(
@@ -89,7 +91,7 @@ internal fun ChatScreen(
         completed = state.progress?.completedAt != null,
         completionPending = completionPending,
         playback = playback,
-        selected = renderedSelection?.source,
+        selected = selected,
         collectionAction = target?.action ?: CollectionAction.Checking,
         saving = saving,
         snackbar = snackbar,
@@ -147,7 +149,7 @@ internal fun ChatScreen(
                 if (action.source != null) focus.clearFocus()
                 player.pause()
                 snackbar.currentSnackbarData?.dismiss()
-                if (selection?.source != action.source) selection = action.source?.let(::ExpressionSelection)
+                if (selection?.source?.identity != action.source?.identity) selection = action.source?.let(::ExpressionSelection)
             }
             ChatAction.Save, ChatAction.PickFolder -> if (!saving && target != null) renderedSelection.let { request ->
                 // A selection change can arrive before the old sheet's button is recomposed.
@@ -156,7 +158,7 @@ internal fun ChatScreen(
                     request.retry()
                     return@let
                 }
-                val source = request.source
+                val source = requireNotNull(selected)
                 snackbar.currentSnackbarData?.dismiss()
                 request.lookup(log)
                 saving = true

@@ -25,7 +25,7 @@ internal fun Source.card(lang: String, kanji: Kanji?) = if (kanji == null) usage
     require(lang == "ja" && glyph.codePointCount(0, glyph.length) == 1)
     require(Character.UnicodeScript.of(glyph.codePointAt(0)) == Character.UnicodeScript.HAN)
     require(glyph in usage.surface || glyph in usage.lemma)
-    require(meaning.isNotBlank())
+    require(meaning.isEmpty() || meaning.isNotBlank())
     usage.copy(lemma = glyph, sense = "kanji:$glyph", meaning = meaning)
 }
 
