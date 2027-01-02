@@ -10,6 +10,7 @@ require (
 	github.com/mattn/go-sqlite3 v1.14.55
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/pressly/goose/v3 v3.30.2
+	github.com/x448/float16 v0.8.4
 	golang.org/x/sys v0.51.0
 	golang.org/x/text v0.45.0
 	google.golang.org/api v0.319.0

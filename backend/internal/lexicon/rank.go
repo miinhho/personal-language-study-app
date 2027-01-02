@@ -7,6 +7,8 @@ import (
 	"errors"
 	"math"
 	"slices"
+
+	"github.com/x448/float16"
 )
 
 // Concepts come from the pipeline's read-only artifact, never from model output.
@@ -26,7 +28,7 @@ type Candidate struct {
 	Vector []byte
 }
 
-// The pipeline stores unit-normalized E5 embeddings as little-endian float32.
+// The pipeline stores unit-normalized E5 embeddings in little-endian order.
 type vector struct {
 	values      [384]float64
 	normSquared float64
@@ -34,16 +36,37 @@ type vector struct {
 
 func decodeVector(blob []byte) (vector, error) {
 	var v vector
-	if len(blob) != 4*len(v.values) {
+	tolerance := 1e-4
+	switch len(blob) {
+	case 2 * len(v.values):
+		// Binary16 rounding contributes up to 2^-11 relative error to the
+		// norm, or about 2^-10 to its square, on top of the encoder tolerance.
+		tolerance = 1.1e-3
+		for i := range v.values {
+			bits := binary.LittleEndian.Uint16(blob[i*2:])
+			v.values[i] = float64(float16.Frombits(bits).Float32())
+		}
+	case 4 * len(v.values):
+		for i := range v.values {
+			v.values[i] = float64(math.Float32frombits(binary.LittleEndian.Uint32(blob[i*4:])))
+		}
+	default:
 		return v, errors.New("expected a 384-dimensional dictionary vector")
 	}
-	for i := range v.values {
-		x := float64(math.Float32frombits(binary.LittleEndian.Uint32(blob[i*4:])))
-		v.values[i] = x
+	for _, x := range v.values {
 		v.normSquared += x * x
 	}
-	if math.IsNaN(v.normSquared) || math.Abs(v.normSquared-1) > 1e-4 {
+	if math.IsNaN(v.normSquared) || math.Abs(v.normSquared-1) > tolerance {
 		return v, errors.New("invalid dictionary vector norm")
+	}
+	// Rank takes dot products directly. Remove binary16 rounding drift once
+	// per vector, preserving the scores of existing float32 dictionaries.
+	if len(blob) == 2*len(v.values) {
+		norm := math.Sqrt(v.normSquared)
+		for i := range v.values {
+			v.values[i] /= norm
+		}
+		v.normSquared = 1
 	}
 	return v, nil
 }
