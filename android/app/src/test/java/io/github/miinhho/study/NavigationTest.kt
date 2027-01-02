@@ -38,6 +38,7 @@ import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.ThemeMode
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.navigation.Chat
+import io.github.miinhho.study.navigation.SentenceSession
 import io.github.miinhho.study.navigation.Home
 import io.github.miinhho.study.navigation.Glyph
 import io.github.miinhho.study.navigation.GlyphReview
@@ -366,6 +367,7 @@ class NavigationTest {
                     listOf(Glyph("間"), GlyphReview("間")),
                     listOf(Glyph("間"), GlyphReview("間"), Glyph("間", reviewing = true)),
                     listOf(Review(null), WordDetail("word", reviewing = true)),
+                    listOf(SentenceSession, WordDetail("word", reviewing = true)),
                 )) {
                     val original = listOf<NavKey>(Home, source) + path
                     val stack = original.toMutableList()
@@ -408,8 +410,17 @@ class NavigationTest {
         ui.onNodeWithText("문법").assertDoesNotExist()
         ui.onNode(hasText("문장 복습") and hasText("1개")).performScrollTo().performClick()
         awaitText(practice.lines.first().translation)
-        ui.onNodeWithContentDescription("뒤로").performClick()
-        awaitText("전체 보기")
+        ui.onNodeWithText("Can we").performClick()
+        ui.onNodeWithText("make it").performClick()
+        ui.onNodeWithText("정답 확인").performClick()
+        awaitText("쉬움")
+        ui.onNodeWithText("쉬움").performClick()
+        awaitText("복습 완료")
+        ui.onNodeWithText("마치기").performClick()
+        awaitText("문장 복습 완료")
+        ui.onNodeWithText("단어장").performClick()
+        awaitText("복습 완료")
+        ui.onNodeWithText("단어 복습").assertDoesNotExist()
     }
 
     @Test
@@ -494,6 +505,7 @@ class NavigationTest {
         ui.onNodeWithText("복습 1개").performClick()
         awaitText("정답 보기")
         ui.onNodeWithText("make it").assertExists()
+        ui.onNodeWithText("기차 여행 복습").assertExists()
         ui.onNodeWithContentDescription("뒤로").performClick()
         awaitText("복습 1개")
         ui.onNodeWithContentDescription("뒤로").performClick()
@@ -618,6 +630,7 @@ class NavigationTest {
             state?.let { StudyTheme(it.lang) { StudyApp(it.lang, it.reduceMotion, model) {} } }
         }
         awaitText("전체 보기")
+        val japaneseBefore = runBlocking { model.settingsFor("ja").first() }
         ui.runOnIdle {
             model.change("en") { copy(translation = false) }
             model.change("en") { copy(speed = nextSpeed()) }
@@ -631,7 +644,7 @@ class NavigationTest {
         ui.waitUntil(10_000) { ui.runOnIdle { model.state.value?.lang == "ja" } }
         awaitText("전체 표현")
         ui.onNodeWithText("JA").assertIsSelected()
-        assertEquals(Settings(), runBlocking { model.settingsFor("ja").first() })
+        assertEquals(japaneseBefore, runBlocking { model.settingsFor("ja").first() })
         ui.onNodeWithText("실습").performClick()
         awaitText("전체 보기")
         ui.onNodeWithContentDescription("검색").performClick()

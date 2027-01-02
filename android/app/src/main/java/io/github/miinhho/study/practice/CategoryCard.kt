@@ -1,15 +1,11 @@
 package io.github.miinhho.study.practice
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
@@ -68,25 +64,18 @@ internal fun CategoryCard(name: String, count: Int, modifier: Modifier, onClick:
         color = palette.surfaceContainerLowest,
         border = BorderStroke(1.dp, palette.outlineVariant),
     ) {
-        Column(
-            Modifier.heightIn(min = 76.dp).padding(horizontal = 15.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+        Row(
+            Modifier.heightIn(min = 60.dp).padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(remember(name) { categoryIcon(name) }, null, Modifier.size(23.dp), palette.primary)
-                if (count > 0) {
-                    Spacer(Modifier.weight(1f))
-                    Spacer(Modifier.size(6.dp).background(palette.primary, CircleShape))
-                    Text(
-                        count.toString(),
-                        Modifier.padding(start = 5.dp).clearAndSetSemantics { contentDescription = "할 실습 $count" },
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = palette.primary,
-                    )
-                }
+            Icon(remember(name) { categoryIcon(name) }, null, Modifier.size(20.dp), palette.primary)
+            Text(name, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp)
+            if (count > 0) {
+                Text(
+                    count.toString(), Modifier.clearAndSetSemantics { contentDescription = "할 실습 $count" },
+                    fontSize = 12.sp, color = palette.onSurfaceVariant,
+                )
             }
-            Text(name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp)
         }
     }
 }

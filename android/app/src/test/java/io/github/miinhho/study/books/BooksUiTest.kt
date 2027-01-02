@@ -131,7 +131,7 @@ class BooksUiTest {
             val vm = FolderViewModel("ja", StudyRepository(db).queries, now, folder.id)
             ui.setContent {
                 if (showing) StudyTheme("ja") {
-                    FolderRoute(vm, folder.id, {}, {}, { reviewed = it }, { _, _ -> }, {}, {})
+                    FolderRoute(vm, folder.id, {}, {}, { reviewed = it?.id }, { _, _ -> }, {}, {})
                 }
             }
             awaitResult(word.lemma)

@@ -22,7 +22,7 @@ internal fun ReviewBanner(
     icon: @Composable () -> Unit,
 ) {
     if (due == 0) {
-        ReviewDoneLabel(completed)
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { ReviewDoneLabel(completed) }
         return
     }
     Surface(
@@ -45,7 +45,7 @@ internal fun ReviewBanner(
 internal fun ReviewDoneLabel(label: String = "복습 완료") {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        Modifier.heightIn(min = 48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Icons.Default.Check, null, Modifier.size(18.dp), tint = muted)

@@ -8,6 +8,7 @@ import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import io.github.miinhho.study.ui.ReviewBanner
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -57,7 +58,7 @@ internal fun PracticeScreen(
                 }
             }
         }
-        item(key = "categories") { PracticeHeader { browse(null, 0) } }
+        item(key = "categories") { PracticeHeader(rows.isNotEmpty()) { browse(null, 0) } }
         items(rows, key = { "row:${it.first().first}" }, contentType = { "categories-row" }) { pair ->
             Row(Modifier.padding(horizontal = 21.dp).padding(bottom = 12.dp), Arrangement.spacedBy(12.dp)) {
                 for ((name, count) in pair) {
@@ -66,7 +67,7 @@ internal fun PracticeScreen(
             }
         }
         item(key = "shortcuts", contentType = "shortcuts") {
-            Column(Modifier.padding(horizontal = 21.dp).padding(top = 14.dp)) {
+            Column(Modifier.padding(horizontal = 21.dp).padding(top = 4.dp)) {
                 Shortcut("완료한 실습", Icons.Outlined.CheckCircle) { browse(null, 1) }
                 HorizontalDivider()
                 Shortcut("저장한 실습", Icons.Outlined.BookmarkBorder, state.counts.saved) { browse(null, 2) }
@@ -76,13 +77,15 @@ internal fun PracticeScreen(
 }
 
 @Composable
-private fun PracticeHeader(browse: () -> Unit) {
+private fun PracticeHeader(hasCategories: Boolean, browse: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(start = 21.dp, end = 13.dp, top = 12.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text("상황별 실습", Modifier.semantics { heading() }, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        if (hasCategories) {
+            Text("상황별 실습", Modifier.semantics { heading() }, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        } else Spacer(Modifier.weight(1f))
         TextButton(onClick = browse) {
             Text("전체 보기", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             Icon(Icons.Default.ChevronRight, null, Modifier.size(17.dp))

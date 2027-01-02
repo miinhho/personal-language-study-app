@@ -39,7 +39,7 @@ internal fun GrammarHome(model: StudyViewModel, open: (String) -> Unit) {
 @Composable
 internal fun Contents(settings: Settings, catalog: List<Entry>, open: (String) -> Unit) {
     val recent = catalog.find { it.lesson.id == settings.grammarLast }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 21.dp, end = 21.dp, bottom = 8.dp)) {
         if (recent != null) item(key = "recent") {
             Surface(
                 onClick = { open(recent.lesson.id) }, shape = RoundedCornerShape(16.dp),

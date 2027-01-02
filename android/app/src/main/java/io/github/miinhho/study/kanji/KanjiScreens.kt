@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -63,7 +64,7 @@ internal fun KanjiList(
     review: (String?) -> Unit,
     rows: @Composable (Source) -> Unit,
 ) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 21.dp, end = 21.dp, bottom = 8.dp)) {
         item {
             if (shelf.cards.isEmpty()) {
                 Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
@@ -226,7 +227,8 @@ private val Usage.savedMeaning get() = if (sense.startsWith("manual:")) "문장 
 internal fun WordHeading(example: Encounter, glyph: String? = null) {
     Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(example.usage.savedWord(glyph) + androidx.compose.ui.text.AnnotatedString("　" + example.usage.savedMeaning), fontWeight = FontWeight.SemiBold)
+            val usage = example.usage
+            Text(usage.savedWord(glyph) + AnnotatedString("　" + usage.savedMeaning), fontWeight = FontWeight.SemiBold)
             if (example.reading.isNotEmpty()) Text(example.reading,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
         }

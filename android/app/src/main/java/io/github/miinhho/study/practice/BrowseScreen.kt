@@ -44,7 +44,7 @@ internal fun BrowseScreen(
     sort: (PracticeOrder) -> Unit,
 ) {
     BrowseLayout(selection.category, back, search) {
-        BrowseContent(state, selection, open, bookmark, select, sort
+        BrowseContent(state, selection, open, bookmark, select, sort)
     }
 }
 
@@ -71,7 +71,7 @@ internal fun BrowseContent(
     key(selection.category, selection.tab, selection.order) {
         // Never expose the previous tab's actions under a new selection.
         if (selection == state.selection) {
-            BrowseResults(state, open, bookmark, select, sort
+            BrowseResults(state, open, bookmark, select, sort)
         } else {
             PendingList("실습을 불러오는 중…")
         }

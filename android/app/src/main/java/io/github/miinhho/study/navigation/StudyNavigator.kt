@@ -9,7 +9,7 @@ import kotlinx.serialization.Serializable
 @Serializable internal data class Chat(val id: String, val line: Int?, val visit: Int = 0) : NavKey
 @Serializable internal data class Folder(val id: String?) : NavKey
 @Serializable internal data object Calendar : NavKey
-@Serializable internal data class Review(val folderId: String?) : NavKey
+@Serializable internal data class Review(val folderId: String?, val folderName: String? = null) : NavKey
 @Serializable internal data class Search(val books: Boolean) : NavKey
 @Serializable internal data class Preferences(val sync: Boolean = false) : NavKey
 

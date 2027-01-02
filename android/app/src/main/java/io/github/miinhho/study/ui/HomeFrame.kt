@@ -102,7 +102,10 @@ private fun HomeTabs(lang: String, selected: StudyTab, switchTab: (StudyTab) -> 
                     when (tab) {
                         StudyTab.PRACTICE -> Icon(Icons.Outlined.ChatBubbleOutline, null)
                         StudyTab.BOOKS -> Icon(Icons.AutoMirrored.Outlined.MenuBook, null)
-                        StudyTab.KANJI -> Text("字", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        StudyTab.KANJI -> Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                            val iconSize = with(androidx.compose.ui.platform.LocalDensity.current) { 20.dp.toSp() }
+                            Text("字", fontSize = iconSize, lineHeight = iconSize, fontWeight = FontWeight.Bold)
+                        }
                         StudyTab.GRAMMAR -> Icon(Icons.AutoMirrored.Outlined.Article, null)
                     }
                 },

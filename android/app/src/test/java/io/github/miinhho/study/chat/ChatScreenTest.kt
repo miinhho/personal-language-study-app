@@ -132,7 +132,6 @@ class ChatScreenTest {
     }
 
     @Test
-    @Test
     fun repeatedFinishTapsSubmitOneWriteAndReenableTheActionWhenItReturns() {
         val pending = CompletableDeferred<Unit>()
         show(onCompletion = { completionRequests.add(it); pending.await() })

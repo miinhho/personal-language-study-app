@@ -6,6 +6,7 @@ import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import io.github.miinhho.study.ui.ReviewBanner
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Folder
@@ -38,6 +39,17 @@ internal fun BooksScreen(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 21.dp, end = 21.dp, bottom = 18.dp),
     ) {
+        if (total == 0 && folders.isEmpty()) {
+            item {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("전체 표현", Modifier.semantics { heading() }, fontWeight = FontWeight.Bold)
+                    Text("0", Modifier.weight(1f).padding(start = 8.dp))
+                    CalendarAction(calendar)
+                }
+                EmptyLibrary(practice)
+            }
+            return@LazyColumn
+        }
         item(key = "summary") {
             if (total > 0) ReviewBanner("단어 복습", state.due, review) {
                 Icon(Icons.AutoMirrored.Outlined.MenuBook, null)
@@ -57,7 +69,7 @@ internal fun BooksScreen(
                 }
             }
         }
-        itemsIndexed(folders.chunked(2), key = { _, pair -> "folders:" + pair.first().id }) { _, pair ->
+        items(folders.chunked(2), key = { "folders:" + it.first().id }) { pair ->
             Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 pair.forEachIndexed { column, item ->
                     val tint = if (column == 0) Color(0xFF956443) else Color(0xFF477B68)
@@ -77,17 +89,10 @@ internal fun BooksScreen(
             }
         }
         item(key = "recent") {
-            BookHeading("최근 저장") {
-                IconButton(onClick = calendar) {
-                    Icon(Icons.Outlined.CalendarMonth, "수집 기록", tint = MaterialTheme.colorScheme.primary)
-                }
-            }
             if (total == 0) {
-                Column(Modifier.fillMaxWidth().padding(top = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("아직 저장한 표현이 없어요.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(onClick = practice) { Text("실습 둘러보기") }
-                }
-            }
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopEnd) { CalendarAction(calendar) }
+                EmptyLibrary(practice)
+            } else BookHeading("최근 저장") { CalendarAction(calendar) }
         }
         itemsIndexed(recent, key = { _, word -> "word:" + word.id }, contentType = { _, _ -> "word" }) { index, item ->
             if (index > 0) HorizontalDivider()
@@ -113,5 +118,20 @@ private fun BookHeading(title: String, action: @Composable () -> Unit) {
             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
         )
         action()
+    }
+}
+
+@Composable
+private fun CalendarAction(calendar: () -> Unit) {
+    IconButton(onClick = calendar) {
+        Icon(Icons.Outlined.CalendarMonth, "수집 기록", tint = MaterialTheme.colorScheme.primary)
+    }
+}
+
+@Composable
+private fun EmptyLibrary(practice: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 80.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("아직 저장한 표현이 없어요.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        FilledTonalButton(onClick = practice, modifier = Modifier.padding(top = 12.dp)) { Text("실습 둘러보기") }
     }
 }
