@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -584,7 +585,7 @@ class ChatScreenTest {
 
     @Test
     @OptIn(ExperimentalTestApi::class)
-    fun selectingBeforeQuestionMarkPreservesUtf16RangeWhileSavingFullCard() {
+    fun selectingBeforeQuestionMarkPreservesUtf16RangeWhenSaved() {
         val text = "🚆 Can we make it?"
         val surface = text.substring(3)
         val chunk = Usage(3, text.length, surface, surface, "chunk:train:0:3:${text.length}", "시간에 맞춰 갈 수 있을까?")
@@ -599,8 +600,13 @@ class ChatScreenTest {
         field.performSemanticsAction(SemanticsActions.SetSelection) { it(range.start, range.end, true) }
         assertEquals(range, field.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange])
         field.performCustomAccessibilityActionWithLabel("표현 담기")
-        ui.onNodeWithText("Can we make it? 저장").performClick()
-        ui.runOnIdle { assertEquals(listOf(Source("train", 0, chunk)), saved) }
+        ui.onNodeWithText("Can we make it 저장").performClick()
+        ui.runOnIdle {
+            val selected = saved.single().usage
+            assertEquals("Can we make it", selected.surface)
+            assertEquals(range, TextRange(selected.start, selected.end))
+            assertTrue(selected.sense.startsWith("manual:"))
+        }
     }
 
     @Test

@@ -42,7 +42,7 @@ internal fun Practice.sentence(source: Source): Sentence? {
     val pieces = spans.map { line.text.substring(it.start, it.end) }
     if (pieces.distinct().size < 2) return null
     val previous = if (grammarLessonId(id) == null) lines.getOrNull(source.line - 1) else null
-    return Sentence(source, title, previous, line, pieces)
+    return Sentence(source.copy(study = studyFor(source)), title, previous, line, pieces)
 }
 
 internal fun StudyQueries.sentenceDeck(lang: String): Flow<Map<String, Sentence>> =

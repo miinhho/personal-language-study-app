@@ -4,6 +4,8 @@ import android.app.Application
 import androidx.room.Room
 import io.github.miinhho.study.Diagnostics
 import io.github.miinhho.study.arrange.sentenceDeck
+import io.github.miinhho.study.expression.CollectionAction
+import io.github.miinhho.study.expression.ExpressionSelection
 import io.github.miinhho.study.expression.rangeSource
 import io.github.miinhho.study.data.EventRow
 import io.github.miinhho.study.data.OutboxRow
@@ -71,6 +73,8 @@ class ExchangeTest {
         val queries = StudyRepository(db).queries
         val word = requireNotNull(queries.wordById("ja", id).first())
         assertEquals(memory, word.memory)
+        val action = ExpressionSelection(original).targets { queries.word("ja", it) }.first()
+        assertEquals(CollectionAction.Open, action.action)
         val study = requireNotNull(word.original?.study)
         assertEquals("おくる", study.lemmaReading)
         assertEquals(study, queries.wordLabels("ja").first().single { it.id == id }.study)
