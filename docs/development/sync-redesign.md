@@ -24,7 +24,7 @@ PC는 실습을 만들 때 SQLite에서 분류별 미열람 수, 관심 분류�
 
 ## 휴대폰에서 PC로
 
-[StudyRepository.record](../../android/app/src/main/java/io/github/miinhho/study/data/StudyRepository.kt)는 학습 상태, 활동 원본과 전송할 변경을 같은 Room 트랜잭션에 기록한다. [BatchStore](../../android/app/src/main/java/io/github/miinhho/study/data/BatchStore.kt)는 아직 묶음으로 확정하지 않은 변경을 다음 기준으로 모은다.
+[LearningTransaction.record](../../android/app/src/main/java/io/github/miinhho/study/data/LearningTransaction.kt)는 학습 상태, 활동 원본과 전송할 변경을 같은 Room 트랜잭션에 기록한다. [BatchStore](../../android/app/src/main/java/io/github/miinhho/study/data/BatchStore.kt)는 아직 묶음으로 확정하지 않은 변경을 다음 기준으로 모은다.
 
 | 남기는 단위 | 해당 활동 | 다시 읽을 때 필요한 값 |
 |---|---|---|
