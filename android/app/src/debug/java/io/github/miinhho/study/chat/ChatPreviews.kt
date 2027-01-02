@@ -5,6 +5,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.tooling.preview.Preview
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
+import io.github.miinhho.study.model.Ruby
 import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.ui.StudyTheme
@@ -28,9 +29,12 @@ private val station = train.copy(
         Line(
             false, "急いで！もうすぐ出るよ。", "서둘러! 곧 출발해.",
             listOf(Usage(0, 3, "急いで", "急ぐ", "hurry", "서두르다")), "いそいで！もうすぐでるよ。",
+            ruby = listOf(Ruby(0, 1, "いそ"), Ruby(8, 9, "で")),
         ),
-        Line(true, "間に合うかな？", "시간에 맞출 수 있을까?", emptyList(), "まにあうかな？"),
-        Line(false, "大丈夫だよ。", "괜찮아.", emptyList(), "だいじょうぶだよ。"),
+        Line(true, "間に合うかな？", "시간에 맞출 수 있을까?", emptyList(), "まにあうかな？",
+            ruby = listOf(Ruby(0, 1, "ま"), Ruby(2, 3, "あ"))),
+        Line(false, "大丈夫だよ。", "괜찮아.", emptyList(), "だいじょうぶだよ。",
+            ruby = listOf(Ruby(0, 3, "だいじょうぶ"))),
     ),
 )
 
