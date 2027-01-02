@@ -29,7 +29,7 @@ Then compare the draft with your reading. Use everyday Korean for the actual soc
 ` + plan.Introduction + `
 
 `
-const cardCriteria = `Check every card as a learner testing their memory, including the partner's cards. Before revealing meaning, the learner sees the exact surface and can request its Japanese reading. For each quote, first supply your own natural Korean equivalent in this context, then compare the proposed answer:
+const cardCriteria = `Check every card as a learner testing their memory, including the partner's cards. ` + lesson.ReviewCards + ` For each quote, first supply your own natural Korean equivalent in this context, then compare the proposed answer:
 - Does the Korean match the quoted unit itself, whether a word, phrase or full reply? A description of what the expression does is a defective answer even when accurate.
 - Does the answer cover exactly the quote? Check for words borrowed from the rest of the sentence and for lost tense, negation, ability, degree or politeness. For example “arrived” in “arrived early” means “도착했어”, not “일찍 도착했어”. “行けなかった” means “갈 수 없었어”, not the base form “가다”.
 - Would this span work in another sentence? Keep required objects, particles and intervening words. Avoid fragments, invented gaps, and needless variants.
@@ -62,6 +62,7 @@ Allowed changes:
 - Check each dictionary word's entire inflection, reading and sense against the scene. Check baseMeaning separately: it is the Korean dictionary form of that sense, while meaning translates this exact occurrence. Supply a missing or corrected baseMeaning together with meaning. Never assign it to a chunk.
 - Every card edit requires the exact surface. Add start (UTF-16) only for repeated occurrences. Send one edit per range. An edit replaces the existing card at that range, including when changing its type. Use one of these forms:
   {"surface":"...","meaning":"한국어 풀이"} updates just the Korean answer. For a new phrase it creates a contextual card.
+  {"surface":"洗った","meaning":"씻었다","baseMeaning":"씻다"} supplies or corrects baseMeaning on an existing dictionary word. Keep meaning when it is already correct. Omit gloss to retain its sense.
   {"surface":"...","meaning":"한국어 풀이","baseMeaning":"기본형 뜻","gloss":"full English definition from lookup"} selects a dictionary word. Supply meaning, baseMeaning and gloss. Copy gloss completely and verbatim from study lookup for that exact surface. The PC resolves ID and lemma. If no unique sense fits, use a contextual card.
   {"surface":"...","meaning":"한국어 풀이","chunk":true} explicitly converts a dictionary card into a contextual one.
   {"surface":"...","remove":true} deletes a single defective card. If several cards share an occurrence that remains in the line, replace them in one edit with meaning and either gloss or chunk:true. Never use remove to deduplicate.
@@ -160,7 +161,7 @@ func render(ctx context.Context, lex *sql.DB, lang, category string, draft lesso
 		prompt.WriteString(criteria)
 	}
 	if len(readings) > 0 {
-		prompt.WriteString("cardReadings shows what each saved card would sound like from the draft (one-based line, UTF-16 start). Check each pronunciation against the quote and Korean meaning in context. This is review evidence only.\n")
+		prompt.WriteString("cardReadings gives the pronunciation of each quoted surface in the dialogue (one-based line, UTF-16 start). Check each pronunciation against the quote and Korean meaning in context. This is review evidence only.\n")
 	}
 	if b.failedEdit != "" {
 		prompt.WriteString("A proposed edit failed the PC check in failedEditCheck. That message concerns a discarded edit. Assess the supplied original independently and avoid introducing the same error.\n")
