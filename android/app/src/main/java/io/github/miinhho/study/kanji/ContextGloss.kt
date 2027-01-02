@@ -19,6 +19,7 @@ private val textbookGlosses = mapOf(
     "机" to "책상 궤", "鍵" to "열쇠 건", "庭" to "뜰 정", "海" to "바다 해",
     "駅" to "역말집 역", "歯" to "이 치", "時" to "때 시", "水" to "물 수",
     "言う" to "말씀 언", "話す" to "말할 화", "大きい" to "클 대",
+    "前" to "앞 전", "静か" to "조용할 정", "早い" to "이를 조", "町" to "시가 정",
     "好き" to "좋을 호", "楽しい" to "즐거울 락", "お茶" to "차 차",
 )
 
@@ -28,7 +29,12 @@ private val compounds = mapOf(
     "電車" to mapOf("電" to "전기 전", "車" to "수레 차"),
     "電話" to mapOf("電" to "전기 전", "話" to "말할 화"),
     "音楽" to mapOf("音" to "소리 음", "楽" to "풍류 악"),
-    "便利" to mapOf("便" to "편할 편", "利" to "이로울 리"),
+    "便利" to mapOf("便" to "편할 편", "利" to "편리할 리"),
+    "今年" to mapOf("年" to "해 년"),
+    "来年" to mapOf("来" to "올 래", "年" to "해 년"),
+    "担当" to mapOf("担" to "질 담"),
+    "週末" to mapOf("週" to "주일 주"),
+    "散歩" to mapOf("歩" to "걸을 보"),
     "大学" to mapOf("大" to "클 대"),
     "図書館" to mapOf("書" to "글 서"),
     "友達" to mapOf("友" to "벗 우"),
@@ -39,10 +45,13 @@ private val compounds = mapOf(
     "中止" to mapOf("止" to "그칠 지"),
 )
 
+private val send = Regex("보[내낸낼냄냅냈]")
+
 internal fun contextualGloss(glyph: String, usage: Usage, meanings: String): String? {
     if (glyph.codePointCount(0, glyph.length) != 1 || (glyph !in usage.lemma && glyph !in usage.surface)) return null
     val candidates = glossCandidates(meanings)
     val word = usage.lemma.removeSuffix("する").removeSuffix("だ")
+    val meaning = usage.meaning.trim()
     // These everyday senses are missing from the bundled hanja table.
     if (glyph == "荷" && word in setOf("荷物", "荷造り", "手荷物")) return "짐 하"
     if (glyph == "物" && word in setOf("荷物", "手荷物", "買い物", "食べ物", "飲み物")) return "물건 물"
@@ -50,11 +59,12 @@ internal fun contextualGloss(glyph: String, usage: Usage, meanings: String): Str
     if (glyph == "強" && word == "勉強") return "강할 강"
 
     candidates.singleOrNull()?.let { return it }
+    if (word == "送る" && !send.containsMatchIn(meaning) && !send.containsMatchIn(usage.baseMeaning.orEmpty())) return null
     val selected = compounds[word]?.get(glyph) ?: textbookGlosses[word]?.takeIf { glyph in word }
     if (selected in candidates) return selected
 
     // Only a single-character headword can safely inherit the entire Korean noun.
     return if (word == glyph) candidates.singleOrNull {
-        it.substringBeforeLast(' ') == usage.meaning.trim()
+        it.substringBeforeLast(' ') == meaning
     } else null
 }
