@@ -1,6 +1,7 @@
 package io.github.miinhho.study.ui
 
 import android.graphics.Paint
+import android.graphics.Typeface
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Color
@@ -25,6 +26,7 @@ internal fun Modifier.rubyLabels(
     val result = layout()
     if (result == null || wrap.spans.isEmpty()) return@drawWithCache onDrawWithContent { drawContent() }
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = result.layoutInput.fontFamilyResolver.resolve(studyFont("ja")).value as Typeface
         textLocale = java.util.Locale.JAPANESE
         color = ink.toArgb()
         textSize = size.toPx()

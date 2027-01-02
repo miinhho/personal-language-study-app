@@ -1,6 +1,7 @@
 package io.github.miinhho.study.navigation
 
 import androidx.navigation3.runtime.NavKey
+import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.StudyWrites
 import kotlinx.serialization.Serializable
 
@@ -14,7 +15,7 @@ import kotlinx.serialization.Serializable
 @Serializable internal data class Preferences(val sync: Boolean = false) : NavKey
 
 @Serializable internal data class WordDetail(val id: String, val reviewing: Boolean, val visit: Int = 0) : NavKey
-@Serializable internal data class Glyph(val glyph: String, val reviewing: Boolean = false) : NavKey
+@Serializable internal data class Glyph(val glyph: String, val reviewing: Boolean = false, val source: Source? = null) : NavKey
 @Serializable internal data class GlyphReview(val glyph: String?) : NavKey
 @Serializable internal data class Lesson(val id: String, val example: Int? = null, val visit: Int = 0) : NavKey
 @Serializable internal data object SentenceSession : NavKey
@@ -66,10 +67,10 @@ internal class StudyNavigator(
         else go(previous)
     }
 
-    fun openGlyph(value: String) {
+    fun openGlyph(value: String, source: Source? = null) {
         val reviewing = stack.lastOrNull { it is GlyphReview } as? GlyphReview
         val inReview = reviewing != null && (reviewing.glyph == value || Glyph(value, reviewing = true) in stack)
-        go(Glyph(value, reviewing = inReview))
+        go(Glyph(value, reviewing = inReview, source = if (inReview) null else source?.identity))
     }
 
     fun reviewGlyph(route: Glyph, value: String?) {

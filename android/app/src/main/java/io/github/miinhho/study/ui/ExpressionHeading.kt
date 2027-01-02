@@ -57,6 +57,7 @@ private fun ExpressionTitle(lang: String, wrap: GroupWrap, visible: Boolean, mod
     val surface = wrap.original
     val ruby = wrap.spans
     val style = TextStyle(
+        fontFamily = studyFont(lang),
         localeList = LocaleList(lang),
         fontSize = 34.sp,
         lineHeight = 51.sp,
@@ -80,7 +81,7 @@ private fun ExpressionTitle(lang: String, wrap: GroupWrap, visible: Boolean, mod
             modifier = Modifier.alpha(if (visible) 1f else 0f).clearAndSetSemantics {},
             color = ink,
             style = TextStyle(
-                localeList = style.localeList, fontSize = 16.sp,
+                fontFamily = style.fontFamily, localeList = style.localeList, fontSize = 16.sp,
                 textAlign = TextAlign.Center, lineBreak = LineBreak.Heading,
             ),
         )

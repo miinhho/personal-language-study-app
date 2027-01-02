@@ -25,20 +25,25 @@ internal fun Source.card(lang: String, kanji: Kanji?) = if (kanji == null) usage
     require(lang == "ja" && glyph.codePointCount(0, glyph.length) == 1)
     require(Character.UnicodeScript.of(glyph.codePointAt(0)) == Character.UnicodeScript.HAN)
     require(glyph in usage.surface || glyph in usage.lemma)
-    require(meaning.isNotBlank())
+    require(meaning.isEmpty() || meaning.isNotBlank())
     usage.copy(lemma = glyph, sense = "kanji:$glyph", meaning = meaning)
 }
 
 internal suspend fun StudyDao.receivePractice(practice: Practice, grammar: Boolean = false) {
     require(grammar == (grammarSource(practice.id) != null))
     practice.validate()
+    val core = practice.copy(study = null)
     val payload = this.practice(practice.id)
     if (payload != null) {
-        require(Json.decodeFromString<Practice>(payload) == practice) { "Reused practice ID" }
-        return
+        require(Json.decodeFromString<Practice>(payload) == core) { "Reused practice ID" }
+    } else {
+        insert(PracticeRow(core.id, core.lang, core.createdAt, Json.encodeToString(core), grammar))
     }
-    // Omit absent optional fields so newly stored v1 lessons stay readable by v1 apps.
-    insert(PracticeRow(practice.id, practice.lang, practice.createdAt, Json.encodeToString(practice), grammar))
+    // Bundled lessons also supply metadata for cards saved before this upgrade.
+    if (!grammar && practice.study != null) {
+        val row = StudyRow(practice.id, Json.encodeToString(practice.study))
+        if (insert(row) == -1L) require(study(practice.id) == row.payload) { "Conflicting study data" }
+    }
 }
 
 internal fun Practice.checkSource(source: Source) {

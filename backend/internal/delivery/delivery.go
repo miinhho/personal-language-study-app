@@ -57,6 +57,17 @@ func HasAcknowledgedPractice(ctx context.Context, db *sql.DB, id, payload string
 	return found, err
 }
 
+// CanPrunePractice also recognizes an old mailbox receipt whose only
+// difference is the later study supplement. Never use it to confirm delivery.
+func CanPrunePractice(ctx context.Context, db *sql.DB, id, payload string) (bool, error) {
+	var found bool
+	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM outbox
+ WHERE id=? AND acked_at IS NOT NULL AND (payload=? OR
+ (json_type(payload,'$.study')='object' AND json_remove(payload,'$.study')=?)))`,
+		id, payload, payload).Scan(&found)
+	return found, err
+}
+
 type PendingPractice struct {
 	ID, Payload string
 	Attempts    int

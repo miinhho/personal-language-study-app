@@ -44,6 +44,7 @@ func Parse(ctx context.Context, lex *sql.DB, src io.Reader) (wire.Practice, erro
 		Chunks      []importUsage `json:"chunks"`
 	}
 	var raw struct {
+		Study     *wire.Study  `json:"study"`
 		ID        string       `json:"id"`
 		Lang      string       `json:"lang"`
 		Title     string       `json:"title"`
@@ -56,7 +57,7 @@ func Parse(ctx context.Context, lex *sql.DB, src io.Reader) (wire.Practice, erro
 	if err := json.Unmarshal(data, &raw, json.RejectUnknownMembers(true)); err != nil {
 		return p, &lesson.Defect{Path: "practice", Err: err}
 	}
-	p = wire.Practice{ID: raw.ID, Lang: raw.Lang, Title: raw.Title, Category: raw.Category,
+	p = wire.Practice{Study: raw.Study, ID: raw.ID, Lang: raw.Lang, Title: raw.Title, Category: raw.Category,
 		Situation: raw.Situation, CreatedAt: raw.CreatedAt, Tags: raw.Tags}
 	if p.ID == "" {
 		p.ID = rand.Text()

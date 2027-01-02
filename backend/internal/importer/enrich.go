@@ -14,6 +14,7 @@ import (
 	"github.com/miinhho/personal-language-study-app/backend/internal/generator/review"
 	"github.com/miinhho/personal-language-study-app/backend/internal/lesson"
 	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
+	"github.com/miinhho/personal-language-study-app/backend/internal/study"
 	"github.com/miinhho/personal-language-study-app/backend/internal/wire"
 )
 
@@ -51,6 +52,10 @@ func Enrich(ctx context.Context, db, lex *sql.DB, src io.Reader, request func(co
 	if err != nil {
 		return err
 	}
+	next.Study, err = enrichedStudy(ctx, lex, p, next)
+	if err != nil {
+		return err
+	}
 	if err := publication.SaveEnriched(ctx, db, p, next); err != nil {
 		return err
 	}
@@ -71,4 +76,21 @@ func enrichedPractice(ctx context.Context, lex *sql.DB, p wire.Practice, edit le
 		draft.Lines[i].Uses, draft.Lines[i].Chunks = line.Uses, line.Chunks
 	}
 	return draft.ExistingPractice(ctx, lex, p.Lang, rand.Text(), time.Now().UnixMilli(), p.Category)
+}
+
+// Inserted uses can move an old card to another index. Match the unchanged
+// occurrence and copy its supplement only into the projection, never the event.
+func enrichedStudy(ctx context.Context, lex *sql.DB, original, next wire.Practice) (*wire.Study, error) {
+	if original.Study != nil {
+		next.Lines = slices.Clone(next.Lines)
+		for i, line := range next.Lines {
+			next.Lines[i].Uses = slices.Clone(line.Uses)
+			for j, u := range line.Uses {
+				if k := slices.Index(original.Lines[i].Uses, u); k >= 0 {
+					next.Lines[i].Uses[j].BaseMeaning = original.Study.Lines[i].Uses[k].BaseMeaning
+				}
+			}
+		}
+	}
+	return study.Build(ctx, lex, next)
 }

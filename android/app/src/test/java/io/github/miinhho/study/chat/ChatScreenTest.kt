@@ -17,6 +17,8 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onLast
@@ -30,12 +32,16 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
+import io.github.miinhho.study.model.Glyph
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Ruby
 import io.github.miinhho.study.model.Progress
 import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.Study
+import io.github.miinhho.study.model.StudyItem
+import io.github.miinhho.study.model.StudyLine
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
 import io.github.miinhho.study.ui.StudyTheme
@@ -45,6 +51,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -79,6 +86,7 @@ class ChatScreenTest {
     private val completionRequests = mutableListOf<Boolean>()
     private val preferences = mutableStateOf(Settings(mask = true, reduceMotion = true))
     private val progress = mutableStateOf<Progress?>(null)
+    private val updatedPractice = mutableStateOf<Practice?>(null)
 
     private fun show(
         words: List<Word> = emptyList(),
@@ -91,7 +99,7 @@ class ChatScreenTest {
         },
     ) {
         ui.setContent {
-            val state = ChatUiState(sample, progress.value, preferences.value)
+            val state = ChatUiState(updatedPractice.value ?: sample, progress.value, preferences.value)
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale ?: density.fontScale)) {
                 StudyTheme("ja") {
@@ -131,6 +139,25 @@ class ChatScreenTest {
         ui.onNodeWithText("네.").assertIsDisplayed()
         translation.assertIsOff().performClick()
         ui.onNodeWithText("서둘러!").assertIsDisplayed()
+    }
+
+    @Test
+    fun studyArrivalUpdatesTheOpenSheetWithoutRecordingAnotherLookup() {
+        show()
+        ui.onNodeWithText("急いで！").chooseExpression(0, 3)
+        ui.onNodeWithText("いそぐ").assertDoesNotExist()
+        val item = StudyItem(0, 3, "hurry", "서두르다", "いそいで", "いそぐ", listOf("急"))
+        val material = Study(listOf(
+            StudyLine(listOf(item), emptyList(), listOf(Glyph(0, "急"))),
+            StudyLine(emptyList(), emptyList(), emptyList()),
+        ))
+        ui.runOnIdle { updatedPractice.value = practice.copy(study = material) }
+        ui.onNodeWithText("いそぐ").assertIsDisplayed()
+        ui.onNodeWithText("急ぐ 저장").performClick()
+        ui.runOnIdle {
+            assertEquals(saved.single().identity, lookups.single().identity)
+            assertEquals(item, saved.single().study)
+        }
     }
 
     @Test
@@ -356,7 +383,7 @@ class ChatScreenTest {
         val buttons = ui.onAllNodesWithContentDescription("문장 전체 담기")
         buttons.assertCountEquals(1)
         buttons[0].performScrollTo().assertIsDisplayed().performClick()
-        ui.onNodeWithText("문장 뜻 · 서둘러!").assertIsDisplayed()
+        ui.onNode(hasClickAction() and hasText("서둘러!") and hasText("急いで！")).assertIsDisplayed()
         ui.onNodeWithText("急いで！ 저장").performClick()
 
         ui.onNode(hasScrollToIndexAction()).performScrollToKey("train:1")
@@ -364,7 +391,7 @@ class ChatScreenTest {
         ui.onNodeWithText("はい。").assertIsDisplayed()
         // LazyColumn can dispose the first bubble once the second expands.
         buttons.onLast().performScrollTo().assertIsDisplayed().performClick()
-        ui.onNodeWithText("문장 뜻 · 네.").assertIsDisplayed()
+        ui.onNode(hasClickAction() and hasText("네.") and hasText("はい。")).assertIsDisplayed()
         ui.onNodeWithText("はい。 저장").performClick()
         ui.runOnIdle {
             assertEquals(
@@ -448,7 +475,7 @@ class ChatScreenTest {
         original.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val glyph = layouts.single().getBoundingBox(0)
         original.performTouchInput { click(glyph.center.copy(x = glyph.right - glyph.width / 4)) }
-        ui.onNodeWithText("문맥 뜻 · 짐").assertExists()
+        ui.onNodeWithText("짐").assertExists()
         ui.runOnIdle { assertEquals(listOf(Source("train", 0, bag)), lookups) }
     }
 
@@ -566,7 +593,7 @@ class ChatScreenTest {
 
     @Test
     @OptIn(ExperimentalTestApi::class)
-    fun draggingAcrossPunctuationKeepsHandlesAndSavesTheCanonicalWord() {
+    fun draggingAcrossPunctuationPreservesTheEntireSelection() {
         show()
         val text = ui.onNodeWithText("急いで！")
         for (range in listOf(TextRange(0, 3), TextRange(0, 4), TextRange(4, 0))) {
@@ -578,13 +605,18 @@ class ChatScreenTest {
         ui.onNodeWithContentDescription("단어장에 담기").assertDoesNotExist()
         ui.runOnIdle { assertEquals(emptyList<Source>(), lookups) }
         text.performCustomAccessibilityActionWithLabel("표현 담기")
-        ui.onNodeWithText("急ぐ 저장").performClick()
-        ui.runOnIdle { assertEquals(listOf(Source("train", 0, hurry)), saved) }
+        ui.onNodeWithText("急いで！ 저장").performClick()
+        ui.runOnIdle {
+            val use = saved.single().usage
+            assertEquals("急いで！", use.surface)
+            assertEquals(TextRange(0, 4), TextRange(use.start, use.end))
+            assertTrue(use.sense.startsWith("manual:"))
+        }
     }
 
     @Test
     @OptIn(ExperimentalTestApi::class)
-    fun selectingBeforeQuestionMarkPreservesUtf16RangeWhileSavingFullCard() {
+    fun selectingBeforeQuestionMarkPreservesUtf16RangeWhenSaved() {
         val text = "🚆 Can we make it?"
         val surface = text.substring(3)
         val chunk = Usage(3, text.length, surface, surface, "chunk:train:0:3:${text.length}", "시간에 맞춰 갈 수 있을까?")
@@ -599,8 +631,13 @@ class ChatScreenTest {
         field.performSemanticsAction(SemanticsActions.SetSelection) { it(range.start, range.end, true) }
         assertEquals(range, field.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange])
         field.performCustomAccessibilityActionWithLabel("표현 담기")
-        ui.onNodeWithText("Can we make it? 저장").performClick()
-        ui.runOnIdle { assertEquals(listOf(Source("train", 0, chunk)), saved) }
+        ui.onNodeWithText("Can we make it 저장").performClick()
+        ui.runOnIdle {
+            val selected = saved.single().usage
+            assertEquals("Can we make it", selected.surface)
+            assertEquals(range, TextRange(selected.start, selected.end))
+            assertTrue(selected.sense.startsWith("manual:"))
+        }
     }
 
     @Test
@@ -608,7 +645,7 @@ class ChatScreenTest {
         show()
         ui.onNodeWithText("急いで！").chooseExpression(0, 2)
         ui.onNodeWithText("急い").assertExists()
-        ui.onNodeWithText("문장 뜻 · 서둘러!").assertDoesNotExist()
+        ui.onNode(hasClickAction() and hasText("서둘러!") and hasText("急い")).assertDoesNotExist()
         ui.onNodeWithText("急い 저장").performClick()
         ui.runOnIdle {
             assertEquals(listOf(Source("train", 0, Usage(0, 2, "急い", "急い", "manual:train:0:0:2", "서둘러!"))), saved)

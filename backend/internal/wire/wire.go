@@ -17,6 +17,7 @@ import (
 const Version = 1
 
 type Practice struct {
+	Study     *Study   `json:"study,omitempty"`
 	ID        string   `json:"id"`
 	Lang      string   `json:"lang"`
 	Title     string   `json:"title"`
@@ -227,6 +228,9 @@ func (p Practice) Validate() error {
 	if !mine || !other || !used {
 		return errors.New("both speakers and at least one expression required")
 	}
+	if p.Study != nil {
+		return p.Study.validate(p)
+	}
 	return nil
 }
 
@@ -264,6 +268,9 @@ func DecodeEvent(data []byte) (Event, error) {
 		// Unlike Progress, Source has no default coordinates. Both zeroes
 		// are meaningful, so checking the decoded integers is insufficient.
 		var required struct {
+			Kanji struct {
+				Meaning *string `json:"meaning"`
+			} `json:"kanji"`
 			Source struct {
 				Line  *int `json:"line"`
 				Usage struct {
@@ -274,6 +281,10 @@ func DecodeEvent(data []byte) (Event, error) {
 		}
 		if err := json.Unmarshal(data, &required); err != nil {
 			return Event{}, err
+		}
+		// Android requires a string, including "" for a reading-only card.
+		if e.Kanji != nil && required.Kanji.Meaning == nil {
+			return Event{}, errors.New("missing kanji meaning")
 		}
 		// Android distinguishes an explicit empty string from a missing or null meaning.
 		if base := required.Source.Usage.BaseMeaning; base != nil && !filled(*base) {
@@ -338,7 +349,7 @@ func (e Event) Validate() error {
 	if k := e.Kanji; k != nil {
 		r, n := utf8.DecodeRuneInString(k.Glyph)
 		if e.Kind != "collect" || e.Source == nil || e.Lang != "ja" || n != len(k.Glyph) ||
-			!unicode.Is(unicode.Han, r) || !filled(k.Meaning) ||
+			!unicode.Is(unicode.Han, r) || (k.Meaning != "" && !filled(k.Meaning)) ||
 			(!strings.Contains(e.Source.Usage.Surface, k.Glyph) && !strings.Contains(e.Source.Usage.Lemma, k.Glyph)) {
 			return errors.New("invalid kanji selection")
 		}

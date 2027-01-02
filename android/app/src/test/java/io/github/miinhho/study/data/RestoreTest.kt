@@ -43,6 +43,28 @@ class RestoreTest {
     private fun lesson(p: Practice) = """{"practice":${Json.encodeToString(p)}}"""
     private fun event(e: Event) = """{"event":${Json.encodeToString(e)}}"""
 
+    @Test fun restoredMetadataIsRejoinedWithAnOlderCollectionAfterRestart() = runBlocking {
+        val enriched = Json.decodeFromString<Practice>(File("../../contracts/practice-study-ja.json").readText())
+        val core = enriched.copy(study = null)
+        val old = Room.inMemoryDatabaseBuilder(context, StudyDatabase::class.java).build()
+        try {
+            val phone = StudyRepository(old)
+            phone.receive(core)
+            val id = phone.collect(core.source(0, core.lines.first().uses.single()))
+            val collect = phone.pending().single()
+            assertTrue(repo.requestRestore())
+            repo.applyRestore(requireNotNull(repo.restoreRequest()).id, sequenceOf(lesson(enriched), event(collect)))
+            restart()
+            val restored = requireNotNull(repo.queries.wordById("ja", id).first())
+            assertEquals(collect.source, restored.original?.copy(study = null))
+            assertEquals("おくる", restored.original?.study?.reading)
+            assertEquals(collect.memory, restored.memory)
+            assertTrue(repo.pending().isEmpty())
+        } finally {
+            old.close()
+        }
+    }
+
     @Test fun replayRecoversTheLedgerAndProjectionsWithoutEnqueuingHistory() = runBlocking {
         val old = Room.inMemoryDatabaseBuilder(context, StudyDatabase::class.java).build()
         try {

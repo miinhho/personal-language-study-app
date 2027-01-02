@@ -29,7 +29,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.intl.LocaleList
+import io.github.miinhho.study.ui.forLanguage
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -94,8 +94,7 @@ internal fun OriginalText(
                 ),
                 color = ink,
                 fontWeight = FontWeight.Medium,
-                localeList = LocaleList(practice.lang),
-            ),
+            ).forLanguage(practice.lang),
             onValueChange = { value ->
                 // Native copy and Select All own the handles. Only an explicit
                 // action should open a sheet or record a vocabulary lookup.
@@ -119,7 +118,7 @@ internal fun OriginalText(
                         listOf(CustomAccessibilityAction(CollectLabel, ::collectSelection))
                     } else line.expressions.map {
                         CustomAccessibilityAction("${it.surface} 뜻 보기") {
-                            select(Source(practice.id, index, it))
+                            select(practice.source(index, it))
                             true
                         }
                     }

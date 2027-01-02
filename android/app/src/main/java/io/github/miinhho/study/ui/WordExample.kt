@@ -14,8 +14,6 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.intl.Locale
-import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -25,7 +23,7 @@ import io.github.miinhho.study.model.Ruby
 import io.github.miinhho.study.model.Usage
 
 @Composable
-fun WordExample(lang: String, line: Line, usage: Usage? = null) {
+fun WordExample(lang: String, line: Line, usage: Usage? = null, context: String? = null) {
     val emphasis = SpanStyle(color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
     val text = buildAnnotatedString {
         append(line.text)
@@ -53,30 +51,34 @@ fun WordExample(lang: String, line: Line, usage: Usage? = null) {
         for (span in overflow) {
             Text(
                 "${line.text.substring(span.start, span.end)} · ${span.kana}",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall.forLanguage(lang), color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         Text(
             remember(text, wrap) { wrap.filter(text).text },
             modifier = labels,
-            fontSize = 16.sp, lineHeight = if (hasRuby) 2.1.em else 27.sp,
+            fontSize = 18.sp, lineHeight = if (hasRuby) 2.1.em else 27.sp,
             onTextLayout = { result ->
                 if (hasRuby) {
                     layout = result
                     overflow = wrap.spans.filter { wrap.isSplit(result, it) }
                 }
             },
-            style = LocalTextStyle.current.copy(
-                localeList = LocaleList(Locale(lang)),
+            style = LocalTextStyle.current.forLanguage(lang).copy(
                 lineHeightStyle = if (hasRuby) LineHeightStyle(LineHeightStyle.Alignment.Bottom, LineHeightStyle.Trim.None) else null,
             ),
         )
         if (usage != null) {
             Text(
-                if (usage.sense.startsWith("manual:")) "문장 뜻 · ${line.translation}" else line.translation,
+                line.translation,
                 Modifier.padding(top = 7.dp),
                 fontSize = 13.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+        if (context != null) {
+            HorizontalDivider(Modifier.padding(vertical = 12.dp))
+            Text(context, fontSize = 15.sp, style = LocalTextStyle.current.forLanguage(lang),
+                fontWeight = FontWeight.SemiBold)
         }
     }
 }

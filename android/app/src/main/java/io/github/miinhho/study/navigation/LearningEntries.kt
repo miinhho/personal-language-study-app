@@ -30,7 +30,7 @@ internal fun EntryProviderScope<NavKey>.learningEntries(
         PageSurface({ nav.active(route) }) {
             KanjiDetail(model, route.glyph, { nav.leave(route) }, {
                 nav.reviewGlyph(route, it)
-            }, ::source)
+            }, ::source, showWord, route.source)
         }
     }
     entry<GlyphReview> { route ->

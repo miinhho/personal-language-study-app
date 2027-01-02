@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -23,6 +24,7 @@ import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.ThemeMode
 import io.github.miinhho.study.sync.SyncState
 import io.github.miinhho.study.ui.TopBar
+import io.github.miinhho.study.ui.StudyTheme
 import kotlinx.coroutines.flow.Flow
 
 private enum class SettingsSection { Theme, Generation, Language, Playback, Sync, Analytics, Feedback, About }
@@ -37,15 +39,19 @@ internal fun SettingsScreen(
     connect: () -> Unit,
     changeTheme: (ThemeMode) -> Unit = {},
     openSync: Boolean = false,
+    language: (String) -> Unit = {},
     restore: @Composable () -> Unit = {},
 ) {
     SettingsLayout(back) {
-        SettingsContent(state, status, change, submitGeneration, connect, changeTheme, openSync, restore)
+        SettingsContent(state, status, change, submitGeneration, connect, changeTheme, openSync, language, restore)
     }
 }
 
 @Composable
-private fun SettingsLayout(back: () -> Unit, content: @Composable () -> Unit) {
+private fun SettingsLayout(
+    back: () -> Unit,
+    content: @Composable () -> Unit,
+) {
     var page by rememberSaveable { mutableStateOf<AboutPage?>(null) }
     val holder = rememberSaveableStateHolder()
     BackHandler(enabled = page != null) { page = null }
@@ -65,10 +71,13 @@ private fun SettingsLayout(back: () -> Unit, content: @Composable () -> Unit) {
 internal fun SettingsRoute(
     states: Flow<SettingsUiState>,
     back: () -> Unit,
+    lang: String,
     content: @Composable (SettingsUiState) -> Unit,
 ) {
-    SettingsLayout(back) {
-        ScreenState(states, content = content)
+    StudyTheme(lang, dark = MaterialTheme.colorScheme.background.luminance() < 0.5f) {
+        SettingsLayout(back) {
+            ScreenState(states, content = content)
+        }
     }
 }
 
@@ -81,6 +90,7 @@ internal fun SettingsContent(
     connect: () -> Unit,
     changeTheme: (ThemeMode) -> Unit,
     openSync: Boolean,
+    language: (String) -> Unit,
     restore: @Composable () -> Unit = {},
 ) {
     val start = if (openSync) SettingsSection.Sync else SettingsSection.Theme
@@ -89,9 +99,9 @@ internal fun SettingsContent(
         items(SettingsSection.entries, key = { it.name }, contentType = { it }) { section ->
             when (section) {
                 SettingsSection.Theme -> ThemePicker(state.theme, changeTheme)
-                SettingsSection.Generation -> GenerationOptions(state.english, state.japanese, submitGeneration)
+                SettingsSection.Generation -> GenerationOptions(state, language, submitGeneration)
                 SettingsSection.Language -> LanguageOptions(state.lang, state.settings, change)
-                SettingsSection.Playback -> PlaybackOptions(state.lang, state.settings, change)
+                SettingsSection.Playback -> PlaybackOptions(state.settings, change)
                 SettingsSection.Sync -> {
                     SyncOptions(status, connect)
                     restore()
@@ -114,9 +124,12 @@ internal fun SettingsContent(
 }
 
 @Composable
-internal fun Section(title: String) {
+internal fun Section(title: String) = Section(title, Modifier.padding(top = 24.dp, bottom = 4.dp))
+
+@Composable
+internal fun Section(title: String, modifier: Modifier) {
     Text(
-        title, Modifier.padding(top = 24.dp, bottom = 4.dp).semantics { heading() },
-        color = MaterialTheme.colorScheme.primary, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+        title, modifier.semantics { heading() },
+        fontSize = 17.sp, fontWeight = FontWeight.Bold,
     )
 }

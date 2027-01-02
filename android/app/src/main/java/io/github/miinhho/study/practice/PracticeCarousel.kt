@@ -44,9 +44,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -162,7 +160,7 @@ internal fun Cover(practice: PracticeCard, open: () -> Unit) {
                     lineHeight = 31.sp,
                     letterSpacing = (-.45).sp,
                     fontWeight = FontWeight.Bold,
-                    style = TextStyle(lineBreak = LineBreak.Heading),
+                    style = PracticeHeading,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )

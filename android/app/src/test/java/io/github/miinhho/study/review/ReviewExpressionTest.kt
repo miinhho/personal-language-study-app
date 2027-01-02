@@ -26,22 +26,27 @@ import org.robolectric.annotation.Config
 class ReviewExpressionTest {
     @get:Rule val ui = createComposeRule()
 
-    @Test fun packagedMeaningsResolveJapaneseFormsInReadingOrder() {
+    @Test fun packagedDictionaryPreservesAllGlossesAndSeparatesJapaneseReadings() {
         val assets = org.robolectric.RuntimeEnvironment.getApplication().assets
         val dictionary = io.github.miinhho.study.kanji.KanjiDictionary(assets)
-        val entries = io.github.miinhho.study.kanji.glyphs("発表する・再発・芸・弁").associateWith { dictionary[it].meaning }
-        assertTrue("に" in dictionary["荷"].kun)
-        assertTrue("カ" in dictionary["荷"].on)
-        assertEquals(listOf("シン"), dictionary["㐰"].on)
-        assertEquals(dictionary["㐰"].on, dictionary["㐱"].on)
-        assertTrue(dictionary["𱍊"].shortReading.isEmpty())
+        assertEquals(listOf("に", "になう"), dictionary["荷"].kun)
+        assertEquals(listOf("カ"), dictionary["荷"].on)
+        assertEquals(listOf("シン"), dictionary["㐰"].other)
+        assertTrue(dictionary["㐰"].kun.isEmpty())
+        assertEquals(dictionary["㐰"].other, dictionary["㐱"].other)
+        assertEquals(listOf("キチ", "キツ", "よい"), dictionary["𠮷"].other)
+        assertTrue("メートル" in dictionary["米"].kun)
+        assertTrue("メートル" !in dictionary["米"].on)
+        assertTrue("グラム" in dictionary["瓦"].kun)
+        assertEquals(listOf("ショク", "シキ"), dictionary["拭"].on)
+        assertTrue(dictionary["𱍊"].other.isEmpty())
+        assertTrue(dictionary["𱍊"].kun.isEmpty())
+        assertTrue(dictionary["𱍊"].on.isEmpty())
         assertTrue(dictionary["𱍊"].meaning.isEmpty())
-        assertEquals(listOf("発", "表", "再", "芸", "弁"), entries.keys.toList())
-        assertTrue(entries.getValue("発").orEmpty().contains("일어날 발"))
-        assertTrue(entries.getValue("芸").orEmpty().contains("재주 예"))
-        assertTrue(entries.getValue("弁").orEmpty().contains("분별할 변"))
-        assertTrue(entries.getValue("弁").orEmpty().contains("말잘할 변"))
-        assertTrue(entries.getValue("表").orEmpty().contains("겉 표"))
+        assertTrue("일어날 발" in dictionary["発"].meaning)
+        assertTrue("재주 예" in dictionary["芸"].meaning)
+        assertEquals("辨 분별할 변 · 辯 말잘할 변 · 瓣 외씨 판, 실과씨 판, 꽃잎 판 · 고깔 변", dictionary["弁"].meaning)
+        assertTrue("겉 표" in dictionary["表"].meaning)
     }
 
     private class Voice : Speech {

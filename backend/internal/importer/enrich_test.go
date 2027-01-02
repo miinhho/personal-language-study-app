@@ -202,3 +202,54 @@ func TestEnrichPublishesNewImmutablePracticeOnce(t *testing.T) {
 		})
 	}
 }
+
+func TestSuppliedGlossSurvivesImportAndEnrichment(t *testing.T) {
+	ctx, lex := t.Context(), lessontest.Lexicon(t)
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "import.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := lex.Exec(`INSERT INTO senses VALUES
+ (11,'ja:send','ja','送る','send','おくる'),(12,'ja:today','ja','今日','today','きょう');
+ INSERT INTO forms VALUES ('送る','おくる',11,1),('今日','きょう',12,1)`); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile("../../../contracts/practice-study-ja.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p wire.Practice
+	if err := json.Unmarshal(raw, &p); err != nil {
+		t.Fatal(err)
+	}
+	p.Lines[0].Uses[0].BaseMeaning = ""
+	raw, err = json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Import(ctx, db, lex, bytes.NewReader(raw), nil); err != nil {
+		t.Fatal(err)
+	}
+	draft := lesson.FromPractice(p)
+	draft.Lines[0].Uses = append(draft.Lines[0].Uses, lesson.Use{Surface: "今日", Lemma: "今日", Sense: "ja:today", Meaning: "오늘", BaseMeaning: "오늘"})
+	if err := Enrich(ctx, db, lex, bytes.NewReader(raw), func(context.Context, string) (string, error) {
+		data, err := json.Marshal(review.Verdict{Decision: review.Correct, Reason: "add today", Draft: &draft})
+		return string(data), err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for index, op := range []string{"=", "<>"} {
+		var payload []byte
+		if err := db.QueryRow("SELECT payload FROM outbox WHERE id"+op+"?", p.ID).Scan(&payload); err != nil {
+			t.Fatal(err)
+		}
+		var got wire.Practice
+		if err := json.Unmarshal(payload, &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.Study == nil || got.Study.Lines[0].Uses[index].BaseMeaning != "보내다" || got.Lines[0].Uses[index].BaseMeaning != "" {
+			t.Fatalf("lost gloss or mutated source %s", payload)
+		}
+	}
+}

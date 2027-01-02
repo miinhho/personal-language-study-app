@@ -27,7 +27,7 @@ internal fun learnerExample(
             best = if (word.isManual || word.sense.startsWith("chunk:")) {
                 word.sources.firstOrNull { it.practiceId == practice.id && it.line == index } ?: continue
             } else {
-                Source(practice.id, index, line.uses.firstOrNull(::matches) ?: continue)
+                practice.source(index, line.uses.firstOrNull(::matches) ?: continue)
             }
             latest = at
             break

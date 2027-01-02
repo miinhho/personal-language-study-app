@@ -40,7 +40,7 @@ private val json = Json {
 
 // The decoder overwrites duplicate fields and accepts quoted numbers and booleans.
 private fun JsonReader.checkPracticeJson(depth: Int = 0) {
-    require(depth <= 5) // practice → lines → line → uses → usage → scalar
+    require(depth <= 7) // practice → study → lines → line → uses → item → glyphs → scalar
     when (peek()) {
         JsonToken.BEGIN_OBJECT -> {
             beginObject()
@@ -50,6 +50,7 @@ private fun JsonReader.checkPracticeJson(depth: Int = 0) {
                 require(names.add(name))
                 when (name) {
                     "mine" -> require(peek() == JsonToken.BOOLEAN)
+                    "study" -> require(peek() == JsonToken.BEGIN_OBJECT)
                     "ruby" -> require(peek() == JsonToken.BEGIN_ARRAY)
                     "createdAt", "start", "end" -> require(peek() == JsonToken.NUMBER)
                 }

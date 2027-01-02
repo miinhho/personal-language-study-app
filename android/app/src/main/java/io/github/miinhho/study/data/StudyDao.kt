@@ -13,6 +13,7 @@ import io.github.miinhho.study.model.Memory
 import io.github.miinhho.study.model.Progress
 import io.github.miinhho.study.model.ReviewPhase
 import io.github.miinhho.study.model.Source
+import io.github.miinhho.study.model.StudyItem
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
 import kotlinx.coroutines.flow.Flow
@@ -112,12 +113,21 @@ internal data class WordLabel(
     val meaning: String,
     val day: String,
     val collectedAt: Long,
-    @Embedded(prefix = "original_") val original: Usage?,
+    val original: Usage?,
     val baseMeaning: String? = original?.baseMeaning,
+    val study: StudyItem? = null,
+)
+
+internal data class LabelRow(
+    @Embedded val word: WordRow,
+    val practiceId: String?,
+    val line: Int?,
+    @Embedded(prefix = "original_") val original: Usage?,
+    val baseMeaning: String?,
 )
 
 private const val LABELS = """
-    SELECT w.id, w.lang, w.lemma, w.sense, w.meaning, w.collectedAt, w.day,
+    SELECT w.*, s.practiceId, s.line,
            s.start AS original_start, s.end AS original_end, s.surface AS original_surface,
            s.lemma AS original_lemma, s.sense AS original_sense, s.meaning AS original_meaning,
            s.baseMeaning AS original_baseMeaning,
@@ -176,6 +186,18 @@ internal interface StudyDao {
     @Insert
     suspend fun insert(row: PracticeRow)
 
+    @Query("SELECT a.* FROM practice_study a JOIN practices p ON p.id = a.practiceId WHERE p.lang = :lang")
+    fun studies(lang: String): Flow<List<StudyRow>>
+
+    @Query("SELECT payload FROM practice_study WHERE practiceId = :id")
+    fun watchStudy(id: String): Flow<String?>
+
+    @Query("SELECT payload FROM practice_study WHERE practiceId = :id")
+    suspend fun study(id: String): String?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(row: StudyRow): Long
+
     @Query("SELECT p.* FROM progress p JOIN practices r ON p.practiceId = r.id WHERE r.lang = :lang")
     fun progressFor(lang: String): Flow<List<Progress>>
 
@@ -215,13 +237,13 @@ internal interface StudyDao {
     fun wordSummaries(lang: String, kanji: Boolean = false): Flow<List<WordSchedule>>
 
     @Query(LABELS + " WHERE w.lang = :lang AND w.kanji = 0 ORDER BY w.collectedAt DESC, w.rowid DESC")
-    fun wordLabels(lang: String): Flow<List<WordLabel>>
+    fun wordLabels(lang: String): Flow<List<LabelRow>>
 
     @Query(LABELS + """
         JOIN memberships f ON f.wordId = w.id
         WHERE f.folderId = :folderId AND w.lang = :lang ORDER BY w.collectedAt DESC, w.rowid DESC
     """)
-    fun memberLabels(lang: String, folderId: String): Flow<List<WordLabel>>
+    fun memberLabels(lang: String, folderId: String): Flow<List<LabelRow>>
 
     @Query("""
         SELECT w.id, w.day, w.collectedAt, m.due, m.phase, m.lastReview, m.rating FROM memberships f

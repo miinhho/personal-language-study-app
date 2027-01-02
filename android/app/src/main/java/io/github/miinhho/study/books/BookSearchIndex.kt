@@ -28,12 +28,14 @@ internal fun List<SearchEntry>.searchWords(
         context.ensureActive()
         if (label.lemma.matchesQuery() || label.meaning.matchesQuery()) return@mapNotNull label
         val match = examples.firstOrNull {
-            it.usage.baseMeaning?.matchesQuery() == true ||
+            it.study?.let { data ->
+                data.lemmaReading.matchesQuery() || data.reading.matchesQuery() || data.baseMeaning.matchesQuery()
+            } == true || it.usage.baseMeaning?.matchesQuery() == true ||
                 it.usage.surface.matchesQuery() || it.usage.meaning.matchesQuery()
         } ?: examples.firstOrNull {
             val line = it.line
             line != null && (line.text.matchesQuery() || line.translation.matchesQuery())
         }
-        match?.let { label.copy(original = it.usage) }
+        match?.let { label.copy(original = it.usage, study = it.study) }
     }
 }

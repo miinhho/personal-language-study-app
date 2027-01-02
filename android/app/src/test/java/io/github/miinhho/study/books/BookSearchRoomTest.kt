@@ -1,5 +1,7 @@
 package io.github.miinhho.study.books
 
+import io.github.miinhho.study.ui.WordRow
+
 import android.app.Application
 import androidx.room.Room
 import io.github.miinhho.study.data.FolderRow

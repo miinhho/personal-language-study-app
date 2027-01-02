@@ -29,7 +29,11 @@ import org.robolectric.annotation.Config
 class ReviewQueueTest {
     @Test
     fun sharedWordRemainsInBothFoldersUntilLearningFinishes() =
-        checkSharedWord("practice-ja-v2.json", listOf(Ruby(0, 1, "おく")))
+        checkSharedWord("practice-study-ja.json", listOf(Ruby(0, 2, "おくる")))
+
+    @Test
+    fun lineRubyAloneDoesNotSupplyTheDictionaryReading() =
+        checkSharedWord("practice-ja-v2.json", emptyList())
 
     @Test
     fun sharedLegacyWordKeepsItsScheduleWithoutInferredRuby() =

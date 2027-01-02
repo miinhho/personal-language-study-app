@@ -1,5 +1,7 @@
 package io.github.miinhho.study.books
 
+import io.github.miinhho.study.ui.WordRow
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -62,7 +64,7 @@ internal fun BookSearch(
             contentType = { _, _ -> "word" },
         ) { index, match ->
             if (index > 0 || state.folders.isNotEmpty()) HorizontalDivider()
-            WordRow(match) { selected(); word(match.id) }
+            WordRow(match, showContext = true) { selected(); word(match.id) }
         }
         if (state.folders.isEmpty() && state.words.isEmpty()) item(key = "empty", contentType = "empty") {
             EmptyBook("검색 결과가 없어요.")

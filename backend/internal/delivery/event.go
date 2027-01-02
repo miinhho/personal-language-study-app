@@ -95,9 +95,9 @@ func ValidateEvent(ctx context.Context, db eventReader, e wire.Event) error {
 	var found int
 	err = db.QueryRowContext(ctx, `SELECT 1 FROM usages
 		WHERE practice=? AND line=? AND start_unit=? AND end_unit=? AND lemma=? AND sense=? AND meaning=?
-        AND coalesce((SELECT json_extract(entry.value,'$.baseMeaning')
-            FROM outbox o, json_each(o.payload,'$.lines[' || usages.line || '].uses') entry
-            WHERE o.id=usages.practice AND json_extract(entry.value,'$.start')=usages.start_unit),'')=?`,
+        AND (SELECT coalesce(json_extract(entry.value,'$.baseMeaning'),'')
+            FROM practice_documents o, json_each(o.payload,'$.lines[' || usages.line || '].uses') entry
+            WHERE o.id=usages.practice AND json_extract(entry.value,'$.start')=usages.start_unit)=?`,
 		e.PracticeID, line, u.Start, u.End, u.Lemma, u.Sense, u.Meaning, u.BaseMeaning).Scan(&found)
 	if errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("%w: unknown usage", ErrInvalidEvent)

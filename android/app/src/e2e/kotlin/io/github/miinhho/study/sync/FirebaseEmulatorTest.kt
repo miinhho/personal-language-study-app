@@ -497,8 +497,11 @@ class FirebaseEmulatorTest {
                 for (source in sources) {
                     val word = local.collect(source)
                     if (graded.add(word)) local.grade(word, rating)
-                    val words = local.queries.words(stored.getValue(source.practiceId).lang).first()
-                    assertTrue(words.any { it.id == word && source in it.sources && it.memory?.rating == rating })
+                    val practice = stored.getValue(source.practiceId)
+                    val collected = local.queries.words(practice.lang).first().single { it.id == word }
+                    // Cards include the received material. The event below keeps its original source.
+                    assertTrue(practice.source(source.line, source.usage) in collected.sources)
+                    assertEquals(rating, collected.memory?.rating)
                 }
                 val unique = sources.map { source ->
                     Triple(stored.getValue(source.practiceId).lang, source.usage.lemma, source.usage.sense)

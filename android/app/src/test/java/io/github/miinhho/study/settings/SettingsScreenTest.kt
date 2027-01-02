@@ -82,8 +82,8 @@ class SettingsScreenTest {
         var backCount = 0
         ui.setContent {
             StudyTheme("en") {
-                SettingsRoute(states, { backCount++ }) {
-                    SettingsContent(it, SyncState(SyncPhase.SYNCED), {}, { _, _ -> }, {}, {}, false)
+                SettingsRoute(states, { backCount++ }, "en") {
+                    SettingsContent(it, SyncState(SyncPhase.SYNCED), {}, { _, _ -> }, {}, {}, false, {})
                 }
             }
         }
@@ -196,7 +196,7 @@ class SettingsScreenTest {
                             "ja" -> state.copy(japanese = state.japanese.copy(config = updated))
                             else -> error(lang)
                         }
-                    }, {})
+                    }, {}, language = { state = state.copy(lang = it) })
                 }
             }
         }
@@ -259,17 +259,22 @@ class SettingsScreenTest {
     @Test
     fun bothLanguagesCanBeEditedIndependentlyWithoutChangingTodaysUnreadCounts() {
         showSettings()
-        ui.onNodeWithText("일본어 · 하루 목표 3편").performScrollTo().performClick()
-        ui.onNodeWithText("하루 생성 목표").performTextReplacement("0")
-        ui.onNodeWithText("새 실습 한도").performScrollTo().assertIsDisplayed().performTextReplacement("100")
+        val theme = ui.onNodeWithText("다크").assertIsDisplayed().fetchSemanticsNode()
+        val language = ui.onNodeWithText("JA").assertIsDisplayed().fetchSemanticsNode()
+        check(theme.boundsInRoot.bottom <= language.boundsInRoot.top)
+        ui.onNodeWithText("JA").performClick()
+        ui.onNodeWithContentDescription("일본어 새 실습 설정").performClick()
+        ui.onNodeWithContentDescription("하루 목표").performTextReplacement("0")
+        ui.onNodeWithContentDescription("안 읽은 실습 한도").performScrollTo().assertIsDisplayed().performTextReplacement("100")
         ui.onNodeWithText("저장").performClick()
-        ui.onNodeWithText("일본어 · 생성 일시정지").assertExists()
-        ui.onNode(hasText("이 기기의 새 실습 17편") and hasText("한도 100편")).assertExists()
-        ui.onNodeWithText("영어 · 하루 목표 3편").performScrollTo().performClick()
-        ui.onNodeWithText("하루 생성 목표").performTextReplacement("10")
-        ui.onNodeWithText("새 실습 한도").performTextReplacement("1")
+        ui.onNodeWithText("일시정지").assertExists()
+        ui.onNodeWithText("안 읽은 실습 17 / 100편").assertExists()
+        ui.onNodeWithText("EN").performClick()
+        ui.onNodeWithContentDescription("영어 새 실습 설정").performScrollTo().performClick()
+        ui.onNodeWithContentDescription("하루 목표").performTextReplacement("10")
+        ui.onNodeWithContentDescription("안 읽은 실습 한도").performTextReplacement("1")
         ui.onNodeWithText("저장").performClick()
-        ui.onNode(hasText("이 기기의 새 실습 5편") and hasText("한도 1편")).assertExists()
+        ui.onNodeWithText("안 읽은 실습 5 / 1편").assertExists()
         ui.runOnIdle {
             assertEquals(GenerationSettings(10, 1), state.english.config)
             assertEquals(GenerationSettings(0, 100), state.japanese.config)
@@ -278,6 +283,7 @@ class SettingsScreenTest {
 
     @Test
     fun unreadUpdatesAndScreenRestorationPreserveTheOpenDraft() {
+        state = state.copy(lang = "ja")
         val restore = StateRestorationTester(ui)
         val saves = mutableListOf<Pair<String, GenerationSettings>>()
         restore.setContent {
@@ -285,49 +291,53 @@ class SettingsScreenTest {
                 SettingsScreen(state, SyncState(SyncPhase.SYNCED), {}, {}, { lang, config -> saves.add(lang to config) }, {})
             }
         }
-        ui.onNodeWithText("일본어 · 하루 목표 3편").performScrollTo().performClick()
-        ui.onNodeWithText("하루 생성 목표").performTextReplacement("7")
+        ui.onNodeWithContentDescription("일본어 새 실습 설정").performClick()
+        ui.onNodeWithContentDescription("하루 목표").performTextReplacement("7")
         ui.runOnIdle { state = state.copy(japanese = state.japanese.copy(unread = 18)) }
         restore.emulateSavedInstanceStateRestore()
-        ui.onNodeWithText("하루 생성 목표").assertTextContains("7")
+        ui.onNodeWithContentDescription("하루 목표").assertTextContains("7")
         ui.onNodeWithText("저장").performClick()
-        ui.onNode(hasText("이 기기의 새 실습 18편") and hasText("한도 21편")).assertExists()
+        ui.onNodeWithText("안 읽은 실습 18 / 21편").assertExists()
         ui.runOnIdle { assertEquals(listOf("ja" to GenerationSettings(daily = 7)), saves) }
     }
 
     @Test
     fun restoredGenerationPlanClosesAnOutdatedEditorWithoutResendingDefaults() {
         showSettings()
-        ui.onNodeWithText("영어 · 하루 목표 3편").performScrollTo().performClick()
-        ui.onNodeWithText("하루 생성 목표").performTextReplacement("9")
+        ui.onNodeWithContentDescription("영어 새 실습 설정").performScrollTo().performClick()
+        ui.onNodeWithContentDescription("하루 목표").performTextReplacement("9")
         ui.runOnIdle { state = state.copy(english = GenerationPlan(GenerationSettings(5, 8))) }
-        ui.onNodeWithText("하루 생성 목표").assertDoesNotExist()
-        ui.onNodeWithText("영어 · 하루 목표 5편").performScrollTo().performClick()
-        ui.onNodeWithText("하루 생성 목표").assertTextContains("5")
-        ui.onNodeWithText("새 실습 한도").assertTextContains("8")
-        ui.onNodeWithText("다시 보내기").assertExists()
+        ui.onNodeWithContentDescription("하루 목표").assertDoesNotExist()
+        ui.onNodeWithText("5편").performScrollTo().performClick()
+        ui.onNodeWithContentDescription("하루 목표").assertTextContains("5")
+        ui.onNodeWithContentDescription("안 읽은 실습 한도").assertTextContains("8")
+        ui.onNodeWithText("저장").assertIsEnabled()
     }
 
     @Test
     fun invalidValuesCannotBeSavedAndCancelDiscardsDraft() {
         showSettings()
-        ui.onNodeWithText("영어 · 하루 목표 3편").performScrollTo().performClick()
-        val daily = ui.onNodeWithText("하루 생성 목표")
-        val limit = ui.onNodeWithText("새 실습 한도")
+        ui.onNodeWithContentDescription("영어 새 실습 설정").performScrollTo().performClick()
+        val daily = ui.onNodeWithContentDescription("하루 목표")
+        val limit = ui.onNodeWithContentDescription("안 읽은 실습 한도")
         val save = ui.onNodeWithText("저장")
         for (value in listOf("", "-1", "11")) {
             daily.performTextReplacement(value)
             save.assertIsNotEnabled()
         }
-        daily.performTextReplacement("5")
+        daily.performTextReplacement("9")
+        ui.onNodeWithContentDescription("하루 목표 늘리기").performClick().assertIsNotEnabled()
+        daily.assertTextContains("10")
         for (value in listOf("0", "101")) {
             limit.performTextReplacement(value)
             save.assertIsNotEnabled()
         }
-        limit.performTextReplacement("8")
+        limit.performTextReplacement("2")
+        ui.onNodeWithContentDescription("안 읽은 실습 한도 줄이기").performClick().assertIsNotEnabled()
+        limit.assertTextContains("1")
         save.assertIsEnabled()
-        ui.onNodeWithText("취소").performClick()
-        ui.onNodeWithText("영어 · 하루 목표 3편").performClick()
+        ui.onNodeWithContentDescription("닫기").performClick()
+        ui.onNodeWithContentDescription("영어 새 실습 설정").performClick()
         daily.assertTextContains("3")
         limit.assertTextContains("21")
         ui.runOnIdle { assertEquals(GenerationSettings(), state.english.config) }

@@ -83,11 +83,41 @@ class BatchStoreTest {
             assertEquals(example.practiceId, queries.sourcePractices("ja").first().single().id)
             assertEquals(repo.queries.words("ja").first(), queries.words("ja").first())
             assertEquals(repo.queries.kanji().first(), queries.kanji().first())
-            assertEquals(example, queries.kanji().first().single().original)
+            val linked = requireNotNull(queries.kanji().first().single().original)
+            assertEquals(example, linked.copy(study = null))
+            assertEquals(listOf("学", "生"), linked.study?.glyphs)
+            assertEquals(example, batch.records.first().source)
             assertEquals(character, queries.kanjiSchedule().first().single().id)
             assertEquals(word, queries.reviewSchedule("ja").first().single().id)
             assertNull(queries.words("ja").first().single().memory?.lastReview)
             assertEquals(word, queries.searchEntries("ja").first().single().label.id)
+        } finally {
+            restored.close()
+        }
+    }
+
+    @Test fun aReadingOnlyCharacterKeepsItsAbsentMeaningAcrossBatchRestore() = runBlocking {
+        val practice = Json.decodeFromString<Practice>(File("../../contracts/practice-study-ja.json").readText())
+        repo.receive(practice)
+        val source = practice.source(0, practice.lines.first().uses.single())
+        val id = repo.collectKanji(source, "送", "")
+        assertTrue(store.activate())
+        store.seal()
+        val record = payload(1).records.single()
+        assertEquals("", record.kanji?.meaning)
+        assertEquals(source.identity, record.source)
+        val restored = Room.inMemoryDatabaseBuilder(context, StudyDatabase::class.java).build()
+        try {
+            val device = StudyRepository(restored)
+            assertTrue(device.requestRestore())
+            device.applyRestore(requireNotNull(device.restoreRequest()).id, sequenceOf(
+                """{"practice":${Json.encodeToString(practice)}}""",
+                """{"event":${Json.encodeToString(record)}}""",
+            ))
+            val card = device.queries.kanji().first().single()
+            assertEquals(id, card.id)
+            assertEquals("", card.meaning)
+            assertEquals(source, card.original)
         } finally {
             restored.close()
         }

@@ -1,5 +1,7 @@
 package io.github.miinhho.study.books
 
+import io.github.miinhho.study.ui.label
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +25,8 @@ import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Progress
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Usage
+import io.github.miinhho.study.model.StudyItem
+import io.github.miinhho.study.model.Ruby
 import io.github.miinhho.study.model.Word
 import io.github.miinhho.study.ui.HomeFrame
 import io.github.miinhho.study.ui.StudyTheme
@@ -47,7 +51,8 @@ private fun bookSample(lang: String = "ja"): BookSample {
     val ja = lang == "ja"
     val use = if (ja) Usage(4, 7, "急いで", "急ぐ", "hurry", "서둘러", baseMeaning = "서두르다")
     else Usage(7, 14, "make it", "make it", "arrive", "제시간에 도착하다")
-    val line = if (ja) Line(false, "もう少し急いで！", "조금 더 서둘러!", listOf(use), "もうすこしいそいで！")
+    val line = if (ja) Line(false, "もう少し急いで！", "조금 더 서둘러!", listOf(use), "もうすこしいそいで！",
+        ruby = listOf(Ruby(2, 3, "すこ"), Ruby(4, 5, "いそ")))
     else Line(false, "Can we make it?", "제시간에 도착할 수 있을까?", listOf(use))
     val practice = Practice("train", lang, "막차를 놓칠 것 같아", "여행·이동", "역으로 가는 길", time, listOf(line))
     val examples = if (ja) listOf(
@@ -57,8 +62,10 @@ private fun bookSample(lang: String = "ja"): BookSample {
         "head to" to "향하다", "last train" to "막차", "station" to "역", "train" to "기차",
         "transfer" to "갈아타다", "ticket gate" to "개찰구", "on time" to "제시간에",
     )
+    val study = if (ja) StudyItem(4, 7, use.sense, "서두르다", "いそいで", "いそぐ", listOf("急"))
+        else StudyItem(7, 14, use.sense, "제시간에 도착하다")
     val words = buildList {
-        add(Word("first", lang, use.lemma, use.sense, use.meaning, time, today.toString(), listOf(Source("train", 0, use))))
+        add(Word("first", lang, use.lemma, use.sense, use.meaning, time, today.toString(), listOf(Source("train", 0, use, study))))
         repeat(120) { i ->
             val n = (i * 19 + i * i) % 5
             repeat(n) { j ->
@@ -202,4 +209,25 @@ fun WordDetailPreview() {
 @Composable
 fun WordJapaneseDetailPreview() {
     BookSheetPreview(bookSample(), false)
+}
+
+@Preview(widthDp = 380, heightDp = 724)
+@Composable
+fun WordContextOnlyPreview() {
+    val sample = bookSample()
+    val word = sample.words.first()
+    val source = word.sources.first()
+    val raw = source.copy(usage = source.usage.copy(baseMeaning = null), study = source.study?.copy(baseMeaning = ""))
+    BookSheetPreview(sample.copy(words = listOf(word.copy(sources = listOf(raw)))), false)
+}
+
+@Preview(widthDp = 320, heightDp = 615, fontScale = 1.3f)
+@Composable
+fun ManualSelectionPreview() {
+    val sample = bookSample()
+    val translation = sample.practices.first().lines.first().translation
+    val use = Usage(4, 6, "急い", "急い", "manual:train:0:4:6", translation)
+    val word = sample.words.first().copy(lemma = use.lemma, sense = use.sense, meaning = translation,
+        sources = listOf(Source("train", 0, use)))
+    BookSheetPreview(sample.copy(words = listOf(word)), false)
 }

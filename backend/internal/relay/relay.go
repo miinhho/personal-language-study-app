@@ -144,7 +144,7 @@ func (r relay) prunePage(ctx context.Context, name string, before time.Time, aft
 	defer docs.Stop()
 	knownLocally := delivery.HasEvent
 	if name == "practices" {
-		knownLocally = delivery.HasAcknowledgedPractice
+		knownLocally = delivery.CanPrunePractice
 	}
 	for range batchSize {
 		doc, err := docs.Next()

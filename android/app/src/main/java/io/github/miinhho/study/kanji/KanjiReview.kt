@@ -49,7 +49,6 @@ private class KanjiReviewModel(
             queue.filter { it.id == id }
         },
         wordById = { data.wordById("ja", it) },
-        practiceById = { null },
         examples = flowOf(ReviewExamples(emptyList(), emptyMap())),
         clock = studyClock,
         settings = settings,
@@ -83,19 +82,21 @@ internal fun KanjiReview(
             is ReviewUiState.Card -> {
                 val memory = state.word.memory ?: Memory(state.word.id)
                 key(memory.wordId, memory.lastReview) {
-                    KanjiQuestion(state, back, { vm.session.reveal(memory) }, { model.writes.grade(memory, it, visit) }) {
-                        ScreenState(rememberShelf(model), loading = {}) { shelf ->
-                            val entry = shelf.cards.find { it.word.id == state.word.id }
-                            for (example in entry?.previewWords.orEmpty().take(2)) {
-                                Box(Modifier.clickable(enabled = example.line != null) { openSource(example.source) }) {
-                                    WordHeading(example, state.word.lemma)
+                    ScreenState(rememberCharacter(state.word.lemma)) { info ->
+                        KanjiQuestion(state, info, back, { vm.session.reveal(memory) }, { model.writes.grade(memory, it, visit) }) {
+                            ScreenState(rememberShelf(model), loading = {}) { shelf ->
+                                val entry = shelf.cards.find { it.word.id == state.word.id }
+                                for (example in entry?.previewWords.orEmpty().take(2)) {
+                                    Box(Modifier.clickable(enabled = example.line != null) { openSource(example.source) }) {
+                                        WordHeading(example, state.word.lemma)
+                                    }
+                                    HorizontalDivider()
                                 }
-                                HorizontalDivider()
                             }
-                        }
-                        TextButton({ detail(state.word.lemma) }) {
-                            Text("한자 상세")
-                            Chevron()
+                            TextButton({ detail(state.word.lemma) }) {
+                                Text("한자 상세")
+                                Chevron()
+                            }
                         }
                     }
                 }
@@ -107,6 +108,7 @@ internal fun KanjiReview(
 @Composable
 internal fun KanjiQuestion(
     card: ReviewUiState.Card,
+    info: CharacterInfo,
     back: () -> Unit,
     reveal: () -> Unit,
     grade: (Int) -> Unit,
@@ -119,13 +121,14 @@ internal fun KanjiQuestion(
         val answer = card.answer
         Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp)) {
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                val topSpace = maxHeight * 0.2f
+                val topSpace = if (answer == null) maxHeight * 0.2f else 0.dp
                 Column(
                     Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = topSpace),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text(card.word.lemma, style = japaneseText(), fontSize = 64.sp)
+                    Text(card.word.lemma, style = japaneseText(), fontSize = 64.sp, lineHeight = 82.sp, fontWeight = FontWeight.Bold)
                     if (answer != null) {
+                        CharacterAnswer(info)
                         examples()
                     }
                 }
