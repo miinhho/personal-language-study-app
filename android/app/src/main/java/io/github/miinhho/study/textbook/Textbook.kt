@@ -1,4 +1,4 @@
-package io.github.miinhho.study.grammar
+package io.github.miinhho.study.textbook
 
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Settings

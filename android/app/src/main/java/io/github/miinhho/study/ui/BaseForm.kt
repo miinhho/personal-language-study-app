@@ -1,6 +1,6 @@
 package io.github.miinhho.study.ui
 
-import io.github.miinhho.study.grammar.grammarLessonId
+import io.github.miinhho.study.textbook.grammarLessonId
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Ruby

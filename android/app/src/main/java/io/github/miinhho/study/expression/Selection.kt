@@ -1,4 +1,4 @@
-package io.github.miinhho.study.chat
+package io.github.miinhho.study.expression
 
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Source

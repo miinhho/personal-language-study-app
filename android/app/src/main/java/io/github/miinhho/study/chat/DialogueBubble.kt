@@ -1,5 +1,7 @@
 package io.github.miinhho.study.chat
 
+import io.github.miinhho.study.expression.wholeLine
+import io.github.miinhho.study.expression.OriginalText
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border

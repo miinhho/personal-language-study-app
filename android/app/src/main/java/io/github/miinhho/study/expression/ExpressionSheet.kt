@@ -1,5 +1,6 @@
-package io.github.miinhho.study.chat
+package io.github.miinhho.study.expression
 
+import io.github.miinhho.study.ui.pronunciation
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -43,13 +44,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Usage
-import io.github.miinhho.study.books.ExpressionDetail
 import io.github.miinhho.study.kanji.KanjiRows
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.ui.contextLabel
 import io.github.miinhho.study.ui.lemmaRuby
 import io.github.miinhho.study.ui.GroupWrap
-import io.github.miinhho.study.review.pronunciation
 
 @Composable
 internal fun BoxScope.ExpressionBackdrop(dismiss: () -> Unit) {
@@ -69,7 +68,7 @@ internal fun ExpressionSheet(
     collectionAction: CollectionAction,
     saving: Boolean,
     modifier: Modifier,
-    action: (ChatAction) -> Unit,
+    action: (ExpressionAction) -> Unit,
     source: Source? = null,
     utterance: Line? = null,
 ) {
@@ -97,7 +96,7 @@ internal fun ExpressionSheet(
                     val canOpen = source != null && utterance != null
                     Row(
                         Modifier.weight(1f).clickable(enabled = canOpen, onClickLabel = "표현 상세") {
-                            if (collectionAction == CollectionAction.Open && !saving) action(ChatAction.Save)
+                            if (collectionAction == CollectionAction.Open && !saving) action(ExpressionAction.Save)
                             else expanded = true
                         }.padding(vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -131,7 +130,7 @@ internal fun ExpressionSheet(
                         }
                         if (canOpen) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
                     }
-                    IconButton({ action(ChatAction.Select(null)) }) { Icon(Icons.Default.Close, "닫기") }
+                    IconButton({ action(ExpressionAction.Select(null)) }) { Icon(Icons.Default.Close, "닫기") }
                 }
                 if (lang == "ja" && source != null) KanjiRows(source)
                 if (alternatives.isNotEmpty()) {
@@ -139,7 +138,7 @@ internal fun ExpressionSheet(
                     alternatives.forEachIndexed { index, source ->
                         if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         Column(
-                            Modifier.fillMaxWidth().clickable(role = Role.Button) { action(ChatAction.Select(source)) }
+                            Modifier.fillMaxWidth().clickable(role = Role.Button) { action(ExpressionAction.Select(source)) }
                                 .heightIn(min = 48.dp).padding(vertical = 8.dp),
                         ) {
                             Text(source.usage.surface, style = original, fontSize = 16.sp, lineHeight = 23.sp)
@@ -171,17 +170,17 @@ internal fun ExpressionSheet(
 }
 
 @Composable
-private fun SaveExpression(use: Usage, target: CollectionAction, saving: Boolean, action: (ChatAction) -> Unit) {
+private fun SaveExpression(use: Usage, target: CollectionAction, saving: Boolean, action: (ExpressionAction) -> Unit) {
     val enabled = !saving && target != CollectionAction.Checking
     if (target == CollectionAction.Open) {
         OutlinedButton(
-            onClick = { action(ChatAction.PickFolder) },
+            onClick = { action(ExpressionAction.PickFolder) },
             enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
         ) { Text("저장됨 · 단어장 분류") }
     } else {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Button(
-                onClick = { action(ChatAction.Save) },
+                onClick = { action(ExpressionAction.Save) },
                 modifier = Modifier.weight(1f).heightIn(min = 50.dp),
                 shape = RoundedCornerShape(15.dp),
                 enabled = enabled,
@@ -192,7 +191,7 @@ private fun SaveExpression(use: Usage, target: CollectionAction, saving: Boolean
                 } else Text(target.label)
             }
             if (target != CollectionAction.Retry && target != CollectionAction.Checking) {
-                IconButton(onClick = { action(ChatAction.PickFolder) }, enabled = enabled) {
+                IconButton(onClick = { action(ExpressionAction.PickFolder) }, enabled = enabled) {
                     Icon(Icons.Outlined.Folder, "단어장에 담기")
                 }
             }

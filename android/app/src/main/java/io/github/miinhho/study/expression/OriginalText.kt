@@ -1,4 +1,4 @@
-package io.github.miinhho.study.chat
+package io.github.miinhho.study.expression
 
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown

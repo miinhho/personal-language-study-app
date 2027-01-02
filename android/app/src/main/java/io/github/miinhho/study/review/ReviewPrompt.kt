@@ -1,5 +1,6 @@
 package io.github.miinhho.study.review
 
+import io.github.miinhho.study.ui.ExpressionHeading
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -23,7 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.miinhho.study.chat.Speech
+import io.github.miinhho.study.audio.Speech
 import io.github.miinhho.study.ui.lemmaMeaning
 import io.github.miinhho.study.ui.contextLabel
 import io.github.miinhho.study.ui.WordExample
@@ -47,7 +48,7 @@ internal fun ReviewPrompt(
         verticalArrangement = Arrangement.Center,
     ) {
         val source = word.original
-        ReviewExpression(word.lang, word.lemma, card.ruby, answer != null, speech, card.speed)
+        ExpressionHeading(word.lang, word.lemma, card.ruby, answer != null, speech, card.speed)
         if (answer != null) {
             val line = answer.line
             val learnerExample = answer.learnerExample

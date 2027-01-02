@@ -1,4 +1,4 @@
-package io.github.miinhho.study.chat
+package io.github.miinhho.study.expression
 
 import io.github.miinhho.study.analytics.ExpressionShown
 import io.github.miinhho.study.analytics.MeaningExposed

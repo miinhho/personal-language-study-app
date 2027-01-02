@@ -1,5 +1,7 @@
 package io.github.miinhho.study.chat
 
+import io.github.miinhho.study.expression.rangeSource
+import io.github.miinhho.study.expression.OriginalText
 import android.app.Application
 import android.widget.Magnifier
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuItem

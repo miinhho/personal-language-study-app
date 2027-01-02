@@ -1,5 +1,6 @@
 package io.github.miinhho.study.chat
 
+import io.github.miinhho.study.expression.ExpressionObservation
 import io.github.miinhho.study.analytics.ExpressionShown
 import io.github.miinhho.study.analytics.MeaningExposed
 import io.github.miinhho.study.analytics.StudyEvent

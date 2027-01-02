@@ -1,6 +1,6 @@
 package io.github.miinhho.study.data
 
-import io.github.miinhho.study.grammar.grammarPractice
+import io.github.miinhho.study.textbook.grammarPractice
 import io.github.miinhho.study.model.Kanji
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Source
