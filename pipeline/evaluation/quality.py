@@ -8,9 +8,10 @@ from pathlib import Path
 import faiss
 import numpy as np
 
+from study_pipeline.lexicon import SCORE_SCALE
 from study_pipeline.neighbors import DEFAULT_K
 from study_pipeline.sources import DATA
-from study_pipeline.validation import check_neighbors, is_compact, matrix, score_tolerance
+from study_pipeline.validation import SCORE_TOLERANCE, check_neighbors, stored_matrix
 
 from .contrasts import HELD_OUT, PAIRS
 from .graph import check_graph, load_vectors
@@ -26,8 +27,7 @@ def contrast(db, lang, term, cue, positive, negative):
     ).fetchall()
     if not cue_rows or any(blob is None for (blob,) in cue_rows):
         raise ValueError(f"Missing {lang} cue: {cue}")
-    compact = is_compact(db)
-    contexts = matrix([row[0] for row in cue_rows], compact=compact)
+    contexts = stored_matrix([row[0] for row in cue_rows])
     sources = []
     stored = []
     for keyword in (positive, negative):
@@ -45,17 +45,16 @@ def contrast(db, lang, term, cue, positive, negative):
             raise ValueError(f"Missing vector for {source}")
         sources.append(blob)
         match = db.execute(
-            """SELECT score FROM relations JOIN senses ON id=target
-               WHERE source=? AND kind='embedding' AND lemma=?""",
-            (source, cue),
+            """SELECT score_scaled / ? FROM relations r
+               JOIN senses s ON s.id=r.target JOIN relation_kinds k ON k.id=r.kind
+               WHERE r.source=? AND k.name='embedding' AND s.lemma=?""",
+            (float(SCORE_SCALE), source, cue),
         ).fetchone()
         stored.append(match[0] if match else None)
-    queries = matrix(sources, compact=compact)
+    queries = stored_matrix(sources)
     dense = (queries @ contexts.T).max(axis=1)
     for score, saved in zip(dense, stored, strict=True):
-        if saved is not None and not np.isclose(
-            saved, score, atol=score_tolerance(compact), rtol=0
-        ):
+        if saved is not None and not np.isclose(saved, score, atol=SCORE_TOLERANCE, rtol=0):
             raise ValueError(f"Stale neighbor score: {term} / {cue}")
     hit = stored[0] is not None and (stored[1] is None or stored[0] > stored[1] + 1e-6)
     return queries, dense, hit

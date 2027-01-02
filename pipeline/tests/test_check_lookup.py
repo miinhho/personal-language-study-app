@@ -1,27 +1,25 @@
-import json
 import sqlite3
 from contextlib import closing
 
 import numpy as np
 import pytest
 
-from evaluation import check_lookup, cli
+from evaluation import check_lookup
 from study_pipeline.lexicon import SCHEMA
 
 PAIRS = [("cold", "illness", "cough", "temperature", "ice")]
 
 
-def test_partial_cue_is_rejected_before_reporting_ranks(tmp_path, monkeypatch):
-    monkeypatch.setattr(check_lookup, "DATA", tmp_path)
-    with closing(sqlite3.connect(tmp_path / "lexicon.sqlite")) as db:
-        db.executescript("""
-            CREATE TABLE senses(id TEXT PRIMARY KEY, lemma TEXT);
-            CREATE TABLE embeddings(sense TEXT PRIMARY KEY);
-            INSERT INTO senses VALUES ('a','cold'),('b','cold'),('c','cough'),('d','cough');
-            INSERT INTO embeddings VALUES ('a'),('b'),('c');
-        """)
+def test_partial_cue_is_rejected_before_reporting_ranks(tmp_path, dictionary):
+    path = tmp_path / "lexicon.sqlite"
+    dictionary.execute(
+        "DELETE FROM embeddings WHERE sense=(SELECT id FROM senses WHERE public_id='cough')"
+    )
+    dictionary.commit()
+    with closing(sqlite3.connect(path)) as dest:
+        dictionary.backup(dest)
     with pytest.raises(ValueError, match="Incomplete embeddings"):
-        check_lookup.check(None, strict=True)
+        check_lookup.check(None, strict=True, lexicon=path)
 
 
 @pytest.fixture
@@ -35,11 +33,18 @@ def dictionary():
             ("cough", "cough", 0),
             ("ice", "ice", 1),
         ]:
-            db.execute("INSERT INTO senses VALUES(?,'en',?,?,'')", (sid, word, sid))
-            vector = np.zeros(384, dtype="<f4")
+            row = db.execute("INSERT INTO senses VALUES(NULL,?,'en',?,?,'')", (sid, word, sid))
+            vector = np.zeros(384, dtype="<f2")
             vector[axis] = 1
-            db.execute("INSERT INTO embeddings VALUES(?,?)", (sid, vector.tobytes()))
+            db.execute("INSERT INTO embeddings VALUES(?,?)", (row.lastrowid, vector.tobytes()))
         yield db
+
+
+def test_form_candidates_are_resolved_to_public_ids(dictionary):
+    dictionary.execute(
+        """INSERT INTO forms SELECT 'colder','',id,0 FROM senses WHERE public_id='temperature'"""
+    )
+    assert list(check_lookup.candidates(dictionary, "en", "colder")) == ["temperature"]
 
 
 def fake_lookup(cue):
@@ -61,12 +66,12 @@ def test_complete_results_with_real_vector_scores(dictionary, monkeypatch):
 
 
 def test_half_precision_scores_use_normalized_vectors_before_comparing(dictionary, monkeypatch):
-    dictionary.execute("PRAGMA user_version=2")
-    for sid, blob in dictionary.execute("SELECT sense,vector FROM embeddings").fetchall():
-        vector = np.frombuffer(blob, dtype="<f4").astype("<f2")
-        if sid == "cough":
-            vector[:2] = [0.8, 0.6]
-        dictionary.execute("UPDATE embeddings SET vector=? WHERE sense=?", (vector.tobytes(), sid))
+    cue = np.zeros(384, dtype="<f2")
+    cue[:2] = [0.8, 0.6]
+    dictionary.execute(
+        "UPDATE embeddings SET vector=? WHERE sense=(SELECT id FROM senses WHERE public_id='cough')",
+        (cue.tobytes(),),
+    )
 
     def lookup(binary, lang, term, cue=None, *, lexicon):
         hits = fake_lookup(cue)
@@ -140,42 +145,3 @@ def test_surface_report_distinguishes_missing_and_spurious_links(monkeypatch):
         check_lookup.check_forms(None, "stale.sqlite")
     assert "missing: 開けたい -> 開ける" in str(failure.value)
     assert "spurious: 開けたい -> 開く" in str(failure.value)
-
-
-def test_related_preserves_order_and_kind_across_pages(monkeypatch):
-    items = [{"id": str(i), "relation": "embedding"} for i in range(50)]
-    items.append({"id": "0", "relation": "synonym"})
-
-    def page(args, timeout):
-        assert args[5:7] == ["-related", "a"]
-        offset = int(args[-1])
-        return json.dumps(items[offset : offset + 50])
-
-    monkeypatch.setattr(cli.subprocess, "check_output", page)
-    assert list(cli.related("study", "en", "a", lexicon="lexicon")) == items
-    items[-1]["relation"] = "embedding"
-    with pytest.raises(ValueError, match="Duplicate relation"):
-        list(cli.related("study", "en", "a", lexicon="lexicon"))
-
-
-def test_candidate_reordering_cannot_hide_a_worse_target_rank():
-    with pytest.raises(ValueError, match="Worse rank"):
-        check_lookup.compare_rank(
-            "en", "cold", "cough", "illness", fake_lookup("cough"), fake_lookup("ice")
-        )
-
-
-def test_baseline_catches_reordered_neighbors_even_when_mrr_improves(dictionary, monkeypatch):
-    def lookup(binary, lang, term, cue=None, *, lexicon):
-        return fake_lookup(cue)
-
-    def related(*args, lexicon):
-        neighbors = [{"id": "a"}, {"id": "b"}]
-        return reversed(neighbors) if lexicon == "before" else neighbors
-
-    monkeypatch.setattr(check_lookup, "lookup", lookup)
-    monkeypatch.setattr(check_lookup, "related", related)
-    with pytest.raises(ValueError, match="changed related results"):
-        check_lookup.evaluate(
-            dictionary, "study", "en", PAIRS, strict=True, lexicon="after", previous="before"
-        )

@@ -14,7 +14,8 @@ from study_pipeline.sources import DATA, EMBEDDER, prepare
 def examples(db, lang, pairs):
     def senses(term):
         rows = db.execute(
-            "SELECT lemma,gloss FROM senses WHERE lang=? AND lemma=? ORDER BY id", (lang, term)
+            "SELECT lemma,gloss FROM senses WHERE lang=? AND lemma=? ORDER BY public_id",
+            (lang, term),
         ).fetchall()
         if not rows:
             raise ValueError(f"Missing {lang} term {term}")

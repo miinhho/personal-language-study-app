@@ -8,11 +8,11 @@ import pytest
 from evaluation.contrasts import HELD_OUT, PAIRS
 from evaluation.quality import check, contrast, evaluate, ranks
 from study_pipeline.lexicon import SCHEMA
-from study_pipeline.validation import check_neighbors, matrix
+from study_pipeline.validation import check_neighbors, stored_matrix
 
 
 def vector(x, y):
-    embedding = np.zeros(384, dtype="<f4")
+    embedding = np.zeros(384, dtype="<f2")
     embedding[:2] = x, y
     return embedding.tobytes()
 
@@ -21,6 +21,7 @@ def vector(x, y):
 def db():
     with closing(sqlite3.connect(":memory:")) as db:
         db.executescript(SCHEMA)
+        db.execute("INSERT INTO relation_kinds VALUES(9,'embedding')")
         for sid, term, gloss, x, y in [
             ("a", "cold", "illness", 1, 0),
             ("b", "cold", "temperature", 0, 1),
@@ -30,28 +31,29 @@ def db():
             ("f", "sneeze", "noun", 1, 0),
             ("g", "sneeze", "verb", sqrt(0.96), 0.2),
         ]:
-            db.execute("INSERT INTO senses VALUES(?,'en',?,?,'')", (sid, term, gloss))
-            db.execute("INSERT INTO embeddings VALUES(?,?)", (sid, vector(x, y)))
+            row = db.execute("INSERT INTO senses VALUES(NULL,?,'en',?,?,'')", (sid, term, gloss))
+            db.execute("INSERT INTO embeddings VALUES(?,?)", (row.lastrowid, vector(x, y)))
         yield db
 
 
 def test_rank_uses_the_best_sense_per_other_spelling(db):
-    db.execute("INSERT INTO relations VALUES('a','c','embedding',0.8)")
-    db.execute("INSERT INTO relations VALUES('b','d','embedding',0.8)")
+    db.execute("INSERT INTO relations VALUES(1,3,9,16777216*0.8)")
+    db.execute("INSERT INTO relations VALUES(2,4,9,16777216*0.8)")
     queries, scores, hit = contrast(db, "en", "cold", "cough", "illness", "temperature")
     assert not hit  # both senses tie
-    np.testing.assert_allclose(scores, [0.8, 0.8])
+    x, y = 0.7998046875, 0.60009765625  # 0.8 and 0.6 rounded to binary16
+    np.testing.assert_allclose(scores, x / sqrt(x * x + y * y), atol=1e-6)
     # Two senses of sneeze outrank cough for a. Frost outranks it for b.
     np.testing.assert_array_equal(
         ranks(db, "en", ["cold"] * 2, ["cough"] * 2, queries, scores), [2, 2]
     )
-    db.execute("DELETE FROM embeddings WHERE sense='d'")
+    db.execute("DELETE FROM embeddings WHERE sense=4")
     with pytest.raises(ValueError, match="Missing en cue"):
         contrast(db, "en", "cold", "cough", "illness", "temperature")
 
 
 def test_report_distinguishes_cosine_winners_from_truncated_edges(db, capsys):
-    db.execute("INSERT INTO relations VALUES('b','e','embedding',1)")
+    db.execute("INSERT INTO relations VALUES(2,5,9,16777216*1)")
     evaluate(db, "en", [("cold", "illness", "sneeze", "temperature", "frost")])
     report = capsys.readouterr().out
     assert "raw cosine contrasts 2 of 2" in report
@@ -68,7 +70,7 @@ def test_missing_and_stale_evidence_fails_loudly(db):
         contrast(db, "en", "cold", "frost", "", "temperature")
     with pytest.raises(ValueError, match="baseline"):
         evaluate(db, "en", [("cold", "illness", "cough", "temperature", "frost")])
-    db.execute("INSERT INTO relations VALUES('b','e','embedding',0.7)")
+    db.execute("INSERT INTO relations VALUES(2,5,9,16777216*0.7)")
     with pytest.raises(ValueError, match="Stale"):
         contrast(db, "en", "cold", "frost", "illness", "temperature")
 
@@ -76,20 +78,20 @@ def test_missing_and_stale_evidence_fails_loudly(db):
 @pytest.mark.parametrize("blob", [b"", vector(0, 0), vector(float("nan"), 1)])
 def test_invalid_embedding_cannot_boost_a_score(blob):
     with pytest.raises(ValueError):
-        matrix([blob])
+        stored_matrix([blob])
 
 
 def test_neighbor_must_have_its_own_embedding(db):
-    db.execute("INSERT INTO senses VALUES('x','en','absent','unused','')")
-    db.execute("INSERT INTO relations SELECT sense,'x','embedding',0.9 FROM embeddings")
+    db.execute("INSERT INTO senses VALUES(8,'missing','en','absent','unused','')")
+    db.execute("INSERT INTO relations SELECT sense,8,9,16777216*0.9 FROM embeddings")
     with pytest.raises(ValueError, match="Incomplete"):
         check_neighbors(db)
 
 
 def test_uniformly_truncated_graph_cannot_replace_a_full_build(db):
     db.execute("""INSERT INTO relations
-        SELECT sense, CASE WHEN sense='a' OR sense='b' THEN 'c' ELSE 'a' END,
-               'embedding',0.9 FROM embeddings""")
+        SELECT sense, CASE WHEN sense=1 OR sense=2 THEN 3 ELSE 1 END,
+               9,16777216*0.9 FROM embeddings""")
     check_neighbors(db, 1)
     with pytest.raises(ValueError, match="Unexpected en neighbor count"):
         check(db)
