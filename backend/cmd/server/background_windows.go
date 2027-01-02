@@ -5,20 +5,17 @@ import (
 	"errors"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
-
-	"golang.org/x/sys/windows/registry"
 )
 
 // Task Scheduler starts the program directly, outside the installer's environment.
 type installation struct {
-	Project, Owner, Database      string
-	Generate, FCM                 bool
-	Node, Adapter, Codex, Lexicon string
-	Emulator                      string
+	Project, Owner, Database string
+	Generate, FCM            bool
+	Node, Adapter, Lexicon   string
+	Emulator                 string
 }
 
 func backgroundArgs() ([]string, error) {
@@ -41,15 +38,9 @@ func backgroundArgs() ([]string, error) {
 	args := []string{"-run", "-db", c.Database, "-project", c.Project, "-owner", c.Owner}
 	mode = "launching sync only"
 	if c.Generate {
-		if !regularFile(c.Codex) {
-			c.Codex = installedCodex()
-		}
-		if !regularFile(c.Codex) || !regularFile(c.Node) || !regularFile(c.Adapter) || !regularFile(c.Lexicon) {
-			mode += "; check Codex, Node, adapter and lexicon"
+		if !regularFile(c.Node) || !regularFile(c.Adapter) || !regularFile(c.Lexicon) {
+			mode += "; check Node, adapter and lexicon"
 			return args, nil
-		}
-		if err := os.Setenv("CODEX_PATH", c.Codex); err != nil {
-			return nil, err
 		}
 		args = append(args, "-lexicon", c.Lexicon, "--", c.Node, c.Adapter)
 		mode = "launching sync and generation"
@@ -102,37 +93,4 @@ func (c installation) environment(root string) error {
 		return os.Setenv("STUDY_FCM", "1")
 	}
 	return nil
-}
-
-// The Store version directory changes on update. The scheduler does not
-// inherit the PATH of the shell that installed the study program.
-func installedCodex() string {
-	if path, err := exec.LookPath("codex.exe"); err == nil {
-		return path
-	}
-	const packages = `Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages`
-	key, err := registry.OpenKey(registry.CURRENT_USER, packages, registry.ENUMERATE_SUB_KEYS)
-	if err != nil {
-		return ""
-	}
-	defer key.Close()
-	names, _ := key.ReadSubKeyNames(-1)
-	for _, name := range names {
-		if !strings.HasPrefix(name, "OpenAI.Codex_") || !strings.HasSuffix(name, "__2p2nqsd0c76g0") {
-			continue
-		}
-		pkg, err := registry.OpenKey(key, name, registry.QUERY_VALUE)
-		if err != nil {
-			continue
-		}
-		dir, _, err := pkg.GetStringValue("PackageRootFolder")
-		pkg.Close()
-		if err != nil || !filepath.IsAbs(dir) || filepath.Base(dir) != name {
-			continue
-		}
-		if path := filepath.Join(dir, "app", "resources", "codex.exe"); regularFile(path) {
-			return path
-		}
-	}
-	return ""
 }

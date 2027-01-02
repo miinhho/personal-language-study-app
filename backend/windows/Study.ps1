@@ -59,16 +59,6 @@ function Get-StudyCredentials($id) {
     return $file
 }
 
-function Get-StudyCodex($saved) {
-    if ($saved -is [string] -and $saved -and (Test-Path -LiteralPath $saved -PathType Leaf)) { return $saved }
-    $cmd = Get-Command codex.exe -CommandType Application -TotalCount 1 -ErrorAction SilentlyContinue
-    if ($cmd) { return $cmd.Source }
-    # The Store app's installation directory changes on update.
-    $package = Get-AppxPackage OpenAI.Codex
-    if ($package) { return (Resolve-Path -LiteralPath "$($package.InstallLocation)\app\resources\codex.exe").Path }
-    throw 'Install Codex before enabling generation.'
-}
-
 function Test-StudyWatcher {
     if (!$config.signal) { return $false }
     $handle = $null
@@ -254,7 +244,6 @@ function Install-Study {
         $data.lexicon = (Resolve-Path -LiteralPath "$PSScriptRoot\..\..\pipeline\data\lexicon.sqlite").Path
         $data.adapter = (Resolve-Path -LiteralPath "$PSScriptRoot\..\acp\node_modules\@agentclientprotocol\codex-acp\dist\index.js").Path
         $data.node = (Get-Command node.exe -CommandType Application -TotalCount 1).Source
-        $data.codex = Get-StudyCodex $env:CODEX_PATH
     }
     $installed = Test-Path -LiteralPath $exe
     if ($installed -and !(Get-StudyTask)) {
@@ -326,9 +315,6 @@ function Update-Study {
         try {
             if ($config.project.StartsWith('demo-')) {
                 $config | Add-Member -Force -NotePropertyName emulator -NotePropertyValue $env:FIRESTORE_EMULATOR_HOST
-            }
-            if ($config.generate) {
-                try { $config.codex = Get-StudyCodex $config.codex } catch { Write-Warning 'Codex unavailable; starting sync only.' }
             }
             $config.PSObject.Properties.Remove('signal')
             $draft = Join-Path $saved 'new.json'

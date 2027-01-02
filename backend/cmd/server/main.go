@@ -43,14 +43,20 @@ func main() {
 	}
 }
 
+func modelAdapter(command []string, lexicon string) acp.Adapter {
+	return acp.Adapter{Command: command, Lexicon: lexicon, Model: "gpt-6-luna"}
+}
+
 func lessonAdapter(command []string, lexicon string) generator.Generate {
 	return func(ctx context.Context, prompt string) (string, error) {
-		adapter := acp.Adapter{Command: command, Lexicon: lexicon, Model: "gpt-6-luna"}
+		adapter := modelAdapter(command, lexicon)
+		adapter.RequiredTool = "lookup"
 		if input, ok := review.FromContext(ctx); ok {
 			data, err := json.Marshal(input)
 			if err != nil {
 				return "", err
 			}
+			adapter.RequiredTool = "check_review"
 			adapter.ReviewInput = data
 		}
 		return adapter.Generate(ctx, prompt)
@@ -353,7 +359,7 @@ func run(ctx context.Context, args []string) (result error) {
 		defer src.Close()
 		var request func(context.Context, string) (string, error)
 		if flags.NArg() > 0 {
-			request = lessonAdapter(flags.Args(), *lexicon)
+			request = modelAdapter(flags.Args(), *lexicon).Generate
 		}
 		if *enrich {
 			return importer.Enrich(ctx, db, lex, src, request)

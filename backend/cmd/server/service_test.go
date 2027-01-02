@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/miinhho/personal-language-study-app/backend/internal/acp"
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
 	"github.com/miinhho/personal-language-study-app/backend/internal/delivery"
 	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
@@ -35,7 +36,6 @@ func TestServiceNeverCreatesMissingStudyDatabase(t *testing.T) {
 }
 
 func TestServiceWaitsForCurrentDaySyncBeforeFreezingEitherPlan(t *testing.T) {
-	t.Setenv("CODEX_PATH", "")
 	ctx := t.Context()
 	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
 	if err != nil {
@@ -89,7 +89,6 @@ func TestServiceWaitsForCurrentDaySyncBeforeFreezingEitherPlan(t *testing.T) {
 }
 
 func TestServiceProviderBackoffAppliesOnlyToFailedLanguage(t *testing.T) {
-	t.Setenv("CODEX_PATH", "")
 	ctx := t.Context()
 	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
 	if err != nil {
@@ -130,19 +129,15 @@ func TestServiceProviderBackoffAppliesOnlyToFailedLanguage(t *testing.T) {
 func TestMissingExecutablesKeepBothBudgetsIntact(t *testing.T) {
 	ctx := t.Context()
 	dir := t.TempDir()
-	t.Setenv("CODEX_PATH", filepath.Join(dir, "removed-version", "codex.exe"))
 	db, err := database.Open(ctx, filepath.Join(dir, "study.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
 	a := &serverAdapter{}
-	stock := serviceStock{adapter: []string{os.Args[0]}}
 	source := maintenanceSource(0, a.generate, dayClock(0))
 	lex := soakLexicon(t)
-	stock.update(ctx, db, lex, source, func() error { return nil })
-	t.Setenv("CODEX_PATH", os.Args[0])
-	stock = serviceStock{adapter: []string{filepath.Join(dir, "node.exe other-node.exe")}}
+	stock := serviceStock{adapter: []string{filepath.Join(dir, "node.exe other-node.exe")}}
 	stock.update(ctx, db, lex, source, func() error { return nil })
 	stock = serviceStock{adapter: []string{os.Args[0], filepath.Join(dir, "missing.js")}}
 	stock.update(ctx, db, lex, source, func() error { return nil })
@@ -151,5 +146,40 @@ func TestMissingExecutablesKeepBothBudgetsIntact(t *testing.T) {
 		if err != nil || calls != 0 {
 			t.Fatalf("%s charged before adapter launch: %d, err=%v", lang, calls, err)
 		}
+	}
+}
+
+func TestToolFailureStopsBothLanguagesUntilNextDay(t *testing.T) {
+	ctx := t.Context()
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "study.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	lex := soakLexicon(t)
+	at := testDay(0)
+	calls := 0
+	source := maintenanceSource(0, func(context.Context, string) (string, error) {
+		calls++
+		return "", acp.ErrToolFailed
+	}, func() time.Time { return at })
+	var stock serviceStock
+	synced := func() error { return nil }
+	stock.update(ctx, db, lex, source, synced)
+	at = at.Add(time.Hour)
+	stock.update(ctx, db, lex, source, synced)
+	if calls != 1 {
+		t.Fatalf("shared tool outage triggered %d calls", calls)
+	}
+	for lang, want := range map[string]int{"en": 1, "ja": 0} {
+		n, err := publication.DailyCallsForDay(ctx, db, lang, testDay(0).Format(time.DateOnly))
+		if err != nil || n != want {
+			t.Fatalf("%s charged %d calls, want %d: %v", lang, n, want, err)
+		}
+	}
+	at = testDay(1)
+	stock.update(ctx, db, lex, source, synced)
+	if calls != 2 {
+		t.Fatalf("next day: %d calls", calls)
 	}
 }

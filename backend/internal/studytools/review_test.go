@@ -78,7 +78,11 @@ func TestCheckReviewBeforeSubmitting(t *testing.T) {
 	if err := lex.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if down := check(valid); down.Valid || down.Problem == "" || strings.Contains(down.Problem, "sql:") {
-		t.Fatal(down)
+	down, err := client.CallTool(ctx, &mcp.CallToolParams{Name: "check_review", Arguments: map[string]string{"verdict": valid}})
+	if err != nil || !down.IsError || len(down.Content) != 1 {
+		t.Fatal(down, err)
+	}
+	if text, ok := down.Content[0].(*mcp.TextContent); !ok || text.Text != "review validation unavailable" {
+		t.Fatal("unexpected tool error", down.Content[0])
 	}
 }

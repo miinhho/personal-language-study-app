@@ -56,7 +56,7 @@ func server(db *sql.DB, input *review.Input) *mcp.Server {
 				if errors.As(err, &defect) {
 					result.Problem = err.Error()
 				} else {
-					result.Problem = "Review validation is unavailable. Submit the proposed verdict for final verification."
+					return nil, reviewResult{}, errors.New("review validation unavailable")
 				}
 			}
 			return nil, result, nil

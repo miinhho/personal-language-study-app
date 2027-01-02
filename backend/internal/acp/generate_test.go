@@ -25,7 +25,7 @@ func TestAgentProcess(t *testing.T) {
 		return
 	}
 	mode, path := os.Args[separator+1], os.Args[separator+2]
-	for _, key := range []string{"GOOGLE_APPLICATION_CREDENTIALS", "AWS_SECRET_ACCESS_KEY", "OPENAI_API_KEY"} {
+	for _, key := range []string{"GOOGLE_APPLICATION_CREDENTIALS", "AWS_SECRET_ACCESS_KEY", "OPENAI_API_KEY", "CODEX_PATH"} {
 		if os.Getenv(key) != "" {
 			t.Fatalf("received %s", key)
 		}
@@ -114,19 +114,39 @@ func TestAgentProcess(t *testing.T) {
 			if mode == "hang" {
 				time.Sleep(time.Minute)
 			}
-			if mode == "messages" {
+			switch mode {
+			case "failed", "failed_update", "invalid_review", "mcp_error", "unrelated":
+				status := "in_progress"
+				if mode == "failed" {
+					status = "failed"
+				}
+				fmt.Printf(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"test","update":{"sessionUpdate":"tool_call","toolCallId":"1","title":"study: check_review","status":%q,"rawInput":{"server":"study","tool":"check_review"}}}}`+"\n", status)
+				if mode == "failed" {
+					shutdown()
+				}
+				status = "completed"
+				if mode == "failed_update" {
+					status = "failed"
+				}
+				id := "1"
+				if mode == "unrelated" {
+					id = "2"
+				}
+				fmt.Printf(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"test","update":{"sessionUpdate":"tool_call_update","toolCallId":%q,"status":%q,"rawOutput":{"result":{"isError":%t,"structuredContent":{"valid":false}}}}}}`+"\n", id, status, mode == "mcp_error")
+				fallthrough
+			case "messages", "no_tool":
 				for _, part := range []struct{ id, text string }{{"progress", "사전에서 `mention`을 조회할게요."}, {"final", "[{"}, {"final", "}]"}} {
 					fmt.Printf(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"test","update":{"sessionUpdate":"agent_message_chunk","messageId":%q,"content":{"type":"text","text":%q}}}}`+"\n", part.id, part.text)
 				}
 				result = `{"stopReason":"end_turn"}`
-				break
+			default:
+				for _, chunk := range []struct{ kind, text string }{
+					{"agent_thought_chunk", "ignore"}, {"agent_message_chunk", "急い"}, {"agent_message_chunk", "で"},
+				} {
+					fmt.Printf(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"test","update":{"sessionUpdate":%q,"content":{"type":"text","text":%q}}}}`+"\n", chunk.kind, chunk.text)
+				}
+				result = fmt.Sprintf(`{"stopReason":%q}`, mode)
 			}
-			for _, chunk := range []struct{ kind, text string }{
-				{"agent_thought_chunk", "ignore"}, {"agent_message_chunk", "急い"}, {"agent_message_chunk", "で"},
-			} {
-				fmt.Printf(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"test","update":{"sessionUpdate":%q,"content":{"type":"text","text":%q}}}}`+"\n", chunk.kind, chunk.text)
-			}
-			result = fmt.Sprintf(`{"stopReason":%q}`, mode)
 		}
 		fmt.Printf(`{"jsonrpc":"2.0","id":%s,"result":%s}`+"\n", req.ID, result)
 	}
@@ -144,8 +164,9 @@ func TestGenerate(t *testing.T) {
 	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "private-test-value")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "private-test-value")
 	t.Setenv("OPENAI_API_KEY", "private-test-value")
+	t.Setenv("CODEX_PATH", "stale-store-codex")
 	t.Setenv("CODEX_HOME", "test-codex-home")
-	for _, mode := range []string{"end_turn", "messages", "max_tokens", "denied", "fallback", "missing", "hang"} {
+	for _, mode := range []string{"end_turn", "messages", "max_tokens", "denied", "fallback", "missing", "hang", "failed", "failed_update", "invalid_review", "no_tool", "unrelated", "mcp_error"} {
 		t.Run(mode, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "개인 사전.sqlite")
 			cmd := []string{os.Args[0], "-test.run=^TestAgentProcess$", "--", mode, path}
@@ -159,6 +180,9 @@ func TestGenerate(t *testing.T) {
 			if mode == "end_turn" || mode == "denied" {
 				adapter.ReviewInput = []byte(reviewFixture)
 			}
+			if mode == "invalid_review" || mode == "no_tool" || mode == "unrelated" || mode == "mcp_error" {
+				adapter.RequiredTool = "check_review"
+			}
 			got, err := adapter.Generate(ctx, "일상")
 			if len(adapter.ReviewInput) > 0 {
 				dir, readErr := os.ReadFile(path + ".cwd")
@@ -169,7 +193,13 @@ func TestGenerate(t *testing.T) {
 					t.Fatalf("review workspace left behind after %s: %s (%v)", mode, dir, statErr)
 				}
 			}
-			if mode == "messages" {
+			switch mode {
+			case "failed", "failed_update", "no_tool", "unrelated", "mcp_error":
+				if got != "" || !errors.Is(err, ErrToolFailed) {
+					t.Fatalf("accepted tool failure: %q %v", got, err)
+				}
+				return
+			case "messages", "invalid_review":
 				if err != nil || got != "[{}]" {
 					t.Fatalf("message boundaries lost: %q: %v", got, err)
 				}

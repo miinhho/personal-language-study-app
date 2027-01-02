@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/miinhho/personal-language-study-app/backend/internal/acp"
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
 	"github.com/miinhho/personal-language-study-app/backend/internal/generator"
 	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
@@ -64,16 +65,9 @@ func (s *serviceStock) ready() bool {
 		}
 	}
 	// The Windows launcher passes an absolute entry script to Node.
-	required := []string{os.Getenv("CODEX_PATH")}
 	if len(s.adapter) > 1 && filepath.IsAbs(s.adapter[1]) {
-		required = append(required, s.adapter[1])
-	}
-	for _, path := range required {
-		if path != "" {
-			if file, err := os.Stat(path); err != nil || !file.Mode().IsRegular() {
-				return false
-			}
-		}
+		file, err := os.Stat(s.adapter[1])
+		return err == nil && file.Mode().IsRegular()
 	}
 	return true
 }
@@ -100,10 +94,8 @@ func (s *serviceStock) update(ctx context.Context, db *sql.DB, lexicon string, s
 		if ctx.Err() != nil || now().Format(time.DateOnly) != day {
 			return 0
 		}
-		// An app update can move the Store executable while the worker is
-		// asleep. Never spend the day's retries on a known missing binary.
 		if !s.ready() {
-			slog.Warn("ACP unavailable - check Node, Codex and adapter paths and restart the service")
+			slog.Warn("ACP unavailable - check Node and adapter paths and restart the service")
 			s.pauseToday()
 			break
 		}
@@ -116,6 +108,12 @@ func (s *serviceStock) update(ctx context.Context, db *sql.DB, lexicon string, s
 			task.exhaustedDay = day
 			slog.Info("daily plan complete", "language", lang, "day", day)
 			continue
+		}
+		if errors.Is(err, acp.ErrToolFailed) {
+			// Both languages use the same tool runtime. Leave sync and backups running.
+			s.pauseToday()
+			slog.Warn("ACP tool execution failed - generation paused for both languages until tomorrow or service restart", "language", lang)
+			break
 		}
 		if errors.Is(err, publication.ErrRestored) {
 			// Recovery can only resume on a later date. Keep syncing settings.

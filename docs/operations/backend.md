@@ -120,13 +120,17 @@ if ($LASTEXITCODE) { throw '학습 자료 보완 실패' }
 
 Codex로 대화를 쓰거나 심사하려면 Node.js, 로그인된 Codex와 [Codex ACP](https://github.com/agentclientprotocol/codex-acp)가 필요하다. 신뢰하는 어댑터만 사용하고 계정 사용량과 전송 범위를 먼저 확인한다. 사용 중인 계정에 비용이 발생할 수 있다. 에뮬레이터와 단위 테스트에는 이 단계가 필요 없다.
 
-Windows PowerShell의 `backend` 폴더에서 설치한다. Codex CLI는 해당 계정으로 로그인해 둔다. `npm ci`는 `acp/node_modules`를 다시 만들므로 이 경로를 사용하는 자동 생성 서비스는 먼저 중지한다.
+Windows PowerShell에서 `backend` 폴더로 이동한다. [Codex ACP](../../backend/acp/package-lock.json)와 함께 설치되는 CLI를 사용하므로 데스크톱 앱을 업데이트해도 실행 경로를 바꿀 필요가 없다. 기존에 선택 의존성을 제외하고 설치한 PC도 아래 명령으로 다시 설치한다. `npm ci`는 `acp/node_modules`를 다시 만들므로 해당 경로를 사용하는 자동 생성 서비스는 먼저 `.\windows\Study.ps1 Stop`으로 중지한다.
 
 ```powershell
-npm.cmd ci --prefix acp --ignore-scripts --omit=optional --no-audit --no-fund
-$env:CODEX_PATH = (Get-Command codex.exe).Source
+npm.cmd ci --prefix acp --ignore-scripts --include=optional --no-audit --no-fund
+if ($LASTEXITCODE) { throw 'ACP 설치 실패' }
+node.exe .\acp\node_modules\@openai\codex\bin\codex.js --version
+if ($LASTEXITCODE) { throw 'Codex CLI 실행 실패' }
 $adapter = (Resolve-Path acp/node_modules/@agentclientprotocol/codex-acp/dist/index.js).Path
 ```
+
+서비스를 실행할 계정으로 `node.exe .\acp\node_modules\@openai\codex\bin\codex.js login status`를 확인한다. 로그인이 필요하면 마지막 `status`를 빼고 실행한다. 기존 서비스는 [실행 파일 교체](#windows-자동-실행) 후 `.\windows\Study.ps1 Start`로 재개한다.
 
 `--` 다음은 신뢰하는 로컬 어댑터 실행 파일과 인자다. JS 어댑터에는 `node.exe`와 스크립트 절대 경로를 전달한다. 서비스는 임시 작업 폴더를 사용하고 `gpt-6-luna` 모델과 읽기 전용 모드가 확인된 세션에서만 프롬프트를 보낸다. 권한 요청은 거부하고 사전 조회 MCP 도구를 제공한다. 읽기 전용 모드가 어댑터 자체의 모든 도구나 사용자 설정을 격리하지는 않는다. 어댑터와 Codex 설정에 연결된 도구도 확인한다.
 
@@ -169,7 +173,7 @@ Windows에서는 [한 프로세스에서 동기화와 생성을 함께 실행](#
 .\bin\study.exe -db data/demo.sqlite -lang ja -maintain -- node.exe $adapter
 ```
 
-영어는 별도 터미널에서 `-lang en`으로 실행한다. 새 터미널에서는 설치 단계를 반복할 필요 없이 `$env:CODEX_PATH`와 `$adapter`만 다시 설정한다. 같은 언어의 생성 프로세스는 한 개만 둔다. 중지할 때는 Ctrl+C를 누른다. 당장 멈추려면 예약 작업도 중지한다. Android에서 하루 0편으로 바꾸는 설정은 익일부터 적용된다.
+영어는 별도 터미널에서 `-lang en`으로 실행한다. 새 터미널에서는 설치 단계를 반복할 필요 없이 `$adapter`만 다시 설정한다. 같은 언어의 생성 프로세스는 한 개만 둔다. 중지할 때는 Ctrl+C를 누른다. 당장 멈추려면 예약 작업도 중지한다. Android에서 하루 0편으로 바꾸는 설정은 익일부터 적용된다.
 
 작업 스케줄러에서는 Codex에 로그인한 계정으로 실행한다. 시작 위치를 `backend`로 설정하고 실행 파일, DB, 사전과 어댑터 경로를 절대 경로로 지정한다. 대화형 셸의 변수는 예약 작업에 전달되지 않으므로 같은 환경을 구성한다.
 
@@ -191,10 +195,11 @@ Windows에서는 [한 프로세스에서 동기화와 생성을 함께 실행](#
 - 일일 심사에서 `check_review`는 현재 초안의 임시 사본과 로컬 사전을 사용한다. 사본은 세션이 끝나면 삭제한다. 도구 사용은 같은 ACP 세션에 포함되며 모델의 토큰 사용량은 늘 수 있다.
 - 한 과제에 대체 원고는 한 편까지 허용한다. [다른 과제를 먼저 처리](../development/ARCHITECTURE.md#pc의-실습-생산-과정)한 뒤 일일 한도가 남으면 대체 원고를 작성한다.
 - `-daily-calls`를 `--` 앞에 지정하면 해당 실행의 일일 한도를 2~200회로 정할 수 있다. 원고와 과제의 한도는 그대로다. 호출 직전에 차감하므로 통신 실패도 횟수에 포함된다. 같은 날 8회를 쓴 뒤 한도를 10으로 다시 실행하면 최대 2회 더 시도할 수 있다.
-- `-maintain`은 시작 즉시 확인하고 평소 5분마다 확인한다. ACP 장애가 연속되면 30분, 1시간, 이후 2시간 간격으로 재시도하되 다음 날 계획을 위해 자정까지만 기다린다. `-daily`는 원인을 해결한 뒤 같은 날짜·DB·언어로 다시 실행한다.
+- `-maintain`은 시작 즉시 확인하고 평소 5분마다 확인한다. 도구 실행 실패 시에는 종료한다. 모델 제공자 연결 실패가 연속되면 30분, 1시간, 이후 2시간 간격으로 재시도하되 다음 날 계획을 위해 자정까지만 기다린다. `-daily`는 원인을 해결한 뒤 같은 날짜·DB·언어로 다시 실행한다.
 
 | 증상 | 조치 |
 |---|---|
+| `ACP tool execution failed` | 도구 실행에 실패했거나 작성 중 `study.lookup`, 심사 중 `study.check_review` 완료를 확인하지 못했다. Windows 서비스는 두 언어의 생성을 다음 날 또는 서비스 재시작까지 멈추고 동기화와 백업을 유지한다. [어댑터 설치와 로그인](#codex로-매일-실습-생성)을 확인하고 재시작한다. 이미 사용한 호출은 그대로 집계된다. |
 | `daily ACP call limit reached` | 자동 실행은 다음 날짜까지 호출하지 않는다. 먼저 사용량과 미달 원인을 확인한다. 같은 날 계속하려면 기존 프로세스를 종료하고 한도를 늘려 다시 실행한다. |
 | `all remaining assignments exhausted` | 미발행 과제마다 대체 기회까지 썼다. 일일 한도를 높여도 오늘은 추가 작성하지 않는다. [생성 기록](#생성-기록-확인)에서 실패 원인을 확인한다. |
 | `generation provider failed` | ACP 실행 경로, 로그인 상태와 연결을 확인한다. 같은 날 재개하면 저장된 원고와 남은 호출 횟수를 사용한다. |
@@ -263,7 +268,7 @@ Windows 작업 스케줄러에서 `Language Study - 사용자 SID` 작업을 찾
 |---|---|
 | 정상 여부 확인 | `.\windows\Study.ps1 Status`로 자동 시작, 예약 작업 실행 여부, DB 잠금, 마지막 백업, 최근 로그와 언어별 실적을 본다. `Firestore event sync ready`는 수신 대기열 조회 성공을 뜻한다. DB 잠금만으로 연결 성공을 판단할 수 없다. |
 | PC가 꺼져 있었거나 네트워크가 끊김 | 로그인 후 수신을 재개하고 오늘 계획만 진행한다. 생성 직전 수신이 실패하면 1분 후 재확인한다. 비정상 종료되면 다음 1분 주기에 다시 시작한다. |
-| 로그인 만료 또는 Codex 업데이트 | `.\windows\Study.ps1 Stop` 후 해당 로그인을 갱신하고 `.\windows\Study.ps1 Start`로 경로와 인증을 다시 읽는다. 생성 도구가 없으면 동기화만 유지한다. |
+| 로그인 만료 또는 ACP 교체 | `.\windows\Study.ps1 Stop` 후 로그인과 번들 CLI 실행을 확인하고 `.\windows\Study.ps1 Start`로 경로와 인증을 다시 읽는다. 생성 도구가 없으면 동기화만 유지한다. |
 | 수동 가져오기, 생성, 전달, 복원 확인 | 먼저 `.\windows\Study.ps1 Stop`으로 중지하고 끝나면 `Start`한다. 상시 실행 중에도 `-check`, `-quality-stats`, `-learning-stats`, `-backup`은 가능하다. |
 | 버전 교체 | 위 명령으로 `bin/study-task.exe`를 다시 빌드한 뒤 `.\windows\Study.ps1 Update`를 실행한다. 실행 파일 변경 시 기존 버전으로 DB를 백업하고 [직전 프로그램 1개와 업데이트 전 DB 2개](recovery.md)를 보관한다. 실행 중이었다면 다시 시작한다. |
 | 자동 실행 해제 | `.\windows\Study.ps1 Uninstall`로 중지하고 예약 작업과 설치한 프로그램을 제거한다. DB·백업·설정·인증은 유지된다. |

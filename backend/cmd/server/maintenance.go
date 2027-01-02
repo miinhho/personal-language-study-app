@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/miinhho/personal-language-study-app/backend/internal/acp"
 	"github.com/miinhho/personal-language-study-app/backend/internal/database"
 	"github.com/miinhho/personal-language-study-app/backend/internal/generator"
 	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
@@ -159,7 +160,7 @@ func maintainStock(ctx context.Context, db *sql.DB, lexicon, lang string, dailyC
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			if errors.Is(err, publication.ErrRestored) {
+			if errors.Is(err, publication.ErrRestored) || errors.Is(err, acp.ErrToolFailed) {
 				return err
 			}
 			delay = schedule.after(day, err, time.Now())
