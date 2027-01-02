@@ -55,6 +55,14 @@ func readUpstream(fields map[string]any) (upstream, error) {
 	return msg, nil
 }
 
+func readUplinkPart(fields map[string]any, last bool) ([]byte, error) {
+	data, _ := fields["data"].([]byte)
+	if len(fields) != 1 || len(data) == 0 || len(data) > transferPartBytes || (!last && len(data) != transferPartBytes) {
+		return nil, delivery.ErrInvalidEvent
+	}
+	return data, nil
+}
+
 // The phone writes all parts and the manifest atomically. The parent and
 // every part are immutable until this receiver consumes them together.
 func (r relay) receiveBatch(ctx context.Context, doc *firestore.DocumentSnapshot) error {
@@ -73,11 +81,10 @@ func (r relay) receiveBatch(ctx context.Context, doc *firestore.DocumentSnapshot
 			return err
 		}
 		var buf strings.Builder
-		for _, part := range parts {
-			fields := part.Data()
-			data, _ := fields["data"].([]byte)
-			if len(fields) != 1 || len(data) == 0 || len(data) > 256<<10 {
-				return delivery.ErrInvalidEvent
+		for i, part := range parts {
+			data, err := readUplinkPart(part.Data(), i == len(parts)-1)
+			if err != nil {
+				return err
 			}
 			buf.Write(data)
 		}
