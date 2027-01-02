@@ -34,7 +34,7 @@ func Enrich(ctx context.Context, db, lex *sql.DB, src io.Reader, request func(co
 	if err != nil {
 		return err
 	}
-	raw, err := request(ctx, prompt)
+	raw, err := publication.Request(ctx, db, p.Lang, p.ID, "enrichment", prompt, request)
 	if err != nil {
 		return fmt.Errorf("review lookup cards: %w", err)
 	}

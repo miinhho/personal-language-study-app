@@ -12,7 +12,6 @@ import io.github.miinhho.study.model.Ruby
 import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Word
-import io.github.miinhho.study.model.currentPhase
 import io.github.miinhho.study.model.learnerExample
 import io.github.miinhho.study.ui.lemmaReading
 import kotlinx.coroutines.Dispatchers
@@ -59,14 +58,8 @@ internal class ReviewExamples(
 internal fun intervals(word: Word, now: Long): List<String> {
     val memory = word.memory ?: Memory(word.id)
     return (1..4).map { rating ->
-        val next = ReviewScheduler.grade(memory, rating, now)
-        val interval = next.due - now
-        when {
-            // A learning step eligible for this session may be asked again immediately.
-            ReviewScheduler.canStudy(next.currentPhase, next.due, now) -> "한 번 더"
-            interval < 86_400_000L -> "${interval / 60_000}분"
-            else -> "${interval / 86_400_000}일"
-        }
+        val interval = ReviewScheduler.grade(memory, rating, now).due - now
+        if (interval < 86_400_000L) "${interval / 60_000}분" else "${interval / 86_400_000}일"
     }
 }
 

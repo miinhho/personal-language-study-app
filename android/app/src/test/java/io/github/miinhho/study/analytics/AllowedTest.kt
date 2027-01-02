@@ -16,7 +16,6 @@ class AllowedTest {
             add(Collected(CollectionOutcome.NewExample, "grammar", "chunk"))
             add(CompletionChanged(true))
             add(CompletionChanged(false))
-            add(LanguageChanged("settings", 175, true))
             GradeOutcome.entries.forEach { add(Graded(it, "word", 3)) }
             for (scope in SearchScope.entries) {
                 add(SearchResultOpened(scope))
@@ -30,23 +29,30 @@ class AllowedTest {
         }
     }
 
-    @Test fun onlyTheLastRequestedLanguageReportsOnceAtCommit() {
+    @Test fun communicationTimingHasNoLearningContextAndKeepsLongRequests() {
         var now = 100L
         val recorded = mutableListOf<StudyEvent>()
-        val timing = LanguageSwitch({ now }) { lang ->
-            UxContext(lang, Ux.id(), 0) { _, event -> recorded.add(event) }
+        val context = UxContext("", "", 0) { _, event -> recorded.add(event) }
+        for (operation in Operation.entries) {
+            val timer = RequestTimer(operation, context) { now }
+            now += 75000
+            timer.finish(null)
+            val (name, fields) = recorded.removeAt(0).payload()
+            assertEquals("external_request", name)
+            assertEquals(75000L, fields["duration_ms"])
+            val expected = common - "lang" - "visit_id" + fields
+            assertEquals(expected, safeFields(name, common + fields))
+            assertNull(safeFields(name, expected + ("operation" to "secret")))
+            assertNull(safeFields(name, expected + ("duration_ms" to -1)))
         }
-        timing.start("ja", "kanji")
-        now += 20
-        timing.start("en", "books")
-        timing.ready("ja", true)
-        now += 30
-        timing.ready("en", true)
-        timing.ready("en", true)
-        timing.start("ja", "grammar")
-        timing.cancel()
-        timing.ready("ja", false)
-        assertEquals(listOf(LanguageChanged("books", 30, true)), recorded)
+        fun finish(error: Exception) = RequestTimer(Operation.AUTH, context) { now }.finish(error)
+        finish(java.util.concurrent.CancellationException())
+        finish(java.net.SocketTimeoutException())
+        finish(IllegalStateException("private"))
+        assertEquals(listOf("timeout", "error"), recorded.map { it.payload().fields["result"] })
+        assertNull(safeFields("language_switched", common + mapOf(
+            "target" to "books", "duration_ms" to 56, "result" to "ready",
+        )))
     }
 
     @Test fun requiresValidContextAndRejectsRetiredEvents() {
@@ -67,7 +73,6 @@ class AllowedTest {
             "expression_shown" to mapOf("meaning_kind" to "empty"),
             "meaning_exposed" to emptyMap(),
             "collection_result" to mapOf("result" to "new_example", "origin" to "practice", "item_type" to "manual"),
-            "language_switched" to mapOf("target" to "books", "duration_ms" to 56, "result" to "ready"),
             "review_started" to mapOf("review_type" to "sentence"),
             "grade_result" to mapOf("result" to "saved", "review_type" to "kanji", "rating" to 2),
             "search_results_shown" to mapOf("scope" to "books", "state" to "zero"),

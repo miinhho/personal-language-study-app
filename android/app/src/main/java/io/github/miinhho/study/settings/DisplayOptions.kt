@@ -78,13 +78,13 @@ internal fun AnalyticsOption(enabled: Boolean, saving: Boolean, onChange: (Boole
     var details by rememberSaveable { mutableStateOf(false) }
     Section("사용 경험 개선")
     Option("사용 분석 허용", enabled, interactive = !saving, change = onChange)
-    AnalysisNote("화면 이동, 재생, 복습 기록을 PostHog로 보내요.")
+    AnalysisNote("학습 활동과 외부 통신 응답 시간을 PostHog로 보내요.")
     TextButton(onClick = { details = !details }) {
         Text(if (details) "접기" else "자세히 보기")
     }
     if (details) {
         AnalysisNote(
-            "미국 PostHog 서버에 임의의 설치 ID, 앱 버전, 학습 언어와 동작 결과를 보내요. " +
+            "미국 PostHog 서버에 임의의 설치 ID, 앱 버전, 학습 언어, 동작 결과와 통신 작업별 소요 시간을 보내요. " +
                 "분석 이벤트는 기본 12개월 보관돼요.\n\n" +
                 "사용 분석을 끄면 전송 대기 기록을 지워요. 이미 보낸 기록은 남아요.",
         )

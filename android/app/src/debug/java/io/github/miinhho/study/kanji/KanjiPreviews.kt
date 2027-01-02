@@ -7,6 +7,7 @@ import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.Word
 import io.github.miinhho.study.review.ReviewAnswer
 import io.github.miinhho.study.review.ReviewUiState
+import io.github.miinhho.study.review.intervals
 import io.github.miinhho.study.ui.StudyTheme
 import io.github.miinhho.study.ui.HomeFrame
 import io.github.miinhho.study.ui.StudyTab
@@ -38,7 +39,7 @@ internal fun PersonalKanjiBook() = StudyTheme("ja") {
 @Preview(widthDp = 320, heightDp = 660, fontScale = 1.2f)
 @Composable
 internal fun KanjiAnswer() = StudyTheme("ja") {
-    val answer = ReviewAnswer(null, null, listOf("한 번 더", "한 번 더", "한 번 더", "8일"))
+    val answer = ReviewAnswer(null, null, intervals(saved, saved.collectedAt))
     KanjiQuestion(ReviewUiState.Card(saved, 0, 1, emptyList(), answer), load, {}, {}, {}) {
         WordHeading(luggage, "荷")
         WordHeading(packing, "荷")

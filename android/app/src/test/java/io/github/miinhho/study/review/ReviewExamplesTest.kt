@@ -24,14 +24,21 @@ class ReviewExamplesTest {
     private val word = Word("w", "en", "wait", "pause", "기다리다", 1L, "1970-01-01", listOf(original))
 
     @Test
-    fun goodRepeatsWithinSessionUntilTheLearningStepsAreComplete() {
+    fun goodShowsScheduledMinutesThenDays() {
         val now = 100L
         val first = ReviewScheduler.grade(Memory(word.id), 3, now)
         assertEquals(now + 600_000L, first.due)
-        assertEquals("한 번 더", intervals(word, now)[2])
+        assertEquals("10분", intervals(word, now)[2])
         val next = ReviewScheduler.grade(first, 3, now + 1)
         val days = (next.due - now - 1) / 86_400_000L
         assertEquals("${days}일", intervals(word.copy(memory = first), now + 1)[2])
+    }
+
+    @Test
+    fun relearningShowsBothShortIntervals() {
+        val review = ReviewScheduler.grade(Memory(word.id), 4, 100L)
+        val forgotten = ReviewScheduler.grade(review, 1, review.due)
+        assertEquals(listOf("10분", "15분"), intervals(word.copy(memory = forgotten), review.due).take(2))
     }
 
     @Test

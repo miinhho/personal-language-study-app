@@ -19,6 +19,9 @@ import io.github.miinhho.study.R
 import io.github.miinhho.study.data.StudyRepository
 import java.util.Base64
 import kotlinx.coroutines.NonCancellable
+import io.github.miinhho.study.analytics.timer
+import io.github.miinhho.study.analytics.Operation
+import io.github.miinhho.study.analytics.awaitResponse
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
@@ -75,7 +78,7 @@ internal class FirebaseSession private constructor(
         // The Firebase task outlives the activity. Finish the access check even
         // when the caller is cancelled after choosing the Google account.
         withContext(NonCancellable) {
-            val login = auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+            val login = auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).awaitResponse(Operation.AUTH)
             val granted = SyncAccess.resolve(owner, login.user?.uid)
             if (granted != SyncAccess.OWNER) {
                 auth.signOut()
@@ -103,8 +106,10 @@ internal class FirebaseSession private constructor(
         if (BuildConfig.DEBUG || access != SyncAccess.OWNER || !targetVerified) return
         // A public topic carries a wake-up hint only. The worker always authenticates.
         messagingStarted = true
+        val timer = Operation.TOPIC_SUBSCRIBE.timer()
         FirebaseMessaging.getInstance().subscribeToTopic("sync")
             .addOnFailureListener { messagingStarted = false }
+            .addOnCompleteListener { if (!it.isCanceled) timer?.finish(it.exception) }
     }
 
     companion object {

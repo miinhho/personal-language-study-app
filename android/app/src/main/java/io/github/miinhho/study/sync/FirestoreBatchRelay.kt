@@ -14,7 +14,8 @@ import io.github.miinhho.study.model.payloadVersion
 import java.io.ByteArrayOutputStream
 import java.nio.charset.CharacterCodingException
 import java.security.MessageDigest
-import kotlinx.coroutines.tasks.await
+import io.github.miinhho.study.analytics.Operation
+import io.github.miinhho.study.analytics.awaitResponse
 
 private const val CHUNK = 256 * 1024
 private const val MAX_CHUNKS = 8
@@ -32,7 +33,9 @@ private fun DocumentSnapshot.receipt(): String? {
 
 // Use the same immutable envelope for ordinary deliveries and PC backup repair.
 // The parent and its optional chunks must become visible in one commit.
-internal suspend fun publishBatch(ref: DocumentReference, payload: String, digest: String): Boolean {
+internal suspend fun publishBatch(
+    ref: DocumentReference, payload: String, digest: String, operation: Operation,
+): Boolean {
     val bytes = payload.encodeToByteArray()
     if (bytes.size > MAX_CHUNKS * CHUNK) throw OversizedEvent()
     val envelope = mutableMapOf<String, Any>("version" to 2L, "acked" to false, "digest" to digest)
@@ -62,7 +65,7 @@ internal suspend fun publishBatch(ref: DocumentReference, payload: String, diges
                 false
             }
         }
-    }.await()
+    }.awaitResponse(operation)
 }
 
 internal class FirestoreBatchRelay(private val user: DocumentReference) : BatchRelay {
@@ -82,19 +85,19 @@ internal class FirestoreBatchRelay(private val user: DocumentReference) : BatchR
                 }
                 else -> false
             }
-        }.await()
+        }.awaitResponse(Operation.SYNC_SETUP)
     }
 
     override suspend fun recover(repository: StudyRepository) = recoverPC(repository, user)
 
     override suspend fun publish(batch: TransferBatch) =
-        publishBatch(up.document(batch.id), batch.payload, batch.digest)
+        publishBatch(up.document(batch.id), batch.payload, batch.digest, Operation.RECORD_UPLOAD)
 
     override suspend fun receipts(stream: String, accept: suspend (Long, String) -> Boolean): Boolean {
         val prefix = "$stream-"
         val query = up.whereEqualTo("acked", true).orderBy(FieldPath.documentId())
             .startAt(prefix).endAt(prefix + '\uf8ff')
-        return query.eachPage { doc ->
+        return query.eachPage(Operation.RECEIPT_LIST) { doc ->
             val digest = doc.receipt()
             val number = doc.id.removePrefix(prefix).toLongOrNull()
             number != null && number > 0 && doc.id == "$prefix$number" &&
@@ -110,10 +113,10 @@ internal class FirestoreBatchRelay(private val user: DocumentReference) : BatchR
             if (current.receipt() != batch.digest) return@runTransaction false
             tx.delete(ref)
             true
-        }.await()
+        }.awaitResponse(Operation.RECEIPT_DELETE)
 
     override suspend fun receive(repository: StudyRepository): Boolean =
-        down.whereEqualTo("acked", false).orderBy(FieldPath.documentId()).eachPage { doc ->
+        down.whereEqualTo("acked", false).orderBy(FieldPath.documentId()).eachPage(Operation.PRACTICE_LIST) { doc ->
             val digest = doc.get("digest") as? String ?: return@eachPage false
             val count = doc.get("count") as? Long
             try {
@@ -146,14 +149,14 @@ internal class FirestoreBatchRelay(private val user: DocumentReference) : BatchR
                         true
                     }
                 }
-            }.await()
+            }.awaitResponse(Operation.PRACTICE_ACK)
         }
 
     private suspend fun readParts(ref: DocumentReference, count: Long): String {
         require(count in 1L..MAX_CHUNKS.toLong())
         val out = ByteArrayOutputStream()
         repeat(count.toInt()) { index ->
-            val doc = ref.part(index).get(Source.SERVER).await()
+            val doc = ref.part(index).get(Source.SERVER).awaitResponse(Operation.PRACTICE_DOWNLOAD)
             require(doc.data?.keys == setOf("data"))
             val part = requireNotNull(doc.get("data") as? Blob).toBytes()
             require(part.size in 1..CHUNK && (index == count.toInt() - 1 || part.size == CHUNK))
@@ -167,11 +170,11 @@ internal class FirestoreBatchRelay(private val user: DocumentReference) : BatchR
     }
 
     // Callback may change or remove the current page; always advance by ID.
-    private suspend fun Query.eachPage(visit: suspend (DocumentSnapshot) -> Boolean): Boolean {
+    private suspend fun Query.eachPage(operation: Operation, visit: suspend (DocumentSnapshot) -> Boolean): Boolean {
         var valid = true
         var page = this
         while (true) {
-            val docs = page.limit(PAGE_SIZE.toLong()).get(Source.SERVER).await().documents
+            val docs = page.limit(PAGE_SIZE.toLong()).get(Source.SERVER).awaitResponse(operation).documents
             for (doc in docs) if (!visit(doc)) valid = false
             if (docs.size < PAGE_SIZE) return valid
             page = startAfter(docs.last().id)

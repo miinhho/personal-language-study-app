@@ -8,7 +8,6 @@ import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import io.github.miinhho.study.PageSurface
 import io.github.miinhho.study.StudyViewModel
-import io.github.miinhho.study.analytics.rememberLanguageSwitch
 import io.github.miinhho.study.books.BookSearchRoute
 import io.github.miinhho.study.books.BookSearchViewModel
 import io.github.miinhho.study.practice.PracticeSearchRoute
@@ -45,22 +44,15 @@ internal fun EntryProviderScope<NavKey>.toolsEntries(
     entry<Preferences> { route ->
         PageSurface({ nav.active(route) }) {
             var editing by rememberSaveable { mutableStateOf(lang) }
-            val timing = rememberLanguageSwitch()
             val vm = viewModel {
                 SettingsViewModel(data, model.settingsFor("en"), model.settingsFor("ja"), model.theme)
             }
             SettingsRoute(vm.state, { nav.leave(route) }, editing) { state ->
-                SideEffect { timing.ready(state.lang, true) }
                 val status by Sync.status.collectAsStateWithLifecycle()
                 SettingsContent(state, status, { model.change(state.lang, it) },
                     writes::submitGeneration, connect,
                     changeTheme = model::selectTheme, openSync = route.sync,
-                    language = { next ->
-                        if (next != editing) {
-                            timing.start(next, "settings")
-                            editing = next
-                        }
-                    },
+                    language = { editing = it },
                 ) {
                     RestoreRoute(model.restore, status, writes::requestRestore, writes::cancelRestore)
                 }

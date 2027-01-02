@@ -56,7 +56,7 @@ func (m *manuscript) call(ctx context.Context, role, prompt string) (string, err
 	if m.publisher.now().Format(time.DateOnly) != next.Day {
 		return "", publication.ErrDayEnded
 	}
-	raw, err := m.publisher.Request(ctx, prompt)
+	raw, err := publication.Request(ctx, m.db, m.lang, m.job.ID, role, prompt, m.publisher.Request)
 	if err != nil {
 		return "", fmt.Errorf("%w (%s, attempt %d): %w", ErrProvider, role, next.Calls, err)
 	}

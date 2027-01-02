@@ -22,7 +22,7 @@ func Import(ctx context.Context, db, lex *sql.DB, src io.Reader, request func(co
 		return err
 	}
 	if request != nil {
-		if err := checkReview(ctx, lex, p, request); err != nil {
+		if err := checkReview(ctx, db, lex, p, request); err != nil {
 			return err
 		}
 	}
@@ -37,12 +37,12 @@ func Import(ctx context.Context, db, lex *sql.DB, src io.Reader, request func(co
 	return nil
 }
 
-func checkReview(ctx context.Context, lex *sql.DB, p wire.Practice, generate func(context.Context, string) (string, error)) error {
+func checkReview(ctx context.Context, db, lex *sql.DB, p wire.Practice, generate func(context.Context, string) (string, error)) error {
 	prompt, err := review.ImportPrompt(ctx, lex, p)
 	if err != nil {
 		return err
 	}
-	raw, err := generate(ctx, prompt)
+	raw, err := publication.Request(ctx, db, p.Lang, p.ID, "import_review", prompt, generate)
 	if err != nil {
 		return fmt.Errorf("review import: %w", err)
 	}

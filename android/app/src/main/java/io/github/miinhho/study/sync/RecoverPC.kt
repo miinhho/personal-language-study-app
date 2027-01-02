@@ -4,7 +4,8 @@ import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.Source
 import io.github.miinhho.study.data.StudyRepository
 import io.github.miinhho.study.data.TransferBatch
-import kotlinx.coroutines.tasks.await
+import io.github.miinhho.study.analytics.Operation
+import io.github.miinhho.study.analytics.awaitResponse
 
 // Only explicit PC recovery may read acknowledged archives. A challenge
 // pins the prefix and the end, so new edits can continue in the normal outbox.
@@ -12,7 +13,7 @@ internal suspend fun recoverPC(repository: StudyRepository, user: DocumentRefere
     val archive = repository.batches
     val latest = archive.latest()
     val request = user.collection("transport").document("recovery")
-    val manifest = request.get(Source.SERVER).await()
+    val manifest = request.get(Source.SERVER).awaitResponse(Operation.RECOVERY_CHECK)
     if (!manifest.exists()) return false
     if (manifest.getString("status") in setOf("closed", "cancelled")) return true
     val id = requireNotNull(manifest.getString("id"))
@@ -32,7 +33,7 @@ internal suspend fun recoverPC(repository: StudyRepository, user: DocumentRefere
                 val current = tx.get(request)
                 require(current.data == manifest.data)
                 tx.update(request, mapOf("status" to "ready", "stream" to stream, "last" to latest, "baseline" to baseline))
-            }.await()
+            }.awaitResponse(Operation.RECOVERY_CONFIRM)
             latest
         }
         "ready" -> {
@@ -48,10 +49,10 @@ internal suspend fun recoverPC(repository: StudyRepository, user: DocumentRefere
         resume = status == "ready",
         load = archive::get,
         digest = { path ->
-            val doc = mailbox.document(path).get(Source.SERVER).await()
+            val doc = mailbox.document(path).get(Source.SERVER).awaitResponse(Operation.RECOVERY_CHECK)
             if (!doc.exists() || doc.metadata.hasPendingWrites()) null else requireNotNull(doc.getString("digest"))
         },
-        publish = { path, batch -> publishBatch(mailbox.document(path), batch.payload, batch.digest) },
+        publish = { path, batch -> publishBatch(mailbox.document(path), batch.payload, batch.digest, Operation.RECOVERY_UPLOAD) },
     )
     return true
 }
