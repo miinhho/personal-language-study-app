@@ -22,7 +22,7 @@ function Backup-StudyBeforeUpdate {
     if ($script:running -or $script:task.Enabled) { throw 'Backup before shutdown.' }
     if ($failure -eq 'backup') { throw 'Study backup failed.' }
 }
-function Remove-OldStudyBackups {}
+function Remove-OldStudyBackups { $script:pruned = $true }
 function Set-StudyFile($from, $to) { [IO.File]::Copy($from,$to,$true) }
 function Assert-StudyDatabase {}
 function Get-StudyCredentials($project) {
@@ -129,12 +129,13 @@ try {
     }
     [IO.File]::WriteAllText($backup, 'old')
     [IO.File]::WriteAllText("$backup-wal", 'busy')
+    $script:pruned = $false
     [IO.File]::WriteAllText($journal, $change)
     $script:running = $false
     try { Update-StudyLexicon; throw 'Deleted a busy database.' } catch {
         if ($_.Exception.Message -notlike '*Close all dictionary writers*') { throw }
     }
-    if (!$script:running -or [IO.File]::Exists($journal) -or ![IO.File]::Exists($receipt) -or
+    if (!$script:pruned -or !$script:running -or [IO.File]::Exists($journal) -or ![IO.File]::Exists($receipt) -or
         [IO.File]::ReadAllText($backup) -ne 'old' -or [IO.File]::ReadAllText($active) -ne 'next') {
         throw 'Cleanup failure affected the installation.'
     }

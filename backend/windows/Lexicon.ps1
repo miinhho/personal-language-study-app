@@ -177,6 +177,6 @@ function Update-StudyLexicon {
     }
     # Commit before deleting either copy. A cleanup failure must never trigger rollback.
     [IO.File]::Move($journal, $receipt)
-    Remove-LexiconCopies $receipt
     if ($change.reader -ne $change.build) { Remove-OldStudyBackups }
+    Remove-LexiconCopies $receipt
 }
