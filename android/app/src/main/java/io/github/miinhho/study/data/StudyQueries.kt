@@ -60,9 +60,13 @@ internal class StudyQueries(
 
     fun practices(lang: String) = dialogues.getValue(lang)
 
+    private val textbook = dao.grammarSources().map { lessons ->
+        lessons.map { json.decodeFromString<Practice>(it) }
+    }.flowOn(Dispatchers.Default).let { foreground?.reuse(it, "ja", "practices") ?: it }
+
     fun sourcePractices(lang: String): Flow<List<Practice>> =
-        if (lang != "ja") practices(lang) else combine(practices(lang), dao.grammarSources()) { dialogues, lessons ->
-            dialogues + lessons.map { json.decodeFromString<Practice>(it) }
+        if (lang != "ja") practices(lang) else combine(practices(lang), textbook) { dialogues, lessons ->
+            dialogues + lessons
         }.flowOn(Dispatchers.Default)
 
     fun practice(lang: String, id: String): Flow<Practice?> =
@@ -174,9 +178,12 @@ internal class StudyQueries(
     }
 
     // Keep collection order without observing memory changes on every grade.
-    fun savedSources(lang: String): Flow<List<SourceRow>> =
+    private val sources = byLanguage("words", "sources") { lang ->
         dao.searchOccurrences(lang).map { rows -> rows.mapNotNull { it.source } }
             .distinctUntilChanged().flowOn(Dispatchers.Default)
+    }
+
+    fun savedSources(lang: String) = sources.getValue(lang)
 
     fun searchEntries(lang: String) = searchable.getValue(lang)
 
