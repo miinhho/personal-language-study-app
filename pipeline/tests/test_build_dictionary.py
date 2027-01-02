@@ -386,6 +386,11 @@ def test_encoder_change_invalidates_cached_vectors_and_refuses_partial_refresh(
         build.rebuild(path, language="en")
     build.rebuild(path)
     assert model.calls == [f"term{i}: definition" for i in range(3)]
+    with closing(sqlite3.connect(path)) as db:
+        assert (
+            db.execute("SELECT url,sha256 FROM provenance WHERE name='tokenizer.json'").fetchone()
+            == EMBEDDER["tokenizer.json"]
+        )
 
 
 @pytest.mark.parametrize("empty", [True, False])

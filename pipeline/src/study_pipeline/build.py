@@ -82,7 +82,7 @@ def import_languages(db, languages, reuse_only):
     with db:
         db.executemany(
             "INSERT INTO provenance VALUES(?,?,?)",
-            [(k, *v) for k, v in (DICTIONARIES | EMBEDDER).items()],
+            [(k, *v) for k, v in DICTIONARIES.items()],
         )
         for lang in languages:
             require_files({k: DICTIONARIES[k] for k in INPUTS[lang]}, reuse_only)
@@ -165,6 +165,10 @@ def build_staged(staged, destination, state, manifest, refresh, reuse_only):
             update_graph(db, lang, destination, state, manifest, reuse_only)
         validate(db, DEFAULT_K)
         with db:
+            db.executemany(
+                "INSERT OR REPLACE INTO provenance VALUES(?,?,?)",
+                [(k, *v) for k, v in EMBEDDER.items()],
+            )
             seal(db, manifest)
 
 
