@@ -189,15 +189,18 @@ class FirebaseEmulatorTest {
         val fresh = Room.inMemoryDatabaseBuilder(context, StudyDatabase::class.java).build()
         try {
             val device = StudyRepository(fresh)
-            val relay = session.relay(device)
+            val current = session.relay(device)
+            val compact = original.batches.active()
+            val relay = if (compact) current else legacyRelay(current)
             // Previously acknowledged practices aren't returned by ordinary sync.
             assertTrue(exchange(device, relay))
             assertTrue(device.queries.practices("en").first().isEmpty())
             assertTrue(device.requestRestore())
             val id = requireNotNull(device.restoreRequest()).id
-            assertEquals(RestoreResult.WAITING, restore(device, relay.restores, temp.root))
+            assertEquals(RestoreResult.WAITING, restore(device, current.restores, temp.root))
+            assertEquals(if (compact) 2L else 1L, read("restores/$id").getLong("version"))
             pc("-sync")
-            assertEquals(RestoreResult.COMPLETE, restore(device, relay.restores, temp.root))
+            assertEquals(RestoreResult.COMPLETE, restore(device, current.restores, temp.root))
             assertEquals("done", read("restores/$id").getString("status"))
             assertEquals("finished", device.restoreRequest()?.status)
             assertTrue(device.pending().isEmpty())
@@ -213,7 +216,7 @@ class FirebaseEmulatorTest {
                 fun Event.content() = copy(stream = null, sequence = null)
                 val old = before.events(lang).first()
                 val restored = after.events(lang).first()
-                if (original.batches.active()) {
+                if (compact) {
                     assertEquals(old.map { it.content() }, restored.map { it.content() })
                 } else {
                     assertEquals(old, restored)
