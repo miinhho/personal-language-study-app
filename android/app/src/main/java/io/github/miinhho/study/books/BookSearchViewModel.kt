@@ -1,6 +1,7 @@
 package io.github.miinhho.study.books
 
 import androidx.lifecycle.ViewModel
+import io.github.miinhho.study.analytics.SearchScope
 import io.github.miinhho.study.search.SearchMetrics
 import io.github.miinhho.study.data.SearchEntry
 import io.github.miinhho.study.data.StudyQueries
@@ -31,7 +32,7 @@ internal class BookSearchViewModel(
     private val entries: Flow<List<SearchEntry>>,
     private val folders: Flow<List<FolderSummary>>,
 ) : ViewModel() {
-    internal val metrics = SearchMetrics("books", lang)
+    internal val metrics = SearchMetrics(SearchScope.Books, lang)
 
     constructor(lang: String, data: StudyQueries) : this(
         lang, data.wordLabels(lang), data.searchEntries(lang), data.folderSummaries(lang),

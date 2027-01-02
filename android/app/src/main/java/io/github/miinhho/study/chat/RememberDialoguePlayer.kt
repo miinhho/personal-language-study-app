@@ -38,7 +38,7 @@ internal fun rememberDialoguePlayer(
         offset,
         AndroidSpeech(context, practice.lang),
         finished = finished,
-        onManualStart = { visit?.emit("playback_started", "control" to it) },
+        onManualStart = { visit?.emit(it) },
         position = { index, start, finished -> savePosition(index, start, finished) },
         heard = { index, repeat -> record(if (repeat) "repeat" else "play", index, null) },
         unavailable = {

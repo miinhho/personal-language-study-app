@@ -246,7 +246,9 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
     suspend fun collectKanji(source: Source, glyph: String, meaning: String): String =
         collectWithResult(source, Kanji(glyph, meaning)).first
 
-    internal suspend fun collectWithResult(source: Source, kanji: Kanji? = null): Pair<String, String> = db.withTransaction {
+    internal enum class CollectionResult { NEW_WORD, NEW_EXAMPLE, DUPLICATE }
+
+    internal suspend fun collectWithResult(source: Source, kanji: Kanji? = null): Pair<String, CollectionResult> = db.withTransaction {
         val practice = dao.sourcePractice(source.practiceId)
         practice.checkSource(source)
         val event = event(practice.lang, "collect")
@@ -259,9 +261,9 @@ class StudyRepository @Inject constructor(private val db: StudyDatabase) {
             dao.save(MemoryRow(Memory(id, phase = ReviewPhase.NEW)))
         }
         val row = SourceRow(id, practice.id, source.line, source.usage)
-        if (dao.addSource(row) == -1L) return@withTransaction id to "duplicate"
+        if (dao.addSource(row) == -1L) return@withTransaction id to CollectionResult.DUPLICATE
         record(event.copy(practiceId = practice.id, wordId = id, source = source, kanji = kanji, memory = dao.memory(id)))
-        id to if (existing == null) "new_word" else "new_example"
+        id to if (existing == null) CollectionResult.NEW_WORD else CollectionResult.NEW_EXAMPLE
     }
 
     suspend fun createFolder(lang: String, name: String, wordId: String? = null) = db.withTransaction {

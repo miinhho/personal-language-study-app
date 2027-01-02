@@ -1,5 +1,6 @@
 package io.github.miinhho.study.chat
 
+import io.github.miinhho.study.analytics.PlaybackControl
 import io.github.miinhho.study.model.Line
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -44,7 +45,7 @@ internal class DialoguePlayer(
     private val heard: (Int, Boolean) -> Unit,
     private val unavailable: () -> Unit,
     finished: Set<Int> = emptySet(),
-    private val onManualStart: (String) -> Unit = {},
+    private val onManualStart: (PlaybackControl) -> Unit = {},
 ) {
     private val initial = initialLine.coerceIn(lines.indices)
     private val initialOffset = lines[initial].text.safeOffset(offset)
@@ -63,21 +64,21 @@ internal class DialoguePlayer(
         if (current.canReplay(lines)) select(0, restart = true)
         else if (current.offset == lines[current.line].text.length) select(current.line + 1)
         if (!current.repeating) current = current.copy(range = PlaybackRange.Dialogue)
-        speak(speed, control = if (current.repeating) "repeat_start" else "dialogue")
+        speak(speed, control = if (current.repeating) PlaybackControl.RepeatStart else PlaybackControl.Dialogue)
     }
 
     fun seek(line: Int, speed: Float) {
         if (line !in lines.indices) return
         val play = current.playing
         select(line, current.range)
-        if (play) speak(speed, control = "seek_play")
+        if (play) speak(speed, control = PlaybackControl.SeekPlay)
     }
 
     fun playLine(line: Int, speed: Float) {
         if (line !in lines.indices) return
         if (current.playing && current.line == line && current.range == PlaybackRange.SingleLine) return
         select(line, PlaybackRange.SingleLine)
-        speak(speed, control = "single")
+        speak(speed, control = PlaybackControl.Single)
     }
 
     private fun select(line: Int, range: PlaybackRange = PlaybackRange.Dialogue, restart: Boolean = false) {
@@ -94,7 +95,7 @@ internal class DialoguePlayer(
         if (current.repeating && !current.playing) {
             if (current.offset != 0) position(line, 0, current.finished)
             current = current.copy(offset = 0, range = PlaybackRange.SingleLine)
-            speak(speed, control = "repeat_start")
+            speak(speed, control = PlaybackControl.RepeatStart)
         }
     }
 
@@ -119,7 +120,7 @@ internal class DialoguePlayer(
         speech.close()
     }
 
-    private fun speak(speed: Float, repeat: Boolean = false, control: String? = null) {
+    private fun speak(speed: Float, repeat: Boolean = false, control: PlaybackControl? = null) {
         val line = current.line
         pendingStart = {
             heard(line, repeat)

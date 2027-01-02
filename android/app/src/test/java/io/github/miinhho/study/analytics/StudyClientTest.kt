@@ -6,8 +6,8 @@ import org.junit.Test
 
 class StudyClientTest {
     @Test fun SDKEnrichmentAndUnapprovedEventsCannotBypassTheFilter() {
-        val view = UxContext("ja", Ux.id(), 1)
-        val fields = eventProperties(view, arrayOf("start_ms" to 149L, "control" to "single",
+        val view = UxContext("ja", Ux.id(), 1) { _, _ -> }
+        val fields = eventProperties(view, mapOf("start_ms" to 149L, "control" to "single",
             "attempt_id" to Ux.id(), "signal" to "start", "step" to 2, "start" to "private text"))
             .toMutableMap()
         fields["\$device_id"] = "not-the-installation"

@@ -2,9 +2,9 @@ package io.github.miinhho.study.analytics
 
 import android.app.Application
 import android.content.SharedPreferences
-import com.posthog.PostHogInterface
 import io.github.miinhho.study.BuildConfig
 import java.io.File
+import java.util.Date
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,32 +17,46 @@ internal data class UxContext(
     val lang: String,
     val visitId: String,
     val epoch: Long,
-    private val send: (UxContext, String, Array<out Pair<String, Any>>) -> Unit = Ux::record,
+    private val send: (UxContext, StudyEvent) -> Unit,
 ) {
-    fun emit(name: String, vararg props: Pair<String, Any>) = send(this, name, props)
+    fun emit(event: StudyEvent) = send(this, event)
 }
 
-internal object Ux {
-    val available = BuildConfig.PRIVATE_DISTRIBUTION && BuildConfig.POSTHOG_TOKEN.isNotBlank() &&
-        BuildConfig.POSTHOG_HOST.isNotBlank()
+internal interface StudyTransport {
+    fun capture(context: UxContext, event: StudyEvent, at: Date)
+    fun revoke()
+}
+
+internal val Ux = AnalyticsConsent(
+    available = BuildConfig.PRIVATE_DISTRIBUTION && BuildConfig.POSTHOG_TOKEN.isNotBlank() &&
+        BuildConfig.POSTHOG_HOST.isNotBlank(),
+    worker = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1)),
+    connect = ::studyClient,
+)
+
+internal class AnalyticsConsent(
+    val available: Boolean,
+    private val worker: CoroutineScope,
+    private val connect: (Application, String, () -> Boolean) -> StudyTransport,
+) {
     private val consent = MutableStateFlow(false)
     private val pending = MutableStateFlow(available)
     val saving = pending.asStateFlow()
     private val failure = MutableStateFlow(false)
     val failed = failure.asStateFlow()
     val enabled = consent.asStateFlow()
-    private val worker = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private lateinit var app: Application
     private val prefs get() = app.getSharedPreferences("study_analytics", 0)
-    private var sdk: PostHogInterface? = null
+    private var transport: StudyTransport? = null
     @Volatile private var epoch = 0L
 
     fun id() = UUID.randomUUID().toString()
 
+    @Synchronized
     fun visit(lang: String, id: String): UxContext? {
         val generation = epoch
         if (!enabled.value || saving.value) return null
-        return UxContext(lang, id, generation)
+        return UxContext(lang, id, generation, ::record)
     }
 
     fun initialize(application: Application) {
@@ -80,11 +94,9 @@ internal object Ux {
                 }
             } else {
                 val removed = runCatching { prefs.edit().clear().commit() }.getOrDefault(false)
-                val old = sdk
-                sdk = null
-                runCatching { old?.optOut() }
-                runCatching { old?.endSession() }
-                runCatching { old?.close() }
+                val old = transport
+                transport = null
+                runCatching { old?.revoke() }
                 consent.value = false
                 clearQueue()
                 check(removed)
@@ -98,19 +110,16 @@ internal object Ux {
     }
 
     private fun open(installation: String, generation: Long) {
-        sdk = studyClient(app, installation) { generation == epoch }
+        transport = connect(app, installation) { generation == epoch }
         consent.value = true
     }
 
-    fun record(context: UxContext, name: String, fields: Array<out Pair<String, Any>>) {
+    private fun record(context: UxContext, event: StudyEvent) {
         if (!enabled.value || context.epoch != epoch) return
-        val at = java.util.Date()
+        val at = Date()
         worker.launch {
             if (context.epoch != epoch || !enabled.value) return@launch
-            runCatching {
-                val properties = eventProperties(context, fields)
-                sdk?.capture(name, properties = properties, timestamp = at)
-            }
+            runCatching { transport?.capture(context, event, at) }
         }
     }
 }

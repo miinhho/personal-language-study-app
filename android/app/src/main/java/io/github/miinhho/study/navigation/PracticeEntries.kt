@@ -9,6 +9,7 @@ import io.github.miinhho.study.PageSurface
 import io.github.miinhho.study.ScreenState
 import io.github.miinhho.study.StudyViewModel
 import io.github.miinhho.study.analytics.LocalStudyVisit
+import io.github.miinhho.study.analytics.VisitStart
 import io.github.miinhho.study.analytics.studyVisit
 import io.github.miinhho.study.chat.ChatScreen
 import io.github.miinhho.study.chat.ChatViewModel
@@ -42,7 +43,7 @@ internal fun EntryProviderScope<NavKey>.practiceEntries(
             val id = route.id
             val vm = viewModel { ChatViewModel(lang, id, data, model.settingsFor(lang)) }
             ScreenState(vm.state) { state ->
-                val visit = studyVisit(lang, "practice_opened", nav.active(route) && state.practice?.id == id)
+                val visit = studyVisit(lang, VisitStart.Practice, nav.active(route) && state.practice?.id == id)
                 CompositionLocalProvider(LocalStudyVisit provides visit) {
                     ChatScreen(
                         state, id, route.line, { nav.leave(route) }, { writes.bookmark(id) },

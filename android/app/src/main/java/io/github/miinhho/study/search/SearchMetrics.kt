@@ -5,13 +5,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import io.github.miinhho.study.analytics.SearchResultOpened
+import io.github.miinhho.study.analytics.SearchResultsShown
+import io.github.miinhho.study.analytics.SearchScope
 import io.github.miinhho.study.analytics.Ux
 import io.github.miinhho.study.analytics.UxContext
 import kotlinx.coroutines.delay
 
 // Results and the first opening share a random ID. Never send the term or the row ID.
 internal class SearchMetrics(
-    private val scope: String,
+    private val scope: SearchScope,
     private val lang: String,
     private val visit: (String, String) -> UxContext? = Ux::visit,
 ) {
@@ -30,13 +33,13 @@ internal class SearchMetrics(
         if (input.isEmpty() || term != input || current != null) return
         val context = visit(lang, Ux.id()) ?: return
         current = context
-        context.emit("search_results_shown", "scope" to scope, "state" to if (count == 0) "zero" else "results")
+        context.emit(SearchResultsShown(scope, empty = count == 0))
     }
 
     fun open(input: String, count: Int) {
         if (input != term || opened || count == 0) return
         show(input, count)
-        current?.emit("search_result_opened", "scope" to scope)
+        current?.emit(SearchResultOpened(scope))
         opened = true
     }
 }

@@ -3,7 +3,6 @@ package io.github.miinhho.study.analytics
 import android.app.Application
 import com.posthog.PersonProfiles
 import com.posthog.PostHogEvent
-import com.posthog.PostHogInterface
 import com.posthog.android.PostHogAndroid
 import com.posthog.android.PostHogAndroidConfig
 import io.github.miinhho.study.BuildConfig
@@ -13,9 +12,9 @@ import okhttp3.OkHttpClient
 
 internal fun eventProperties(
     context: UxContext,
-    fields: Array<out Pair<String, Any>>,
+    fields: Map<String, Any>,
 ): Map<String, Any> {
-    return fields.toMap() + mapOf(
+    return fields + mapOf(
         "product" to "study_android", "environment" to "production",
         "app_version" to BuildConfig.VERSION_NAME, "schema_version" to 2,
         "lang" to context.lang, "visit_id" to context.visitId,
@@ -42,10 +41,10 @@ internal fun filterEvent(event: PostHogEvent, installation: String): PostHogEven
 internal fun studyClient(
     app: Application,
     installation: String,
-    token: String = BuildConfig.POSTHOG_TOKEN,
-    host: String = BuildConfig.POSTHOG_HOST,
     active: () -> Boolean,
-): PostHogInterface {
+): StudyTransport {
+    val token = BuildConfig.POSTHOG_TOKEN
+    val host = BuildConfig.POSTHOG_HOST
     val config = PostHogAndroidConfig(token, host).apply {
         captureApplicationLifecycleEvents = false
         captureDeepLinks = false
@@ -78,7 +77,19 @@ internal fun studyClient(
             chain.proceed(request)
         }.build()
     }
-    return PostHogAndroid.with(app, config)
+    val client = PostHogAndroid.with(app, config)
+    return object : StudyTransport {
+        override fun capture(context: UxContext, event: StudyEvent, at: java.util.Date) {
+            val (name, fields) = event.payload()
+            client.capture(name, properties = eventProperties(context, fields), timestamp = at)
+        }
+
+        override fun revoke() {
+            runCatching { client.optOut() }
+            runCatching { client.endSession() }
+            runCatching { client.close() }
+        }
+    }
 }
 
 // The opt-in record is the only persistent identity. The SDK needs no second copy.
