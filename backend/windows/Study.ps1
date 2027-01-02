@@ -247,14 +247,22 @@ function Install-Study {
         $data.node = (Get-Command node.exe -CommandType Application -TotalCount 1).Source
         $data.codex = Get-StudyCodex $env:CODEX_PATH
     }
-    if (!(Test-Path -LiteralPath $exe)) { Set-StudyFile $source $exe }
-    elseif (!(Get-StudyTask)) { throw 'Run Update before reconfiguring the legacy installation.' }
-    $report = & $exe -db $path -check | Out-String -Stream
+    $installed = Test-Path -LiteralPath $exe
+    if ($installed -and !(Get-StudyTask)) {
+        # Older failed first installs could leave just a copy of this build.
+        if ($config -or (Test-Path -LiteralPath $launcher) -or
+            (Get-FileHash -LiteralPath $exe).Hash -ne (Get-FileHash -LiteralPath $source).Hash) {
+            throw 'Run Update before reconfiguring the legacy installation.'
+        }
+    }
+    $checker = if ($installed) { $exe } else { $source }
+    $report = & $checker -db $path -check | Out-String -Stream
     if ($LASTEXITCODE) { throw 'Study DB initialization failed.' }
     if ($Database -and $config.database -ne $path -and $report[0] -notlike 'generation paused after restore*') {
         throw 'Changing the study DB requires a new -restore result with generation still on hold.'
     }
     $report
+    if (!$installed) { Set-StudyFile $source $exe }
     Set-StudyFile $PSCommandPath $launcher
     $draft = Join-Path $root ([IO.Path]::GetRandomFileName())
     try {
