@@ -24,7 +24,7 @@ internal class ReviewHomeViewModel(lang: String, data: StudyQueries, clock: Flow
         data.wordSummaries(lang).due(clock),
         if (lang == "ja") data.kanjiSchedule().due(clock) else flowOf(0),
         data.catalogs(lang, clock).map { catalog ->
-            catalog.list(1).map { Exercise(it.id, it.title, it.lines.first().translation) }
+            catalog.arrangeable().map { Exercise(it.id, it.title, it.lines.first().translation) }
         },
         ::ReviewHomeState,
     ).tabState(viewModelScope)
@@ -32,7 +32,7 @@ internal class ReviewHomeViewModel(lang: String, data: StudyQueries, clock: Flow
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal fun StudyQueries.completedExercises(lang: String, clock: Flow<Long>, query: Flow<String>) =
-    catalogs(lang, clock).map { PracticeSearchIndex(it.list(1)) }
+    catalogs(lang, clock).map { PracticeSearchIndex(it.arrangeable()) }
         .combine(query.searchTerms()) { index, term -> index to term }
         .mapLatest { (index, term) ->
             index.search(term).map { Exercise(it.practice.id, it.practice.title, it.line.translation) }

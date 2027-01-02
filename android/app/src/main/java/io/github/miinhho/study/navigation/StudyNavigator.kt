@@ -59,7 +59,10 @@ internal class StudyNavigator(
         val previous = stack.lastOrNull { it is Chat && it.id == id } as? Chat
         val sameScreen = previous == stack.last()
         if (sameScreen && line == null) return
-        if (previous == null) {
+        if (stack.last() is Arrange && previous != null) {
+            // Keep the exercise and its answer intact when comparing with the original dialogue.
+            go(Chat(id, line, visit = previous.visit + 1))
+        } else if (previous == null) {
             go(Chat(id, line))
         } else {
             go(previous)

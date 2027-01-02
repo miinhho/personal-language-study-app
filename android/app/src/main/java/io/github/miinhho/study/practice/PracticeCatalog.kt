@@ -186,6 +186,8 @@ internal class PracticeCatalog(
         return BrowsePage(entries, spotlight, history)
     }
 
+    fun arrangeable(): List<Practice> = list(1).filter { it.canArrange(progress[it.id]) }
+
     fun list(filter: Int, order: PracticeOrder = PracticeOrder.DEFAULT): List<Practice> {
         val pool = when (filter) {
             1 -> completed

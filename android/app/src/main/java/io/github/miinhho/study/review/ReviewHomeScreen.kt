@@ -54,7 +54,7 @@ internal fun ReviewHomeScreen(
         item("arrange") { Section("문장 배열") }
         if (state.exercises.isEmpty()) item("empty") {
             Column(Modifier.fillMaxWidth().padding(top = 26.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("완료한 실습이 없어요", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("배열할 문장이 없어요", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 TextButton(onClick = practice) { Text("실습으로") }
             }
         }

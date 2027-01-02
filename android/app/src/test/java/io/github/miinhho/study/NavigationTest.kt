@@ -37,6 +37,7 @@ import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.ThemeMode
 import io.github.miinhho.study.model.Usage
+import io.github.miinhho.study.navigation.Arrange
 import io.github.miinhho.study.navigation.Chat
 import io.github.miinhho.study.navigation.Home
 import io.github.miinhho.study.navigation.Search
@@ -349,17 +350,51 @@ class NavigationTest {
     }
 
     @Test
+    fun comparingWithOriginalReturnsToTheExerciseEvenWhenStartedInChat() = withLibrary {
+        val practice = Json.decodeFromString<Practice>(File("../../contracts/practice.json").readText())
+        val firstChat = Chat(practice.id, 0)
+        val exercise = Arrange(practice.id)
+        val stack = mutableListOf<NavKey>(Home, firstChat, exercise)
+        runBlocking {
+            repo.receive(practice)
+            val nav = StudyNavigator(stack, StudyWrites(repo, this) {})
+            nav.openChat(practice.id, 0)
+            assertEquals(0, (stack.last() as Chat).line)
+            nav.back()
+            assertEquals(listOf(Home, firstChat, exercise), stack)
+            nav.back()
+            assertEquals(firstChat, stack.last())
+        }
+    }
+
+    @Test
     fun reviewOffersCompletedDialoguesWithoutScheduledCards() = withLibrary {
         val practice = Json.decodeFromString<Practice>(File("../../contracts/practice.json").readText())
         runBlocking {
             repo.receive(practice)
-            repo.receive(practice.copy(id = "pending", title = "미완료 대화"))
-            repo.setCompleted(practice.id, true)
+            repo.receive(practice.copy(id = "pending", title = "미완료 대화",
+                lines = practice.lines.map { it.copy(chunks = emptyList()) }))
+            val singleWords = practice.copy(id = "single", title = "짧은 대화", lines = listOf(
+                Line(false, "Yes.", "응.", listOf(Usage(0, 3, "Yes", "yes", "affirm", "응"))),
+                Line(true, "OK.", "알겠어.", emptyList()),
+            ))
+            repo.receive(singleWords)
+            for (id in listOf(practice.id, singleWords.id)) {
+                repo.open(id)
+                repo.setCompleted(id, true)
+            }
         }
         start(model)
         ui.onNodeWithText("복습").performClick()
         awaitText("오늘의 복습 완료")
         ui.onNodeWithText("미완료 대화").assertDoesNotExist()
+        ui.onNodeWithText("짧은 대화").assertDoesNotExist()
+        ui.onNodeWithContentDescription("검색").performClick()
+        awaitText("검색")
+        awaitText(practice.title)
+        ui.onNodeWithText("짧은 대화").assertDoesNotExist()
+        ui.onNodeWithContentDescription("뒤로").performClick()
+        awaitText("오늘의 복습 완료")
         ui.onNodeWithText("한자장").assertDoesNotExist()
         ui.onNodeWithText("문법").assertDoesNotExist()
         ui.onNodeWithText(practice.title).performClick()
@@ -396,7 +431,7 @@ class NavigationTest {
         ui.onNodeWithText("EN").performClick()
         ui.waitUntil(10_000) { ui.onAllNodesWithText("문법").fetchSemanticsNodes().isEmpty() }
         ui.onNodeWithText("복습").performClick()
-        awaitText("완료한 실습이 없어요")
+        awaitText("배열할 문장이 없어요")
         ui.onNodeWithText("JA").performClick()
         awaitText("문법")
         ui.onNode(hasText("복습") and isSelected()).assertExists()
@@ -405,12 +440,12 @@ class NavigationTest {
         ui.onNodeWithText("즐겨찾기").performClick()
         awaitText("즐겨찾기에 담은 문법이 없어요.")
         ui.onNodeWithText("EN").performClick()
-        awaitText("완료한 실습이 없어요")
+        awaitText("배열할 문장이 없어요")
         ui.onNodeWithText("JA").performClick()
         awaitText("즐겨찾기에 담은 문법이 없어요.")
         ui.onNode(hasText("문법") and isSelected()).assertExists()
         ui.onNodeWithText("EN").performClick()
-        awaitText("완료한 실습이 없어요")
+        awaitText("배열할 문장이 없어요")
         ui.onNodeWithText("실습으로").performClick()
         awaitText("전체 탐색")
         ui.onNodeWithText("JA").performClick()
