@@ -64,7 +64,7 @@ internal fun HomeFrame(
 }
 
 @Composable
-private fun LanguageSelector(lang: String, language: (String) -> Unit) {
+internal fun LanguageSelector(lang: String, language: (String) -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(Modifier.selectableGroup().background(colors.surfaceContainer, RoundedCornerShape(15.dp)).padding(4.dp)) {
         for (code in listOf("en", "ja")) {

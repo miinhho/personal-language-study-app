@@ -244,7 +244,7 @@ class NavigationTest {
                 checkpoint("home", 5)
                 repeat(2) { round ->
                     ui.onNodeWithContentDescription("설정").performClick()
-                    awaitText("영어 · 하루 목표 3편")
+                    awaitDescription("영어 새 실습 설정")
                     checkpoint("settings", if (round == 0) 2 else 0)
                     ui.onNodeWithContentDescription("뒤로").performClick()
                     awaitText("외출 11")
@@ -271,10 +271,10 @@ class NavigationTest {
                 // A hidden home should invalidate without executing its query. The
                 // settings count confirms Room has delivered the progress change.
                 ui.onNodeWithContentDescription("설정").performClick()
-                awaitText("이 기기의 새 실습 12편")
+                awaitText("안 읽은 실습 12 / 21편")
                 ui.waitForIdle()
                 runBlocking { repo.open("trip11", null) }
-                awaitText("이 기기의 새 실습 11편")
+                awaitText("안 읽은 실습 11 / 21편")
                 assertTrue(reads.toString(), reads.none { it.contains("FROM progress p JOIN") })
                 ui.onNodeWithContentDescription("뒤로").performClick()
                 awaitText("이어하기")
@@ -319,7 +319,7 @@ class NavigationTest {
             assertTrue(reads.toString(), "words" in reads && "folders" in reads)
             reads.clear()
             ui.onNodeWithContentDescription("설정").performClick()
-            awaitText("영어 · 하루 목표 3편")
+            awaitDescription("영어 새 실습 설정")
             ui.waitForIdle()
             assertTrue(reads.toString(), "generation_settings" in reads && "practices" in reads)
             assertTrue(reads.toString(), reads.none { it in unrelated })
@@ -331,7 +331,7 @@ class NavigationTest {
                 repo.createFolder("en", "출퇴근")
                 repo.changeGeneration("en") { copy(daily = 4) }
             }
-            awaitText("영어 · 하루 목표 4편")
+            awaitText("4편")
             assertTrue(reads.toString(), reads.none { it in unrelated })
             ui.onNodeWithContentDescription("뒤로").performClick()
             awaitText("전체 표현")
@@ -344,14 +344,22 @@ class NavigationTest {
     fun resendingDefaultsFromSettingsEnqueuesOnlyTheChosenLanguage() = withLibrary {
         start(model)
         ui.onNodeWithContentDescription("설정").performClick()
-        awaitText("일본어 · 하루 목표 3편")
-        ui.onNodeWithText("일본어 · 하루 목표 3편").performScrollTo().performClick()
-        ui.onNodeWithText("다시 보내기").assertIsDisplayed().performClick()
+        awaitDescription("영어 새 실습 설정")
+        ui.onNodeWithText("JA").performClick()
+        awaitDescription("일본어 새 실습 설정")
+        ui.onNodeWithText("후리가나").performClick()
+        ui.onNodeWithContentDescription("일본어 새 실습 설정").performClick()
+        ui.onNodeWithText("저장").assertIsDisplayed().performClick()
         ui.waitUntil(10_000) { runBlocking { repo.pending().isNotEmpty() } }
         val event = runBlocking { repo.pending().single() }
         assertEquals("generation", event.kind)
         assertEquals("ja", event.lang)
         assertEquals(GenerationSettings(3, 21), event.generation)
+        assertTrue(runBlocking { !model.settingsFor("ja").first().furigana })
+        assertTrue(runBlocking { model.settingsFor("en").first().furigana })
+        ui.onNodeWithContentDescription("뒤로").performClick()
+        awaitText("전체 보기")
+        ui.onNodeWithText("EN").assertIsSelected()
     }
 
     @Test
@@ -467,6 +475,33 @@ class NavigationTest {
         awaitText("사전 훈음")
         ui.onNodeWithText("사전 훈음").performClick()
         ui.onNodeWithText("사이 간", substring = true).assertExists()
+    }
+
+    @Test
+    fun grammarNeighborsCrossChaptersAndBackReturnsToTheBookmarkedContents() = withLibrary {
+        val catalog = io.github.miinhho.study.textbook.lessons
+        val (before, after) = catalog.zipWithNext().first { (a, b) -> a.chapter != b.chapter }
+        start(model, "ja")
+        ui.onNodeWithText("문법").performClick()
+        awaitText(catalog.first().lesson.title)
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(after.lesson.title))
+        ui.onNodeWithText(after.lesson.title).performScrollTo().performClick()
+        fun follow(direction: String, title: String) {
+            val link = hasContentDescription(direction) and hasText(title)
+            ui.onNode(hasScrollToIndexAction()).performScrollToNode(link)
+            ui.onNode(link).performScrollTo().performClick()
+        }
+        awaitText(after.lesson.form)
+        follow("이전 단원", before.lesson.title)
+        awaitText(before.lesson.form)
+        follow("다음 단원", after.lesson.title)
+        awaitText(after.lesson.form)
+        ui.onNodeWithContentDescription("뒤로").performClick()
+        awaitText("문법")
+        awaitText(after.lesson.title)
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("이어 읽기"))
+        ui.onNode(hasText("이어 읽기") and hasText(after.lesson.title)).performClick()
+        awaitText(after.lesson.form)
     }
 
     @Test
@@ -586,7 +621,8 @@ class NavigationTest {
         ui.waitUntil(10_000) { storedLine() == 0 }
         ui.onNodeWithContentDescription("다음 문장").performClick()
         ui.onNodeWithContentDescription("학습 설정").performClick()
-        awaitText("시스템")
+        awaitDescription("영어 새 실습 설정")
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("시스템"))
         ui.onNodeWithContentDescription("뒤로").performClick()
         awaitDescription("전체 2문장 중 2번째 문장")
         ui.waitUntil(10_000) { storedLine() == 1 }
@@ -626,7 +662,8 @@ class NavigationTest {
         ui.setContent { StudyRoot(model) {} }
         awaitText("전체 보기")
         ui.onNodeWithContentDescription("설정").performClick()
-        awaitText("시스템")
+        awaitDescription("영어 새 실습 설정")
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("시스템"))
         ui.onNodeWithText("시스템").assertIsSelected()
         ui.onNodeWithText("다크").performClick()
         ui.waitUntil(10_000) { ui.runOnIdle { model.state.value?.theme == ThemeMode.DARK } }

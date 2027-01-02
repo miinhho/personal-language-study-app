@@ -60,7 +60,7 @@ internal fun GrammarContentsPreview() {
 @Composable
 internal fun GrammarReaderPreview() {
     StudyTheme("ja") {
-        Reader(permission, ongoing, null, Settings(), null, {}, {}, {})
+        Reader(permission, sampleEntry(2, "〜てください", "해 주세요"), ongoing, null, Settings(), null, {}, {}, {})
     }
 }
 
@@ -81,6 +81,6 @@ internal fun GrammarLongPreview() {
         chapter = "문장 확장하기",
     )
     StudyTheme("ja", dark = true) {
-        Reader(opinion, null, null, Settings(), null, {}, {}, {})
+        Reader(opinion, ongoing, null, null, Settings(), null, {}, {}, {})
     }
 }

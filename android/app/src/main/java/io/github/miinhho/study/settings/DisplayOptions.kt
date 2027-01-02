@@ -15,7 +15,8 @@ import io.github.miinhho.study.model.ThemeMode
 
 @Composable
 internal fun ThemePicker(theme: ThemeMode, changeTheme: (ThemeMode) -> Unit) {
-    Section("앱 테마")
+    Section("앱 공통")
+    Text("테마", Modifier.padding(vertical = 8.dp))
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
         ThemeMode.entries.forEachIndexed { index, mode ->
             SegmentedButton(
@@ -40,8 +41,7 @@ internal fun ThemePicker(theme: ThemeMode, changeTheme: (ThemeMode) -> Unit) {
 
 @Composable
 internal fun LanguageOptions(lang: String, config: Settings, change: (Settings.() -> Settings) -> Unit) {
-    val language = if (lang == "ja") "일본어" else "영어"
-    Section("$language 대화 표시")
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     Option("한국어 번역", config.translation) { change { copy(translation = it) } }
     if (lang == "ja") {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -52,9 +52,8 @@ internal fun LanguageOptions(lang: String, config: Settings, change: (Settings.(
 }
 
 @Composable
-internal fun PlaybackOptions(lang: String, config: Settings, change: (Settings.() -> Settings) -> Unit) {
-    val language = if (lang == "ja") "일본어" else "영어"
-    Section("$language 음성 및 화면")
+internal fun PlaybackOptions(config: Settings, change: (Settings.() -> Settings) -> Unit) {
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     Row(
         Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "재생 속도 변경") {
             change { copy(speed = nextSpeed()) }
@@ -66,6 +65,7 @@ internal fun PlaybackOptions(lang: String, config: Settings, change: (Settings.(
     }
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     Option("동작 줄이기", config.reduceMotion) { change { copy(reduceMotion = it) } }
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 }
 
 @Composable

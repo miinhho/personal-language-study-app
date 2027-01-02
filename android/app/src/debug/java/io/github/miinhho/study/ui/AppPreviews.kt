@@ -21,6 +21,7 @@ import io.github.miinhho.study.settings.AnalyticsOption
 import io.github.miinhho.study.settings.AppInfo
 import io.github.miinhho.study.settings.FeedbackOptions
 import io.github.miinhho.study.settings.GenerationPlan
+import io.github.miinhho.study.settings.GenerationForm
 import io.github.miinhho.study.settings.LanguageOptions
 import io.github.miinhho.study.settings.PlaybackOptions
 import io.github.miinhho.study.settings.RestoreConfirmation
@@ -133,6 +134,14 @@ fun OfflineSettingsPreview() {
     }
 }
 
+@Preview(widthDp = 380)
+@Composable
+fun JapaneseGenerationPreview() {
+    StudyTheme("ja") {
+        GenerationForm("일본어", "3", {}, "21", {}, {}, {})
+    }
+}
+
 @Preview(widthDp = 380, heightDp = 724)
 @Composable
 fun EnglishSettings() {
@@ -184,7 +193,7 @@ fun JapaneseDisplayOptions() {
         Column(Modifier.padding(horizontal = 21.dp)) {
             val settings = Settings(mask = true, speed = 1.2f)
             LanguageOptions("ja", settings, {})
-            PlaybackOptions("ja", settings, {})
+            PlaybackOptions(settings, {})
         }
     }
 }

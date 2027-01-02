@@ -18,7 +18,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -64,7 +65,7 @@ internal fun GrammarLessonScreen(
             val entry = catalog[index]
             Box(Modifier.fillMaxSize()) {
                 Reader(
-                    entry, catalog.getOrNull(index + 1), example, settings, selection?.source,
+                    entry, catalog.getOrNull(index - 1), catalog.getOrNull(index + 1), example, settings, selection?.source,
                     back, open,
                 ) { source ->
                     if (selection?.source != source) selection = source?.let(::ExpressionSelection)
@@ -129,6 +130,7 @@ internal fun GrammarLessonScreen(
 @Composable
 internal fun Reader(
     entry: Entry,
+    previous: Entry?,
     next: Entry?,
     example: Int?,
     settings: Settings,
@@ -179,12 +181,19 @@ internal fun Reader(
                 }
             }
             item {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = back) { Text("돌아가기") }
-                    Spacer(Modifier.weight(1f))
-                    if (next != null) TextButton(onClick = { open(next.lesson.id) }) {
-                        Text(next.lesson.title, style = japaneseStyle())
-                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, "다음 단원")
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.weight(1f)) {
+                        if (previous != null) TextButton(onClick = { open(previous.lesson.id) }) {
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, "이전 단원")
+                            Text(previous.lesson.title, style = japaneseStyle())
+                        }
+                    }
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                        if (next != null) TextButton(onClick = { open(next.lesson.id) }) {
+                            Text(next.lesson.title, Modifier.weight(1f, fill = false), style = japaneseStyle(),
+                                textAlign = TextAlign.End)
+                            Icon(Icons.AutoMirrored.Outlined.ArrowForward, "다음 단원")
+                        }
                     }
                 }
             }

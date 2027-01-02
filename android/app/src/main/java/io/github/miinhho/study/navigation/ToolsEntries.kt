@@ -1,6 +1,7 @@
 package io.github.miinhho.study.navigation
 
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.EntryProviderScope
@@ -42,10 +43,11 @@ internal fun EntryProviderScope<NavKey>.toolsEntries(
     }
     entry<Preferences> { route ->
         PageSurface({ nav.active(route) }) {
-            val vm = viewModel { SettingsViewModel(lang, data, model.settingsFor(lang), model.theme) }
-            SettingsRoute(vm.state, { nav.leave(route) }) { state ->
+            var editing by rememberSaveable { mutableStateOf(lang) }
+            val vm = viewModel(key = editing) { SettingsViewModel(editing, data, model.settingsFor(editing), model.theme) }
+            SettingsRoute(vm.state, { nav.leave(route) }, editing, { editing = it }) { state ->
                 val status by Sync.status.collectAsStateWithLifecycle()
-                SettingsContent(state, status, { model.change(lang, it) },
+                SettingsContent(state, status, { model.change(state.lang, it) },
                     writes::submitGeneration, connect,
                     changeTheme = model::selectTheme, openSync = route.sync) {
                     RestoreRoute(model.restore, status, writes::requestRestore, writes::cancelRestore)
