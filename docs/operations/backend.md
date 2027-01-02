@@ -215,7 +215,7 @@ Windows에서는 [한 프로세스에서 동기화와 생성을 함께 실행](#
 
 언어별로 최근 발행 기록 100건과 나머지 단계의 최근 출력 합계 500건을 별도로 보관한다. `publishedPractices`는 보관된 발행 기록과 일치하는 실습 수다. [일별 발행 편수와 호출 횟수](../development/generation-tests.md#실제-생성-품질과-비용-확인)는 따로 확인한다.
 
-단계별 `response`는 언어별 최근 AI 호출 500건을 대상으로 한다. `calls`, `successes`, `errors`, `timeouts`는 호출, 성공, 오류, 시간 초과 건수다. `successRatePct`와 `timeoutRatePct`는 전체 호출 중 성공과 시간 초과의 비율(%)이다. `p50Ms`와 `p95Ms`는 성공한 호출의 중앙값과 95백분위수(ms)이며 성공이 없으면 null이다. ACP 세션 시작과 도구 실행을 포함하고 응답 검증과 발행은 제외한다. 응답이 반려돼도 호출 자체는 성공일 수 있다. 이 통계는 PC에만 저장한다.
+단계별 `response`는 언어별 최근 AI 호출 500건을 대상으로 한다. `calls`, `successes`, `errors`, `timeouts`는 호출, 성공, 오류, 시간 초과 건수다. `successRatePct`와 `timeoutRatePct`는 전체 호출 중 성공과 시간 초과의 비율(%)이다. `p50Ms`와 `p95Ms`는 성공한 호출의 중앙값과 95백분위수(ms)이며 성공이 없으면 null이다. ACP 세션 시작과 도구 실행을 포함하고 응답 검증과 발행은 제외한다. 응답이 반려돼도 호출 자체는 성공일 수 있다. 최근 500건의 기록은 PC에 보관한다. 일일 생성 중 새로 측정한 통계를 PostHog에서도 보려면 [PC 실습 생성 통계](../product/posthog.md#pc-실습-생성-통계)를 설정한다.
 
 심사 결과(`reviewer`)에서 원본 승인(`accepted`), 교정(`corrected`), 반려(`rejected`), 잘못된 응답(`invalidResponses`)을 구분한다. 잘려서 저장된 출력(`truncated`)은 이 네 가지 집계에서 빠진다. `validJson`은 저장된 JSON 형식만 세므로 오류를 기록한 객체도 포함한다.
 

@@ -12,6 +12,7 @@ import (
 
 	"github.com/miinhho/personal-language-study-app/backend/internal/generator/plan"
 	"github.com/miinhho/personal-language-study-app/backend/internal/learner"
+	"github.com/miinhho/personal-language-study-app/backend/internal/metrics"
 	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 )
 
@@ -107,7 +108,10 @@ func (s Publisher) DailyForDay(ctx context.Context, db, lex *sql.DB, lang, day s
 			limit = DefaultDailyCalls(len(plan.Assignments))
 		}
 		m := manuscript{publisher: s, limit: limit, db: db, lex: lex, lang: lang, owner: owner, job: j, payload: payload}
-		err = m.run(ctx)
+		runCtx, trace := metrics.Begin(ctx)
+		m.trace = trace
+		err = m.run(runCtx)
+		trace.Finish(ctx, lang, err != nil)
 		if errors.Is(err, publication.ErrDayEnded) {
 			return nil
 		}

@@ -21,6 +21,7 @@ import (
 	"github.com/miinhho/personal-language-study-app/backend/internal/generator/review"
 	"github.com/miinhho/personal-language-study-app/backend/internal/importer"
 	"github.com/miinhho/personal-language-study-app/backend/internal/learner"
+	"github.com/miinhho/personal-language-study-app/backend/internal/metrics"
 	"github.com/miinhho/personal-language-study-app/backend/internal/publication"
 	"github.com/miinhho/personal-language-study-app/backend/internal/relay"
 	"github.com/miinhho/personal-language-study-app/backend/internal/studytools"
@@ -313,6 +314,11 @@ func run(ctx context.Context, args []string) (result error) {
 		if waiting {
 			return errors.New("PC recovery pending: finish -recover-batches before resuming")
 		}
+	}
+	if *daily || *maintain || *service {
+		var closeMetrics func()
+		ctx, closeMetrics = metrics.Start(ctx)
+		defer closeMetrics()
 	}
 	switch {
 	case *resume:
