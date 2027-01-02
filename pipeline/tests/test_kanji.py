@@ -39,3 +39,17 @@ def test_katakana_alone_cannot_distinguish_kun_from_on():
 
 def test_conflicting_evidence_remains_unclassified():
     assert list(rows("", "", "3430\tシン", "3430\tSHIN", "3430\tSHIN")) == ["㐰\t\t\t\tシン\n"]
+
+
+def test_sokuon_and_small_vowels_match_only_the_full_reading():
+    kana = "4E09\tみっつ\n5168\tまったく\n544E\tフィート\n592B\tおっと\n5C02\tもっぱら\n65E9\tサッ\n6B32\tほっする"
+    kun = "4E09\tMITSU\n5168\tMATTAKU\n544E\tFIITO\n592B\tOTTO\n5C02\tMOPPARA\n65E9\tSA\n6B32\tHOSSURU"
+    assert list(rows("", "", kana, kun, "65E9\tSATSU")) == [
+        "三\t\t\t\tみっつ\n",
+        "全\t\tまったく\n",
+        "呎\t\tフィート\n",
+        "夫\t\tおっと\n",
+        "専\t\tもっぱら\n",
+        "早\t\t\t\tサッ\n",
+        "欲\t\tほっする\n",
+    ]

@@ -79,17 +79,27 @@ ROMAJI = dict(
 )
 
 
-def romaji(kana: str) -> str:
+def romaji(kana: str) -> str | None:
+    text = kana.translate(HIRAGANA)
     result = ""
-    for char in kana.translate(HIRAGANA):
-        if char in "ゃゅょ" and result.endswith("I"):
+    for index, char in enumerate(text):
+        if char == "っ":
+            # A final sokuon has no following consonant to double.
+            following = ROMAJI.get(text[index + 1 : index + 2], "")
+            if not following.startswith(("K", "S", "T", "CH", "P")):
+                return None
+            result += "T" if following.startswith("CH") else following[0]
+        elif char in "ゃゅょ" and result.endswith("I"):
             glide = "" if result.endswith(("SHI", "CHI", "JI")) else "Y"
             result = result[:-1] + glide + {"ゃ": "A", "ゅ": "U", "ょ": "O"}[char]
-        elif char == "ー" and result:
+        elif char in "ぁぃぇぉ" and result.endswith("FU"):
+            result = result[:-1] + {"ぁ": "A", "ぃ": "I", "ぇ": "E", "ぉ": "O"}[char]
+        elif char == "ー" and result and result[-1] in "AIUEO":
             result += result[-1]
+        elif char in ROMAJI:
+            result += ROMAJI[char]
         else:
-            # An unsupported spelling will never match a romanized reading.
-            result += ROMAJI.get(char, char)
+            return None
     return result
 
 
