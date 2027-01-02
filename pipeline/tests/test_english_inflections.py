@@ -5,7 +5,7 @@ from io import BytesIO
 import pytest
 
 from study_pipeline.english import english
-from study_pipeline.lexicon import SCHEMA
+from study_pipeline.lexicon import SCHEMA, key
 from study_pipeline.morphology.english import EnglishMorphology
 from study_pipeline.morphology.scowl import read_scowl
 from study_pipeline.sources import DATA, ENGLISH_MORPHOLOGY, verify
@@ -40,6 +40,45 @@ def test_plural_aliases_respect_dictionary_forms_and_skip_existing_plurals():
         ("churches", "church"),
         ("quizzes", "quiz"),
     }
+
+
+def test_example_plurals_survive_competing_labels_only_for_their_own_sense():
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.executescript(SCHEMA)
+        english(
+            db,
+            BytesIO(b"""
+            <Lexicon>
+              <LexicalEntry><Lemma writtenForm="tire" partOfSpeech="n"/>
+                <Sense id="wheel" synset="a"/></LexicalEntry>
+              <LexicalEntry><Lemma writtenForm="brother" partOfSpeech="n"/>
+                <Sense id="member" synset="b"/><Sense id="relative" synset="c"/>
+                <Sense id="monk" synset="d"/></LexicalEntry>
+              <Synset id="a"><Definition>hoop that covers a wheel</Definition>
+                <Example>Automobile tires are filled with air.</Example></Synset>
+              <Synset id="b"><Definition>a member of a religious group</Definition>
+                <Example>They met weekly.</Example><Example>His brothers helped.</Example></Synset>
+              <Synset id="c"><Definition>a sibling</Definition>
+                <Example>Her brother came home.</Example></Synset>
+              <Synset id="d"><Definition>a religious title</Definition>
+                <Example>The brethren arrived.</Example></Synset>
+            </Lexicon>"""),
+            [
+                "35: tire <n> {exhausted}: tires",
+                "",
+                "35: tire <n> {wheel}",
+                "",
+                "35: brother <n>: brothers",
+                "",
+                "35: brother <n> {religious}: brethren",
+            ],
+        )
+        assert set(db.execute("SELECT lemma,sense FROM forms")) == {
+            ("tires", key("en", "wheel")),
+            ("brothers", key("en", "member")),
+            ("brothers", key("en", "relative")),
+            ("brethren", key("en", "monk")),
+        }
 
 
 def test_plural_lookup_includes_rail_sense_and_keeps_noun_forms_off_verbs():
