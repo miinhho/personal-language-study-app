@@ -1,5 +1,7 @@
 package io.github.miinhho.study.chat
 
+import io.github.miinhho.study.expression.rangeSource
+import io.github.miinhho.study.expression.OriginalText
 import android.app.Application
 import android.widget.Magnifier
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuItem
@@ -10,6 +12,7 @@ import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuData
 import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuProvider
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithText
@@ -68,7 +71,10 @@ class OriginalTextTest {
         val text = ui.onNodeWithText(line.text)
         val layouts = mutableListOf<TextLayoutResult>()
         text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-        text.performTouchInput { longClick(layouts.single().getBoundingBox(7).center) }
+        val point = layouts.single().getBoundingBox(7).center
+        text.performTouchInput { click(point) }
+        ui.runOnIdle { assertTrue(opened.isEmpty()) }
+        text.performTouchInput { longClick(point) }
         val items = ui.runOnIdle { toolbar.data().components.filterIsInstance<TextContextMenuItem>() }
         assertTrue(items.any { it.key == TextContextMenuKeys.CopyKey })
         assertTrue(items.any { it.key == TextContextMenuKeys.SelectAllKey })

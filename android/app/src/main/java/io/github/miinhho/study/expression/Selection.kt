@@ -1,11 +1,9 @@
-package io.github.miinhho.study.chat
+package io.github.miinhho.study.expression
 
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.model.Usage
 import io.github.miinhho.study.model.expressions
-import java.text.BreakIterator
-import java.util.Locale
 
 private val shortestFirst = compareBy<Usage> { it.end - it.start }.thenBy { it.start }
 
@@ -25,28 +23,8 @@ internal fun Practice.tapSource(line: Int, offset: Int): Source? {
     if (offset !in item.text.indices) return null
     item.uses.firstOrNull { offset in it.start until it.end }
         ?.let { return Source(id, line, it) }
-    val locale = Locale.forLanguageTag(lang)
     val chunk = item.chunks.filter { offset in it.start until it.end }.minWithOrNull(shortestFirst)
-    if (chunk != null && !chunk.coversSentence(item.text, offset, locale)) return Source(id, line, chunk)
-
-    val iterator = BreakIterator.getWordInstance(locale)
-    iterator.setText(item.text)
-    val end = iterator.following(offset)
-    if (end == BreakIterator.DONE) return null
-    val start = iterator.previous()
-    if (start < 0 || !item.text.substring(start, end).codePoints().anyMatch(Character::isLetterOrDigit)) return null
-    return rangeSource(line, start, end)
-}
-
-// Older dialogues sometimes have only one card for an entire sentence.
-// Leave that card in the alternatives while the tap selects the word.
-private fun Usage.coversSentence(text: String, offset: Int, locale: Locale): Boolean {
-    val sentences = BreakIterator.getSentenceInstance(locale)
-    sentences.setText(text)
-    val right = sentences.following(offset)
-    val left = sentences.previous()
-    return (start <= left || text.substring(left, start).isBlank()) &&
-        (end >= right || text.substring(end, right).withoutTerminator().isEmpty())
+    return chunk?.let { Source(id, line, it) }
 }
 
 internal fun Practice.rangeSource(line: Int, start: Int, end: Int): Source? {

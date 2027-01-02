@@ -1,5 +1,6 @@
 package io.github.miinhho.study.review
 
+import io.github.miinhho.study.audio.rememberPronunciationSpeech
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,7 +22,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.miinhho.study.chat.Speech
+import io.github.miinhho.study.audio.Speech
 import io.github.miinhho.study.model.Memory
 import io.github.miinhho.study.ui.TopBar
 
@@ -38,7 +39,7 @@ internal fun ReviewScreen(
     when (state) {
         is ReviewUiState.Complete -> ReviewComplete(state.completed, state.reduceMotion, back)
         is ReviewUiState.Card -> {
-            val speech = rememberReviewSpeech(state.word.lang)
+            val speech = rememberPronunciationSpeech(state.word.lang)
             val memory = state.word.memory ?: Memory(state.word.id)
             key(memory.wordId, memory.lastReview) {
                 ReviewCard(state, back, { reveal(memory) }, open, { grade(memory, it) }, speech, showWord, folderName)
@@ -54,7 +55,7 @@ internal fun ReviewCard(
     reveal: () -> Unit,
     open: (String, Int) -> Unit,
     grade: (Int) -> Unit,
-    speech: Speech = rememberReviewSpeech(card.word.lang),
+    speech: Speech = rememberPronunciationSpeech(card.word.lang),
     showWord: (String) -> Unit = {},
     folderName: String? = null,
 ) {

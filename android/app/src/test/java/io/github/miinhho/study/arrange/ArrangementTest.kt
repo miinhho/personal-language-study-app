@@ -1,6 +1,6 @@
 package io.github.miinhho.study.arrange
 
-import io.github.miinhho.study.chat.rangeSource
+import io.github.miinhho.study.expression.rangeSource
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Ruby

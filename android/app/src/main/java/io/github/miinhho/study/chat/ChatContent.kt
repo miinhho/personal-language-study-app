@@ -1,5 +1,10 @@
 package io.github.miinhho.study.chat
 
+import io.github.miinhho.study.expression.alternatives
+import io.github.miinhho.study.expression.CollectionAction
+import io.github.miinhho.study.expression.ExpressionBackdrop
+import io.github.miinhho.study.expression.ExpressionSheet
+import io.github.miinhho.study.expression.ExpressionAction
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -101,7 +106,13 @@ internal fun ChatContent(
                     ExpressionSheet(
                         practice.lang, selected.line, selected.usage, selected.usage.surface == practice.lines[selected.line].text,
                         remember(practice, selected) { practice.alternatives(selected) },
-                        collectionAction, saving, Modifier.heightIn(max = sheetLimit), action = action,
+                        collectionAction, saving, Modifier.heightIn(max = sheetLimit), action = { event ->
+                            when (event) {
+                                is ExpressionAction.Select -> send(ChatAction.Select(event.source))
+                                ExpressionAction.Save -> send(ChatAction.Save)
+                                ExpressionAction.PickFolder -> send(ChatAction.PickFolder)
+                            }
+                        },
                         source = selected, utterance = practice.lines[selected.line],
                     )
                 }

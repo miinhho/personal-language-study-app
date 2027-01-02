@@ -357,7 +357,7 @@ class NavigationTest {
     @Test
     fun returningToTheOriginalPreservesTheReviewAndItsDetail() = withLibrary {
         val dialogue = Json.decodeFromString<Practice>(File("../../contracts/practice-ja.json").readText())
-        val lesson = io.github.miinhho.study.grammar.lessons.first().lesson
+        val lesson = io.github.miinhho.study.textbook.lessons.first().lesson
         runBlocking {
             repo.receive(dialogue)
             val writes = StudyWrites(repo, this) {}
@@ -378,6 +378,25 @@ class NavigationTest {
                     assertEquals(original, stack)
                 }
             }
+        }
+    }
+
+    @Test
+    fun reopeningTheSameWordFromTheSourceKeepsTheKanjiReview() = withLibrary {
+        val lesson = io.github.miinhho.study.textbook.lessons.first().lesson
+        val word = WordDetail("word", reviewing = false)
+        val original = listOf<NavKey>(Home, word, Glyph("間"), GlyphReview("間"))
+        val stack = original.toMutableList()
+        runBlocking {
+            val nav = StudyNavigator(stack, StudyWrites(repo, this) {})
+            nav.openSource(lesson.id, 0)
+            nav.openWord(word.id)
+            val reopened = stack.last() as WordDetail
+            assertEquals(word.copy(visit = 1), reopened)
+            nav.leave(reopened)
+            assertEquals(Lesson(lesson.id, 0), stack.last())
+            nav.back()
+            assertEquals(original, stack)
         }
     }
 
@@ -465,7 +484,7 @@ class NavigationTest {
         awaitText("문법")
         ui.onNode(hasText("단어장") and isSelected()).assertExists()
         ui.onNodeWithText("문법").performClick()
-        val title = io.github.miinhho.study.grammar.lessons.first().lesson.title
+        val title = io.github.miinhho.study.textbook.lessons.first().lesson.title
         awaitText(title)
         ui.onNodeWithText("즐겨찾기").assertDoesNotExist()
         ui.onNodeWithText(title).performClick()

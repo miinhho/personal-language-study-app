@@ -72,13 +72,13 @@ func (c Draft) Practice(ctx context.Context, lex *sql.DB, lang, id string, creat
 	return c.practice(ctx, lex, lang, id, createdAt, category, false)
 }
 
-// ExistingPractice keeps v1 content intact for enrichment and approved checkpoints.
-// Newly written or corrected Japanese manuscripts always use Practice.
+// ExistingPractice preserves approved checkpoints and older cards during enrichment.
+// Publication checks new cards against the original when saving an enriched edition.
 func (c Draft) ExistingPractice(ctx context.Context, lex *sql.DB, lang, id string, createdAt int64, category string) (wire.Practice, error) {
 	return c.practice(ctx, lex, lang, id, createdAt, category, true)
 }
 
-func (c Draft) practice(ctx context.Context, lex *sql.DB, lang, id string, createdAt int64, category string, legacy bool) (wire.Practice, error) {
+func (c Draft) practice(ctx context.Context, lex *sql.DB, lang, id string, createdAt int64, category string, existing bool) (wire.Practice, error) {
 	p := wire.Practice{ID: id, Lang: lang, Tags: c.Tags, Title: c.Title, Category: c.Category, Situation: c.Situation, CreatedAt: createdAt}
 	if lang != "en" && lang != "ja" {
 		return p, Invalid("lang", "expected en or ja")
@@ -103,6 +103,7 @@ func (c Draft) practice(ctx context.Context, lex *sql.DB, lang, id string, creat
 	if c.Category != category || !slices.Contains(Categories(), category) {
 		issues = append(issues, Invalid("category", "expected assigned category %q", category))
 	}
+	legacyReading := existing && c.Lines[0].Annotated == ""
 	var learnerUse, learnerChunk bool
 	for i, l := range c.Lines {
 		path := fmt.Sprintf("line %d", i+1)
@@ -137,6 +138,9 @@ func (c Draft) practice(ctx context.Context, lex *sql.DB, lang, id string, creat
 				issues = append(issues, defect)
 				continue
 			}
+			if !existing && use.BaseMeaning == "" {
+				issues = append(issues, Invalid(up+".baseMeaning", "supply the Korean dictionary meaning for %q", use.Surface))
+			}
 			line.Uses = append(line.Uses, use)
 		}
 		sortUses(line.Uses)
@@ -167,7 +171,7 @@ func (c Draft) practice(ctx context.Context, lex *sql.DB, lang, id string, creat
 				Sense: wire.ChunkSense(id, i, start, end), Meaning: chunk.Meaning})
 		}
 		sortUses(line.Chunks)
-		if err := l.resolveReading(ctx, lex, lang, path, legacy, &line); err != nil {
+		if err := l.resolveReading(ctx, lex, lang, path, legacyReading, &line); err != nil {
 			var defect *Defect
 			if !errors.As(err, &defect) {
 				return wire.Practice{}, err

@@ -1,5 +1,15 @@
 package io.github.miinhho.study.grammar
 
+import io.github.miinhho.study.textbook.Entry
+import io.github.miinhho.study.expression.alternatives
+import io.github.miinhho.study.expression.wholeLine
+import io.github.miinhho.study.expression.rememberTarget
+import io.github.miinhho.study.expression.CollectionAction
+import io.github.miinhho.study.expression.OriginalText
+import io.github.miinhho.study.expression.ExpressionBackdrop
+import io.github.miinhho.study.expression.ExpressionSheet
+import io.github.miinhho.study.expression.ExpressionSelection
+import io.github.miinhho.study.expression.ExpressionAction
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -20,7 +30,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.miinhho.study.StudyViewModel
-import io.github.miinhho.study.chat.*
 import io.github.miinhho.study.model.Settings
 import io.github.miinhho.study.model.Source
 import io.github.miinhho.study.ui.TopBar
@@ -77,11 +86,10 @@ internal fun GrammarLessonScreen(
                         source = source, utterance = practice.lines[source.line],
                         action = handle@{ action ->
                             if (selection !== request || saving) return@handle
-                            if (action is ChatAction.Select) {
+                            if (action is ExpressionAction.Select) {
                                 selection = action.source?.let(::ExpressionSelection)
                                 return@handle
                             }
-                            if (action != ChatAction.Save && action != ChatAction.PickFolder) return@handle
                             if (target.action == CollectionAction.Checking) return@handle
                             if (target.action == CollectionAction.Retry) {
                                 request.retry()
@@ -92,12 +100,7 @@ internal fun GrammarLessonScreen(
                             saving = true
                             scope.launch(start = CoroutineStart.UNDISPATCHED) {
                                 val word = try {
-                                    when {
-                                        target.id == null -> model.writes.collect(source)
-                                        action == ChatAction.Save && target.action == CollectionAction.AddExample ->
-                                            model.writes.collect(source)
-                                        else -> target.id
-                                    }
+                                    target.resolve(source, action == ExpressionAction.Save) { model.writes.collect(it) }
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (_: Exception) {
@@ -109,7 +112,7 @@ internal fun GrammarLessonScreen(
                                 if (selection !== request) return@launch
                                 selection = null
                                 when {
-                                    action == ChatAction.PickFolder -> pickFolder(word)
+                                    action == ExpressionAction.PickFolder -> pickFolder(word)
                                     target.action == CollectionAction.Open -> showWord(word)
                                     else -> snackbar.showSnackbar("단어장에 저장했어요.")
                                 }

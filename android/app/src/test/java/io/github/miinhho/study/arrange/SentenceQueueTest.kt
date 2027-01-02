@@ -2,10 +2,10 @@ package io.github.miinhho.study.arrange
 
 import android.app.Application
 import androidx.room.Room
-import io.github.miinhho.study.chat.tapSource
+import io.github.miinhho.study.expression.tapSource
 import io.github.miinhho.study.data.StudyDatabase
 import io.github.miinhho.study.data.StudyRepository
-import io.github.miinhho.study.grammar.grammarPractice
+import io.github.miinhho.study.textbook.grammarPractice
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Source

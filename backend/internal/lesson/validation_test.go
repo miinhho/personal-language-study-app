@@ -80,6 +80,7 @@ func TestContentValidation(t *testing.T) {
 	}{
 		{"category", func(c *lesson.Draft) { c.Category = "다른 분류" }},
 		{"translation", func(c *lesson.Draft) { c.Lines[0].Translation = "I can rely on you." }},
+		{"missing base meaning", func(c *lesson.Draft) { c.Lines[0].Uses[0].BaseMeaning = "" }},
 		{"wrong sense", func(c *lesson.Draft) { c.Lines[0].Uses[0].Sense = "train" }},
 		{"wrong surface", func(c *lesson.Draft) { c.Lines[0].Chunks[0].Surface = "bank on me" }},
 		{"only partner has a chunk", func(c *lesson.Draft) {
@@ -168,7 +169,7 @@ func TestContentJapaneseReading(t *testing.T) {
 	c := lesson.Draft{Title: "시간에 맞추기", Category: category, Situation: "역으로 가는 길",
 		Lines: []lesson.Line{
 			{Mine: true, Text: "間に合うよ。", Annotated: "[間|ま]に[合|あ]うよ。", Translation: "시간에 맞출 수 있어.",
-				Uses:   []lesson.Use{{Surface: "間に合う", Lemma: "間に合う", Sense: "arrive", Meaning: "시간에 맞추다"}},
+				Uses:   []lesson.Use{{Surface: "間に合う", Lemma: "間に合う", Sense: "arrive", Meaning: "시간에 맞추다", BaseMeaning: "시간에 맞추다"}},
 				Chunks: []lesson.Chunk{{Surface: "間に合うよ", Meaning: "시간에 맞출 수 있어"}}},
 			{Text: "よかった。", Annotated: "よかった。", Translation: "다행이다.", Uses: []lesson.Use{}, Chunks: []lesson.Chunk{}},
 		}}

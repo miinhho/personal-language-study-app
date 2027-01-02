@@ -1,8 +1,9 @@
 package io.github.miinhho.study.grammar
 
+import io.github.miinhho.study.textbook.grammarPractice
 import android.app.Application
 import androidx.room.Room
-import io.github.miinhho.study.chat.tapSource
+import io.github.miinhho.study.expression.tapSource
 import io.github.miinhho.study.data.StudyDatabase
 import io.github.miinhho.study.data.StudyRepository
 import kotlinx.coroutines.flow.first

@@ -21,7 +21,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.SavedStateHandle
-import io.github.miinhho.study.chat.rangeSource
+import io.github.miinhho.study.expression.rangeSource
 import io.github.miinhho.study.data.WordSummary
 import io.github.miinhho.study.model.Folder
 import io.github.miinhho.study.model.Line
@@ -266,6 +266,21 @@ class ReviewScreenTest {
     }
 
     @Test
+    fun legacyReadingKeepsTheSelectedTextWithoutGuessingAHint() {
+        val line = Line(false, "森の中です。", "숲속이에요.", emptyList(), "もりのなかです。")
+        val practice = Practice("forest", "ja", "숲", "산책", "위치", 1L, listOf(line))
+        val source = requireNotNull(practice.rangeSource(0, 0, 1))
+        val word = Word("w", "ja", "森", source.usage.sense, line.translation, 1L, "1970-01-01", listOf(source))
+        val library = Library("ja", 100L, listOf(word), practices = listOf(practice))
+        ui.setContent { StudyTheme("ja") { library.Screen() } }
+        ui.onNodeWithText("森").assertExists()
+        ui.onNodeWithText("읽는 법").assertDoesNotExist()
+        ui.onNodeWithText("정답 보기").performClick()
+        ui.onNodeWithText(line.text).assertExists()
+        ui.onNodeWithContentDescription("もり").assertDoesNotExist()
+    }
+
+    @Test
     fun alignedAbbreviationOffersItsOwnHintBeforeReveal() {
         val usage = Usage(0, 2, "QR", "QR", "qr", "큐알")
         val line = Line(
@@ -285,7 +300,10 @@ class ReviewScreenTest {
     fun readingHintDoesNotRevealOrGradeAndResetsForTheNextPrompt() {
         val first = Usage(0, 2, "今日", "今日", "today", "오늘")
         val second = Usage(3, 5, "明日", "明日", "tomorrow", "내일")
-        val line = Line(false, "今日と明日。", "오늘과 내일.", listOf(first, second), "きょうとあした。")
+        val line = Line(
+            false, "今日と明日。", "오늘과 내일.", listOf(first, second), "きょうとあした。",
+            ruby = listOf(Ruby(0, 2, "きょう"), Ruby(3, 5, "あした")),
+        )
         val practice = Practice("days", "ja", "주말", "일상", "일정", 1L, listOf(line))
         fun word(usage: Usage) = Word(
             usage.sense, "ja", usage.lemma, usage.sense, usage.meaning, 1L, "2026-12-25",

@@ -1,5 +1,7 @@
 package io.github.miinhho.study.grammar
 
+import io.github.miinhho.study.textbook.lessons
+import io.github.miinhho.study.textbook.Entry
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn

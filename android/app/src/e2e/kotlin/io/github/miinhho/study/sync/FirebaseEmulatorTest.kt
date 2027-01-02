@@ -424,6 +424,9 @@ class FirebaseEmulatorTest {
                 assertTrue(blocked?.message.orEmpty().contains("PC recovery pending"))
                 assertTrue(pc("-recover-batches").contains("waiting"))
                 assertTrue(runCatching { exchange(local, relay) }.exceptionOrNull() is PCRecoveryPending)
+                // A fresh worker probes the existing recovery documents before the PC consumes them.
+                val retry = session.relay(local)
+                assertTrue(runCatching { exchange(local, retry) }.exceptionOrNull() is PCRecoveryPending)
                 assertTrue(pc("-recover-batches").contains("complete"))
                 pc("-sync")
 

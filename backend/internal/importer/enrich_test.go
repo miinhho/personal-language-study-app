@@ -44,7 +44,7 @@ func TestJapaneseEnrichmentKeepsPublishedReadings(t *testing.T) {
 		t.Fatal(err)
 	}
 	edit := lesson.FromPractice(p)
-	edit.Lines[0].Uses = append(edit.Lines[0].Uses, lesson.Use{Surface: "今", Lemma: "今", Sense: "ja:now", Meaning: "지금"})
+	edit.Lines[0].Uses = append(edit.Lines[0].Uses, lesson.Use{Surface: "今", Lemma: "今", Sense: "ja:now", Meaning: "지금", BaseMeaning: "지금"})
 	next, err := enrichedPractice(ctx, lex, p, edit)
 	if err != nil {
 		t.Fatal(err)
@@ -144,7 +144,7 @@ func TestEnrichPublishesNewImmutablePracticeOnce(t *testing.T) {
 		t.Fatal(err, calls)
 	}
 	src = oldSrc
-	draft.Lines[1].Uses = []lesson.Use{{Surface: "train", Lemma: "train", Sense: "train", Meaning: "기차"}}
+	draft.Lines[1].Uses = []lesson.Use{{Surface: "train", Lemma: "train", Sense: "train", Meaning: "기차", BaseMeaning: "기차"}}
 	v := review.Verdict{Decision: review.Correct, Reason: "add train", Draft: &draft}
 	if err := importWith(v); err != nil || calls != 2 {
 		t.Fatal(err, calls)
@@ -176,12 +176,13 @@ func TestEnrichPublishesNewImmutablePracticeOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, mutate := range map[string]func(*lesson.Draft){
-		"changed speaker": func(d *lesson.Draft) { d.Lines[1].Mine = true },
-		"changed text":    func(d *lesson.Draft) { d.Lines[1].Text = "Take the train." },
-		"changed word":    func(d *lesson.Draft) { d.Lines[0].Uses[0].Meaning = "은행" },
-		"changed phrase":  func(d *lesson.Draft) { d.Lines[0].Chunks[0].Meaning = "은행" },
-		"unknown sense":   func(d *lesson.Draft) { d.Lines[1].Uses[0].Sense = "unknown" },
-		"no new card":     func(d *lesson.Draft) { d.Lines[1].Uses = nil },
+		"changed speaker":          func(d *lesson.Draft) { d.Lines[1].Mine = true },
+		"changed text":             func(d *lesson.Draft) { d.Lines[1].Text = "Take the train." },
+		"changed word":             func(d *lesson.Draft) { d.Lines[0].Uses[0].Meaning = "은행" },
+		"changed phrase":           func(d *lesson.Draft) { d.Lines[0].Chunks[0].Meaning = "은행" },
+		"missing new base meaning": func(d *lesson.Draft) { d.Lines[1].Uses[0].BaseMeaning = "" },
+		"unknown sense":            func(d *lesson.Draft) { d.Lines[1].Uses[0].Sense = "unknown" },
+		"no new card":              func(d *lesson.Draft) { d.Lines[1].Uses = nil },
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := lesson.FromPractice(next)

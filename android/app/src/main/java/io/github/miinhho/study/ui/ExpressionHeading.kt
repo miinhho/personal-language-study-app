@@ -1,5 +1,6 @@
-package io.github.miinhho.study.review
+package io.github.miinhho.study.ui
 
+import io.github.miinhho.study.audio.PronunciationButton
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -26,13 +27,11 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import io.github.miinhho.study.chat.Speech
+import io.github.miinhho.study.audio.Speech
 import io.github.miinhho.study.model.Ruby
-import io.github.miinhho.study.ui.GroupWrap
-import io.github.miinhho.study.ui.rubyLabels
 
 @Composable
-internal fun ReviewExpression(
+internal fun ExpressionHeading(
     lang: String,
     surface: String,
     ruby: List<Ruby>,

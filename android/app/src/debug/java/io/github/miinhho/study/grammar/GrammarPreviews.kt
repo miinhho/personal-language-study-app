@@ -1,5 +1,7 @@
 package io.github.miinhho.study.grammar
 
+import io.github.miinhho.study.textbook.Entry
+import io.github.miinhho.study.textbook.Lesson
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import io.github.miinhho.study.model.Line

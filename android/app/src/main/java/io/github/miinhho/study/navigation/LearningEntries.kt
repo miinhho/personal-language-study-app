@@ -35,7 +35,7 @@ internal fun EntryProviderScope<NavKey>.learningEntries(
     }
     entry<GlyphReview> { route ->
         PageSurface({ nav.active(route) }) {
-            KanjiReview(model, route.glyph, { nav.leave(route) },
+            KanjiReview(model, nav.active(route), route.glyph, { nav.leave(route) },
                 { nav.go(Glyph(it, reviewing = true)) }, ::source)
         }
     }
@@ -54,7 +54,7 @@ internal fun EntryProviderScope<NavKey>.learningEntries(
     }
     entry<SentenceSession> { route ->
         PageSurface({ nav.active(route) }) {
-            SentenceReview(lang, model, { nav.leave(route) }, nav::openSource, showWord)
+            SentenceReview(lang, model, nav.active(route), { nav.leave(route) }, nav::openSource, showWord)
         }
     }
 }

@@ -1,5 +1,8 @@
 package lesson
 
+// ReviewCards describes the same recall task to the writer and editor.
+const ReviewCards = `A dictionary card prompts with the lemma. Its baseMeaning answers that prompt for the selected sense. The example pairs the original surface with its contextual meaning. A chunk prompts with its exact surface and has only meaning.`
+
 // LineInstructions is the shared output contract for writing and correcting new dialogue.
 func LineInstructions(lang string) string {
 	if lang != "ja" {

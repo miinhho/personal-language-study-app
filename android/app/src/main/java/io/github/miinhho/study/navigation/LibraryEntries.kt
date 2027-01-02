@@ -8,6 +8,7 @@ import io.github.miinhho.study.PageSurface
 import io.github.miinhho.study.ScreenState
 import io.github.miinhho.study.StudyViewModel
 import io.github.miinhho.study.books.*
+import io.github.miinhho.study.analytics.VisitStart
 import io.github.miinhho.study.analytics.studyVisit
 import io.github.miinhho.study.review.ReviewUiState
 import io.github.miinhho.study.review.ReviewScreen
@@ -51,7 +52,7 @@ internal fun EntryProviderScope<NavKey>.libraryEntries(
                 ReviewViewModel(lang, data, studyClock, model.settingsFor(lang), route.folderId, createSavedStateHandle())
             }
             ScreenState(vm.state) {
-                val visit = studyVisit(lang, "review_started", nav.active(route) && it is ReviewUiState.Card)
+                val visit = studyVisit(lang, VisitStart.Review, nav.active(route) && it is ReviewUiState.Card)
                 ReviewScreen(it, vm::reveal, { nav.leave(route) },
                     nav::openSource, { memory, rating -> writes.grade(memory, rating, visit) }, showWord, route.folderName)
             }

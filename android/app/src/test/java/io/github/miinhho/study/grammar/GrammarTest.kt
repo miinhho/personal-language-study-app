@@ -1,6 +1,12 @@
 package io.github.miinhho.study.grammar
 
-import io.github.miinhho.study.chat.tapSource
+import io.github.miinhho.study.textbook.grammarLessonId
+import io.github.miinhho.study.textbook.grammarPractice
+import io.github.miinhho.study.textbook.lessons
+import io.github.miinhho.study.textbook.Lesson
+import io.github.miinhho.study.textbook.Chapter
+import io.github.miinhho.study.textbook.Textbook
+import io.github.miinhho.study.expression.tapSource
 import io.github.miinhho.study.model.Settings
 import java.security.MessageDigest
 import kotlinx.serialization.json.Json

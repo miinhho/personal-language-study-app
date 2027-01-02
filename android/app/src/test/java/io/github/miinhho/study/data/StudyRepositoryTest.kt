@@ -3,9 +3,9 @@ package io.github.miinhho.study.data
 import android.app.Application
 import android.database.sqlite.SQLiteException
 import androidx.room.Room
-import io.github.miinhho.study.chat.CollectionAction
-import io.github.miinhho.study.chat.ExpressionSelection
-import io.github.miinhho.study.chat.wholeLine
+import io.github.miinhho.study.expression.CollectionAction
+import io.github.miinhho.study.expression.ExpressionSelection
+import io.github.miinhho.study.expression.wholeLine
 import io.github.miinhho.study.model.Fsrs
 import io.github.miinhho.study.model.Event
 import io.github.miinhho.study.model.GenerationSettings
@@ -514,7 +514,7 @@ class StudyRepositoryTest {
         repository.receive(practice.copy(id = "return"))
         val source = Source(practice.id, 0, usage)
         val (id, result) = repository.collectWithResult(source)
-        assertEquals("new_word", result)
+        assertEquals(StudyRepository.CollectionResult.NEW_WORD, result)
         val first = queries.words("ja").first().single()
         repository.createFolder("ja", "출근", id)
         repository.createFolder("ja", "여행", id)
@@ -523,8 +523,8 @@ class StudyRepositoryTest {
         repository.grade(id, 2)
         repository.grade(id, 4)
         repository.log(practice.id, "lookup", 0, source)
-        assertEquals(id to "duplicate", repository.collectWithResult(source))
-        assertEquals(id to "new_example", repository.collectWithResult(source.copy(practiceId = "return")))
+        assertEquals(id to StudyRepository.CollectionResult.DUPLICATE, repository.collectWithResult(source))
+        assertEquals(id to StudyRepository.CollectionResult.NEW_EXAMPLE, repository.collectWithResult(source.copy(practiceId = "return")))
         val folders = queries.folders("ja").first()
         assertEquals(2, folders.size)
         assertTrue(folders.all { it.wordIds == setOf(id) })
@@ -666,4 +666,25 @@ class StudyRepositoryTest {
         assertTrue(repository.pending().isEmpty())
     }
 
+    @Test
+    fun failedFirstKanjiEnqueueKeepsRestoreAndAllowsALegacyWrite() = runBlocking {
+        repository.receive(practice)
+        assertTrue(repository.requestRestore())
+        val request = requireNotNull(repository.restoreRequest())
+        db.openHelper.writableDatabase.execSQL(
+            "CREATE TRIGGER reject BEFORE INSERT ON batch_changes BEGIN SELECT RAISE(ABORT, 'failed'); END",
+        )
+        val error = runCatching {
+            repository.collectKanji(Source(practice.id, 0, usage), "向", "향하다")
+        }.exceptionOrNull()
+        assertTrue(error.toString(), error is SQLiteException)
+
+        val reopened = StudyRepository(db)
+        assertEquals(request, reopened.restoreRequest())
+        assertTrue(reopened.queries.events("ja").first().isEmpty())
+        assertTrue(reopened.queries.kanjiSchedule().first().isEmpty())
+        reopened.open(practice.id)
+        assertEquals(1L, reopened.pending().single().sequence)
+        assertEquals("cancelled", reopened.restoreRequest()?.status)
+    }
 }

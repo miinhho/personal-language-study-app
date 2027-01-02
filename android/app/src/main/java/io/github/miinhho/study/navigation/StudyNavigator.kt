@@ -13,7 +13,7 @@ import kotlinx.serialization.Serializable
 @Serializable internal data class Search(val books: Boolean) : NavKey
 @Serializable internal data class Preferences(val sync: Boolean = false) : NavKey
 
-@Serializable internal data class WordDetail(val id: String, val reviewing: Boolean) : NavKey
+@Serializable internal data class WordDetail(val id: String, val reviewing: Boolean, val visit: Int = 0) : NavKey
 @Serializable internal data class Glyph(val glyph: String, val reviewing: Boolean = false) : NavKey
 @Serializable internal data class GlyphReview(val glyph: String?) : NavKey
 @Serializable internal data class Lesson(val id: String, val example: Int? = null, val visit: Int = 0) : NavKey
@@ -50,13 +50,21 @@ internal class StudyNavigator(
     }
 
     fun openSource(id: String, line: Int?) {
-        val lesson = io.github.miinhho.study.grammar.grammarLessonId(id)
+        val lesson = io.github.miinhho.study.textbook.grammarLessonId(id)
         if (lesson == null) openChat(id, line) else openLesson(lesson, line)
     }
 
     // Returning to an existing source must never discard a question or its revealed answer.
     private fun sessionAbove(source: NavKey): Boolean =
         stack.indexOfLast { it is Review || it is GlyphReview || it == SentenceSession } > stack.lastIndexOf(source)
+
+    fun openWord(id: String) {
+        val reviewing = stack.lastOrNull() is Review || stack.lastOrNull() == SentenceSession
+        val previous = stack.lastOrNull { it is WordDetail && it.id == id && it.reviewing == reviewing } as? WordDetail
+        if (previous == null) go(WordDetail(id, reviewing))
+        else if (sessionAbove(previous)) go(previous.copy(visit = previous.visit + 1))
+        else go(previous)
+    }
 
     fun openGlyph(value: String) {
         val reviewing = stack.lastOrNull { it is GlyphReview } as? GlyphReview

@@ -23,7 +23,6 @@ import androidx.compose.ui.unit.sp
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Ruby
 import io.github.miinhho.study.model.Usage
-import io.github.miinhho.study.model.displayRuby
 
 @Composable
 fun WordExample(lang: String, line: Line, usage: Usage? = null) {
@@ -36,7 +35,7 @@ fun WordExample(lang: String, line: Line, usage: Usage? = null) {
             addStyle(emphasis, usage.start, usage.end)
         }
     }
-    val wrap = remember(lang, line) { GroupWrap(line.text, if (lang == "ja") line.displayRuby() else emptyList()) }
+    val wrap = remember(lang, line) { GroupWrap(line.text, if (lang == "ja") line.ruby.orEmpty() else emptyList()) }
     val hasRuby = wrap.spans.isNotEmpty()
     var layout by remember(wrap) { mutableStateOf<TextLayoutResult?>(null) }
     var overflow by remember(wrap) { mutableStateOf(emptyList<Ruby>()) }

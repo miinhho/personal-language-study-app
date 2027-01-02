@@ -1,5 +1,6 @@
 package io.github.miinhho.study.review
 
+import io.github.miinhho.study.ui.ExpressionHeading
 import android.app.Application
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.getValue
@@ -9,7 +10,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import io.github.miinhho.study.chat.Speech
+import io.github.miinhho.study.audio.Speech
 import io.github.miinhho.study.model.Ruby
 import io.github.miinhho.study.ui.StudyTheme
 import org.junit.Assert.assertEquals
@@ -67,7 +68,7 @@ class ReviewExpressionTest {
         ui.setContent {
             StudyTheme("ja") {
                 if (visible) Column {
-                    ReviewExpression("ja", "今日から", listOf(Ruby(0, 2, "きょう")), false, voice, 0.8f)
+                    ExpressionHeading("ja", "今日から", listOf(Ruby(0, 2, "きょう")), false, voice, 0.8f)
                 }
             }
         }
@@ -85,7 +86,7 @@ class ReviewExpressionTest {
     fun englishPlaybackCanRetryAfterAnEngineError() {
         val voice = Voice()
         ui.setContent {
-            StudyTheme("en") { Column { ReviewExpression("en", "made it", emptyList(), true, voice, 1f) } }
+            StudyTheme("en") { Column { ExpressionHeading("en", "made it", emptyList(), true, voice, 1f) } }
         }
         ui.onNodeWithContentDescription("발음 듣기").performClick()
         ui.runOnIdle { voice.fail() }
@@ -102,7 +103,7 @@ class ReviewExpressionTest {
     fun unalignedCompoundPartPlaysOnlySelectedTextWithoutInventingAHint() {
         val voice = Voice()
         ui.setContent {
-            StudyTheme("ja") { Column { ReviewExpression("ja", "発表", emptyList(), false, voice, 1f) } }
+            StudyTheme("ja") { Column { ExpressionHeading("ja", "発表", emptyList(), false, voice, 1f) } }
         }
         ui.onNodeWithText("읽는 법").assertDoesNotExist()
         ui.onNodeWithContentDescription("발음 듣기").performClick()

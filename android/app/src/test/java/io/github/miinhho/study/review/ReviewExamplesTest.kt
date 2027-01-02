@@ -1,6 +1,6 @@
 package io.github.miinhho.study.review
 
-import io.github.miinhho.study.grammar.lessons
+import io.github.miinhho.study.textbook.lessons
 import io.github.miinhho.study.model.Memory
 import io.github.miinhho.study.model.ReviewScheduler
 import io.github.miinhho.study.ui.openLabel

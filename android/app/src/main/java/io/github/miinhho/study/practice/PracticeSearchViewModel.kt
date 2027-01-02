@@ -1,6 +1,7 @@
 package io.github.miinhho.study.practice
 
 import androidx.lifecycle.ViewModel
+import io.github.miinhho.study.analytics.SearchScope
 import io.github.miinhho.study.search.SearchMetrics
 import io.github.miinhho.study.data.StudyQueries
 import io.github.miinhho.study.model.Progress
@@ -23,7 +24,7 @@ internal class PracticeSearchViewModel(
     private val progress: Flow<Map<String, Progress>>,
     lang: String = "en",
 ) : ViewModel() {
-    internal val metrics = SearchMetrics("practice", lang)
+    internal val metrics = SearchMetrics(SearchScope.Practice, lang)
 
     constructor(lang: String, data: StudyQueries) : this(
         data.practices(lang).map { PracticeSearchIndex(readyPractices(it, lang)) },

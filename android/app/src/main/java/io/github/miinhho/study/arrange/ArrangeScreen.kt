@@ -27,6 +27,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.miinhho.study.analytics.VisitStart
+import io.github.miinhho.study.analytics.studyVisit
 import io.github.miinhho.study.ScreenState
 import io.github.miinhho.study.StudyViewModel
 import io.github.miinhho.study.model.Memory
@@ -40,6 +42,7 @@ import io.github.miinhho.study.ui.TopBar
 internal fun SentenceReview(
     lang: String,
     model: StudyViewModel,
+    active: Boolean,
     back: () -> Unit,
     openSource: (String, Int) -> Unit,
     showWord: (String) -> Unit,
@@ -48,6 +51,7 @@ internal fun SentenceReview(
         SentenceReviewModel(lang, model.queries, studyClock, model.settingsFor(lang), createSavedStateHandle())
     }
     ScreenState(vm.state) { (review, sentence) ->
+        val visit = studyVisit(lang, VisitStart.Review, active && review is ReviewUiState.Card)
         when (review) {
             is ReviewUiState.Complete -> ReviewComplete(review.completed, review.reduceMotion, back)
             is ReviewUiState.Card -> {
@@ -56,7 +60,7 @@ internal fun SentenceReview(
                 key(memory.wordId, memory.lastReview, question.source) {
                     SentenceQuestion(
                         lang, question, review.completed + 1, review.total, review.answer?.intervals,
-                        back, { vm.session.reveal(memory) }, { model.writes.grade(memory, it) },
+                        back, { vm.session.reveal(memory) }, { model.writes.grade(memory, it, visit) },
                         { openSource(question.source.practiceId, question.source.line) }, { showWord(memory.wordId) },
                     )
                 }

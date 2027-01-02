@@ -1,5 +1,11 @@
 package io.github.miinhho.study.chat
 
+import io.github.miinhho.study.expression.alternatives
+import io.github.miinhho.study.expression.rangeSource
+import io.github.miinhho.study.expression.tapSource
+import io.github.miinhho.study.expression.wholeLine
+import io.github.miinhho.study.audio.Speech
+import io.github.miinhho.study.analytics.PlaybackControl
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Source
@@ -128,14 +134,16 @@ class DialogueTest {
     }
 
     @Test
-    fun legacySentenceCardDoesNotSwallowATappedWord() {
+    fun sentenceCardOpensOnTapAndManualSelectionKeepsTheChosenWord() {
         fun check(lang: String, text: String, target: String, sentence: String) {
             val start = text.indexOf(sentence)
             val end = start + sentence.length
             val chunk = Usage(start, end, sentence, sentence, "chunk:p:0:$start:$end", "어느 승강장이에요?")
             val line = Line(true, text, "번역", emptyList(), chunks = listOf(chunk))
             val sample = practice.copy(lang = lang, lines = listOf(line))
-            val pick = requireNotNull(sample.tapSource(0, text.indexOf(target)))
+            val offset = text.indexOf(target)
+            assertEquals(chunk, sample.tapSource(0, offset)?.usage)
+            val pick = requireNotNull(sample.rangeSource(0, offset, offset + target.length))
             assertEquals(target, pick.usage.surface)
             assertTrue(pick.usage.sense.startsWith("manual:"))
             assertEquals(line.translation, pick.usage.meaning)
@@ -150,7 +158,8 @@ class DialogueTest {
     fun tapUsesWholeExpressionAndRangeUsesOriginalUtf16() {
         assertEquals(arrive, practice.tapSource(0, 8)?.usage)
         assertEquals(arrive, practice.rangeSource(0, 4, 11)?.usage)
-        assertEquals("Can", practice.tapSource(0, 0)?.usage?.surface)
+        assertNull(practice.tapSource(0, 0))
+        assertEquals("Can", practice.rangeSource(0, 0, 3)?.usage?.surface)
         assertNull(practice.tapSource(0, 11))
         assertEquals(hurry, practice.tapSource(1, 2)?.usage)
         assertEquals(hurry, practice.tapSource(1, 4)?.usage)
@@ -169,12 +178,14 @@ class DialogueTest {
     private var unavailable = false
 
     @Test
-    fun aSupplementaryHanCharacterCanBeTappedOutsideMappedExpressions() {
+    fun unmappedJapaneseTextRequiresManualSelectionAtValidUtf16Boundaries() {
         val japanese = practice.copy(lang = "ja", lines = listOf(Line(true, "𠮷", "길할 길", emptyList())))
-        assertEquals("𠮷", japanese.tapSource(0, 0)?.usage?.surface)
+        assertNull(japanese.tapSource(0, 0))
+        assertNull(japanese.rangeSource(0, 0, 1))
+        assertEquals("𠮷", japanese.rangeSource(0, 0, 2)?.usage?.surface)
     }
 
-    private val starts = mutableListOf<String>()
+    private val starts = mutableListOf<PlaybackControl>()
     private fun player(line: Int = 0, offset: Int = 0) = DialoguePlayer(
         practice.lines, line, offset, voice,
         position = { n, i, _ -> positions.add(n to i) },
@@ -373,7 +384,7 @@ class DialogueTest {
         player.pause()
         voice.fail = true
         player.play(1f)
-        assertEquals(listOf("dialogue", "single", "repeat_start", "repeat_start"), starts)
+        assertEquals(listOf(PlaybackControl.Dialogue, PlaybackControl.Single, PlaybackControl.RepeatStart, PlaybackControl.RepeatStart), starts)
     }
 
     private class FakeSpeech : Speech {

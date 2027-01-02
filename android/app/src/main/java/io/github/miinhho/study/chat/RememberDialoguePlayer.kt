@@ -1,5 +1,6 @@
 package io.github.miinhho.study.chat
 
+import io.github.miinhho.study.audio.AndroidSpeech
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -38,7 +39,7 @@ internal fun rememberDialoguePlayer(
         offset,
         AndroidSpeech(context, practice.lang),
         finished = finished,
-        onManualStart = { visit?.emit("playback_started", "control" to it) },
+        onManualStart = { visit?.emit(it) },
         position = { index, start, finished -> savePosition(index, start, finished) },
         heard = { index, repeat -> record(if (repeat) "repeat" else "play", index, null) },
         unavailable = {

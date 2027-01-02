@@ -55,7 +55,7 @@ internal fun StudyApp(lang: String, reduceMotion: Boolean, model: StudyViewModel
         val stack = rememberNavBackStack(Home)
         val nav = remember(stack, writes) { StudyNavigator(stack, writes) }
         var picker by rememberSaveable { mutableStateOf<String?>(null) }
-        fun showWord(id: String) = nav.go(WordDetail(id, stack.last() is Review || stack.last() == SentenceSession))
+        fun showWord(id: String) = nav.openWord(id)
         fun pickFolder(id: String) { picker = id }
         fun create(name: String, id: String?) = writes.createFolder(lang, name, id)
         fun search() = nav.go(when (tab) {

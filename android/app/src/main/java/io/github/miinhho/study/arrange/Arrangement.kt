@@ -2,7 +2,7 @@ package io.github.miinhho.study.arrange
 
 import io.github.miinhho.study.data.StudyQueries
 import io.github.miinhho.study.data.checkSource
-import io.github.miinhho.study.grammar.grammarLessonId
+import io.github.miinhho.study.textbook.grammarLessonId
 import io.github.miinhho.study.model.Line
 import io.github.miinhho.study.model.Practice
 import io.github.miinhho.study.model.Source
