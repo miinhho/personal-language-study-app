@@ -50,11 +50,12 @@ internal fun OriginalText(
     index: Int,
     selected: Usage?,
     furigana: Boolean,
+    emphasis: IntRange? = null,
     onSelect: (Source?) -> Unit,
 ) {
     val line = practice.lines[index]
     val colors = MaterialTheme.colorScheme
-    val ink = if (line.mine) colors.onPrimaryContainer else colors.onSurface
+    val ink = if (line.mine && emphasis == null) colors.onPrimaryContainer else colors.onSurface
     val ruby = remember(line, furigana, practice.lang) {
         if (furigana && practice.lang == "ja") line.displayRuby() else emptyList()
     }
@@ -71,6 +72,9 @@ internal fun OriginalText(
     }
     val annotated = buildAnnotatedString {
         append(line.text)
+        if (emphasis != null) {
+            addStyle(SpanStyle(color = colors.primary, fontWeight = FontWeight.Bold), emphasis.first, emphasis.last + 1)
+        }
         if (selected != null && range.collapsed) {
             addStyle(SpanStyle(background = colors.secondaryContainer), selected.start, selected.end)
         }

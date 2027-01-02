@@ -124,6 +124,8 @@ data class Settings(
     val mask: Boolean = false,
     val speed: Float = 1f,
     val reduceMotion: Boolean = false,
+    val grammarFavorites: Set<String> = emptySet(),
+    val grammarLast: String? = null,
 ) {
     fun nextSpeed(): Float = when (speed) {
         1f -> 1.2f

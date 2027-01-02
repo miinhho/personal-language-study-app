@@ -26,6 +26,7 @@ if (providers.gradleProperty("studyComposeReports").isPresent) {
 }
 
 android {
+    sourceSets.getByName("main").resources.srcDir("../../backend/internal/grammar/resources")
     // Robolectric reads Room's migration fixtures via the target APK's AssetManager.
     sourceSets.getByName("debug").assets.directories.add("schemas")
     if (studyE2E) {

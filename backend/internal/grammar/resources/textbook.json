@@ -1,0 +1,1354 @@
+{
+  "chapters": [
+    {
+      "title": "문장의 뼈대",
+      "lessons": [
+        {
+          "title": "〜は〜です",
+          "goal": "소개하기",
+          "form": "명사 + は + 명사 + です",
+          "description": "먼저 이야기할 대상을 정하고 は를 붙여요. 뒤에서 그 대상이 누구인지, 무엇인지 설명해요. 이때 조사 は는 ‘와’로 읽어요.",
+          "emphasis": [
+            "は",
+            "は"
+          ],
+          "practice": {
+            "id": "grammar_topic_v1",
+            "lang": "ja",
+            "title": "〜は〜です",
+            "category": "문법",
+            "situation": "소개하기",
+            "createdAt": 1798761600000,
+            "lines": [
+              {
+                "mine": false,
+                "text": "私は学生です。",
+                "translation": "저는 학생이에요.",
+                "uses": [
+                  { "start": 0, "end": 1, "surface": "私", "lemma": "私", "sense": "ko:나", "meaning": "나" },
+                  { "start": 2, "end": 4, "surface": "学生", "lemma": "学生", "sense": "ko:학생", "meaning": "학생" }
+                ],
+                "reading": "わたしはがくせいです。",
+                "ruby": [
+                  { "start": 0, "end": 1, "kana": "わたし" },
+                  { "start": 2, "end": 4, "kana": "がくせい" }
+                ]
+              },
+              {
+                "mine": true,
+                "text": "今日は休みです。",
+                "translation": "오늘은 쉬는 날이에요.",
+                "uses": [
+                  { "start": 0, "end": 2, "surface": "今日", "lemma": "今日", "sense": "ko:오늘", "meaning": "오늘" },
+                  { "start": 3, "end": 5, "surface": "休み", "lemma": "休み", "sense": "ko:휴일", "meaning": "휴일" }
+                ],
+                "reading": "きょうはやすみです。",
+                "ruby": [
+                  { "start": 0, "end": 2, "kana": "きょう" },
+                  { "start": 3, "end": 4, "kana": "やす" }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "title": "〜ですか",
+          "goal": "확인하기",
+          "form": "명사 + ですか",
+          "description": "です 뒤에 か를 붙이면 묻는 말이 돼요. 누구인지 물으려면 이름이 들어갈 자리에 だれ를 넣어요.",
+          "emphasis": [
+            "ですか",
+            "ですか"
+          ],
+          "practice": {
+            "id": "grammar_question_v1",
+            "lang": "ja",
+            "title": "〜ですか",
+            "category": "문법",
+            "situation": "확인하기",
+            "createdAt": 1798761600000,
+            "lines": [
+              {
+                "mine": false,
+                "text": "明日は休みですか？",
+                "translation": "내일은 쉬는 날인가요?",
+                "uses": [
+                  { "start": 0, "end": 2, "surface": "明日", "lemma": "明日", "sense": "ko:내일", "meaning": "내일" },
+                  { "start": 3, "end": 5, "surface": "休み", "lemma": "休み", "sense": "ko:휴일", "meaning": "휴일" }
+                ],
+                "reading": "あしたはやすみですか？",
+                "ruby": [
+                  { "start": 0, "end": 2, "kana": "あした" },
+                  { "start": 3, "end": 4, "kana": "やす" }
+                ]
+              },
+              {
+                "mine": true,
+                "text": "担当はだれですか？",
+                "translation": "담당은 누구예요?",
+                "uses": [
+                  { "start": 0, "end": 2, "surface": "担当", "lemma": "担当", "sense": "ko:담당", "meaning": "담당" },
+                  { "start": 3, "end": 5, "surface": "だれ", "lemma": "だれ", "sense": "ko:누구", "meaning": "누구" }
+                ],
+                "reading": "たんとうはだれですか？",
+                "ruby": [
+                  { "start": 0, "end": 2, "kana": "たんとう" }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "title": "〜の〜",
+          "goal": "소유와 소속",
+          "form": "명사 + の + 명사",
+          "description": "の 앞의 말이 뒤의 명사를 꾸며요. 물건의 주인을 밝힐 때도, 어디에 속한 사람인지 말할 때도 써요.",
+          "emphasis": [
+            "の",
+            "の"
+          ],
+          "practice": {
+            "id": "grammar_link_v1",
+            "lang": "ja",
+            "title": "〜の〜",
+            "category": "문법",
+            "situation": "소유와 소속",
+            "createdAt": 1798761600000,
+            "lines": [
+              {
+                "mine": false,
+                "text": "これは姉の傘です。",
+                "translation": "이건 제 언니 우산이에요.",
+                "uses": [
+                  { "start": 0, "end": 2, "surface": "これ", "lemma": "これ", "sense": "ko:이것", "meaning": "이것" },
+                  { "start": 3, "end": 4, "surface": "姉", "lemma": "姉", "sense": "ko:언니, 누나", "meaning": "언니, 누나" },
+                  { "start": 5, "end": 6, "surface": "傘", "lemma": "傘", "sense": "ko:우산", "meaning": "우산" }
+                ],
+                "reading": "これはあねのかさです。",
+                "ruby": [
+                  { "start": 3, "end": 4, "kana": "あね" },
+                  { "start": 5, "end": 6, "kana": "かさ" }
+                ]
+              },
+              {
+                "mine": true,
+                "text": "私は大学の職員です。",
+                "translation": "저는 대학교 직원이에요.",
+                "uses": [
+                  { "start": 0, "end": 1, "surface": "私", "lemma": "私", "sense": "ko:나", "meaning": "나" },
+                  { "start": 2, "end": 4, "surface": "大学", "lemma": "大学", "sense": "ko:대학교", "meaning": "대학교" },
+                  { "start": 5, "end": 7, "surface": "職員", "lemma": "職員", "sense": "ko:직원", "meaning": "직원" }
+                ],
+                "reading": "わたしはだいがくのしょくいんです。",
+                "ruby": [
+                  { "start": 0, "end": 1, "kana": "わたし" },
+                  { "start": 2, "end": 4, "kana": "だいがく" },
+                  { "start": 5, "end": 7, "kana": "しょくいん" }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "title": "〜に〜があります・います",
+          "goal": "있는 곳 말하기",
+          "form": "장소 + に + 대상 + が + あります／います",
+          "description": "장소에 に를, 거기에 있는 대상에 が를 붙여요. 물건이나 식물에는 あります를, 사람이나 동물에는 います를 써요.",
+          "emphasis": [
+            "あります",
+            "います"
+          ],
+          "practice": {
+            "id": "grammar_exist_v1",
+            "lang": "ja",
+            "title": "〜に〜があります・います",
+            "category": "문법",
+            "situation": "있는 곳 말하기",
+            "createdAt": 1798761600000,
+            "lines": [
+              {
+                "mine": false,
+                "text": "机の上に鍵があります。",
+                "translation": "책상 위에 열쇠가 있어요.",
+                "uses": [
+                  { "start": 0, "end": 1, "surface": "机", "lemma": "机", "sense": "ko:책상", "meaning": "책상" },
+                  { "start": 2, "end": 3, "surface": "上", "lemma": "上", "sense": "ko:위", "meaning": "위" },
+                  { "start": 4, "end": 5, "surface": "鍵", "lemma": "鍵", "sense": "ko:열쇠", "meaning": "열쇠" },
+                  { "start": 6, "end": 10, "surface": "あります", "lemma": "ある", "sense": "ko:있다", "meaning": "있어요", "baseMeaning": "있다" }
+                ],
+                "reading": "つくえのうえにかぎがあります。",
+                "ruby": [
+                  { "start": 0, "end": 1, "kana": "つくえ" },
+                  { "start": 2, "end": 3, "kana": "うえ" },
+                  { "start": 4, "end": 5, "kana": "かぎ" }
+                ]
+              },
+              {
+                "mine": true,
+                "text": "庭に猫がいます。",
+                "translation": "마당에 고양이가 있어요.",
+                "uses": [
+                  { "start": 0, "end": 1, "surface": "庭", "lemma": "庭", "sense": "ko:마당", "meaning": "마당" },
+                  { "start": 2, "end": 3, "surface": "猫", "lemma": "猫", "sense": "ko:고양이", "meaning": "고양이" },
+                  { "start": 4, "end": 7, "surface": "います", "lemma": "いる", "sense": "ko:있다", "meaning": "있어요", "baseMeaning": "있다" }
+                ],
+                "reading": "にわにねこがいます。",
+                "ruby": [
+                  { "start": 0, "end": 1, "kana": "にわ" },
+                  { "start": 2, "end": 3, "kana": "ねこ" }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "title": "모습과 행동",
+      "lessons": [
+        {
+          "title": "〜い・〜な",
+          "goal": "명사 꾸미기",
+          "form": "い형용사 + 명사／な형용사 어간 + な + 명사",
+          "description": "い형용사는 끝의 い를 그대로 둬요. な형용사는 명사 앞에서 な를 붙여요. きれい는 い로 끝나지만 な형용사라서 きれいな가 돼요.",
+          "emphasis": [
+            "古い",
+            "静かな"
+          ],
+          "practice": {
+            "id": "grammar_adjective_v1",
+            "lang": "ja",
+            "title": "〜い・〜な",
+            "category": "문법",
+            "situation": "명사 꾸미기",
+            "createdAt": 1798761600000,
+            "lines": [
+              {
+                "mine": false,
+                "text": "ここは古い町です。",
+                "translation": "여기는 오래된 마을이에요.",
+                "uses": [
+                  { "start": 0, "end": 2, "surface": "ここ", "lemma": "ここ", "sense": "ko:여기", "meaning": "여기" },
+                  { "start": 3, "end": 5, "surface": "古い", "lemma": "古い", "sense": "ko:오래되다", "meaning": "오래된", "baseMeaning": "오래되다" },
+                  { "start": 5, "end": 6, "surface": "町", "lemma": "町", "sense": "ko:마을", "meaning": "마을" }
+                ],
+                "reading": "ここはふるいまちです。",
+                "ruby": [
+                  { "start": 3, "end": 4, "kana": "ふる" },
+                  { "start": 5, "end": 6, "kana": "まち" }
+                ]
+              },
+              {
+                "mine": true,
+                "text": "ここは静かな町です。",
+                "translation": "여기는 조용한 마을이에요.",
+                "uses": [
+                  { "start": 0, "end": 2, "surface": "ここ", "lemma": "ここ", "sense": "ko:여기", "meaning": "여기" },
+                  { "start": 3, "end": 5, "surface": "静か", "lemma": "静かだ", "sense": "ko:조용하다", "meaning": "조용하다" },
+                  { "start": 6, "end": 7, "surface": "町", "lemma": "町", "sense": "ko:마을", "meaning": "마을" }
+                ],
+                "reading": "ここはしずかなまちです。",
+                "ruby": [
+                  { "start": 3, "end": 4, "kana": "しず" },
+                  { "start": 6, "end": 7, "kana": "まち" }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "title": "〜くない・〜じゃない",
+          "goal": "성질 부정하기",
+          "form": "い → くない／な형용사 어간・명사 + じゃない",
+          "description": "い형용사는 마지막 い를 くない로 바꿔요. ‘좋다’라는 뜻의 いい는 よくない가 돼요. な형용사 어간과 명사에는 じゃない를 바로 붙여요.",
+          "emphasis": [
+            "くない",
+            "じゃない"
+          ],
+          "practice": {
+            "id": "grammar_adjectiveneg_v1",
+            "lang": "ja",
+            "title": "〜くない・〜じゃない",
+            "category": "문법",
+            "situation": "성질 부정하기",
+            "createdAt": 1798761600000,
+            "lines": [
+              {
+                "mine": false,
+                "text": "この靴は高くないです。",
+                "translation": "이 신발은 비싸지 않아요.",
+                "uses": [
+                  { "start": 0, "end": 2, "surface": "この", "lemma": "この", "sense": "ko:이", "meaning": "이" },
+                  { "start": 2, "end": 3, "surface": "靴", "lemma": "靴", "sense": "ko:신발", "meaning": "신발" },
+                  { "start": 4, "end": 8, "surface": "高くない", "lemma": "高い", "sense": "ko:비싸다", "meaning": "비싸지 않다", "baseMeaning": "비싸다" }
+                ],
+                "reading": "このくつはたかくないです。",
+                "ruby": [
+                  { "start": 2, "end": 3, "kana": "くつ" },
+                  { "start": 4, "end": 5, "kana": "たか" }
+                ]
+              },
+              {
+                "mine": true,
+                "text": "この町は静かじゃないです。",
+                "translation": "이 마을은 조용하지 않아요.",
+                "uses": [
+                  { "start": 0, "end": 2, "surface": "この", "lemma": "この", "sense": "ko:이", "meaning": "이" },
+                  { "start": 2, "end": 3, "surface": "町", "lemma": "町", "sense": "ko:마을", "meaning": "마을" },
+                  { "start": 4, "end": 6, "surface": "静か", "lemma": "静かだ", "sense": "ko:조용하다", "meaning": "조용하다" }
+                ],
+                "reading": "このまちはしずかじゃないです。",
+                "ruby": [
+                  { "start": 2, "end": 3, "kana": "まち" },
+                  { "start": 4, "end": 5, "kana": "しず" }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "title": "動詞のグループ",
+          "goal": "동사 그룹 구별하기",
+          "form": "帰る → 帰り + ます／借りる → 借り + ます",
+          "description": "사전에 실리는 동사 형태를 사전형이라고 해요. 불규칙 동사 する와 来る（くる）를 제외하고 끝이 る가 아니거나 る 앞이 あ・う・お단이면 1그룹이에요. る 앞이 い단이나 え단이면 대개 2그룹이지만 帰る와 走る처럼 1그룹인 동사도 있어요. 정중한 말투인 ます형을 보면 帰る는 끝의 る가 り로 바뀌고, 借りる는 る만 빠져 그 앞의 り가 그대로 남아요. 예문의 に는 도착할 곳, で는 행동하는 곳, を는 행동의 대상을 나타내요.",
+          "emphasis": [
+            "帰ります",
+            "借ります"
+          ],
+          "practice": {
+            "id": "grammar_groups_v1",
+            "lang": "ja",
+            "title": "動詞のグループ",
+            "category": "문법",
+            "situation": "동사 그룹 구별하기",
+            "createdAt": 1798761600000,
+            "lines": [
+              {
+                "mine": false,
+                "text": "夕方、家に帰ります。",
+                "translation": "저녁 무렵에 집에 돌아가요.",
+                "uses": [
+                  { "start": 0, "end": 2, "surface": "夕方", "lemma": "夕方", "sense": "ko:저녁 무렵", "meaning": "저녁 무렵" },
+                  { "start": 3, "end": 4, "surface": "家", "lemma": "家", "sense": "ko:집", "meaning": "집" },
+                  { "start": 5, "end": 9, "surface": "帰ります", "lemma": "帰る", "sense": "ko:돌아가다", "meaning": "돌아가요", "baseMeaning": "돌아가다" }
+                ],
+                "reading": "ゆうがた、いえにかえります。",
+                "ruby": [
+                  { "start": 0, "end": 2, "kana": "ゆうがた" },
+                  { "start": 3, "end": 4, "kana": "いえ" },
+                  { "start": 5, "end": 6, "kana": "かえ" }
+                ]
+              },
+              {
+                "mine": true,
+                "text": "図書館で本を借ります。",
+                "translation": "도서관에서 책을 빌려요.",
+                "uses": [
+                  { "start": 0, "end": 3, "surface": "図書館", "lemma": "図書館", "sense": "ko:도서관", "meaning": "도서관" },
+                  { "start": 4, "end": 5, "surface": "本", "lemma": "本", "sense": "ko:책", "meaning": "책" },
+                  { "start": 6, "end": 10, "surface": "借ります", "lemma": "借りる", "sense": "ko:빌리다", "meaning": "빌려요", "baseMeaning": "빌리다" }
+                ],
+                "reading": "としょかんでほんをかります。",
+                "ruby": [
+                  { "start": 0, "end": 3, "kana": "としょかん" },
+                  { "start": 4, "end": 5, "kana": "ほん" },
+                  { "start": 6, "end": 7, "kana": "か" }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "title": "〜ます",
+          "goal": "정중하게 말하기",
+          "form": "동사 ます형 어간 + ます",
+          "description": "동사의 사전형을 정중하게 바꿀 때는 그룹마다 방법이 달라요. 1그룹은 끝소리를 같은 행의 い단으로 바꿔요. 読む는 読みます가 돼요. 2그룹은 る를 빼요. 食べる는 食べます가 돼요. 불규칙 동사 する와 来る는 します와 来ます（きます）예요. 행동의 대상에는 を를 붙이고 ‘오’로 읽어요.",
+          "emphasis": [
+            "読みます",
+            "食べます"
+          ],
+          "practice": {
+            "id": "grammar_masu_v1",
+            "lang": "ja",
+            "title": "〜ます",
+            "category": "문법",
+            "situation": "정중하게 말하기",
+            "createdAt": 1798761600000,
+            "lines": [
+              {
+                "mine": false,
+                "text": "毎朝、新聞を読みます。",
+                "translation": "매일 아침 신문을 읽어요.",
+                "uses": [
+                  { "start": 0, "end": 2, "surface": "毎朝", "lemma": "毎朝", "sense": "ko:매일 아침", "meaning": "매일 아침" },
+                  { "start": 3, "end": 5, "surface": "新聞", "lemma": "新聞", "sense": "ko:신문", "meaning": "신문" },
+                  { "start": 6, "end": 10, "surface": "読みます", "lemma": "読む", "sense": "ko:읽다", "meaning": "읽어요", "baseMeaning": "읽다" }
+                ],
+                "reading": "まいあさ、しんぶんをよみます。",
+                "ruby": [
+                  { "start": 0, "end": 2, "kana": "まいあさ" },
+                  { "start": 3, "end": 5, "kana": "しんぶん" },
+                  { "start": 6, "end": 7, "kana": "よ" }
+                ]
+              },
+              {
+                "mine": true,
+                "text": "朝はパンを食べます。",
+                "translation": "아침에는 빵을 먹어요.",
+                "uses": [
+                  { "start": 0, "end": 1, "surface": "朝", "lemma": "朝", "sense": "ko:아침", "meaning": "아침" },
+                  { "start": 2, "end": 4, "surface": "パン", "lemma": "パン", "sense": "ko:빵", "meaning": "빵" },
+                  { "start": 5, "end": 9, "surface": "食べます", "lemma": "食べる", "sense": "ko:먹다", "meaning": "먹어요", "baseMeaning": "먹다" }
+                ],
+                "reading": "あさはパンをたべます。",
+                "ruby": [
+                  { "start": 0, "end": 1, "kana": "あさ" },
+                  { "start": 5, "end": 6, "kana": "た" }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "title": "〜で・〜に",
+          "goal": "장소와 목적지",
+          "form": "장소 + で + 동작／목적지 + に + 이동",
+          "description": "행동이 벌어지는 장소에는 で를 써요. 이동해서 도착할 곳에는 に를 써요. 같은 역이라도 거기서 기다리는지, 그곳으로 향하는지에 따라 달라져요.",
+          "emphasis": [
+            "で",
+            "に"
+          ],
+          "practice": {
+            "id": "grammar_place_v1",
+            "lang": "ja",
+            "title": "〜で・〜に",
+            "category": "문법",
+            "situation": "장소와 목적지",
+            "createdAt": 1798761600000,
+            "lines": [
+              {
+                "mine": false,
+                "text": "駅で友達を待ちます。",
+                "translation": "역에서 친구를 기다려요.",
+                "uses": [
+                  { "start": 0, "end": 1, "surface": "駅", "lemma": "駅", "sense": "ko:역", "meaning": "역" },
+                  { "start": 2, "end": 4, "surface": "友達", "lemma": "友達", "sense": "ko:친구", "meaning": "친구" },
+                  { "start": 5, "end": 9, "surface": "待ちます", "lemma": "待つ", "sense": "ko:기다리다", "meaning": "기다려요", "baseMeaning": "기다리다" }
+                ],
+                "reading": "えきでともだちをまちます。",
+                "ruby": [
+                  { "start": 0, "end": 1, "kana": "えき" },
+                  { "start": 2, "end": 4, "kana": "ともだち" },
+                  { "start": 5, "end": 6, "kana": "ま" }
+                ]
+              },
+              {
+                "mine": true,
+                "text": "今、駅に行きます。",
+                "translation": "지금 역에 가요.",
+                "uses": [
+                  { "start": 0, "end": 1, "surface": "今", "lemma": "今", "sense": "ko:지금", "meaning": "지금" },
+                  { "start": 2, "end": 3, "surface": "駅", "lemma": "駅", "sense": "ko:역", "meaning": "역" },
+                  { "start": 4, "end": 8, "surface": "行きます", "lemma": "行く", "sense": "ko:가다", "meaning": "가요", "baseMeaning": "가다" }
+                ],
+                "reading": "いま、えきにいきます。",
+                "ruby": [
+                  { "start": 0, "end": 1, "kana": "いま" },
+                  { "start": 2, "end": 3, "kana": "えき" },
+                  { "start": 4, "end": 5, "kana": "い" }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "title": "〜ました・〜ません",
+          "goal": "과거와 부정",
+          "form": "ます → ました／ません／ませんでした",
+          "description": "이미 끝난 일은 ました로 말해요. 하지 않는 일은 ません, 과거에 하지 않은 일은 ませんでした로 말해요. 食べます에서 ます 앞의 食べ는 그대로 남아요. 何も에 부정 표현을 이으면 ‘아무것도 ~하지 않다’가 돼요.",
+          "emphasis": [
+            "ました",
+            "ませんでした"
+          ],
+          "practice": {
+            "id": "grammar_politepast_v1",
+            "lang": "ja",
+            "title": "〜ました・〜ません",
+            "category": "문법",
+            "situation": "과거와 부정",
+            "createdAt": 1798761600000,
+            "lines": [
+              {
+                "mine": false,
+                "text": "昨日は魚を食べました。",
+                "translation": "어제는 생선을 먹었어요.",
+                "uses": [
+                  { "start": 0, "end": 2, "surface": "昨日", "lemma": "昨日", "sense": "ko:어제", "meaning": "어제" },
+                  { "start": 3, "end": 4, "surface": "魚", "lemma": "魚", "sense": "ko:생선", "meaning": "생선" },
+                  { "start": 5, "end": 10, "surface": "食べました", "lemma": "食べる", "sense": "ko:먹다", "meaning": "먹었어요", "baseMeaning": "먹다" }
+                ],
+                "reading": "きのうはさかなをたべました。",
+                "ruby": [
+                  { "start": 0, "end": 2, "kana": "きのう" },
+                  { "start": 3, "end": 4, "kana": "さかな" },
+                  { "start": 5, "end": 6, "kana": "た" }
+                ]
+              },
+              {
+                "mine": true,
+                "text": "今朝は何も食べませんでした。",
+                "translation": "오늘 아침에는 아무것도 먹지 않았어요.",
+                "uses": [
+                  { "start": 0, "end": 2, "surface": "今朝", "lemma": "今朝", "sense": "ko:오늘 아침", "meaning": "오늘 아침" },
+                  { "start": 3, "end": 4, "surface": "何", "lemma": "何", "sense": "ko:무엇", "meaning": "무엇" },
+                  { "start": 5, "end": 13, "surface": "食べませんでした", "lemma": "食べる", "sense": "ko:먹다", "meaning": "먹지 않았어요", "baseMeaning": "먹다" }
+                ],
+                "reading": "けさはなにもたべませんでした。",
+                "ruby": [
+                  { "start": 0, "end": 2, "kana": "けさ" },
+                  { "start": 3, "end": 4, "kana": "なに" },
+                  { "start": 5, "end": 6, "kana": "た" }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "title": "동사 형태 익히기",
+      "lessons": [
+        {
+          "title": "〜て・〜で",
+          "goal": "동작 이어 말하기",
+          "form": "う・つ・る → って　む・ぶ・ぬ → んで\nく → いて　ぐ → いで　す → して",
+          "description": "1그룹은 끝소리에 따라 위와 같이 바꿔요. 行く는 예외로 行って가 돼요. 2그룹은 る를 て로 바꾸고 する와 来る는 して와 来て（きて）가 돼요. 두 행동을 순서대로 말할 때 앞 동사를 이 て형으로 이어요.",
+          "emphasis": [
+            "読んで",
+            "書いて"
+          ],
+          "practice": {
+            "id": "grammar_te_v1",
+            "lang": "ja",
+            "title": "〜て・〜で",
+            "category": "문법",
+            "situation": "동작 이어 말하기",
+            "createdAt": 1798761600000,
+            "lines": [
+              {
+                "mine": false,
+                "text": "本を読んで、寝ます。",
+                "translation": "책을 읽고 자요.",
+                "uses": [
+                  { "start": 0, "end": 1, "surface": "本", "lemma": "本", "sense": "ko:책", "meaning": "책" },
+                  { "start": 2, "end": 5, "surface": "読んで", "lemma": "読む", "sense": "ko:읽다", "meaning": "읽고", "baseMeaning": "읽다" },
+                  { "start": 6, "end": 9, "surface": "寝ます", "lemma": "寝る", "sense": "ko:자다", "meaning": "자요", "baseMeaning": "자다" }
+                ],
+                "reading": "ほんをよんで、ねます。",
+                "ruby": [
+                  { "start": 0, "end": 1, "kana": "ほん" },
+                  { "start": 2, "end": 3, "kana": "よ" },
+                  { "start": 6, "end": 7, "kana": "ね" }
+                ]
+              },
+              {
+                "mine": true,
+                "text": "手紙を書いて、寝ます。",
+                "translation": "편지를 쓰고 자요.",
+                "uses": [
+                  { "start": 0, "end": 2, "surface": "手紙", "lemma": "手紙", "sense": "ko:편지", "meaning": "편지" },
+                  { "start": 3, "end": 6, "surface": "書いて", "lemma": "書く", "sense": "ko:쓰다", "meaning": "쓰고", "baseMeaning": "쓰다" },
+                  { "start": 7, "end": 10, "surface": "寝ます", "lemma": "寝る", "sense": "ko:자다", "meaning": "자요", "baseMeaning": "자다" }
+                ],
+                "reading": "てがみをかいて、ねます。",
+                "ruby": [
+                  { "start": 0, "end": 2, "kana": "てがみ" },
+                  { "start": 3, "end": 4, "kana": "か" },
+                  { "start": 7, "end": 8, "kana": "ね" }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "title": "〜た・〜だ",
+          "goal": "편하게 과거 말하기",
+          "form": "て → た／で → だ",
+          "description": "て형의 마지막 소리만 바꾸면 た형이 돼요. 가까운 사이에서는 이 형태로 문장을 끝낼 수 있어요. 정중한 자리에서는 ました로 끝내요.",
+          "emphasis": [
+            "食べた",
+            "泳いだ"
+          ],
+          "practice": {
+            "id": "grammar_ta_v1",
+            "lang": "ja",
+            "title": "〜た・〜だ",
+            "category": "문법",
+            "situation": "편하게 과거 말하기",
+            "createdAt": 1798761600000,
+            "lines": [
+              {
+                "mine": false,
+                "text": "もう昼ご飯を食べた？",
+                "translation": "벌써 점심 먹었어?",
+                "uses": [
+                  { "start": 0, "end": 2, "surface": "もう", "lemma": "もう", "sense": "ko:이미, 벌써", "meaning": "이미, 벌써" },
+                  { "start": 2, "end": 5, "surface": "昼ご飯", "lemma": "昼ご飯", "sense": "ko:점심밥", "meaning": "점심밥" },
+                  { "start": 6, "end": 9, "surface": "食べた", "lemma": "食べる", "sense": "ko:먹다", "meaning": "먹었어", "baseMeaning": "먹다" }
+                ],
+                "reading": "もうひるごはんをたべた？",
+                "ruby": [
+                  { "start": 2, "end": 3, "kana": "ひる" },
+                  { "start": 4, "end": 5, "kana": "はん" },
+                  { "start": 6, "end": 7, "kana": "た" }
+                ]
+              },
+              {
+                "mine": true,
+                "text": "週末は海で泳いだ。",
+                "translation": "주말에는 바다에서 수영했어.",
+                "uses": [
+                  { "start": 0, "end": 2, "surface": "週末", "lemma": "週末", "sense": "ko:주말", "meaning": "주말" },
+                  { "start": 3, "end": 4, "surface": "海", "lemma": "海", "sense": "ko:바다", "meaning": "바다" },
+                  { "start": 5, "end": 8, "surface": "泳いだ", "lemma": "泳ぐ", "sense": "ko:수영하다", "meaning": "수영했어", "baseMeaning": "수영하다" }
+                ],
+                "reading": "しゅうまつはうみでおよいだ。",
+                "ruby": [
+                  { "start": 0, "end": 2, "kana": "しゅうまつ" },
+                  { "start": 3, "end": 4, "kana": "うみ" },
+                  { "start": 5, "end": 6, "kana": "およ" }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "title": "〜ない",
+          "goal": "편하게 부정하기",
+          "form": "1그룹 끝소리 → あ단 + ない\n2그룹 る → ない",
+          "description": "1그룹 중 う는 わ로 바꿔요. 買う는 買わない가 돼요. する는 しない, 来る는 来ない（こない）, ある는 ない예요. 과거를 부정할 때는 ない를 なかった로 바꿔요.",
+          "emphasis": [
+            "買わない",
+            "見なかった"
+          ],
+          "practice": {
+            "id": "grammar_nai_v1",
+            "lang": "ja",
+            "title": "〜ない",
+            "category": "문법",
+            "situation": "편하게 부정하기",
+            "createdAt": 1798761600000,
+            "lines": [
+              {
+                "mine": false,
+                "text": "今日は何も買わない。",
+                "translation": "오늘은 아무것도 안 사.",
+                "uses": [
+                  { "start": 0, "end": 2, "surface": "今日", "lemma": "今日", "sense": "ko:오늘", "meaning": "오늘" },
+                  { "start": 3, "end": 4, "surface": "何", "lemma": "何", "sense": "ko:무엇", "meaning": "무엇" },
+                  { "start": 5, "end": 9, "surface": "買わない", "lemma": "買う", "sense": "ko:사다", "meaning": "안 사", "baseMeaning": "사다" }
+                ],
+                "reading": "きょうはなにもかわない。",
+                "ruby": [
+                  { "start": 0, "end": 2, "kana": "きょう" },
+                  { "start": 3, "end": 4, "kana": "なに" },
+                  { "start": 5, "end": 6, "kana": "か" }
+                ]
+              },
+              {
+                "mine": true,
+                "text": "昨日はテレビを見なかった。",
+                "translation": "어제는 텔레비전을 안 봤어.",
+                "uses": [
+                  { "start": 0, "end": 2, "surface": "昨日", "lemma": "昨日", "sense": "ko:어제", "meaning": "어제" },
+                  { "start": 3, "end": 6, "surface": "テレビ", "lemma": "テレビ", "sense": "ko:텔레비전", "meaning": "텔레비전" },
+                  { "start": 7, "end": 12, "surface": "見なかった", "lemma": "見る", "sense": "ko:보다", "meaning": "안 봤어", "baseMeaning": "보다" }
+                ],
+                "reading": "きのうはテレビをみなかった。",
+                "ruby": [
+                  { "start": 0, "end": 2, "kana": "きのう" },
+                  { "start": 7, "end": 8, "kana": "み" }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "title": "동사의 활용",
+      "lessons": [
+        {
+          "title": "〜たいです",
+          "goal": "하고 싶어요",
+          "form": "ます를 떼고 + たいです",
+          "description": "자신이 원하는 행동을 말해요. 行きます에서 ます를 떼고 行きたいです라고 해요. 하고 싶지 않을 때는 い형용사처럼 たい를 たくない로 바꿔요.",
+          "emphasis": [
+            "たいです",
+            "たくないです"
+          ],
+          "practice": {
+            "id": "grammar_wish_v1",
+            "lang": "ja",
+            "title": "〜たいです",
+            "category": "문법",
+            "situation": "하고 싶어요",
+            "createdAt": 1798761600000,
+            "lines": [
+              {
+                "mine": false,
+                "text": "京都に行きたいです。",
+                "translation": "교토에 가고 싶어요.",
+                "uses": [
+                  { "start": 0, "end": 2, "surface": "京都", "lemma": "京都", "sense": "ko:교토", "meaning": "교토" },
+                  { "start": 3, "end": 7, "surface": "行きたい", "lemma": "行く", "sense": "ko:가다", "meaning": "가고 싶다", "baseMeaning": "가다" }
+                ],
+                "reading": "きょうとにいきたいです。",
+                "ruby": [
+                  { "start": 0, "end": 2, "kana": "きょうと" },
+                  { "start": 3, "end": 4, "kana": "い" }
+                ]
+              },
+              {
+                "mine": true,
+                "text": "今日は働きたくないです。",
+                "translation": "오늘은 일하고 싶지 않아요.",
+                "uses": [
+                  { "start": 0, "end": 2, "surface": "今日", "lemma": "今日", "sense": "ko:오늘", "meaning": "오늘" },
+                  { "start": 3, "end": 9, "surface": "働きたくない", "lemma": "働く", "sense": "ko:일하다", "meaning": "일하고 싶지 않다", "baseMeaning": "일하다" }
+                ],
+                "reading": "きょうははたらきたくないです。",
+                "ruby": [
+                  { "start": 0, "end": 2, "kana": "きょう" },
+                  { "start": 3, "end": 4, "kana": "はたら" }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "title": "〜てください",
+          "goal": "해 주세요",
+          "form": "て형 + ください",
+          "description": "상대방에게 행동을 부탁해요. 読んで처럼 で로 끝나는 형태에는 て를 덧붙이지 않고 그대로 ください를 이어요.",
+          "emphasis": [
+            "ってください",
+            "んでください"
+          ],
+          "practice": {
+            "id": "grammar_request_v1",
+            "lang": "ja",
+            "title": "〜てください",
+            "category": "문법",
+            "situation": "해 주세요",
+            "createdAt": 1798761600000,
+            "lines": [
+              {
+                "mine": false,
+                "text": "ここで待ってください。",
+                "translation": "여기서 기다려 주세요.",
+                "uses": [
+                  { "start": 0, "end": 2, "surface": "ここ", "lemma": "ここ", "sense": "ko:여기", "meaning": "여기" },
+                  { "start": 3, "end": 6, "surface": "待って", "lemma": "待つ", "sense": "ko:기다리다", "meaning": "기다려", "baseMeaning": "기다리다" }
+                ],
+                "reading": "ここでまってください。",
+                "ruby": [
+                  { "start": 3, "end": 4, "kana": "ま" }
+                ]
+              },
+              {
+                "mine": true,
+                "text": "説明を読んでください。",
+                "translation": "설명을 읽어 주세요.",
+                "uses": [
+                  { "start": 0, "end": 2, "surface": "説明", "lemma": "説明", "sense": "ko:설명", "meaning": "설명" },
+                  { "start": 3, "end": 6, "surface": "読んで", "lemma": "読む", "sense": "ko:읽다", "meaning": "읽어", "baseMeaning": "읽다" }
+                ],
+                "reading": "せつめいをよんでください。",
+                "ruby": [
+                  { "start": 0, "end": 2, "kana": "せつめい" },
+                  { "start": 3, "end": 4, "kana": "よ" }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "title": "〜てもいいですか",
+          "goal": "해도 될까요?",
+          "form": "て형 + もいいですか",
+          "description": "내가 어떤 행동을 해도 괜찮은지 상대에게 허락을 구해요. 상대에게 그 행동을 부탁하는 てください와 행동의 주체가 달라요.",
+          "emphasis": [
+            "てもいいですか",
+            "てもいいですか"
+          ],
+          "practice": {
+            "id": "grammar_permission_v1",
+            "lang": "ja",
+            "title": "〜てもいいですか",
+            "category": "문법",
+            "situation": "해도 될까요?",
+            "createdAt": 1798761600000,
+            "lines": [
+              {
+                "mine": false,
+                "text": "窓を開けてもいいですか？",
+                "translation": "창문을 열어도 될까요?",
+                "uses": [
+                  { "start": 0, "end": 1, "surface": "窓", "lemma": "窓", "sense": "ko:창문", "meaning": "창문" },
+                  { "start": 2, "end": 5, "surface": "開けて", "lemma": "開ける", "sense": "ko:열다", "meaning": "열어", "baseMeaning": "열다" }
+                ],
+                "reading": "まどをあけてもいいですか？",
+                "ruby": [
+                  { "start": 0, "end": 1, "kana": "まど" },
+                  { "start": 2, "end": 3, "kana": "あ" }
+                ]
+              },
+              {
+                "mine": true,
+                "text": "写真を撮ってもいいですか？",
+                "translation": "사진을 찍어도 될까요?",
+                "uses": [
+                  { "start": 0, "end": 2, "surface": "写真", "lemma": "写真", "sense": "ko:사진", "meaning": "사진" },
+                  { "start": 3, "end": 6, "surface": "撮って", "lemma": "撮る", "sense": "ko:찍다", "meaning": "찍어", "baseMeaning": "찍다" }
+                ],
+                "reading": "しゃしんをとってもいいですか？",
+                "ruby": [
+                  { "start": 0, "end": 2, "kana": "しゃしん" },
+                  { "start": 3, "end": 4, "kana": "と" }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "title": "〜ています",
+          "goal": "진행과 결과",
+          "form": "て형 + います",
+          "description": "지금 하는 행동을 말해요. 開く처럼 변화를 나타내는 동사에 붙이면 변화가 끝난 뒤에도 그 상태가 이어진다는 뜻이 돼요.",
+          "emphasis": [
+            "でいます",
+            "ています"
+          ],
+          "practice": {
+            "id": "grammar_ongoing_v1",
+            "lang": "ja",
+            "title": "〜ています",
+            "category": "문법",
+            "situation": "진행과 결과",
+            "createdAt": 1798761600000,
+            "lines": [
+              {
+                "mine": false,
+                "text": "今、本を読んでいます。",
+                "translation": "지금 책을 읽고 있어요.",
+                "uses": [
+                  { "start": 0, "end": 1, "surface": "今", "lemma": "今", "sense": "ko:지금", "meaning": "지금" },
+                  { "start": 2, "end": 3, "surface": "本", "lemma": "本", "sense": "ko:책", "meaning": "책" },
+                  { "start": 4, "end": 7, "surface": "読んで", "lemma": "読む", "sense": "ko:읽다", "meaning": "읽고", "baseMeaning": "읽다" }
+                ],
+                "reading": "いま、ほんをよんでいます。",
+                "ruby": [
+                  { "start": 0, "end": 1, "kana": "いま" },
+                  { "start": 2, "end": 3, "kana": "ほん" },
+                  { "start": 4, "end": 5, "kana": "よ" }
+                ]
+              },
+              {
+                "mine": true,
+                "text": "窓が開いています。",
+                "translation": "창문이 열려 있어요.",
+                "uses": [
+                  { "start": 0, "end": 1, "surface": "窓", "lemma": "窓", "sense": "ko:창문", "meaning": "창문" },
+                  { "start": 2, "end": 5, "surface": "開いて", "lemma": "開く", "sense": "ko:열리다", "meaning": "열려", "baseMeaning": "열리다" }
+                ],
+                "reading": "まどがあいています。",
+                "ruby": [
+                  { "start": 0, "end": 1, "kana": "まど" },
+                  { "start": 2, "end": 3, "kana": "あ" }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "title": "〜なくてはいけません",
+          "goal": "해야 해요",
+          "form": "ない형의 ない → なくてはいけません",
+          "description": "하지 않으면 안 된다는 뜻으로 의무를 말해요. 의무가 없으면 なくてもいいです라고 해요. 하지 말라는 금지와는 달라요.",
+          "emphasis": [
+            "なくてはいけません",
+            "なくてもいいです"
+          ],
+          "practice": {
+            "id": "grammar_duty_v1",
+            "lang": "ja",
+            "title": "〜なくてはいけません",
+            "category": "문법",
+            "situation": "해야 해요",
+            "createdAt": 1798761600000,
+            "lines": [
+              {
+                "mine": false,
+                "text": "今日は早く帰らなくてはいけません。",
+                "translation": "오늘은 일찍 돌아가야 해요.",
+                "uses": [
+                  { "start": 0, "end": 2, "surface": "今日", "lemma": "今日", "sense": "ko:오늘", "meaning": "오늘" },
+                  { "start": 3, "end": 5, "surface": "早く", "lemma": "早い", "sense": "ko:이르다", "meaning": "일찍", "baseMeaning": "이르다" },
+                  { "start": 5, "end": 16, "surface": "帰らなくてはいけません", "lemma": "帰る", "sense": "ko:돌아가다", "meaning": "돌아가야 해요", "baseMeaning": "돌아가다" }
+                ],
+                "reading": "きょうははやくかえらなくてはいけません。",
+                "ruby": [
+                  { "start": 0, "end": 2, "kana": "きょう" },
+                  { "start": 3, "end": 4, "kana": "はや" },
+                  { "start": 5, "end": 6, "kana": "かえ" }
+                ]
+              },
+              {
+                "mine": true,
+                "text": "明日は来なくてもいいです。",
+                "translation": "내일은 오지 않아도 돼요.",
+                "uses": [
+                  { "start": 0, "end": 2, "surface": "明日", "lemma": "明日", "sense": "ko:내일", "meaning": "내일" },
+                  { "start": 3, "end": 12, "surface": "来なくてもいいです", "lemma": "来る", "sense": "ko:오다", "meaning": "오지 않아도 돼요", "baseMeaning": "오다" }
+                ],
+                "reading": "あしたはこなくてもいいです。",
+                "ruby": [
+                  { "start": 0, "end": 2, "kana": "あした" },
+                  { "start": 3, "end": 4, "kana": "こ" }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "title": "시간과 경험",
+      "lessons": [
+        {
+          "title": "〜前に・〜後で",
+          "goal": "앞뒤 순서 정하기",
+          "form": "사전형 + 前に／た형 + 後で",
+          "description": "기준이 되는 행동이 아직 일어나기 전이라면 前に 앞에 사전형을 써요. 행동이 끝난 뒤라면 後で 앞에 た형을 써요. 문장 전체의 시제는 마지막 동사가 정해요.",
+          "emphasis": [
+            "前に",
+            "後で"
+          ],
+          "practice": {
+            "id": "grammar_before_v1",
+            "lang": "ja",
+            "title": "〜前に・〜後で",
+            "category": "문법",
+            "situation": "앞뒤 순서 정하기",
+            "createdAt": 1798761600000,
+            "lines": [
+              {
+                "mine": false,
+                "text": "寝る前に歯を磨きます。",
+                "translation": "자기 전에 이를 닦아요.",
+                "uses": [
+                  { "start": 0, "end": 2, "surface": "寝る", "lemma": "寝る", "sense": "ko:자다", "meaning": "자다" },
+                  { "start": 2, "end": 3, "surface": "前", "lemma": "前", "sense": "ko:전", "meaning": "전" },
+                  { "start": 4, "end": 5, "surface": "歯", "lemma": "歯", "sense": "ko:이", "meaning": "이" },
+                  { "start": 6, "end": 10, "surface": "磨きます", "lemma": "磨く", "sense": "ko:닦다", "meaning": "닦아요", "baseMeaning": "닦다" }
+                ],
+                "reading": "ねるまえにはをみがきます。",
+                "ruby": [
+                  { "start": 0, "end": 1, "kana": "ね" },
+                  { "start": 2, "end": 3, "kana": "まえ" },
+                  { "start": 4, "end": 5, "kana": "は" },
+                  { "start": 6, "end": 7, "kana": "みが" }
+                ]
+              },
+              {
+                "mine": true,
+                "text": "食べた後で散歩しました。",
+                "translation": "먹고 나서 산책했어요.",
+                "uses": [
+                  { "start": 0, "end": 3, "surface": "食べた", "lemma": "食べる", "sense": "ko:먹다", "meaning": "먹은", "baseMeaning": "먹다" },
+                  { "start": 3, "end": 4, "surface": "後", "lemma": "後", "sense": "ko:후", "meaning": "후" },
+                  { "start": 5, "end": 11, "surface": "散歩しました", "lemma": "散歩する", "sense": "ko:산책하다", "meaning": "산책했어요", "baseMeaning": "산책하다" }
+                ],
+                "reading": "たべたあとでさんぽしました。",
+                "ruby": [
+                  { "start": 0, "end": 1, "kana": "た" },
+                  { "start": 3, "end": 4, "kana": "あと" },
+                  { "start": 5, "end": 7, "kana": "さんぽ" }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "title": "〜たことがあります",
+          "goal": "해 본 적이 있어요",
+          "form": "た형 + ことがあります",
+          "description": "언제 일어났는지보다 경험이 있는지가 중요할 때 써요. 특정한 날에 한 일을 전할 때는 ました만으로 충분해요.",
+          "emphasis": [
+            "たことがあります",
+            "たことがありますか"
+          ],
+          "practice": {
+            "id": "grammar_experience_v1",
+            "lang": "ja",
+            "title": "〜たことがあります",
+            "category": "문법",
+            "situation": "해 본 적이 있어요",
+            "createdAt": 1798761600000,
+            "lines": [
+              {
+                "mine": false,
+                "text": "富士山に登ったことがあります。",
+                "translation": "후지산에 올라 본 적이 있어요.",
+                "uses": [
+                  { "start": 0, "end": 3, "surface": "富士山", "lemma": "富士山", "sense": "ko:후지산", "meaning": "후지산" },
+                  { "start": 4, "end": 7, "surface": "登った", "lemma": "登る", "sense": "ko:오르다", "meaning": "오른", "baseMeaning": "오르다" }
+                ],
+                "reading": "ふじさんにのぼったことがあります。",
+                "ruby": [
+                  { "start": 0, "end": 3, "kana": "ふじさん" },
+                  { "start": 4, "end": 5, "kana": "のぼ" }
+                ]
+              },
+              {
+                "mine": true,
+                "text": "納豆を食べたことがありますか？",
+                "translation": "낫토를 먹어 본 적이 있나요?",
+                "uses": [
+                  { "start": 0, "end": 2, "surface": "納豆", "lemma": "納豆", "sense": "ko:낫토", "meaning": "낫토" },
+                  { "start": 3, "end": 6, "surface": "食べた", "lemma": "食べる", "sense": "ko:먹다", "meaning": "먹은", "baseMeaning": "먹다" }
+                ],
+                "reading": "なっとうをたべたことがありますか？",
+                "ruby": [
+                  { "start": 0, "end": 2, "kana": "なっとう" },
+                  { "start": 3, "end": 4, "kana": "た" }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "title": "〜ながら",
+          "goal": "동시에 하기",
+          "form": "ます를 떼고 + ながら",
+          "description": "같은 사람이 두 행동을 동시에 할 때 써요. 곁들여 하는 행동을 앞에 두고 주요 행동을 뒤에 둬요.",
+          "emphasis": [
+            "ながら",
+            "ながら"
+          ],
+          "practice": {
+            "id": "grammar_while_v1",
+            "lang": "ja",
+            "title": "〜ながら",
+            "category": "문법",
+            "situation": "동시에 하기",
+            "createdAt": 1798761600000,
+            "lines": [
+              {
+                "mine": false,
+                "text": "音楽を聞きながら歩きます。",
+                "translation": "음악을 들으며 걸어요.",
+                "uses": [
+                  { "start": 0, "end": 2, "surface": "音楽", "lemma": "音楽", "sense": "ko:음악", "meaning": "음악" },
+                  { "start": 3, "end": 5, "surface": "聞き", "lemma": "聞く", "sense": "ko:듣다", "meaning": "듣기", "baseMeaning": "듣다" },
+                  { "start": 8, "end": 12, "surface": "歩きます", "lemma": "歩く", "sense": "ko:걷다", "meaning": "걸어요", "baseMeaning": "걷다" }
+                ],
+                "reading": "おんがくをききながらあるきます。",
+                "ruby": [
+                  { "start": 0, "end": 2, "kana": "おんがく" },
+                  { "start": 3, "end": 4, "kana": "き" },
+                  { "start": 8, "end": 9, "kana": "ある" }
+                ]
+              },
+              {
+                "mine": true,
+                "text": "地図を見ながら探しました。",
+                "translation": "지도를 보면서 찾았어요.",
+                "uses": [
+                  { "start": 0, "end": 2, "surface": "地図", "lemma": "地図", "sense": "ko:지도", "meaning": "지도" },
+                  { "start": 3, "end": 4, "surface": "見", "lemma": "見る", "sense": "ko:보다", "meaning": "보기", "baseMeaning": "보다" },
+                  { "start": 7, "end": 12, "surface": "探しました", "lemma": "探す", "sense": "ko:찾다", "meaning": "찾았어요", "baseMeaning": "찾다" }
+                ],
+                "reading": "ちずをみながらさがしました。",
+                "ruby": [
+                  { "start": 0, "end": 2, "kana": "ちず" },
+                  { "start": 3, "end": 4, "kana": "み" },
+                  { "start": 7, "end": 8, "kana": "さが" }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "title": "〜つもりです",
+          "goal": "계획 말하기",
+          "form": "사전형／ない형 + つもりです",
+          "description": "이미 마음을 정한 계획을 말해요. たい가 바람을 나타낸다면 つもり는 실제로 그렇게 할 생각이라는 뜻이에요.",
+          "emphasis": [
+            "つもりです",
+            "つもりです"
+          ],
+          "practice": {
+            "id": "grammar_plan_v1",
+            "lang": "ja",
+            "title": "〜つもりです",
+            "category": "문법",
+            "situation": "계획 말하기",
+            "createdAt": 1798761600000,
+            "lines": [
+              {
+                "mine": false,
+                "text": "来年、留学するつもりです。",
+                "translation": "내년에 유학할 생각이에요.",
+                "uses": [
+                  { "start": 0, "end": 2, "surface": "来年", "lemma": "来年", "sense": "ko:내년", "meaning": "내년" },
+                  { "start": 3, "end": 7, "surface": "留学する", "lemma": "留学する", "sense": "ko:유학하다", "meaning": "유학하다" }
+                ],
+                "reading": "らいねん、りゅうがくするつもりです。",
+                "ruby": [
+                  { "start": 0, "end": 2, "kana": "らいねん" },
+                  { "start": 3, "end": 5, "kana": "りゅうがく" }
+                ]
+              },
+              {
+                "mine": true,
+                "text": "今年は旅行しないつもりです。",
+                "translation": "올해는 여행하지 않을 생각이에요.",
+                "uses": [
+                  { "start": 0, "end": 2, "surface": "今年", "lemma": "今年", "sense": "ko:올해", "meaning": "올해" },
+                  { "start": 3, "end": 8, "surface": "旅行しない", "lemma": "旅行する", "sense": "ko:여행하다", "meaning": "여행하지 않다", "baseMeaning": "여행하다" }
+                ],
+                "reading": "ことしはりょこうしないつもりです。",
+                "ruby": [
+                  { "start": 0, "end": 2, "kana": "ことし" },
+                  { "start": 3, "end": 5, "kana": "りょこう" }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "title": "문장 확장하기",
+      "lessons": [
+        {
+          "title": "〜る人・〜た物",
+          "goal": "문장으로 명사 꾸미기",
+          "form": "동사 사전형・た형・ない형 + 명사",
+          "description": "설명할 내용을 먼저 말하고 꾸밀 명사를 바로 뒤에 둬요. 꾸미는 말 안에서 행동하는 사람을 밝히려면 が를 붙여요. 私が買った本은 ‘내가 산 책’이에요.",
+          "emphasis": [
+            "作った皿",
+            "行く電車"
+          ],
+          "practice": {
+            "id": "grammar_modify_v1",
+            "lang": "ja",
+            "title": "〜る人・〜た物",
+            "category": "문법",
+            "situation": "문장으로 명사 꾸미기",
+            "createdAt": 1798761600000,
+            "lines": [
+              {
+                "mine": false,
+                "text": "これは母が作った皿です。",
+                "translation": "이건 어머니가 만든 접시예요.",
+                "uses": [
+                  { "start": 0, "end": 2, "surface": "これ", "lemma": "これ", "sense": "ko:이것", "meaning": "이것" },
+                  { "start": 3, "end": 4, "surface": "母", "lemma": "母", "sense": "ko:어머니", "meaning": "어머니" },
+                  { "start": 5, "end": 8, "surface": "作った", "lemma": "作る", "sense": "ko:만들다", "meaning": "만든", "baseMeaning": "만들다" },
+                  { "start": 8, "end": 9, "surface": "皿", "lemma": "皿", "sense": "ko:접시", "meaning": "접시" }
+                ],
+                "reading": "これはははがつくったさらです。",
+                "ruby": [
+                  { "start": 3, "end": 4, "kana": "はは" },
+                  { "start": 5, "end": 6, "kana": "つく" },
+                  { "start": 8, "end": 9, "kana": "さら" }
+                ]
+              },
+              {
+                "mine": true,
+                "text": "東京に行く電車はどれですか？",
+                "translation": "도쿄에 가는 전철은 어느 건가요?",
+                "uses": [
+                  { "start": 0, "end": 2, "surface": "東京", "lemma": "東京", "sense": "ko:도쿄", "meaning": "도쿄" },
+                  { "start": 3, "end": 5, "surface": "行く", "lemma": "行く", "sense": "ko:가다", "meaning": "가다" },
+                  { "start": 5, "end": 7, "surface": "電車", "lemma": "電車", "sense": "ko:전철", "meaning": "전철" },
+                  { "start": 8, "end": 10, "surface": "どれ", "lemma": "どれ", "sense": "ko:어느 것", "meaning": "어느 것" }
+                ],
+                "reading": "とうきょうにいくでんしゃはどれですか？",
+                "ruby": [
+                  { "start": 0, "end": 2, "kana": "とうきょう" },
+                  { "start": 3, "end": 4, "kana": "い" },
+                  { "start": 5, "end": 7, "kana": "でんしゃ" }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "title": "〜から",
+          "goal": "이유 말하기",
+          "form": "이유 + から + 결과",
+          "description": "앞에서 이유를 말하고 뒤에 결정이나 결과를 이어요. 정중한 말투에서는 です나 ます 뒤에도 바로 붙여요.",
+          "emphasis": [
+            "ですから",
+            "ますから"
+          ],
+          "practice": {
+            "id": "grammar_reason_v1",
+            "lang": "ja",
+            "title": "〜から",
+            "category": "문법",
+            "situation": "이유 말하기",
+            "createdAt": 1798761600000,
+            "lines": [
+              {
+                "mine": false,
+                "text": "雨ですから、傘を持って行きます。",
+                "translation": "비가 오니까 우산을 가져가요.",
+                "uses": [
+                  { "start": 0, "end": 1, "surface": "雨", "lemma": "雨", "sense": "ko:비", "meaning": "비" },
+                  { "start": 6, "end": 7, "surface": "傘", "lemma": "傘", "sense": "ko:우산", "meaning": "우산" },
+                  { "start": 8, "end": 11, "surface": "持って", "lemma": "持つ", "sense": "ko:들다", "meaning": "들고", "baseMeaning": "들다" },
+                  { "start": 11, "end": 15, "surface": "行きます", "lemma": "行く", "sense": "ko:가다", "meaning": "가요", "baseMeaning": "가다" }
+                ],
+                "reading": "あめですから、かさをもっていきます。",
+                "ruby": [
+                  { "start": 0, "end": 1, "kana": "あめ" },
+                  { "start": 6, "end": 7, "kana": "かさ" },
+                  { "start": 8, "end": 9, "kana": "も" },
+                  { "start": 11, "end": 12, "kana": "い" }
+                ]
+              },
+              {
+                "mine": true,
+                "text": "明日は働きますから、早く寝ます。",
+                "translation": "내일은 일하니까 일찍 자요.",
+                "uses": [
+                  { "start": 0, "end": 2, "surface": "明日", "lemma": "明日", "sense": "ko:내일", "meaning": "내일" },
+                  { "start": 3, "end": 7, "surface": "働きます", "lemma": "働く", "sense": "ko:일하다", "meaning": "일해요", "baseMeaning": "일하다" },
+                  { "start": 10, "end": 12, "surface": "早く", "lemma": "早い", "sense": "ko:이르다", "meaning": "일찍", "baseMeaning": "이르다" },
+                  { "start": 12, "end": 15, "surface": "寝ます", "lemma": "寝る", "sense": "ko:자다", "meaning": "자요", "baseMeaning": "자다" }
+                ],
+                "reading": "あしたははたらきますから、はやくねます。",
+                "ruby": [
+                  { "start": 0, "end": 2, "kana": "あした" },
+                  { "start": 3, "end": 4, "kana": "はたら" },
+                  { "start": 10, "end": 11, "kana": "はや" },
+                  { "start": 12, "end": 13, "kana": "ね" }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "title": "〜たら",
+          "goal": "조건과 때",
+          "form": "た형 + ら",
+          "description": "어떤 일이 일어난다는 가정 아래 뒤의 행동을 말해요. ‘만약’이라는 조건이 될 수도 있고, 어떤 일이 끝난 뒤의 시점을 가리킬 수도 있어요. 미래 이야기에도 た형을 써요.",
+          "emphasis": [
+            "たら",
+            "たら"
+          ],
+          "practice": {
+            "id": "grammar_condition_v1",
+            "lang": "ja",
+            "title": "〜たら",
+            "category": "문법",
+            "situation": "조건과 때",
+            "createdAt": 1798761600000,
+            "lines": [
+              {
+                "mine": false,
+                "text": "雨が降ったら、中止します。",
+                "translation": "비가 오면 취소할게요.",
+                "uses": [
+                  { "start": 0, "end": 1, "surface": "雨", "lemma": "雨", "sense": "ko:비", "meaning": "비" },
+                  { "start": 2, "end": 6, "surface": "降ったら", "lemma": "降る", "sense": "ko:내리다", "meaning": "내리면", "baseMeaning": "내리다" },
+                  { "start": 7, "end": 12, "surface": "中止します", "lemma": "中止する", "sense": "ko:취소하다", "meaning": "취소해요", "baseMeaning": "취소하다" }
+                ],
+                "reading": "あめがふったら、ちゅうしします。",
+                "ruby": [
+                  { "start": 0, "end": 1, "kana": "あめ" },
+                  { "start": 2, "end": 3, "kana": "ふ" },
+                  { "start": 7, "end": 9, "kana": "ちゅうし" }
+                ]
+              },
+              {
+                "mine": true,
+                "text": "駅に着いたら、電話してください。",
+                "translation": "역에 도착하면 전화해 주세요.",
+                "uses": [
+                  { "start": 0, "end": 1, "surface": "駅", "lemma": "駅", "sense": "ko:역", "meaning": "역" },
+                  { "start": 2, "end": 6, "surface": "着いたら", "lemma": "着く", "sense": "ko:도착하다", "meaning": "도착하면", "baseMeaning": "도착하다" },
+                  { "start": 7, "end": 11, "surface": "電話して", "lemma": "電話する", "sense": "ko:전화하다", "meaning": "전화해", "baseMeaning": "전화하다" }
+                ],
+                "reading": "えきについたら、でんわしてください。",
+                "ruby": [
+                  { "start": 0, "end": 1, "kana": "えき" },
+                  { "start": 2, "end": 3, "kana": "つ" },
+                  { "start": 7, "end": 9, "kana": "でんわ" }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "title": "〜と思います",
+          "goal": "의견과 예상",
+          "form": "동사・い형용사 보통형 + と思います\n명사・な형용사 어간 + だと思います",
+          "description": "자기 생각을 と 앞에 놓아요. 친구에게 말하듯 보통형으로 바꿔요. 晴れます는 晴れる로, 高いです는 高い로 바꿔요. 동사의 사전형, ない형, た형도 보통형이에요. 명사나 な형용사의 현재 긍정에는 だ를 붙여요.",
+          "emphasis": [
+            "と思います",
+            "だと思います"
+          ],
+          "practice": {
+            "id": "grammar_thought_v1",
+            "lang": "ja",
+            "title": "〜と思います",
+            "category": "문법",
+            "situation": "의견과 예상",
+            "createdAt": 1798761600000,
+            "lines": [
+              {
+                "mine": false,
+                "text": "明日は晴れると思います。",
+                "translation": "내일은 맑을 것 같아요.",
+                "uses": [
+                  { "start": 0, "end": 2, "surface": "明日", "lemma": "明日", "sense": "ko:내일", "meaning": "내일" },
+                  { "start": 3, "end": 6, "surface": "晴れる", "lemma": "晴れる", "sense": "ko:날이 개다", "meaning": "날이 개다" },
+                  { "start": 7, "end": 11, "surface": "思います", "lemma": "思う", "sense": "ko:생각하다", "meaning": "생각해요", "baseMeaning": "생각하다" }
+                ],
+                "reading": "あしたははれるとおもいます。",
+                "ruby": [
+                  { "start": 0, "end": 2, "kana": "あした" },
+                  { "start": 3, "end": 4, "kana": "は" },
+                  { "start": 7, "end": 8, "kana": "おも" }
+                ]
+              },
+              {
+                "mine": true,
+                "text": "この方法が便利だと思います。",
+                "translation": "이 방법이 편리하다고 생각해요.",
+                "uses": [
+                  { "start": 0, "end": 2, "surface": "この", "lemma": "この", "sense": "ko:이", "meaning": "이" },
+                  { "start": 2, "end": 4, "surface": "方法", "lemma": "方法", "sense": "ko:방법", "meaning": "방법" },
+                  { "start": 5, "end": 7, "surface": "便利", "lemma": "便利だ", "sense": "ko:편리하다", "meaning": "편리하다" },
+                  { "start": 9, "end": 13, "surface": "思います", "lemma": "思う", "sense": "ko:생각하다", "meaning": "생각해요", "baseMeaning": "생각하다" }
+                ],
+                "reading": "このほうほうがべんりだとおもいます。",
+                "ruby": [
+                  { "start": 2, "end": 4, "kana": "ほうほう" },
+                  { "start": 5, "end": 7, "kana": "べんり" },
+                  { "start": 9, "end": 10, "kana": "おも" }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
